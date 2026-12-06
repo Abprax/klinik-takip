@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Info, Plus, Search, Sparkles, Trash2 } from 'lucide-react';
+import { Info, Plus, RotateCcw, Search, Sparkles, Trash2 } from 'lucide-react';
 import { PROCEDURE_CATEGORIES, TARIFF_CATEGORIES } from '../lib/procedureCatalog';
 import {
   addTariffItem,
   deleteTariffItem,
+  resetAllTariffPrices,
   seedMissingDefaultTarife,
   updateTariffItem,
 } from '../lib/api';
@@ -127,6 +128,26 @@ export default function TariffTab({
     }
   };
 
+  const handleResetAllPrices = async () => {
+    if (
+      !window.confirm(
+        'Tarifedeki tüm işlemlerin birim prim ve hasta ücreti tutarları 0 ₺ olarak sıfırlanacak. Devam etmek istiyor musunuz?'
+      )
+    ) {
+      return;
+    }
+    showLoading('Tüm ücret ve primler sıfırlanıyor...');
+    try {
+      const res = await resetAllTariffPrices();
+      onTariffUpdated(res.tarife);
+      showToast(res.message || 'Tüm ücret ve primler sıfırlandı.', 'success');
+    } catch (err) {
+      showToast(err.message || 'Sıfırlama başarısız.', 'error');
+    } finally {
+      hideLoading();
+    }
+  };
+
   const handleDeleteRow = async (item) => {
     if (!window.confirm(`"${item.islemAdi}" işlemini tarifeden silmek istiyor musunuz?`)) return;
     showLoading('Tarifeden siliniyor...');
@@ -152,14 +173,24 @@ export default function TariffTab({
             hekimler için sabittir.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={handleSeedMissing}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-teal-300 text-teal-800 hover:bg-teal-100 text-xs font-semibold shrink-0"
-        >
-          <Sparkles className="w-3.5 h-3.5" />
-          Eksik Standart İşlemleri Tamamla
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleSeedMissing}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-teal-300 text-teal-800 hover:bg-teal-100 text-xs font-semibold shrink-0"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            Eksik Standart İşlemleri Tamamla
+          </button>
+          <button
+            type="button"
+            onClick={handleResetAllPrices}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-rose-300 text-rose-700 hover:bg-rose-50 text-xs font-semibold shrink-0"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            Tüm Ücret &amp; Primleri Sıfırla
+          </button>
+        </div>
       </div>
 
       {/* Yeni İşlem Ekleme */}

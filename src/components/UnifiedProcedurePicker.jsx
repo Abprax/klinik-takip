@@ -65,7 +65,7 @@ export default function UnifiedProcedurePicker({
 
   const kanalUnitPrim = useMemo(() => {
     const p = getProcedureUnitPrim('Kanal', tarife);
-    return p !== null ? p : 400;
+    return p !== null ? p : 0;
   }, [tarife]);
 
   const kanalUnitFee = useMemo(() => getProcedureDefaultFee('Kanal', tarife), [tarife]);

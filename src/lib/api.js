@@ -555,6 +555,22 @@ export async function deleteTariffItem(id, islemAdi) {
   };
 }
 
+export async function resetAllTariffPrices() {
+  const user = await getCurrentUser();
+  const { error } = await supabase
+    .from('tarife')
+    .update({ birim_prim: 0, hasta_ucreti: 0 })
+    .eq('user_id', user.id);
+  if (error) throw error;
+  const tarife = await ensureDefaultTarife();
+  return {
+    success: true,
+    count: tarife.length,
+    message: `${tarife.length} işlemin ücret ve prim tutarları 0 ₺ olarak sıfırlandı.`,
+    tarife,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // HASTALAR
 // ---------------------------------------------------------------------------

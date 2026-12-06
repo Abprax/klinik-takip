@@ -210,29 +210,29 @@ export function getSelectedProtezMeta(islemName) {
 }
 
 export const PROTEZ_TARIFF_FALLBACK = {
-  Porselen: 350,
-  Zirkon: 350,
-  'Monolitik Zirkon': 350,
-  'E-max / Tam Seramik': 450,
-  Total: 1250,
-  'Vakumlu Total': 1400,
-  Parsiyel: 1250,
-  'Gece Plağı': 250,
+  Porselen: 0,
+  Zirkon: 0,
+  'Monolitik Zirkon': 0,
+  'E-max / Tam Seramik': 0,
+  Total: 0,
+  'Vakumlu Total': 0,
+  Parsiyel: 0,
+  'Gece Plağı': 0,
 };
 
 export const PROTEZ_FEE_FALLBACK = {
-  Porselen: 6000,
-  Zirkon: 7500,
-  'Monolitik Zirkon': 8500,
-  'E-max / Tam Seramik': 9500,
-  Total: 18000,
-  'Vakumlu Total': 22000,
-  Parsiyel: 20000,
-  'Gece Plağı': 4000,
+  Porselen: 0,
+  Zirkon: 0,
+  'Monolitik Zirkon': 0,
+  'E-max / Tam Seramik': 0,
+  Total: 0,
+  'Vakumlu Total': 0,
+  Parsiyel: 0,
+  'Gece Plağı': 0,
 };
 
 export const DIS_SIMANTASYON_ISLEM = 'Dış Hasta Simantasyonu';
-export const DIS_SIMANTASYON_FALLBACK = 15;
+export const DIS_SIMANTASYON_FALLBACK = 0;
 
 export function findTariffItem(tarife, islemAdi) {
   const lower = String(islemAdi || '').trim().toLocaleLowerCase('tr-TR');
@@ -283,7 +283,7 @@ export function getProtezDeliveryUnitPrim(islemOrType, tarife = [], protezKatego
   const key = getProtezTariffKey(islemOrType);
   if (key) {
     const price = findTariffPrice(tarife, key);
-    return price !== null ? price : PROTEZ_TARIFF_FALLBACK[key] || 350;
+    return price !== null ? price : (PROTEZ_TARIFF_FALLBACK[key] ?? 0);
   }
   return protezKategori === 'hareketli' ? PROTEZ_TARIFF_FALLBACK.Total : PROTEZ_TARIFF_FALLBACK.Porselen;
 }
@@ -292,7 +292,7 @@ export function getProtezDeliveryUnitFee(islemOrType, tarife = [], protezKategor
   const key = getProtezTariffKey(islemOrType);
   if (key) {
     const fee = findTariffFee(tarife, key);
-    return fee !== null ? fee : PROTEZ_FEE_FALLBACK[key] || 6000;
+    return fee !== null ? fee : (PROTEZ_FEE_FALLBACK[key] ?? 0);
   }
   return protezKategori === 'hareketli' ? PROTEZ_FEE_FALLBACK.Total : PROTEZ_FEE_FALLBACK.Porselen;
 }
@@ -318,7 +318,7 @@ export function getProcedureUnitPrim(islemName, tarife = []) {
 
   if (lower === 'kanal dolumu (obturasyon)') {
     const kanalPrice = findTariffPrice(tarife, 'Kanal');
-    return kanalPrice !== null ? kanalPrice : 400;
+    return kanalPrice !== null ? kanalPrice : 0;
   }
 
   if (lower === 'dış hasta simantasyonu') {
@@ -355,7 +355,7 @@ export function getProcedureDefaultFee(islemName, tarife = []) {
   }
   if (lower === 'kanal dolumu (obturasyon)') {
     const kanalFee = findTariffFee(tarife, 'Kanal');
-    return kanalFee !== null ? kanalFee : 4500;
+    return kanalFee !== null ? kanalFee : 0;
   }
   const pMeta = getSelectedProtezMeta(clean);
   if (pMeta) {
