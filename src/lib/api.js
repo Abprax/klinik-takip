@@ -607,7 +607,7 @@ export async function readUniquePatients() {
   const [{ data: hData }, { data: kData }, { data: fData }] = await Promise.all([
     fetchAllRows(() => supabase.from('hastalar').select('hasta_adi').order('id')),
     fetchAllRows(() => supabase.from('kayitlar').select('hasta').order('id')),
-    fetchAllRows(() => supabase.from('filmler').select('hasta').order('id')),
+    fetchAllRows(() => supabase.from('filmler').select('hasta, film_tarihi, film_saati, created_at').order('id')),
   ]);
 
   const map = new Map();
@@ -639,7 +639,7 @@ export async function getPatientsOverview() {
         .select('id, hasta, doktor_id, tarih, saat, created_at, toplam_prim, toplam_ucret, not_text')
         .order('id')
     ),
-    fetchAllRows(() => supabase.from('filmler').select('hasta').order('id')),
+    fetchAllRows(() => supabase.from('filmler').select('hasta, film_tarihi, film_saati, created_at').order('id')),
     fetchAllRows(() => supabase.from('odemeler').select('hasta, tutar').order('id')),
   ]);
 
@@ -676,6 +676,23 @@ export async function getPatientsOverview() {
     return map.get(key);
   };
 
+  const considerActivityDate = (entry, candidate, isBel = false) => {
+    const hasExisting = Boolean(entry.lastDate || entry.sonTarih || entry.lastCreatedAt);
+    const current = {
+      tarih: entry.lastDate,
+      saat: entry.lastSaat,
+      not: entry.lastNot || '',
+      olusturmaZamani: entry.lastCreatedAt,
+    };
+    if (!hasExisting || sortRecordsByDateDesc(candidate, current) < 0) {
+      entry.sonTarih = isBel ? 'Belirsiz' : candidate.tarih;
+      entry.lastDate = candidate.tarih;
+      entry.lastSaat = candidate.saat;
+      entry.lastNot = candidate.not;
+      entry.lastCreatedAt = candidate.olusturmaZamani;
+    }
+  };
+
   (hRows || []).forEach((r) => {
     const name = String(r.hasta_adi || '').trim();
     if (!name) return;
@@ -687,6 +704,9 @@ export async function getPatientsOverview() {
     entry.dogumTarihi = r.dogum_tarihi || '';
     entry.doktorId = r.doktor_id || '';
     entry.not = r.not_text || '';
+    if (!entry.lastCreatedAt && r.created_at) {
+      entry.lastCreatedAt = r.created_at;
+    }
   });
 
   (kRows || []).forEach((r) => {
@@ -702,24 +722,10 @@ export async function getPatientsOverview() {
       not: String(r.not_text || ''),
       olusturmaZamani: r.created_at || '',
     };
-    const isFirst = entry.islemSayisi === 0;
     entry.islemSayisi += 1;
     entry.toplamPrim += Number(r.toplam_prim) || 0;
     entry.toplamUcret += Number(r.toplam_ucret) || 0;
-
-    const current = {
-      tarih: entry.lastDate,
-      saat: entry.lastSaat,
-      not: entry.lastNot || '',
-      olusturmaZamani: entry.lastCreatedAt,
-    };
-    if (isFirst || sortRecordsByDateDesc(candidate, current) < 0) {
-      entry.sonTarih = isBel ? 'Belirsiz' : candidate.tarih;
-      entry.lastDate = candidate.tarih;
-      entry.lastSaat = candidate.saat;
-      entry.lastNot = candidate.not;
-      entry.lastCreatedAt = candidate.olusturmaZamani;
-    }
+    considerActivityDate(entry, candidate, isBel);
   });
 
   (oRows || []).forEach((r) => {
@@ -732,7 +738,19 @@ export async function getPatientsOverview() {
   (fRows || []).forEach((r) => {
     const hasta = String(r.hasta || '').trim();
     if (!hasta) return;
-    getOrCreate(hasta).filmSayisi += 1;
+    const entry = getOrCreate(hasta);
+    entry.filmSayisi += 1;
+    const fDate = String(r.film_tarihi || '').trim();
+    const fTime = String(r.film_saati || '').trim();
+    const fCreated = r.created_at || '';
+    if (fDate || fCreated) {
+      considerActivityDate(entry, {
+        tarih: fDate,
+        saat: fTime,
+        not: '',
+        olusturmaZamani: fCreated,
+      });
+    }
   });
 
   const list = Array.from(map.values())

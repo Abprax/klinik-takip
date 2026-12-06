@@ -167,10 +167,7 @@ export default function PatientsTab({
       );
     });
 
-    return [...list].sort((a, b) => {
-      if (sortMode === 'alpha_asc') return a.hastaAdi.localeCompare(b.hastaAdi, 'tr-TR');
-      if (sortMode === 'alpha_desc') return b.hastaAdi.localeCompare(a.hastaAdi, 'tr-TR');
-      if (sortMode === 'debt_desc') return (b.bakiye || 0) - (a.bakiye || 0);
+    const compareByDate = (a, b, mode = 'date_desc') => {
       const rawDateA = a.lastDate || a.sonTarih || '';
       const rawDateB = b.lastDate || b.sonTarih || '';
       const da = /^\d{4}-\d{2}-\d{2}$/.test(rawDateA) ? rawDateA : '';
@@ -178,16 +175,34 @@ export default function PatientsTab({
       if (da !== db) {
         if (!da) return 1;
         if (!db) return -1;
-        return sortMode === 'date_desc' ? db.localeCompare(da) : da.localeCompare(db);
+        return mode === 'date_desc' ? db.localeCompare(da) : da.localeCompare(db);
       }
       const ta = getRecordStartMinutes(a.lastSaat);
       const tb = getRecordStartMinutes(b.lastSaat);
       if (ta !== tb) {
         if (ta === null) return 1;
         if (tb === null) return -1;
-        return sortMode === 'date_desc' ? tb - ta : ta - tb;
+        return mode === 'date_desc' ? tb - ta : ta - tb;
+      }
+      const ca = String(a.lastCreatedAt || '');
+      const cb = String(b.lastCreatedAt || '');
+      if (ca !== cb) {
+        if (!ca) return 1;
+        if (!cb) return -1;
+        return mode === 'date_desc' ? cb.localeCompare(ca) : ca.localeCompare(cb);
       }
       return a.hastaAdi.localeCompare(b.hastaAdi, 'tr-TR');
+    };
+
+    return [...list].sort((a, b) => {
+      if (sortMode === 'alpha_asc') return a.hastaAdi.localeCompare(b.hastaAdi, 'tr-TR');
+      if (sortMode === 'alpha_desc') return b.hastaAdi.localeCompare(a.hastaAdi, 'tr-TR');
+      if (sortMode === 'debt_desc') {
+        const diff = (Number(b.bakiye) || 0) - (Number(a.bakiye) || 0);
+        if (diff !== 0) return diff;
+        return compareByDate(a, b, 'date_desc');
+      }
+      return compareByDate(a, b, sortMode);
     });
   }, [patientsOverview, searchQuery, doctorFilter, onlyDebtors, sortMode]);
 
@@ -800,6 +815,7 @@ export default function PatientsTab({
     { id: 'date_asc', label: 'Tarih: Eskiden Yeniye' },
     { id: 'debt_desc', label: 'Borç: Yüksekten Düşüğe' },
     { id: 'alpha_asc', label: 'A-Z' },
+    { id: 'alpha_desc', label: 'Z-A' },
   ];
 
   return (
@@ -921,7 +937,7 @@ export default function PatientsTab({
                     <span>{p.islemSayisi} işlem</span>
                     <span>{p.filmSayisi} film</span>
                     {(p.lastDate || p.sonTarih) && (
-                      <span>Son: {formatDateTR(p.lastDate || p.sonTarih)}</span>
+                      <span>Son: {formatDateTimeTR(p.lastDate || p.sonTarih, p.lastSaat)}</span>
                     )}
                   </div>
                 </div>
