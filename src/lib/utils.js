@@ -1,0 +1,959 @@
+import {
+  DOCTOR_COLORS,
+  FDI_LOWER,
+  FDI_PRIMARY_LOWER,
+  FDI_PRIMARY_UPPER,
+  FDI_UPPER,
+  FULL_15MIN_SLOTS,
+  SESSION_ONLY_STANDARD,
+} from './constants';
+import { DEFAULT_TARIFE, detectProcedureMeta } from './procedureCatalog';
+
+export function formatTL(num) {
+  return `${Number(num || 0).toLocaleString('tr-TR', { maximumFractionDigits: 2 })} ₺`;
+}
+
+export function formatDateTR(isoStr, notText = '') {
+  if (hasTarihBelirsizTag(notText)) return 'Tarih Belirsiz';
+  if (!isoStr) return '';
+  if (isoStr === 'Belirsiz' || isoStr === 'Tarih Belirsiz') return 'Tarih Belirsiz';
+  if (isoStr.length < 10) return isoStr;
+  const parts = isoStr.substring(0, 10).split('-');
+  return `${parts[2]}.${parts[1]}.${parts[0]}`;
+}
+
+export function toIsoDateLocal(d = new Date()) {
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+export function parseIsoDateLocal(iso) {
+  const p = String(iso || '').split('-');
+  return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+}
+
+export function addDaysIso(iso, delta) {
+  const d = parseIsoDateLocal(iso);
+  d.setDate(d.getDate() + delta);
+  return toIsoDateLocal(d);
+}
+
+export function getMondayOfWeek(iso) {
+  const d = parseIsoDateLocal(iso);
+  const day = d.getDay();
+  const diff = day === 0 ? -6 : 1 - day;
+  d.setDate(d.getDate() + diff);
+  return toIsoDateLocal(d);
+}
+
+export function timeToMinutes(hhmm) {
+  if (!hhmm || typeof hhmm !== 'string') return NaN;
+  const p = hhmm.trim().split(':');
+  if (p.length < 2) return NaN;
+  const h = Number(p[0]);
+  const m = Number(p[1]);
+  if (Number.isNaN(h) || Number.isNaN(m)) return NaN;
+  return h * 60 + m;
+}
+
+export function minutesToTime(totalMins) {
+  const h = Math.floor(totalMins / 60) % 24;
+  const m = totalMins % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+export function addMinutesToTime(timeStr, addMins = 30) {
+  if (!timeStr || !/^\d{2}:\d{2}$/.test(timeStr)) return '';
+  const p = timeStr.split(':');
+  const total = Number(p[0]) * 60 + Number(p[1]) + (Number(addMins) || 30);
+  return minutesToTime(total);
+}
+
+export function getNearest15MinSlot(dateObj = new Date()) {
+  const total = dateObj.getHours() * 60 + dateObj.getMinutes();
+  let rounded = Math.round(total / 15) * 15;
+  rounded = Math.max(8 * 60 + 30, Math.min(21 * 60 + 30, rounded));
+  return minutesToTime(rounded);
+}
+
+export function parseTimeRange(saatStr) {
+  const s = String(saatStr || '').trim();
+  if (!s) return { start: '', end: '' };
+  if (s.includes('-')) {
+    const parts = s.split('-');
+    const st = parts[0].trim().slice(0, 5);
+    const en = (parts[1] || '').trim().slice(0, 5);
+    const stMin = timeToMinutes(st);
+    return {
+      start: st,
+      end: en || (!Number.isNaN(stMin) ? minutesToTime(stMin + 30) : ''),
+    };
+  }
+  const st = s.slice(0, 5);
+  const stMin = timeToMinutes(st);
+  return { start: st, end: Number.isNaN(stMin) ? '' : minutesToTime(stMin + 30) };
+}
+
+export function parseSortTime(saat) {
+  const { start } = parseTimeRange(saat);
+  const mins = timeToMinutes(start);
+  return Number.isNaN(mins) ? -1 : mins;
+}
+
+export function sortRecordsByDateDesc(a, b) {
+  const aBel = a?.tarih === 'Belirsiz' || hasTarihBelirsizTag(a?.not);
+  const bBel = b?.tarih === 'Belirsiz' || hasTarihBelirsizTag(b?.not);
+  const da = !aBel && a?.tarih && /^\d{4}-\d{2}-\d{2}$/.test(String(a.tarih).trim()) ? String(a.tarih).trim() : '';
+  const db = !bBel && b?.tarih && /^\d{4}-\d{2}-\d{2}$/.test(String(b.tarih).trim()) ? String(b.tarih).trim() : '';
+  if (da !== db) {
+    if (!da) return 1;
+    if (!db) return -1;
+    return db.localeCompare(da);
+  }
+
+  const ta = parseSortTime(a?.saat);
+  const tb = parseSortTime(b?.saat);
+  if (ta !== tb) return tb - ta;
+
+  const ca = String(a?.olusturmaZamani || a?.createdAt || a?.created_at || '');
+  const cb = String(b?.olusturmaZamani || b?.createdAt || b?.created_at || '');
+  if (ca !== cb) {
+    if (!ca) return 1;
+    if (!cb) return -1;
+    return cb.localeCompare(ca);
+  }
+
+  return 0;
+}
+
+export function getValidEndSlots(startVal) {
+  if (!startVal) return [];
+  const startMin = timeToMinutes(startVal);
+  return FULL_15MIN_SLOTS.filter((t) => timeToMinutes(t) > startMin);
+}
+
+export function getDefaultEndForStart(startVal, preferredEnd = '') {
+  if (!startVal) return '';
+  const startMin = timeToMinutes(startVal);
+  const validEnds = getValidEndSlots(startVal);
+  if (preferredEnd && timeToMinutes(preferredEnd) > startMin) {
+    return preferredEnd;
+  }
+  const defaultEnd = minutesToTime(startMin + 30);
+  if (validEnds.includes(defaultEnd)) return defaultEnd;
+  return validEnds[0] || defaultEnd;
+}
+
+export function getDoctorColorStyles(colorId = 'teal') {
+  return DOCTOR_COLORS.find((c) => c.id === colorId) || DOCTOR_COLORS[0];
+}
+
+export function formatDoctorName(doc) {
+  if (!doc) return 'Atanmadı';
+  const unvan = String(doc.unvan || '').trim();
+  const ad = String(doc.adSoyad || doc.ad_soyad || '').trim();
+  return [unvan, ad].filter(Boolean).join(' ') || 'Atanmadı';
+}
+
+export function getSelectedProtezMeta(islemName) {
+  if (!islemName || !islemName.includes(' — ')) return null;
+  let protezKategori = '';
+  if (islemName.startsWith('İmplant Üstü ')) protezKategori = 'implant';
+  else if (
+    islemName.includes('Kron / Köprü') ||
+    islemName.includes('E-max') ||
+    islemName.includes('Lamine Veneer')
+  ) {
+    protezKategori = 'sabit';
+  } else if (
+    islemName.startsWith('Total Protez') ||
+    islemName.startsWith('Parsiyel Protez') ||
+    islemName.startsWith('Hassas Tutuculu') ||
+    islemName.startsWith('Gece Plağı') ||
+    islemName.startsWith('Geçici / İmmediat')
+  ) {
+    protezKategori = 'hareketli';
+  }
+  if (!protezKategori) return null;
+
+  const stage = islemName.split(' — ')[1] || '';
+  const isDentinProva = stage === 'İmplant Üstü Dentin Prova' || stage === 'Dentin Prova';
+  const isHareketliTeslim = stage === 'Protez Uyumlama ve Teslim';
+  return {
+    protezKategori,
+    stage,
+    isDentinProva,
+    isHareketliTeslim,
+    isDeliveryStage: isDentinProva || isHareketliTeslim,
+  };
+}
+
+export const PROTEZ_TARIFF_FALLBACK = {
+  Porselen: 350,
+  Zirkon: 350,
+  'E-max / Tam Seramik': 450,
+  Total: 1250,
+  Parsiyel: 1250,
+  'Gece Plağı': 250,
+};
+
+export const PROTEZ_FEE_FALLBACK = {
+  Porselen: 6000,
+  Zirkon: 7500,
+  'E-max / Tam Seramik': 9500,
+  Total: 18000,
+  Parsiyel: 20000,
+  'Gece Plağı': 4000,
+};
+
+export const DIS_SIMANTASYON_ISLEM = 'Dış Hasta Simantasyonu';
+export const DIS_SIMANTASYON_FALLBACK = 15;
+
+export function findTariffItem(tarife, islemAdi) {
+  const lower = String(islemAdi || '').trim().toLocaleLowerCase('tr-TR');
+  if (!lower) return null;
+  return (
+    (tarife || []).find(
+      (t) => String(t.islemAdi || '').trim().toLocaleLowerCase('tr-TR') === lower
+    ) || null
+  );
+}
+
+export function findTariffPrice(tarife, islemAdi) {
+  const item = findTariffItem(tarife, islemAdi);
+  if (item) return Number(item.birimPrim) || 0;
+  const def = DEFAULT_TARIFE.find(
+    (d) => d.islem_adi.toLocaleLowerCase('tr-TR') === String(islemAdi || '').trim().toLocaleLowerCase('tr-TR')
+  );
+  return def ? Number(def.birim_prim) || 0 : null;
+}
+
+export function findTariffFee(tarife, islemAdi) {
+  const item = findTariffItem(tarife, islemAdi);
+  if (item) return Number(item.hastaUcreti) || 0;
+  const def = DEFAULT_TARIFE.find(
+    (d) => d.islem_adi.toLocaleLowerCase('tr-TR') === String(islemAdi || '').trim().toLocaleLowerCase('tr-TR')
+  );
+  return def ? Number(def.hasta_ucreti) || 0 : null;
+}
+
+export function getProtezTariffKey(islemOrType) {
+  const material = String(islemOrType || '')
+    .split(' — ')[0]
+    .trim()
+    .toLocaleLowerCase('tr-TR');
+  if (!material) return '';
+  if (material.startsWith('total') || material.includes('hibrit') || material.includes('geçici / immediat')) return 'Total';
+  if (material.startsWith('parsiyel') || material.includes('hassas tutuculu')) return 'Parsiyel';
+  if (material.includes('gece plağı')) return 'Gece Plağı';
+  if (material.includes('e-max') || material.includes('lamine')) return 'E-max / Tam Seramik';
+  if (material.includes('zirkon')) return 'Zirkon';
+  if (material.includes('porselen')) return 'Porselen';
+  return '';
+}
+
+export function getProtezDeliveryUnitPrim(islemOrType, tarife = [], protezKategori = '') {
+  const key = getProtezTariffKey(islemOrType);
+  if (key) {
+    const price = findTariffPrice(tarife, key);
+    return price !== null ? price : PROTEZ_TARIFF_FALLBACK[key] || 350;
+  }
+  return protezKategori === 'hareketli' ? PROTEZ_TARIFF_FALLBACK.Total : PROTEZ_TARIFF_FALLBACK.Porselen;
+}
+
+export function getProtezDeliveryUnitFee(islemOrType, tarife = [], protezKategori = '') {
+  const key = getProtezTariffKey(islemOrType);
+  if (key) {
+    const fee = findTariffFee(tarife, key);
+    return fee !== null ? fee : PROTEZ_FEE_FALLBACK[key] || 6000;
+  }
+  return protezKategori === 'hareketli' ? PROTEZ_FEE_FALLBACK.Total : PROTEZ_FEE_FALLBACK.Porselen;
+}
+
+export function getDisSimantasyonUnitPrim(tarife = []) {
+  const price = findTariffPrice(tarife, DIS_SIMANTASYON_ISLEM);
+  return price !== null ? price : DIS_SIMANTASYON_FALLBACK;
+}
+
+export function getProcedureUnitPrim(islemName, tarife = []) {
+  const clean = String(islemName || '').trim();
+  if (!clean) return null;
+  const lower = clean.toLocaleLowerCase('tr-TR');
+
+  if (
+    lower === 'kanal başlangıcı (ekstirpasyon)' ||
+    lower === 'kanal ara seansı (biyomekanik preparasyon)' ||
+    lower === 'pansuman'
+  ) {
+    return 0;
+  }
+
+  if (lower === 'kanal dolumu (obturasyon)') {
+    const kanalPrice = findTariffPrice(tarife, 'Kanal');
+    return kanalPrice !== null ? kanalPrice : 400;
+  }
+
+  if (lower === 'dış hasta simantasyonu') {
+    return getDisSimantasyonUnitPrim(tarife);
+  }
+
+  const pMeta = getSelectedProtezMeta(clean);
+  if (pMeta) {
+    if (!pMeta.isDeliveryStage) return 0;
+    return getProtezDeliveryUnitPrim(clean, tarife, pMeta.protezKategori);
+  }
+
+  const price = findTariffPrice(tarife, clean);
+  if (price !== null) return price;
+
+  return null;
+}
+
+export function getProcedureDefaultFee(islemName, tarife = []) {
+  const clean = String(islemName || '').trim();
+  if (!clean) return 0;
+  const lower = clean.toLocaleLowerCase('tr-TR');
+
+  if (
+    lower === 'kanal başlangıcı (ekstirpasyon)' ||
+    lower === 'kanal ara seansı (biyomekanik preparasyon)' ||
+    lower === 'pansuman'
+  ) {
+    return 0;
+  }
+  if (lower === 'kanal dolumu (obturasyon)') {
+    const kanalFee = findTariffFee(tarife, 'Kanal');
+    return kanalFee !== null ? kanalFee : 4500;
+  }
+  const pMeta = getSelectedProtezMeta(clean);
+  if (pMeta) {
+    if (!pMeta.isDeliveryStage) return 0;
+    return getProtezDeliveryUnitFee(clean, tarife, pMeta.protezKategori);
+  }
+  const fee = findTariffFee(tarife, clean);
+  return fee !== null ? fee : 0;
+}
+
+export function isImplantPlacementProcedure(islemName) {
+  const lower = String(islemName || '').trim().toLocaleLowerCase('tr-TR');
+  return lower === 'implant yerleştirme' || lower === 'immediat implant yerleştirme';
+}
+
+export function isMuayeneProcedure(islemName, tarife = []) {
+  return detectProcedureMeta(islemName, tarife).isMuayene;
+}
+
+export function isImplantBridgeStage(islemName) {
+  const lower = String(islemName || '').trim().toLocaleLowerCase('tr-TR');
+  if (!lower) return false;
+  if (lower.startsWith('implant üstü')) {
+    return !(
+      lower.includes('iyileşme') ||
+      lower.includes('1. ölçü') ||
+      lower.includes('2. ölçü')
+    );
+  }
+  if (
+    lower.includes('porselen') ||
+    lower.includes('zirkon') ||
+    lower.includes('kron') ||
+    lower.includes('köprü') ||
+    lower.includes('e-max') ||
+    lower.includes('emax') ||
+    lower.includes('lamine')
+  ) {
+    return !(
+      lower.includes('preparasyon') ||
+      lower.includes('geçici') ||
+      lower.includes('mock-up') ||
+      lower.endsWith('— ölçü')
+    );
+  }
+  return false;
+}
+
+export function hasPrimsizTag(notText) {
+  return /\[Primsiz\]/i.test(String(notText || ''));
+}
+
+export function hasTarihBelirsizTag(notText) {
+  return /\[Tarih Belirsiz\]/i.test(String(notText || ''));
+}
+
+export function parseNoteMetadata(notText) {
+  const raw = String(notText || '');
+  const isPrimsiz = /\[Primsiz\]/i.test(raw);
+  const isTarihBelirsiz = /\[Tarih Belirsiz\]/i.test(raw);
+  const isAnamnez = /\[Anamnez\]/i.test(raw);
+  const brandMatch = raw.match(/\[Marka:\s*([^\]]+)\]/i);
+  const implantBrand = brandMatch ? brandMatch[1].trim() : '';
+  const revMatch = raw.match(/\[Revize Edildi\s*→\s*([^\]]+)\]/i);
+  const revisedTo = revMatch ? revMatch[1].trim() : '';
+
+  const cleanNote = raw
+    .replace(/\[Primsiz\]\s*/gi, '')
+    .replace(/\[Tarih Belirsiz\]\s*/gi, '')
+    .replace(/\[Anamnez\]\s*/gi, '')
+    .replace(/\[Marka:\s*[^\]]+\]\s*/gi, '')
+    .replace(/\[Revize Edildi\s*→\s*[^\]]+\]\s*/gi, '')
+    .trim();
+
+  return {
+    isPrimsiz,
+    isTarihBelirsiz,
+    isAnamnez,
+    implantBrand,
+    revisedTo,
+    cleanNote,
+  };
+}
+
+export function buildNoteWithTags({
+  not = '',
+  isPrimsiz = false,
+  isAnamnez = false,
+  implantBrand = '',
+  isTarihBelirsiz = false,
+  revisedTo = '',
+} = {}) {
+  const { cleanNote } = parseNoteMetadata(not);
+  const tags = [];
+  if (revisedTo) tags.push(`[Revize Edildi → ${revisedTo}]`);
+  if (isAnamnez) tags.push('[Anamnez]');
+  if (isPrimsiz) tags.push('[Primsiz]');
+  if (implantBrand) tags.push(`[Marka: ${implantBrand}]`);
+  if (isTarihBelirsiz) tags.push('[Tarih Belirsiz]');
+  return [...tags, cleanNote].filter(Boolean).join(' ').trim();
+}
+
+export function isNonClinicalRecord(rec) {
+  if (!rec) return false;
+  if ((Number(rec.toplamPrim) || 0) > 0 || (Number(rec.toplamUcret) || 0) > 0) return false;
+  const meta = parseNoteMetadata(rec.not);
+  return meta.isAnamnez || meta.isTarihBelirsiz;
+}
+
+export function stripPrimsizTag(notText) {
+  return String(notText || '').replace(/\[Primsiz\]\s*/gi, '').trim();
+}
+
+export function addPrimsizTag(notText) {
+  const meta = parseNoteMetadata(notText);
+  return buildNoteWithTags({
+    not: meta.cleanNote,
+    isPrimsiz: true,
+    implantBrand: meta.implantBrand,
+    isTarihBelirsiz: meta.isTarihBelirsiz,
+    revisedTo: meta.revisedTo,
+  });
+}
+
+export function getProtezStages(sub, pType) {
+  if (sub === 'implant') {
+    const stages = [
+      'İyileşme Başlığı Açma',
+      'İmplant Üstü 1. Ölçü (Ölçü postu ile)',
+      'İmplant Üstü 2. Ölçü (Abutment ölçüsü)',
+    ];
+    if (pType === 'İmplant Üstü Porselen') stages.push('İmplant Üstü Metal Prova');
+    else if (pType === 'İmplant Üstü Zirkon') stages.push('İmplant Üstü Zirkonya Prova');
+    else if (pType === 'İmplant Üstü Hibrit / All-on-4') stages.push('İmplant Üstü Dişli Prova');
+    stages.push('İmplant Üstü Dentin Prova');
+    return stages;
+  }
+  if (sub === 'sabit') {
+    if (pType === 'Porselen Lamine Veneer') {
+      return ['Mock-up / Tasarım', 'Preparasyon', 'Ölçü', 'Geçici Veneer', 'Dentin Prova'];
+    }
+    const stages = ['Preparasyon', 'Ölçü', 'Geçici Protez Simantasyonu'];
+    if (pType === 'Porselen Kron / Köprü') stages.push('Metal Prova');
+    else if (pType === 'Zirkon Kron / Köprü') stages.push('Altyapı Prova');
+    stages.push('Dentin Prova');
+    return stages;
+  }
+  if (sub === 'hareketli') {
+    if (pType === 'Gece Plağı / Bruksizm Splinti') {
+      return ['Ölçü', 'Protez Uyumlama ve Teslim', 'Kontrol / Uyumlama'];
+    }
+    if (pType === 'Geçici / İmmediat Protez') {
+      return ['Ölçü', 'Protez Uyumlama ve Teslim', 'Vuruk'];
+    }
+    const stages = ['1. Ölçü (Metal kaşıkla)', '2. Ölçü (Kişisel kaşıkla)'];
+    if (pType === 'Parsiyel Protez' || pType === 'Hassas Tutuculu (Çıtçıtlı) Protez') {
+      stages.push('İskelet Prova');
+    }
+    stages.push('Dişli Prova', 'Protez Uyumlama ve Teslim', 'Vuruk');
+    return stages;
+  }
+  return [];
+}
+
+export function isValidFdiTooth(n) {
+  return (
+    FDI_UPPER.includes(n) ||
+    FDI_LOWER.includes(n) ||
+    FDI_PRIMARY_UPPER.includes(n) ||
+    FDI_PRIMARY_LOWER.includes(n)
+  );
+}
+
+export function isSessionOnlyProcedure(islemName, tarife = []) {
+  const clean = String(islemName || '').trim();
+  if (!clean) return false;
+  if (SESSION_ONLY_STANDARD.includes(clean)) return true;
+  const matched = findTariffItem(tarife, clean);
+  if (matched?.seansBazli) return true;
+  const lower = clean.toLocaleLowerCase('tr-TR');
+  const keywords = [
+    'detpol',
+    'muayene',
+    'konsültasyon',
+    'flor',
+    'bleaching',
+    'beyazlatma',
+    'gece plağı',
+    'tam protez',
+    'total protez',
+    'parsiyel protez',
+    'hassas tutuculu',
+    'iskelet protez',
+    'panoramik',
+    'tomografi',
+    'yer tutucu',
+    'gülüş tasarımı',
+    'botoks',
+    'ortodontik',
+    'şeffaf plak',
+    'pekiştirme',
+    'acil müdahale',
+  ];
+  if (keywords.some((kw) => lower.includes(kw))) return true;
+  return lower === 'total' || lower === 'parsiyel' || lower === 'gece plağı';
+}
+
+export function parseRecordTeeth(disNoStr) {
+  if (!disNoStr) return [];
+  const raw = String(disNoStr).trim();
+  const lower = raw.toLocaleLowerCase('tr-TR');
+  const result = new Set();
+
+  if (lower.includes('tüm çene')) {
+    FDI_UPPER.forEach((n) => result.add(n));
+    FDI_LOWER.forEach((n) => result.add(n));
+  } else {
+    if (lower.includes('üst çene')) FDI_UPPER.forEach((n) => result.add(n));
+    if (lower.includes('alt çene')) FDI_LOWER.forEach((n) => result.add(n));
+  }
+
+  if (lower.includes('sağ üst') || lower.includes('1. bölge')) {
+    [18, 17, 16, 15, 14, 13, 12, 11].forEach((n) => result.add(n));
+  }
+  if (lower.includes('sol üst') || lower.includes('2. bölge')) {
+    [21, 22, 23, 24, 25, 26, 27, 28].forEach((n) => result.add(n));
+  }
+  if (lower.includes('sol alt') || lower.includes('3. bölge')) {
+    [31, 32, 33, 34, 35, 36, 37, 38].forEach((n) => result.add(n));
+  }
+  if (lower.includes('sağ alt') || lower.includes('4. bölge')) {
+    [48, 47, 46, 45, 44, 43, 42, 41].forEach((n) => result.add(n));
+  }
+
+  raw
+    .split(/[\s,;]+/)
+    .map((t) => parseInt(t, 10))
+    .filter((n) => !Number.isNaN(n) && isValidFdiTooth(n))
+    .forEach((n) => result.add(n));
+
+  return [...result];
+}
+
+export function isArchOrQuadrantSelection(disNoStr) {
+  const lower = String(disNoStr || '').toLocaleLowerCase('tr-TR');
+  return /çene|bölge|sağ üst|sol üst|sol alt|sağ alt/.test(lower);
+}
+
+export function parseExplicitTeeth(disNoStr) {
+  const withoutLabels = String(disNoStr || '').replace(/\d+\.\s*Bölge/gi, '');
+  return [
+    ...new Set(
+      withoutLabels
+        .split(/[\s,;()]+/)
+        .map((t) => parseInt(t, 10))
+        .filter((n) => !Number.isNaN(n) && isValidFdiTooth(n))
+    ),
+  ];
+}
+
+export function getSelectedToothCount(disNoStr) {
+  return parseRecordTeeth(disNoStr).length;
+}
+
+export function getToothRootCount(num) {
+  const unit = num % 10;
+  const isUpper = FDI_UPPER.includes(num) || FDI_PRIMARY_UPPER.includes(num);
+  if (isUpper && (unit === 6 || unit === 7 || unit === 8 || (num >= 54 && num <= 65 && (unit === 4 || unit === 5)))) {
+    return 3;
+  }
+  if (!isUpper && (unit === 6 || unit === 7 || unit === 8 || (num >= 74 && num <= 85 && (unit === 4 || unit === 5)))) {
+    return 2;
+  }
+  return 1;
+}
+
+function ensureToothMapEntry(map, num) {
+  if (!map[num]) {
+    map[num] = {
+      extracted: false,
+      impacted: false,
+      radix: false,
+      pontic: false,
+      ponticType: '',
+      bridgeLeft: false,
+      bridgeRight: false,
+      implant: false,
+      implantBrand: '',
+      implantDate: '',
+      canal: '',
+      post: false,
+      filling: '',
+      crown: '',
+      history: [],
+    };
+  }
+  return map[num];
+}
+
+export function groupContiguousBridgeTeeth(teeth) {
+  const unique = [...new Set(teeth || [])];
+  if (unique.length === 0) return [];
+  const groups = [];
+  [FDI_UPPER, FDI_LOWER, FDI_PRIMARY_UPPER, FDI_PRIMARY_LOWER].forEach((jaw) => {
+    const indices = jaw
+      .map((t, i) => (unique.includes(t) ? i : -1))
+      .filter((i) => i >= 0);
+    if (indices.length === 0) return;
+    let current = [jaw[indices[0]]];
+    for (let k = 1; k < indices.length; k++) {
+      if (indices[k] === indices[k - 1] + 1) {
+        current.push(jaw[indices[k]]);
+      } else {
+        groups.push(current);
+        current = [jaw[indices[k]]];
+      }
+    }
+    groups.push(current);
+  });
+  return groups;
+}
+
+export function applyBridgeAndCantileverGroup(map, groupTeeth, isDelivered = false) {
+  const uniqueTeeth = [...new Set(groupTeeth || [])];
+  if (uniqueTeeth.length === 0) return map;
+
+  [FDI_UPPER, FDI_LOWER].forEach((jaw) => {
+    const jawGroupIndices = jaw
+      .map((t, i) => (uniqueTeeth.includes(t) ? i : -1))
+      .filter((i) => i >= 0);
+    if (jawGroupIndices.length === 0) return;
+
+    const groupSet = new Set(jawGroupIndices);
+    const allJawImplantIndices = jaw
+      .map((t, i) => (map[t]?.implant === true ? i : -1))
+      .filter((i) => i >= 0);
+
+    const spanSet = new Set(jawGroupIndices);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      allJawImplantIndices.forEach((impIdx) => {
+        if (!spanSet.has(impIdx) && (spanSet.has(impIdx - 1) || spanSet.has(impIdx + 1))) {
+          spanSet.add(impIdx);
+          changed = true;
+        }
+      });
+    }
+
+    const abutmentIndices = [...spanSet].filter((i) => {
+      const tState = map[jaw[i]];
+      return tState?.implant === true || tState?.extracted !== true;
+    });
+
+    jawGroupIndices.forEach((idx) => {
+      const num = jaw[idx];
+      const st = ensureToothMapEntry(map, num);
+      const isPonticSpace = st.extracted === true && !st.implant;
+
+      st.extracted = false;
+      if (isDelivered) {
+        st.crown = 'delivered';
+      } else if (st.crown !== 'delivered') {
+        st.crown = 'in_progress';
+      }
+
+      if (isPonticSpace) {
+        st.pontic = true;
+        const hasBefore = abutmentIndices.some((aIdx) => aIdx < idx);
+        const hasAfter = abutmentIndices.some((aIdx) => aIdx > idx);
+        if (hasBefore && hasAfter) st.ponticType = 'G';
+        else if (hasBefore || hasAfter) st.ponticType = 'K';
+        else st.ponticType = '';
+      } else {
+        st.pontic = false;
+        st.ponticType = '';
+      }
+
+      if (jawGroupIndices.length > 1) {
+        if (groupSet.has(idx - 1)) st.bridgeLeft = true;
+        if (groupSet.has(idx + 1)) st.bridgeRight = true;
+      }
+    });
+  });
+
+  return map;
+}
+
+export function computePatientOdontogram(records) {
+  const map = {};
+  const bridgeGroups = [];
+  const sortedRecords = [...(records || [])].sort((a, b) => {
+    const aMeta = parseNoteMetadata(a.not);
+    const bMeta = parseNoteMetadata(b.not);
+    const aBel = a.tarih === 'Belirsiz' || aMeta.isTarihBelirsiz;
+    const bBel = b.tarih === 'Belirsiz' || bMeta.isTarihBelirsiz;
+    const aProc = String(a.islem || '').toLocaleLowerCase('tr-TR');
+    const bProc = String(b.islem || '').toLocaleLowerCase('tr-TR');
+    const aIsImplantOrProst =
+      isImplantPlacementProcedure(a.islem) ||
+      aProc.includes('implant') ||
+      aProc.includes('porselen') ||
+      aProc.includes('zirkon') ||
+      aProc.includes('kron') ||
+      aProc.includes('köprü') ||
+      aProc.includes('e-max') ||
+      aProc.includes('lamine');
+    const bIsImplantOrProst =
+      isImplantPlacementProcedure(b.islem) ||
+      bProc.includes('implant') ||
+      bProc.includes('porselen') ||
+      bProc.includes('zirkon') ||
+      bProc.includes('kron') ||
+      bProc.includes('köprü') ||
+      bProc.includes('e-max') ||
+      bProc.includes('lamine');
+
+    const aRank = aBel ? (aIsImplantOrProst ? 2 : 0) : 1;
+    const bRank = bBel ? (bIsImplantOrProst ? 2 : 0) : 1;
+    if (aRank !== bRank) return aRank - bRank;
+
+    const dateCmp = String(a.tarih || '').localeCompare(String(b.tarih || ''));
+    if (dateCmp !== 0) return dateCmp;
+    const saatCmp = String(a.saat || '').localeCompare(String(b.saat || ''));
+    if (saatCmp !== 0) return saatCmp;
+    return String(a.createdAt || a.id || '').localeCompare(String(b.createdAt || b.id || ''));
+  });
+
+  sortedRecords.forEach((r) => {
+    const proc = String(r.islem || '').toLocaleLowerCase('tr-TR');
+    if (proc.includes('muayene') || proc.includes('röntgen') || proc.includes('tomografi')) return;
+
+    const teeth =
+      isArchOrQuadrantSelection(r.disNo) && !proc.includes('çekim')
+        ? parseExplicitTeeth(r.disNo)
+        : parseRecordTeeth(r.disNo);
+    if (teeth.length === 0) return;
+
+    const meta = parseNoteMetadata(r.not);
+    if (meta.revisedTo) return;
+    const teslim = String(r.teslimDurumu || '');
+    const isAnamnez = String(r.not || '').includes('[Anamnez]');
+    const isUnknownDate = r.tarih === 'Belirsiz' || meta.isTarihBelirsiz;
+    const dateLabel = formatDateTR(r.tarih, r.not);
+    const brandSuffix = meta.implantBrand ? ` • ${meta.implantBrand}` : '';
+    const historyLine = `${dateLabel} — ${r.islem}${brandSuffix}${teslim ? ` (${teslim})` : ''}`;
+
+    const isImplantPlace = isImplantPlacementProcedure(r.islem);
+    const isImplantProsthetic = proc.startsWith('implant üstü');
+    const isFixedProsthetic =
+      !isImplantProsthetic &&
+      !proc.includes('kompozit lamine') &&
+      (proc.includes('porselen') ||
+        proc.includes('zirkon') ||
+        proc.includes('kron') ||
+        proc.includes('köprü') ||
+        proc.includes('e-max') ||
+        proc.includes('emax') ||
+        proc.includes('lamine veneer'));
+
+    if (isImplantProsthetic || isFixedProsthetic) {
+      const isEarlyImplantStage =
+        (isImplantProsthetic &&
+          (proc.includes('iyileşme') || proc.includes('1. ölçü') || proc.includes('2. ölçü'))) ||
+        (isFixedProsthetic &&
+          (proc.includes('preparasyon') || proc.includes('geçici') || proc.includes('mock-up') || proc.endsWith('— ölçü')));
+      const isDelivered =
+        teslim === 'Teslim Edildi' ||
+        isAnamnez ||
+        proc === 'zirkon' ||
+        proc === 'porselen' ||
+        proc === 'e-max / tam seramik';
+
+      teeth.forEach((num) => {
+        const st = ensureToothMapEntry(map, num);
+        st.history.push(historyLine);
+        if (isEarlyImplantStage && isImplantProsthetic) {
+          st.extracted = false;
+          st.implant = true;
+        }
+      });
+
+      if (!isEarlyImplantStage) {
+        bridgeGroups.push({ teeth, isDelivered });
+      }
+      return;
+    }
+
+    teeth.forEach((num) => {
+      const st = ensureToothMapEntry(map, num);
+      st.history.push(historyLine);
+
+      if (proc.includes('çekim')) {
+        if (isUnknownDate && (st.implant || st.crown || st.pontic)) {
+          return;
+        }
+        st.extracted = true;
+        st.impacted = false;
+        st.radix = false;
+        st.pontic = false;
+        st.ponticType = '';
+        st.bridgeLeft = false;
+        st.bridgeRight = false;
+        st.crown = '';
+        st.filling = '';
+        st.canal = '';
+        st.post = false;
+        st.implant = false;
+      } else if (proc.includes('gömülü')) {
+        st.extracted = false;
+        st.impacted = true;
+        st.radix = false;
+      } else if (proc.includes('kök artığı') || proc.includes('radix')) {
+        st.extracted = false;
+        st.impacted = false;
+        st.radix = true;
+      } else if (isImplantPlace || proc.includes('implant')) {
+        st.extracted = false;
+        st.impacted = false;
+        st.radix = false;
+        st.pontic = false;
+        st.ponticType = '';
+        st.implant = true;
+        if (meta.implantBrand) st.implantBrand = meta.implantBrand;
+        if (dateLabel) st.implantDate = dateLabel;
+        if (!isImplantPlace && (teslim === 'Teslim Edildi' || isAnamnez)) {
+          st.crown = 'delivered';
+        }
+      } else if (
+        proc.includes('kanal tedavisi') ||
+        proc.includes('kanal dolumu') ||
+        proc.includes('retreatment') ||
+        proc.includes('pulpektomi') ||
+        proc.includes('apeksifikasyon') ||
+        proc === 'kanal'
+      ) {
+        st.canal = 'done';
+      } else if (proc.includes('kanal başlangıcı') || proc.includes('kanal ara seansı')) {
+        if (st.canal !== 'done') {
+          st.canal = 'in_progress';
+        }
+      } else if (proc.includes('post')) {
+        st.post = true;
+      } else if (
+        proc.includes('estetik dolgu') ||
+        proc.includes('bonding') ||
+        proc.includes('kompozit lamine') ||
+        proc.includes('inley') ||
+        proc.includes('onley')
+      ) {
+        st.filling = 'estetik';
+      } else if (proc.includes('kuafaj') || proc.includes('amputasyon')) {
+        st.filling = 'kuafaj';
+      } else if (proc.includes('dolgu') || proc.includes('fissür')) {
+        st.filling = 'dolgu';
+      }
+    });
+  });
+
+  bridgeGroups.forEach((g) => {
+    applyBridgeAndCantileverGroup(map, g.teeth, g.isDelivered);
+  });
+
+  return map;
+}
+
+export const resolvePatientOdontogram = computePatientOdontogram;
+
+export function isSlotOffHours(slotTime, vardiyaTipi) {
+  if (!vardiyaTipi) return false;
+  if (vardiyaTipi === 'İzinli') return true;
+  if (vardiyaTipi === 'Tam Gün') return false;
+  const m = timeToMinutes(slotTime);
+  if (Number.isNaN(m)) return false;
+  if (vardiyaTipi === 'Sabahçı') return m < 570 || m >= 1110;
+  if (vardiyaTipi === 'Akşamcı') return m < 720 || m >= 1260;
+  return false;
+}
+
+export function isHourOffHours(hourNum, vardiyaTipi) {
+  if (!vardiyaTipi) return false;
+  if (vardiyaTipi === 'İzinli') return true;
+  if (vardiyaTipi === 'Tam Gün') return false;
+  if (vardiyaTipi === 'Sabahçı') return hourNum >= 19 || hourNum < 9;
+  if (vardiyaTipi === 'Akşamcı') return hourNum < 12 || hourNum >= 21;
+  return false;
+}
+
+export async function compressImageToJpeg(fileOrBlob, displayName = 'radyografi.jpg') {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Görsel okunamadı.'));
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Görsel yüklenemedi.'));
+      img.onload = () => {
+        const maxW = 1600;
+        let w = img.width;
+        let h = img.height;
+        if (w > maxW) {
+          h = Math.round((h * maxW) / w);
+          w = maxW;
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+        canvas.toBlob(
+          (blob) => {
+            if (!blob) {
+              reject(new Error('Görsel sıkıştırılamadı.'));
+              return;
+            }
+            resolve({
+              fileName: displayName,
+              blob,
+              dataUrl,
+              width: w,
+              height: h,
+            });
+          },
+          'image/jpeg',
+          0.85
+        );
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(fileOrBlob);
+  });
+}

@@ -1,0 +1,865 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Banknote, Plus } from 'lucide-react';
+import {
+  ARCH_AND_QUADRANT_LABELS,
+  FDI_LOWER,
+  FDI_PRIMARY_LOWER,
+  FDI_PRIMARY_UPPER,
+  FDI_UPPER,
+  FULL_15MIN_SLOTS,
+  IMPLANT_BRANDS,
+  PAYMENT_METHODS,
+  SIMAN_OPTIONS,
+} from '../lib/constants';
+import { detectProcedureMeta } from '../lib/procedureCatalog';
+import {
+  applyBridgeAndCantileverGroup,
+  buildNoteWithTags,
+  formatTL,
+  getDefaultEndForStart,
+  getNearest15MinSlot,
+  getProcedureDefaultFee,
+  getProcedureUnitPrim,
+  getSelectedToothCount,
+  getValidEndSlots,
+  isImplantBridgeStage,
+  isSessionOnlyProcedure,
+  resolvePatientOdontogram,
+  toIsoDateLocal,
+} from '../lib/utils';
+import { addPayment, addRecord, getPatientDetail } from '../lib/api';
+import AutocompleteInput from './AutocompleteInput';
+import DoctorSelect from './DoctorSelect';
+import Odontogram from './Odontogram';
+import { IslemSaglikUyarisi } from './SaglikUyari';
+import UnifiedProcedurePicker from './UnifiedProcedurePicker';
+
+export default function QuickAddTab({
+  tarife = [],
+  doctors = [],
+  patients = [],
+  prefill,
+  lockedPatient = '',
+  lockedPatientRecords = null,
+  lockedDoktorId = '',
+  compactHeader = false,
+  onClearPrefill,
+  onSaved,
+  showLoading,
+  hideLoading,
+  showToast,
+}) {
+  const [tarih, setTarih] = useState(() => toIsoDateLocal(new Date()));
+  const [startTime, setStartTime] = useState(() => getNearest15MinSlot(new Date()));
+  const [endTime, setEndTime] = useState(() => getDefaultEndForStart(getNearest15MinSlot(new Date())));
+  const [hasta, setHasta] = useState(lockedPatient || '');
+  const [doktorId, setDoktorId] = useState(lockedDoktorId || '');
+  const [disNo, setDisNo] = useState('');
+  const [selectedTeeth, setSelectedTeeth] = useState([]);
+  const [selectedArch, setSelectedArch] = useState('');
+  const [showPrimaryTeeth, setShowPrimaryTeeth] = useState(false);
+
+  const [activePatientRecords, setActivePatientRecords] = useState([]);
+  const [activeOdontogramMap, setActiveOdontogramMap] = useState({});
+
+  const [selectedIslem, setSelectedIslem] = useState('');
+  const [primsiz, setPrimsiz] = useState(false);
+  const [implantBrand, setImplantBrand] = useState('');
+
+  const [teslimAnswer, setTeslimAnswer] = useState('');
+  const [simantasyonAnswer, setSimantasyonAnswer] = useState('');
+  const [simScope, setSimScope] = useState('');
+  const [simMaterial, setSimMaterial] = useState('');
+  const [customSiman, setCustomSiman] = useState('');
+
+  const [adet, setAdet] = useState(1);
+  const [birimUcret, setBirimUcret] = useState(0);
+  const [not, setNot] = useState('');
+  const [anamnez, setAnamnez] = useState(false);
+  const [tarihBelirsiz, setTarihBelirsiz] = useState(false);
+
+  // Hızlı ödeme al kutusu
+  const [takePayment, setTakePayment] = useState(false);
+  const [paymentAmount, setPaymentAmount] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState('Nakit');
+
+  const hastaInputRef = useRef(null);
+
+  // Varsayılan aktif doktoru seç
+  useEffect(() => {
+    if (!doktorId && doctors.length > 0 && !lockedDoktorId) {
+      const firstActive = doctors.find((d) => d.aktif !== false);
+      if (firstActive) setDoktorId(firstActive.id);
+    }
+  }, [doctors, doktorId, lockedDoktorId]);
+
+  const procMeta = useMemo(
+    () => detectProcedureMeta(selectedIslem, tarife),
+    [selectedIslem, tarife]
+  );
+
+  // Handle prefill from Randevu or Hasta Detayı
+  useEffect(() => {
+    if (!prefill) return;
+    if (prefill.tarih) setTarih(prefill.tarih);
+    if (prefill.baslangicSaati) {
+      setStartTime(prefill.baslangicSaati);
+      setEndTime(getDefaultEndForStart(prefill.baslangicSaati, prefill.bitisSaati || ''));
+    }
+    if (prefill.hasta) {
+      setHasta(prefill.hasta);
+      fetchPatientContext(prefill.hasta);
+    }
+    if (prefill.doktorId) setDoktorId(prefill.doktorId);
+    if (prefill.disNo !== undefined) {
+      setDisNo(prefill.disNo || '');
+      parseManualDisNo(prefill.disNo || '');
+    }
+    if (prefill.islem) {
+      handleProcedureChange(prefill.islem);
+    }
+    onClearPrefill?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefill]);
+
+  const fetchPatientContext = async (name) => {
+    const trimmed = String(name || '').trim();
+    if (!trimmed) {
+      setActivePatientRecords([]);
+      setActiveOdontogramMap({});
+      return;
+    }
+    const exact = patients.find(
+      (p) => p.toLocaleLowerCase('tr-TR') === trimmed.toLocaleLowerCase('tr-TR')
+    );
+    if (!exact) {
+      setActivePatientRecords([]);
+      setActiveOdontogramMap({});
+      return;
+    }
+    try {
+      const res = await getPatientDetail(exact);
+      const recs = res.records || [];
+      setActivePatientRecords(recs);
+      setActiveOdontogramMap(resolvePatientOdontogram(recs));
+      if (res.profile?.doktorId && !lockedDoktorId) {
+        setDoktorId(res.profile.doktorId);
+      }
+    } catch {
+      // ignore silent lookup failure
+    }
+  };
+
+  useEffect(() => {
+    if (lockedPatient) {
+      setHasta(lockedPatient);
+      if (lockedDoktorId) setDoktorId(lockedDoktorId);
+      if (Array.isArray(lockedPatientRecords)) {
+        setActivePatientRecords(lockedPatientRecords);
+        setActiveOdontogramMap(resolvePatientOdontogram(lockedPatientRecords));
+      }
+    }
+  }, [lockedPatient, lockedDoktorId, lockedPatientRecords]);
+
+  useEffect(() => {
+    if (lockedPatient && Array.isArray(lockedPatientRecords)) return;
+    const timer = setTimeout(() => {
+      fetchPatientContext(hasta);
+    }, 200);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasta, lockedPatient, lockedPatientRecords]);
+
+  const validEndSlots = useMemo(() => getValidEndSlots(startTime), [startTime]);
+
+  const handleStartTimeChange = (val) => {
+    setStartTime(val);
+    setEndTime(val ? getDefaultEndForStart(val, '') : '');
+  };
+
+  const syncAdetFromCount = (cnt, procName = selectedIslem) => {
+    if (cnt <= 0) return;
+    if (isSessionOnlyProcedure(procName, tarife)) {
+      setAdet(1);
+    } else {
+      setAdet(cnt);
+    }
+  };
+
+  const parseManualDisNo = (val) => {
+    const trimmed = String(val || '').trim();
+    if (ARCH_AND_QUADRANT_LABELS.includes(trimmed)) {
+      setSelectedArch(trimmed);
+      setSelectedTeeth([]);
+      const cnt = getSelectedToothCount(trimmed);
+      if (cnt > 0) syncAdetFromCount(cnt);
+    } else {
+      setSelectedArch('');
+      const nums = trimmed
+        .split(/[\s,;]+/)
+        .map((t) => parseInt(t, 10))
+        .filter(
+          (n) =>
+            FDI_UPPER.includes(n) ||
+            FDI_LOWER.includes(n) ||
+            FDI_PRIMARY_UPPER.includes(n) ||
+            FDI_PRIMARY_LOWER.includes(n)
+        );
+      setSelectedTeeth(nums);
+      const cnt = getSelectedToothCount(trimmed);
+      if (cnt > 0) syncAdetFromCount(cnt);
+    }
+  };
+
+  const handleToggleTooth = (num) => {
+    setSelectedArch('');
+    const next = selectedTeeth.includes(num)
+      ? selectedTeeth.filter((t) => t !== num)
+      : [...selectedTeeth, num];
+    setSelectedTeeth(next);
+    setDisNo(next.join(', '));
+    if (next.length > 0) syncAdetFromCount(next.length);
+  };
+
+  const handleSelectArch = (label) => {
+    setSelectedTeeth([]);
+    setSelectedArch(label);
+    setDisNo(label);
+    const cnt = getSelectedToothCount(label);
+    if (cnt > 0) syncAdetFromCount(cnt);
+  };
+
+  const handleClearTeeth = () => {
+    setSelectedTeeth([]);
+    setSelectedArch('');
+    setDisNo('');
+  };
+
+  const handleProcedureChange = (islemAdi) => {
+    setSelectedIslem(islemAdi);
+    if (!islemAdi) {
+      setBirimUcret(0);
+      setTeslimAnswer('');
+      setSimantasyonAnswer('');
+      return;
+    }
+
+    const meta = detectProcedureMeta(islemAdi, tarife);
+    if (!meta.isImplantPlacement) {
+      setImplantBrand('');
+      setTarihBelirsiz(false);
+    }
+    if (!meta.isDeliveryStage) {
+      setTeslimAnswer('');
+    }
+    if (!meta.needsSimanQuestion) {
+      setSimantasyonAnswer('');
+      setSimScope('');
+      setSimMaterial('');
+      setCustomSiman('');
+    }
+
+    if (meta.isSessionOnly) {
+      setAdet(1);
+    } else {
+      const cnt = getSelectedToothCount(disNo);
+      if (cnt > 0) setAdet(cnt);
+    }
+
+    const defaultFee = getProcedureDefaultFee(islemAdi, tarife);
+    setBirimUcret(defaultFee);
+  };
+
+  const previewUnitPrim = useMemo(() => {
+    if (!selectedIslem || primsiz || anamnez) return 0;
+    if (procMeta.isDeliveryStage && teslimAnswer !== 'Teslim Edildi') return 0;
+    const u = getProcedureUnitPrim(selectedIslem, tarife);
+    return u !== null ? u : 0;
+  }, [selectedIslem, primsiz, anamnez, procMeta, teslimAnswer, tarife]);
+
+  const previewTotalPrim = useMemo(() => {
+    const qty = Math.max(1, Number(adet) || 1);
+    return qty * previewUnitPrim;
+  }, [adet, previewUnitPrim]);
+
+  const previewTotalFee = useMemo(() => {
+    if (anamnez) return 0;
+    const qty = Math.max(1, Number(adet) || 1);
+    return qty * Math.max(0, Number(birimUcret) || 0);
+  }, [adet, birimUcret, anamnez]);
+
+  const previewOdontogramMap = useMemo(() => {
+    const cloned = {};
+    Object.entries(activeOdontogramMap || {}).forEach(([k, v]) => {
+      cloned[k] = { ...v, history: [...(v.history || [])] };
+    });
+    if (selectedTeeth.length > 0 && isImplantBridgeStage(selectedIslem)) {
+      applyBridgeAndCantileverGroup(cloned, selectedTeeth, teslimAnswer === 'Teslim Edildi');
+    }
+    return cloned;
+  }, [activeOdontogramMap, selectedTeeth, selectedIslem, teslimAnswer]);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!hasta.trim()) {
+      showToast('Lütfen hasta adı veya protokol no giriniz.', 'error');
+      return;
+    }
+    if (!selectedIslem) {
+      showToast('Lütfen listeden bir işlem seçiniz.', 'error');
+      return;
+    }
+    if (!doktorId && doctors.length > 0) {
+      showToast('Lütfen işlemi yapan hekimi seçiniz.', 'error');
+      return;
+    }
+    if (procMeta.isDeliveryStage && !teslimAnswer && !anamnez) {
+      showToast('Lütfen "Protez hastaya teslim edildi mi?" sorusunu yanıtlayınız.', 'error');
+      return;
+    }
+    if (procMeta.needsSimanQuestion && !simantasyonAnswer && !anamnez) {
+      showToast('Lütfen "Simante edildi mi?" sorusunu yanıtlayınız.', 'error');
+      return;
+    }
+
+    let simText = '';
+    if (procMeta.needsSimanQuestion && simantasyonAnswer === 'Evet') {
+      const scopeVal = simScope || 'Belirsiz';
+      const matVal =
+        simMaterial === 'Diğer'
+          ? customSiman.trim() || 'Diğer'
+          : simMaterial || 'Belirsiz';
+      simText = `Simante Edildi (${scopeVal} - ${matVal})`;
+    }
+
+    const effectiveTarih = tarihBelirsiz ? 'Belirsiz' : tarih;
+    const effectiveSaat =
+      !tarihBelirsiz && startTime ? (endTime ? `${startTime} - ${endTime}` : startTime) : '';
+
+    const finalNot = buildNoteWithTags({
+      not,
+      isPrimsiz: primsiz,
+      isAnamnez: anamnez,
+      implantBrand: procMeta.isImplantPlacement ? implantBrand : '',
+      isTarihBelirsiz: tarihBelirsiz,
+    });
+
+    showLoading('İşlem kaydediliyor...');
+    try {
+      const res = await addRecord({
+        tarih: effectiveTarih,
+        saat: effectiveSaat,
+        hasta: hasta.trim(),
+        doktorId,
+        disNo: disNo.trim(),
+        islem: selectedIslem,
+        adet: Number(adet) || 1,
+        birimUcret: anamnez ? 0 : Math.max(0, Number(birimUcret) || 0),
+        not: finalNot,
+        primsiz,
+        anamnez,
+        teslimDurumu: procMeta.isDeliveryStage ? teslimAnswer : '',
+        simantasyonDurumu: simText,
+      });
+
+      if (takePayment && Number(paymentAmount) > 0 && !anamnez) {
+        await addPayment({
+          hasta: hasta.trim(),
+          doktorId,
+          tarih: tarihBelirsiz ? toIsoDateLocal(new Date()) : tarih,
+          tutar: Number(paymentAmount),
+          odemeYontemi: paymentMethod,
+          aciklama: `${selectedIslem} işlemi ile birlikte alınan ödeme`,
+        });
+      }
+
+      showToast(res.message || 'İşlem kaydedildi.', 'success');
+
+      // Reset form fields while preserving date & doctor
+      if (!lockedPatient) setHasta('');
+      setDisNo('');
+      setSelectedTeeth([]);
+      setSelectedArch('');
+      setSelectedIslem('');
+      setAdet(1);
+      setBirimUcret(0);
+      setNot('');
+      setPrimsiz(false);
+      setAnamnez(false);
+      setTarihBelirsiz(false);
+      setImplantBrand('');
+      setTeslimAnswer('');
+      setSimantasyonAnswer('');
+      setSimScope('');
+      setSimMaterial('');
+      setCustomSiman('');
+      setTakePayment(false);
+      setPaymentAmount('');
+
+      if (!lockedPatient) hastaInputRef.current?.focus();
+      await onSaved?.(res.record);
+    } catch (err) {
+      showToast(err.message || 'Kayıt eklenemedi.', 'error');
+    } finally {
+      hideLoading();
+    }
+  };
+
+  return (
+    <section className="space-y-4">
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 shadow-sm">
+        {!compactHeader && (
+          <div className="border-b border-slate-100 pb-4 mb-5 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base sm:text-lg font-bold text-slate-900">
+                Hızlı Klinik İşlem Ekle
+              </h2>
+              <p className="text-xs text-slate-500">
+                Hekim, hasta, kapsamlı kategorili işlem ve isteğe bağlı tahsilat tek ekranda.
+              </p>
+            </div>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-5">
+          {/* Tarih, Saat, Hasta, Doktor */}
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
+            <div className="sm:col-span-3">
+              <label htmlFor="tarihInput" className="block text-xs font-semibold text-slate-600 mb-1">
+                Tarih *
+              </label>
+              <input
+                type="date"
+                id="tarihInput"
+                required={!tarihBelirsiz}
+                disabled={tarihBelirsiz}
+                value={tarih}
+                onChange={(e) => setTarih(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 bg-slate-50/70 px-3 py-2 text-sm text-slate-900 focus:bg-white focus:border-teal-500 outline-none disabled:opacity-50"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label htmlFor="saatBaslangic" className="block text-xs font-semibold text-slate-600 mb-1">
+                Başlangıç
+              </label>
+              <select
+                id="saatBaslangic"
+                disabled={tarihBelirsiz}
+                value={startTime}
+                onChange={(e) => handleStartTimeChange(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 bg-slate-50/70 px-2.5 py-2 text-sm text-slate-900 focus:bg-white focus:border-teal-500 outline-none disabled:opacity-50"
+              >
+                <option value="">Saat Yok</option>
+                {FULL_15MIN_SLOTS.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="sm:col-span-2">
+              <label htmlFor="saatBitis" className="block text-xs font-semibold text-slate-600 mb-1">
+                Bitiş
+              </label>
+              <select
+                id="saatBitis"
+                disabled={!startTime || tarihBelirsiz}
+                value={endTime}
+                onChange={(e) => setEndTime(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 bg-slate-50/70 px-2.5 py-2 text-sm text-slate-900 focus:bg-white focus:border-teal-500 outline-none disabled:opacity-50"
+              >
+                {!startTime ? (
+                  <option value="">—</option>
+                ) : (
+                  validEndSlots.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+
+            <div className="sm:col-span-5">
+              <DoctorSelect
+                id="quickAddDoctor"
+                label="İşlemi Yapan Hekim *"
+                value={doktorId}
+                onChange={setDoktorId}
+                doctors={doctors}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 items-end">
+            <div className="sm:col-span-7">
+              <label htmlFor="hastaInput" className="block text-xs font-semibold text-slate-600 mb-1">
+                Hasta Adı / Protokol No *
+              </label>
+              <AutocompleteInput
+                inputRef={hastaInputRef}
+                id="hastaInput"
+                value={hasta}
+                onChange={setHasta}
+                options={patients}
+                disabled={Boolean(lockedPatient)}
+                placeholder="Örn: Ahmet Yılmaz"
+                className="w-full rounded-xl border border-slate-300 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-teal-500 outline-none disabled:bg-slate-100 disabled:text-slate-600"
+              />
+            </div>
+
+            <div className="sm:col-span-5 flex flex-wrap items-center gap-3 pb-1">
+              <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={tarihBelirsiz}
+                  onChange={(e) => setTarihBelirsiz(e.target.checked)}
+                  className="w-4 h-4 rounded text-amber-600 focus:ring-amber-500 border-slate-300"
+                />
+                <span className="text-xs font-medium text-slate-700">Tarih Belirsiz</span>
+              </label>
+              <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={anamnez}
+                  onChange={(e) => setAnamnez(e.target.checked)}
+                  className="w-4 h-4 rounded text-teal-600 focus:ring-teal-500 border-slate-300"
+                />
+                <span className="text-xs font-medium text-slate-700">
+                  Anamnez (Eski İşlem, 0 ₺)
+                </span>
+              </label>
+              <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={primsiz}
+                  onChange={(e) => setPrimsiz(e.target.checked)}
+                  className="w-4 h-4 rounded text-teal-600 focus:ring-teal-500 border-slate-300"
+                />
+                <span className="text-xs font-medium text-slate-700">Primsiz (0 ₺)</span>
+              </label>
+            </div>
+          </div>
+
+          <IslemSaglikUyarisi hasta={hasta} islem={selectedIslem} />
+
+          {/* TEK TİP DETAYLI İŞLEM SEÇİCİ */}
+          <UnifiedProcedurePicker
+            value={selectedIslem}
+            onChange={(val) => handleProcedureChange(val)}
+            tarife={tarife}
+            label="Yapılan İşlem (Detaylı Kategorili Liste) *"
+          />
+
+          {/* Koşullu Alanlar */}
+          {procMeta.isImplantPlacement && (
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3.5 space-y-2">
+              <label className="block text-xs font-bold text-indigo-950">İmplant Markası</label>
+              <div className="flex flex-wrap gap-1.5">
+                {IMPLANT_BRANDS.map((brand) => {
+                  const active = implantBrand === brand;
+                  return (
+                    <button
+                      key={brand}
+                      type="button"
+                      onClick={() => setImplantBrand(active ? '' : brand)}
+                      className={`py-1.5 px-3 rounded-lg border text-xs font-semibold transition ${
+                        active
+                          ? 'border-indigo-600 bg-indigo-600 text-white'
+                          : 'border-indigo-200 bg-white text-slate-700 hover:border-indigo-400'
+                      }`}
+                    >
+                      {brand}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {procMeta.isDeliveryStage && !anamnez && (
+            <div className="rounded-xl border border-teal-200 bg-teal-50/60 p-3.5 space-y-2">
+              <span className="block text-xs font-bold text-teal-950">
+                Protez hastaya teslim edildi mi? *
+              </span>
+              <div className="grid grid-cols-2 gap-2">
+                {['Teslim Edildi', 'Teslim Edilmedi (Beklemede)'].map((opt) => (
+                  <button
+                    key={opt}
+                    type="button"
+                    onClick={() => setTeslimAnswer(opt)}
+                    className={`py-2 px-3 rounded-xl border text-xs font-semibold transition ${
+                      teslimAnswer === opt
+                        ? 'border-teal-600 bg-teal-600 text-white shadow-xs'
+                        : 'border-teal-200 bg-white text-slate-700 hover:border-teal-400'
+                    }`}
+                  >
+                    {opt}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {procMeta.needsSimanQuestion && !anamnez && (
+            <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-3.5 space-y-2.5">
+              <span className="block text-xs font-bold text-sky-950">Simante edildi mi? *</span>
+              <div className="grid grid-cols-2 gap-2">
+                {['Evet', 'Hayır'].map((ans) => (
+                  <button
+                    key={ans}
+                    type="button"
+                    onClick={() => {
+                      setSimantasyonAnswer(ans);
+                      if (ans === 'Hayır') {
+                        setSimScope('');
+                        setSimMaterial('');
+                        setCustomSiman('');
+                      }
+                    }}
+                    className={`py-2 px-3 rounded-xl border text-xs font-semibold transition ${
+                      simantasyonAnswer === ans
+                        ? 'border-sky-600 bg-sky-600 text-white'
+                        : 'border-sky-200 bg-white text-slate-700 hover:border-sky-400'
+                    }`}
+                  >
+                    {ans}
+                  </button>
+                ))}
+              </div>
+
+              {simantasyonAnswer === 'Evet' && (
+                <div className="space-y-2 pt-1">
+                  <div className="grid grid-cols-2 gap-2">
+                    {['Geçici', 'Daimi'].map((sc) => (
+                      <button
+                        key={sc}
+                        type="button"
+                        onClick={() => {
+                          setSimScope(sc);
+                          setSimMaterial('');
+                          setCustomSiman('');
+                        }}
+                        className={`py-1.5 px-3 rounded-lg border text-xs font-semibold transition ${
+                          simScope === sc
+                            ? 'border-sky-600 bg-sky-600 text-white'
+                            : 'border-sky-200 bg-white text-slate-700'
+                        }`}
+                      >
+                        {sc} Siman
+                      </button>
+                    ))}
+                  </div>
+                  {simScope && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {(SIMAN_OPTIONS[simScope] || []).map((mat) => (
+                        <button
+                          key={mat}
+                          type="button"
+                          onClick={() => setSimMaterial(mat)}
+                          className={`py-1.5 px-2.5 rounded-lg border text-xs font-semibold transition ${
+                            simMaterial === mat
+                              ? 'border-sky-700 bg-sky-700 text-white'
+                              : 'border-sky-200 bg-white text-slate-700'
+                          }`}
+                        >
+                          {mat}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {simMaterial === 'Diğer' && (
+                    <input
+                      type="text"
+                      value={customSiman}
+                      onChange={(e) => setCustomSiman(e.target.value)}
+                      placeholder="Siman adını yazınız..."
+                      className="w-full rounded-xl border border-sky-300 bg-white px-3 py-2 text-xs outline-none"
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* İnteraktif Odontogram */}
+          <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 sm:p-4 space-y-3">
+            <Odontogram
+              mode="interactive"
+              showQuadrants
+              odontogramMap={previewOdontogramMap}
+              selectedTeeth={selectedTeeth}
+              selectedArch={selectedArch}
+              showPrimaryTeeth={showPrimaryTeeth}
+              onTogglePrimary={() => setShowPrimaryTeeth((v) => !v)}
+              onToggleTooth={handleToggleTooth}
+              onSelectArch={handleSelectArch}
+              onClearTeeth={handleClearTeeth}
+            />
+
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 pt-1">
+              <div className="sm:col-span-6">
+                <label htmlFor="disNoInput" className="block text-xs font-semibold text-slate-600 mb-1">
+                  Seçilen Diş No / Bölge
+                </label>
+                <input
+                  type="text"
+                  id="disNoInput"
+                  value={disNo}
+                  onChange={(e) => {
+                    setDisNo(e.target.value);
+                    parseManualDisNo(e.target.value);
+                  }}
+                  placeholder="Şemadan seçin veya yazın (örn: 16, 26)"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-500 outline-none"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label htmlFor="adetInput" className="block text-xs font-semibold text-slate-600 mb-1">
+                  Adet *
+                </label>
+                <input
+                  type="number"
+                  id="adetInput"
+                  min={1}
+                  required
+                  value={adet}
+                  onChange={(e) => setAdet(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-900 focus:border-teal-500 outline-none"
+                />
+              </div>
+
+              <div className="sm:col-span-4">
+                <label htmlFor="birimUcretInput" className="block text-xs font-semibold text-slate-600 mb-1">
+                  Hasta Birim Ücreti (₺)
+                </label>
+                <input
+                  type="number"
+                  id="birimUcretInput"
+                  min={0}
+                  step="any"
+                  disabled={anamnez}
+                  value={anamnez ? 0 : birimUcret}
+                  onChange={(e) => setBirimUcret(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-sky-800 focus:border-teal-500 outline-none disabled:opacity-50"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Özet Kutusu (Prim + Hasta Ücreti) + Hızlı Tahsilat */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 flex items-center justify-between">
+              <div>
+                <div className="text-[11px] font-semibold text-emerald-800">Hekim Sabit Primi</div>
+                <div className="text-xs text-emerald-700">
+                  {adet} × {formatTL(previewUnitPrim)}
+                </div>
+              </div>
+              <div className="text-lg font-extrabold text-emerald-700">
+                {formatTL(previewTotalPrim)}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-sky-200 bg-sky-50/70 px-4 py-3 flex items-center justify-between">
+              <div>
+                <div className="text-[11px] font-semibold text-sky-800">Toplam Hasta Ücreti</div>
+                <div className="text-xs text-sky-700">
+                  {adet} × {formatTL(anamnez ? 0 : birimUcret)}
+                </div>
+              </div>
+              <div className="text-lg font-extrabold text-sky-800">
+                {formatTL(previewTotalFee)}
+              </div>
+            </div>
+          </div>
+
+          {!anamnez && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
+              <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={takePayment}
+                  onChange={(e) => {
+                    const chk = e.target.checked;
+                    setTakePayment(chk);
+                    if (chk && !paymentAmount && previewTotalFee > 0) {
+                      setPaymentAmount(String(previewTotalFee));
+                    }
+                  }}
+                  className="w-4 h-4 rounded text-teal-600 focus:ring-teal-500 border-slate-300"
+                />
+                <Banknote className="w-4 h-4 text-teal-600" />
+                <span className="text-xs sm:text-sm font-semibold text-slate-800">
+                  Hasta ile birlikte şimdi ödeme / tahsilat al
+                </span>
+              </label>
+
+              {takePayment && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Alınan Tutar (₺)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="any"
+                      value={paymentAmount}
+                      onChange={(e) => setPaymentAmount(e.target.value)}
+                      placeholder="Örn: 2500"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-900 focus:border-teal-500 outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Ödeme Yöntemi
+                    </label>
+                    <select
+                      value={paymentMethod}
+                      onChange={(e) => setPaymentMethod(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-500 outline-none"
+                    >
+                      {PAYMENT_METHODS.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div>
+            <label htmlFor="notInput" className="block text-xs font-semibold text-slate-600 mb-1">
+              Klinik Not <span className="font-normal text-slate-400">(opsiyonel)</span>
+            </label>
+            <input
+              type="text"
+              id="notInput"
+              value={not}
+              onChange={(e) => setNot(e.target.value)}
+              placeholder="Örn: Kompozit dolgu rengi A2, kontrol randevusu 1 hafta sonra..."
+              className="w-full rounded-xl border border-slate-300 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-teal-500 outline-none"
+            />
+          </div>
+
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-teal-600 hover:bg-teal-700 text-white font-semibold text-sm px-6 py-3 rounded-xl shadow-sm transition"
+            >
+              <Plus className="w-4 h-4" />
+              İşlemi Kaydet
+            </button>
+          </div>
+        </form>
+      </div>
+    </section>
+  );
+}

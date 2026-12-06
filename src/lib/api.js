@@ -1,0 +1,2934 @@
+import {
+  DEFAULT_TARIFE,
+  EXTRA_CERRAHI_PROCEDURES,
+} from './constants';
+import { detectProcedureMeta, normalizeCategoryName } from './procedureCatalog';
+import { DEFAULT_ILACLAR, DEFAULT_PRESETLER, normalizeIlacAdi, toReceteItem } from './receteData';
+import {
+  deleteFilmFile,
+  FILM_URL_TTL_SECONDS,
+  getSignedFilmUrls,
+  uploadFilmFile,
+} from './storageAdapter';
+import { supabase } from './supabase';
+import {
+  addDaysIso,
+  addMinutesToTime,
+  buildNoteWithTags,
+  compressImageToJpeg,
+  formatDateTR,
+  getDisSimantasyonUnitPrim,
+  getProcedureDefaultFee,
+  getProcedureUnitPrim,
+  getProtezDeliveryUnitPrim,
+  getSelectedProtezMeta,
+  getSelectedToothCount,
+  hasPrimsizTag,
+  isImplantPlacementProcedure,
+  isMuayeneProcedure,
+  isNonClinicalRecord,
+  isSessionOnlyProcedure,
+  parseIsoDateLocal,
+  parseNoteMetadata,
+  parseRecordTeeth,
+  parseTimeRange,
+  sortRecordsByDateDesc,
+  stripPrimsizTag,
+  toIsoDateLocal,
+} from './utils';
+
+export { FILM_URL_TTL_SECONDS };
+
+const PAGE_SIZE = 1000;
+
+async function fetchAllRows(buildQuery) {
+  const rows = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await buildQuery().range(from, from + PAGE_SIZE - 1);
+    if (error) return { data: null, error };
+    const page = data || [];
+    rows.push(...page);
+    if (page.length < PAGE_SIZE) break;
+  }
+  return { data: rows, error: null };
+}
+
+async function getCurrentUser() {
+  const { data, error } = await supabase.auth.getUser();
+  if (error || !data?.user) throw new Error('Oturum bulunamadı. Lütfen tekrar giriş yapın.');
+  return data.user;
+}
+
+// ---------------------------------------------------------------------------
+// MAPPERS
+// ---------------------------------------------------------------------------
+
+function mapDoctorRow(row) {
+  return {
+    id: row.id,
+    adSoyad: row.ad_soyad || '',
+    unvan: row.unvan || 'Dt.',
+    uzmanlik: row.uzmanlik || 'Genel Diş Hekimi',
+    renk: row.renk || 'teal',
+    telefon: row.telefon || '',
+    aktif: row.aktif !== false,
+    not: row.not_text || '',
+    createdAt: row.created_at || '',
+  };
+}
+
+function mapTarifeRow(row) {
+  return {
+    id: row.id,
+    islemAdi: row.islem_adi,
+    kategori: normalizeCategoryName(row.kategori || 'Dış Hasta & Diğer'),
+    altKategori: row.alt_kategori || '',
+    birimPrim: Number(row.birim_prim) || 0,
+    hastaUcreti: Number(row.hasta_ucreti) || 0,
+    seansBazli: Boolean(row.seans_bazli),
+  };
+}
+
+function mapPatientRow(row) {
+  return {
+    id: row.id,
+    hastaAdi: row.hasta_adi || '',
+    protokolNo: row.protokol_no || '',
+    telefon: row.telefon || '',
+    tcNo: row.tc_no || '',
+    dogumTarihi: row.dogum_tarihi || '',
+    doktorId: row.doktor_id || '',
+    doktorGecmisi: Array.isArray(row.doktor_gecmisi) ? row.doktor_gecmisi : [],
+    not: row.not_text || '',
+    createdAt: row.created_at || '',
+  };
+}
+
+function mapRecordRow(row) {
+  return {
+    id: row.id,
+    tarih: row.tarih || '',
+    saat: row.saat || '',
+    hasta: row.hasta || '',
+    doktorId: row.doktor_id || '',
+    disNo: row.dis_no || '',
+    islem: row.islem || '',
+    kategori: row.kategori || '',
+    adet: Number(row.adet) || 0,
+    birimPrim: Number(row.birim_prim) || 0,
+    toplamPrim: Number(row.toplam_prim) || 0,
+    birimUcret: Number(row.birim_ucret) || 0,
+    toplamUcret: Number(row.toplam_ucret) || 0,
+    not: row.not_text || '',
+    teslimDurumu: row.teslim_durumu || '',
+    simantasyonDurumu: row.simantasyon_durumu || '',
+    olusturmaZamani: row.created_at || '',
+  };
+}
+
+function mapPaymentRow(row) {
+  return {
+    id: row.id,
+    hasta: row.hasta || '',
+    doktorId: row.doktor_id || '',
+    tarih: row.tarih || '',
+    tutar: Number(row.tutar) || 0,
+    odemeYontemi: row.odeme_yontemi || 'Nakit',
+    aciklama: row.aciklama || '',
+    createdAt: row.created_at || '',
+  };
+}
+
+function mapTreatmentPlanRow(row) {
+  return {
+    id: row.id,
+    hasta: row.hasta || '',
+    doktorId: row.doktor_id || '',
+    tarih: row.tarih || '',
+    disNo: row.dis_no || '',
+    islem: row.islem || '',
+    adet: Number(row.adet) || 1,
+    birimUcret: Number(row.birim_ucret) || 0,
+    toplamUcret: Number(row.toplam_ucret) || 0,
+    durum: row.durum || 'Planlandı',
+    not: row.not_text || '',
+    tamamlananKayitId: row.tamamlanan_kayit_id || null,
+    createdAt: row.created_at || '',
+  };
+}
+
+function mapAppointmentRow(row) {
+  return {
+    id: row.id,
+    tarih: row.tarih || '',
+    baslangicSaati: row.baslangic_saati || '',
+    bitisSaati: row.bitis_saati || '',
+    hasta: row.hasta || '',
+    doktorId: row.doktor_id || '',
+    disNo: row.dis_no || '',
+    islem: row.islem || '',
+    durum: row.durum || 'Planlandı',
+    not: row.not_text || '',
+    olusturmaZamani: row.created_at || '',
+  };
+}
+
+function mapFilmRow(row) {
+  return {
+    id: row.id,
+    hasta: row.hasta || '',
+    doktorId: row.doktor_id || '',
+    filmTarihi: row.film_tarihi || '',
+    filmTuru: row.film_turu || 'Panoramik',
+    disNo: row.dis_no || '',
+    not: row.not_text || '',
+    storageProvider: row.storage_provider || 'supabase',
+    storagePath: row.storage_path || '',
+    driveFileId: row.drive_file_id || '',
+    yuklemeZamani: row.created_at || '',
+  };
+}
+
+function mapNoteRow(row) {
+  return {
+    id: row.id,
+    doktorId: row.doktor_id || '',
+    baslik: row.baslik || '',
+    icerik: row.icerik || '',
+    tarih: row.tarih || '',
+    renk: row.renk || 'yellow',
+    createdAt: row.created_at || row.createdAt || '',
+  };
+}
+
+function mapLabRow(row) {
+  return {
+    id: row.id,
+    hasta: row.hasta || '',
+    doktorId: row.doktor_id || '',
+    protezTuru: row.protez_turu || '',
+    lab: row.lab || '',
+    yon: row.yon || '',
+    durum: row.durum || '',
+    isAdi: row.is_adi || '',
+    disNo: row.dis_no || '',
+    renk: row.renk || '',
+    not: row.not_text || '',
+    tarih: row.tarih || '',
+    kaynakId: row.kaynak_id || null,
+    createdAt: row.created_at || '',
+  };
+}
+
+function sortRecordsChronological(records) {
+  return [...records].sort((a, b) => {
+    if (a.tarih === 'Belirsiz' && b.tarih !== 'Belirsiz') return -1;
+    if (b.tarih === 'Belirsiz' && a.tarih !== 'Belirsiz') return 1;
+    if (a.tarih !== b.tarih) return a.tarih < b.tarih ? -1 : 1;
+    const sa = parseTimeRange(a.saat || '').start;
+    const sb = parseTimeRange(b.saat || '').start;
+    if (sa !== sb) {
+      if (!sa) return 1;
+      if (!sb) return -1;
+      return sa < sb ? -1 : 1;
+    }
+    return a.olusturmaZamani < b.olusturmaZamani
+      ? -1
+      : a.olusturmaZamani > b.olusturmaZamani
+      ? 1
+      : 0;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// DOKTORLAR
+// ---------------------------------------------------------------------------
+
+export async function getDoctors() {
+  const { data, error } = await fetchAllRows(() =>
+    supabase.from('doktorlar').select('*').order('ad_soyad', { ascending: true }).order('id')
+  );
+  if (error) throw error;
+  return (data || []).map(mapDoctorRow);
+}
+
+export async function saveDoctor(payload) {
+  const id = String(payload?.id || '').trim();
+  const adSoyad = String(payload?.adSoyad || '').trim();
+  if (!adSoyad) throw new Error('Doktor adı soyadı boş bırakılamaz.');
+
+  const row = {
+    ad_soyad: adSoyad,
+    unvan: String(payload?.unvan || 'Dt.').trim() || 'Dt.',
+    uzmanlik: String(payload?.uzmanlik || 'Genel Diş Hekimi').trim() || 'Genel Diş Hekimi',
+    renk: String(payload?.renk || 'teal').trim() || 'teal',
+    telefon: String(payload?.telefon || '').trim(),
+    aktif: payload?.aktif !== false,
+    not_text: String(payload?.not || '').trim(),
+  };
+
+  if (id) {
+    const { data, error } = await supabase
+      .from('doktorlar')
+      .update(row)
+      .eq('id', id)
+      .select('*')
+      .single();
+    if (error) throw error;
+    return { success: true, message: 'Doktor bilgileri güncellendi.', doctor: mapDoctorRow(data) };
+  }
+
+  const { data, error } = await supabase.from('doktorlar').insert(row).select('*').single();
+  if (error) throw error;
+  return { success: true, message: `"${row.unvan} ${row.ad_soyad}" eklendi.`, doctor: mapDoctorRow(data) };
+}
+
+export async function toggleDoctorActive(id, aktif) {
+  const { data, error } = await supabase
+    .from('doktorlar')
+    .update({ aktif: Boolean(aktif) })
+    .eq('id', id)
+    .select('*')
+    .single();
+  if (error) throw error;
+  return mapDoctorRow(data);
+}
+
+export async function deleteDoctor(id) {
+  if (!id) throw new Error('Silinecek doktor ID eksik.');
+  const { error } = await supabase.from('doktorlar').delete().eq('id', id);
+  if (error) throw error;
+  return { success: true, message: 'Doktor kaydı silindi.' };
+}
+
+export async function getDoctorTrackingData(startDate, endDate) {
+  const [doctors, tarife, { data: kRows, error: kErr }, { data: hRows, error: hErr }, { data: oRows, error: oErr }] =
+    await Promise.all([
+      getDoctors(),
+      ensureDefaultTarife(),
+      fetchAllRows(() =>
+        supabase
+          .from('kayitlar')
+          .select('*')
+          .gte('tarih', startDate)
+          .lte('tarih', endDate)
+          .order('id')
+      ),
+      fetchAllRows(() => supabase.from('hastalar').select('*').order('id')),
+      fetchAllRows(() =>
+        supabase
+          .from('odemeler')
+          .select('*')
+          .gte('tarih', startDate)
+          .lte('tarih', endDate)
+          .order('id')
+      ),
+    ]);
+
+  if (kErr) throw kErr;
+  if (hErr) throw hErr;
+  if (oErr) throw oErr;
+
+  const records = (kRows || [])
+    .map(mapRecordRow)
+    .filter((r) => !isNonClinicalRecord(r))
+    .sort(sortRecordsByDateDesc);
+  const patientsList = (hRows || []).map(mapPatientRow);
+  const payments = (oRows || []).map(mapPaymentRow);
+
+  const statsMap = new Map();
+  const ensureStat = (docId) => {
+    const key = docId || 'unassigned';
+    if (!statsMap.has(key)) {
+      statsMap.set(key, {
+        doktorId: docId || '',
+        islemSatiri: 0,
+        toplamAdet: 0,
+        muayeneSayisi: 0,
+        toplamPrim: 0,
+        toplamUcret: 0,
+        tahsilat: 0,
+        atanmisHastaSayisi: 0,
+        benzersizHastaSet: new Set(),
+        byCategory: {},
+        byProcedure: {},
+        records: [],
+      });
+    }
+    return statsMap.get(key);
+  };
+
+  doctors.forEach((d) => ensureStat(d.id));
+
+  patientsList.forEach((p) => {
+    if (p.doktorId) {
+      ensureStat(p.doktorId).atanmisHastaSayisi += 1;
+    }
+  });
+
+  records.forEach((rec) => {
+    const st = ensureStat(rec.doktorId || '');
+    const meta = parseNoteMetadata(rec.not);
+    const isRev = Boolean(meta.revisedTo);
+    st.records.push(rec);
+    if (rec.hasta) st.benzersizHastaSet.add(rec.hasta.toLocaleLowerCase('tr-TR'));
+    if (isRev) return;
+
+    st.islemSatiri += 1;
+    st.toplamAdet += rec.adet;
+    st.toplamPrim += rec.toplamPrim;
+    st.toplamUcret += rec.toplamUcret;
+
+    if (isMuayeneProcedure(rec.islem, tarife)) {
+      st.muayeneSayisi += rec.adet || 1;
+    }
+
+    const cat = rec.kategori || detectProcedureMeta(rec.islem, tarife).kategori || 'Dış Hasta & Diğer';
+    if (!st.byCategory[cat]) {
+      st.byCategory[cat] = { kategori: cat, adet: 0, toplamPrim: 0, toplamUcret: 0 };
+    }
+    st.byCategory[cat].adet += rec.adet;
+    st.byCategory[cat].toplamPrim += rec.toplamPrim;
+    st.byCategory[cat].toplamUcret += rec.toplamUcret;
+
+    if (!st.byProcedure[rec.islem]) {
+      st.byProcedure[rec.islem] = { islem: rec.islem, kategori: cat, adet: 0, toplamPrim: 0, toplamUcret: 0 };
+    }
+    st.byProcedure[rec.islem].adet += rec.adet;
+    st.byProcedure[rec.islem].toplamPrim += rec.toplamPrim;
+    st.byProcedure[rec.islem].toplamUcret += rec.toplamUcret;
+  });
+
+  payments.forEach((pay) => {
+    const st = ensureStat(pay.doktorId || '');
+    st.tahsilat += pay.tutar;
+  });
+
+  const doctorSummaries = Array.from(statsMap.values()).map((st) => ({
+    ...st,
+    benzersizHastaSayisi: st.benzersizHastaSet.size,
+    byCategoryList: Object.values(st.byCategory).sort((a, b) => b.toplamPrim - a.toplamPrim || b.adet - a.adet),
+    byProcedureList: Object.values(st.byProcedure).sort((a, b) => b.toplamPrim - a.toplamPrim || b.adet - a.adet),
+  }));
+
+  return {
+    doctors,
+    patients: patientsList,
+    records,
+    payments,
+    doctorSummaries,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// TARİFE
+// ---------------------------------------------------------------------------
+
+export async function ensureDefaultTarife() {
+  const { data: existing, error } = await fetchAllRows(() =>
+    supabase.from('tarife').select('*').order('created_at', { ascending: true }).order('id')
+  );
+  if (error) throw error;
+
+  if (existing && existing.length > 0) {
+    return existing.map(mapTarifeRow);
+  }
+
+  const { data: inserted, error: insErr } = await supabase
+    .from('tarife')
+    .insert(DEFAULT_TARIFE)
+    .select('*');
+  if (insErr) throw insErr;
+  return (inserted || []).map(mapTarifeRow);
+}
+
+export async function seedMissingDefaultTarife() {
+  const existing = await ensureDefaultTarife();
+  const existingLower = new Set(
+    existing.map((row) => String(row.islemAdi || '').trim().toLocaleLowerCase('tr-TR'))
+  );
+  const missing = DEFAULT_TARIFE.filter(
+    (d) => !existingLower.has(d.islem_adi.toLocaleLowerCase('tr-TR'))
+  );
+  if (missing.length === 0) {
+    return { added: 0, tarife: existing };
+  }
+  const { error } = await supabase.from('tarife').insert(missing);
+  if (error) throw error;
+  const tarife = await ensureDefaultTarife();
+  return { added: missing.length, tarife };
+}
+
+export async function updateTariffItem({ id, islemAdi, birimPrim, hastaUcreti, seansBazli }) {
+  const prim = Number(birimPrim);
+  const ucret = Number(hastaUcreti);
+  if (Number.isNaN(prim) || prim < 0) throw new Error('Geçerli bir birim prim tutarı giriniz.');
+  if (Number.isNaN(ucret) || ucret < 0) throw new Error('Geçerli bir hasta ücreti giriniz.');
+
+  const patch = { birim_prim: prim, hasta_ucreti: ucret };
+  if (seansBazli !== undefined) patch.seans_bazli = Boolean(seansBazli);
+
+  let q = supabase.from('tarife').update(patch);
+  q = id ? q.eq('id', id) : q.eq('islem_adi', islemAdi);
+  const { error } = await q;
+  if (error) throw error;
+
+  const tarife = await ensureDefaultTarife();
+  return {
+    success: true,
+    message: `"${islemAdi}" tarife kalemi güncellendi.`,
+    tarife,
+  };
+}
+
+export async function addTariffItem({ islemAdi, kategori, altKategori = '', birimPrim, hastaUcreti = 0, seansBazli = false }) {
+  const name = String(islemAdi || '').trim();
+  const cat = normalizeCategoryName(kategori || 'Dış Hasta & Diğer');
+  const prim = Number(birimPrim);
+  const ucret = Number(hastaUcreti || 0);
+
+  if (!name) throw new Error('İşlem adı boş bırakılamaz.');
+  if (Number.isNaN(prim) || prim < 0) throw new Error('Geçerli bir birim prim tutarı giriniz.');
+  if (Number.isNaN(ucret) || ucret < 0) throw new Error('Geçerli bir hasta ücreti giriniz.');
+
+  const existing = await ensureDefaultTarife();
+  const lowerNew = name.toLocaleLowerCase('tr-TR');
+  const dup = existing.find((t) => t.islemAdi.toLocaleLowerCase('tr-TR') === lowerNew);
+  if (dup) throw new Error(`"${dup.islemAdi}" işlemi tarifede zaten mevcut.`);
+
+  const { error } = await supabase.from('tarife').insert({
+    islem_adi: name,
+    kategori: cat,
+    alt_kategori: String(altKategori || '').trim(),
+    birim_prim: prim,
+    hasta_ucreti: ucret,
+    seans_bazli: Boolean(seansBazli),
+  });
+  if (error) throw error;
+
+  const tarife = await ensureDefaultTarife();
+  return {
+    success: true,
+    message: `"${name}" tarife ve işlem listesine eklendi.`,
+    tarife,
+  };
+}
+
+export async function deleteTariffItem(id, islemAdi) {
+  if (!id) throw new Error('Silinecek tarife ID eksik.');
+  const { error } = await supabase.from('tarife').delete().eq('id', id);
+  if (error) throw error;
+  const tarife = await ensureDefaultTarife();
+  return {
+    success: true,
+    message: `"${islemAdi}" tarifeden kaldırıldı.`,
+    tarife,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// HASTALAR
+// ---------------------------------------------------------------------------
+
+export async function ensurePatientExists(hastaAdi, { doktorId = '' } = {}) {
+  const name = String(hastaAdi || '').trim();
+  if (!name) return null;
+  const lower = name.toLocaleLowerCase('tr-TR');
+
+  const { data: existing, error: existingErr } = await fetchAllRows(() =>
+    supabase.from('hastalar').select('*').order('id')
+  );
+  if (existingErr) throw existingErr;
+
+  const found = (existing || []).find(
+    (p) => String(p.hasta_adi || '').trim().toLocaleLowerCase('tr-TR') === lower
+  );
+  if (found) {
+    if (doktorId && !found.doktor_id) {
+      await supabase
+        .from('hastalar')
+        .update({
+          doktor_id: doktorId,
+          doktor_gecmisi: [
+            ...(Array.isArray(found.doktor_gecmisi) ? found.doktor_gecmisi : []),
+            { doktorId, tarih: new Date().toISOString(), not: 'İlk işlem/randevu ataması' },
+          ],
+        })
+        .eq('id', found.id);
+    }
+    return mapPatientRow(found);
+  }
+
+  const insertRow = {
+    hasta_adi: name,
+    doktor_id: doktorId || null,
+    doktor_gecmisi: doktorId
+      ? [{ doktorId, tarih: new Date().toISOString(), not: 'İlk kayıt ataması' }]
+      : [],
+  };
+  const { data } = await supabase
+    .from('hastalar')
+    .upsert(insertRow, { ignoreDuplicates: true })
+    .select('*')
+    .maybeSingle();
+  return data ? mapPatientRow(data) : null;
+}
+
+export async function readUniquePatients() {
+  const [{ data: hData }, { data: kData }, { data: fData }] = await Promise.all([
+    fetchAllRows(() => supabase.from('hastalar').select('hasta_adi').order('id')),
+    fetchAllRows(() => supabase.from('kayitlar').select('hasta').order('id')),
+    fetchAllRows(() => supabase.from('filmler').select('hasta').order('id')),
+  ]);
+
+  const map = new Map();
+  const add = (raw) => {
+    const s = String(raw || '').trim();
+    if (!s) return;
+    const key = s.toLocaleLowerCase('tr-TR');
+    if (!map.has(key)) map.set(key, s);
+  };
+
+  (hData || []).forEach((r) => add(r.hasta_adi));
+  (kData || []).forEach((r) => add(r.hasta));
+  (fData || []).forEach((r) => add(r.hasta));
+
+  return Array.from(map.values()).sort((a, b) => a.localeCompare(b, 'tr-TR'));
+}
+
+export async function getPatientsOverview() {
+  const [
+    { data: hRows, error: hErr },
+    { data: kRows, error: kErr },
+    { data: fRows, error: fErr },
+    { data: oRows, error: oErr },
+  ] = await Promise.all([
+    fetchAllRows(() => supabase.from('hastalar').select('*').order('id')),
+    fetchAllRows(() =>
+      supabase
+        .from('kayitlar')
+        .select('id, hasta, doktor_id, tarih, saat, created_at, toplam_prim, toplam_ucret, not_text')
+        .order('id')
+    ),
+    fetchAllRows(() => supabase.from('filmler').select('hasta').order('id')),
+    fetchAllRows(() => supabase.from('odemeler').select('hasta, tutar').order('id')),
+  ]);
+
+  if (hErr) throw hErr;
+  if (kErr) throw kErr;
+  if (fErr) throw fErr;
+  if (oErr) throw oErr;
+
+  const map = new Map();
+  const getOrCreate = (name) => {
+    const key = name.toLocaleLowerCase('tr-TR');
+    if (!map.has(key)) {
+      map.set(key, {
+        id: '',
+        hastaAdi: name,
+        protokolNo: '',
+        telefon: '',
+        tcNo: '',
+        dogumTarihi: '',
+        doktorId: '',
+        not: '',
+        islemSayisi: 0,
+        toplamPrim: 0,
+        toplamUcret: 0,
+        toplamOdenen: 0,
+        bakiye: 0,
+        sonTarih: '',
+        lastDate: '',
+        lastSaat: '',
+        lastCreatedAt: '',
+        filmSayisi: 0,
+      });
+    }
+    return map.get(key);
+  };
+
+  (hRows || []).forEach((r) => {
+    const name = String(r.hasta_adi || '').trim();
+    if (!name) return;
+    const entry = getOrCreate(name);
+    entry.id = r.id;
+    entry.protokolNo = r.protokol_no || '';
+    entry.telefon = r.telefon || '';
+    entry.tcNo = r.tc_no || '';
+    entry.dogumTarihi = r.dogum_tarihi || '';
+    entry.doktorId = r.doktor_id || '';
+    entry.not = r.not_text || '';
+  });
+
+  (kRows || []).forEach((r) => {
+    const hasta = String(r.hasta || '').trim();
+    if (!hasta) return;
+    const entry = getOrCreate(hasta);
+    const isBel =
+      String(r.tarih || '').trim() === 'Belirsiz' ||
+      /\[Tarih Belirsiz\]/i.test(String(r.not_text || ''));
+    const candidate = {
+      tarih: isBel ? '' : String(r.tarih || '').trim(),
+      saat: isBel ? '' : String(r.saat || '').trim(),
+      not: String(r.not_text || ''),
+      olusturmaZamani: r.created_at || '',
+    };
+    const isFirst = entry.islemSayisi === 0;
+    entry.islemSayisi += 1;
+    entry.toplamPrim += Number(r.toplam_prim) || 0;
+    entry.toplamUcret += Number(r.toplam_ucret) || 0;
+
+    const current = {
+      tarih: entry.lastDate,
+      saat: entry.lastSaat,
+      not: entry.lastNot || '',
+      olusturmaZamani: entry.lastCreatedAt,
+    };
+    if (isFirst || sortRecordsByDateDesc(candidate, current) < 0) {
+      entry.sonTarih = isBel ? 'Belirsiz' : candidate.tarih;
+      entry.lastDate = candidate.tarih;
+      entry.lastSaat = candidate.saat;
+      entry.lastNot = candidate.not;
+      entry.lastCreatedAt = candidate.olusturmaZamani;
+    }
+  });
+
+  (oRows || []).forEach((r) => {
+    const hasta = String(r.hasta || '').trim();
+    if (!hasta) return;
+    const entry = getOrCreate(hasta);
+    entry.toplamOdenen += Number(r.tutar) || 0;
+  });
+
+  (fRows || []).forEach((r) => {
+    const hasta = String(r.hasta || '').trim();
+    if (!hasta) return;
+    getOrCreate(hasta).filmSayisi += 1;
+  });
+
+  const list = Array.from(map.values())
+    .map((item) => ({
+      ...item,
+      bakiye: Math.round((item.toplamUcret - item.toplamOdenen) * 100) / 100,
+    }))
+    .sort((a, b) => {
+      const cmp = sortRecordsByDateDesc(
+        { tarih: a.lastDate, saat: a.lastSaat, olusturmaZamani: a.lastCreatedAt },
+        { tarih: b.lastDate, saat: b.lastSaat, olusturmaZamani: b.lastCreatedAt }
+      );
+      if (cmp !== 0) return cmp;
+      return a.hastaAdi.localeCompare(b.hastaAdi, 'tr-TR');
+    });
+
+  return { patients: list };
+}
+
+export async function getPatientDetail(hastaAdi) {
+  const target = String(hastaAdi || '').trim();
+  if (!target) throw new Error('Hasta adı belirtilmelidir.');
+  const targetLower = target.toLocaleLowerCase('tr-TR');
+
+  const [
+    { data: hRows, error: hErr },
+    { data: kRows, error: kErr },
+    { data: fRows, error: fErr },
+    { data: oRows, error: oErr },
+    { data: tpRows, error: tpErr },
+  ] = await Promise.all([
+    fetchAllRows(() => supabase.from('hastalar').select('*').ilike('hasta_adi', target).order('id')),
+    fetchAllRows(() => supabase.from('kayitlar').select('*').ilike('hasta', target).order('id')),
+    fetchAllRows(() => supabase.from('filmler').select('*').ilike('hasta', target).order('id')),
+    fetchAllRows(() => supabase.from('odemeler').select('*').ilike('hasta', target).order('id')),
+    fetchAllRows(() => supabase.from('tedavi_planlari').select('*').ilike('hasta', target).order('id')),
+  ]);
+
+  if (hErr) throw hErr;
+  if (kErr) throw kErr;
+  if (fErr) throw fErr;
+  if (oErr) throw oErr;
+  if (tpErr) throw tpErr;
+
+  const profileRow = (hRows || []).find(
+    (r) => String(r.hasta_adi || '').trim().toLocaleLowerCase('tr-TR') === targetLower
+  );
+  const profile = profileRow
+    ? mapPatientRow(profileRow)
+    : {
+        id: '',
+        hastaAdi: target,
+        protokolNo: '',
+        telefon: '',
+        tcNo: '',
+        dogumTarihi: '',
+        doktorId: '',
+        doktorGecmisi: [],
+        not: '',
+      };
+
+  const records = (kRows || [])
+    .filter((r) => String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') === targetLower)
+    .map(mapRecordRow)
+    .sort(sortRecordsByDateDesc);
+
+  const payments = (oRows || [])
+    .filter((r) => String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') === targetLower)
+    .map(mapPaymentRow)
+    .sort((a, b) => b.tarih.localeCompare(a.tarih) || b.createdAt.localeCompare(a.createdAt));
+
+  const treatmentPlans = (tpRows || [])
+    .filter((r) => String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') === targetLower)
+    .map(mapTreatmentPlanRow)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+  const totalPrim = records.reduce((sum, r) => sum + r.toplamPrim, 0);
+  const totalUcret = records.reduce((sum, r) => sum + r.toplamUcret, 0);
+  const totalOdenen = payments.reduce((sum, p) => sum + p.tutar, 0);
+  const bakiye = Math.round((totalUcret - totalOdenen) * 100) / 100;
+
+  const films = (fRows || [])
+    .filter((r) => String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') === targetLower)
+    .map(mapFilmRow)
+    .sort((a, b) => {
+      if (a.filmTarihi !== b.filmTarihi) return a.filmTarihi < b.filmTarihi ? -1 : 1;
+      return a.yuklemeZamani < b.yuklemeZamani ? -1 : a.yuklemeZamani > b.yuklemeZamani ? 1 : 0;
+    });
+
+  return {
+    hastaAdi: profile.hastaAdi || target,
+    profile,
+    totalPrim,
+    totalUcret,
+    totalOdenen,
+    bakiye,
+    records,
+    payments,
+    treatmentPlans,
+    films,
+  };
+}
+
+export async function savePatientProfile(payload) {
+  const cleanName = String(payload?.hastaAdi || '').trim();
+  if (!cleanName) throw new Error('Hasta adı boş bırakılamaz.');
+  const lower = cleanName.toLocaleLowerCase('tr-TR');
+
+  const { data: existingRows, error: readErr } = await fetchAllRows(() =>
+    supabase.from('hastalar').select('*').order('id')
+  );
+  if (readErr) throw readErr;
+
+  const existingById = payload?.id
+    ? (existingRows || []).find((r) => r.id === payload.id)
+    : null;
+  const existingByName = (existingRows || []).find(
+    (r) => String(r.hasta_adi || '').trim().toLocaleLowerCase('tr-TR') === lower
+  );
+  const targetRow = existingById || existingByName;
+
+  if (existingById && existingByName && existingById.id !== existingByName.id) {
+    throw new Error(`"${cleanName}" adında başka bir hasta zaten mevcut.`);
+  }
+
+  const newDoktorId = String(payload?.doktorId || '').trim() || null;
+  let doktorGecmisi = Array.isArray(targetRow?.doktor_gecmisi) ? [...targetRow.doktor_gecmisi] : [];
+  const oldDoktorId = targetRow?.doktor_id || null;
+
+  if (newDoktorId !== oldDoktorId) {
+    doktorGecmisi.push({
+      fromDoktorId: oldDoktorId || '',
+      doktorId: newDoktorId || '',
+      tarih: new Date().toISOString(),
+      not: String(payload?.doktorDegisiklikNotu || '').trim() || (oldDoktorId ? 'Doktor değiştirildi' : 'Doktor atandı'),
+    });
+  }
+
+  const row = {
+    hasta_adi: cleanName,
+    protokol_no: String(payload?.protokolNo || '').trim(),
+    telefon: String(payload?.telefon || '').trim(),
+    tc_no: String(payload?.tcNo || '').trim(),
+    dogum_tarihi: String(payload?.dogumTarihi || '').trim(),
+    doktor_id: newDoktorId,
+    doktor_gecmisi: doktorGecmisi,
+    not_text: String(payload?.not || '').trim(),
+  };
+
+  if (targetRow) {
+    const oldName = targetRow.hasta_adi;
+    const { data, error } = await supabase
+      .from('hastalar')
+      .update(row)
+      .eq('id', targetRow.id)
+      .select('*')
+      .single();
+    if (error) throw error;
+
+    // İsim değiştiyse ilişkili tablolardaki hasta adını da güncelle
+    if (oldName && oldName !== cleanName) {
+      await Promise.all([
+        supabase.from('kayitlar').update({ hasta: cleanName }).eq('hasta', oldName),
+        supabase.from('odemeler').update({ hasta: cleanName }).eq('hasta', oldName),
+        supabase.from('tedavi_planlari').update({ hasta: cleanName }).eq('hasta', oldName),
+        supabase.from('randevular').update({ hasta: cleanName }).eq('hasta', oldName),
+        supabase.from('filmler').update({ hasta: cleanName }).eq('hasta', oldName),
+        supabase.from('lab_isleri').update({ hasta: cleanName }).eq('hasta', oldName),
+        supabase.from('receteler').update({ hasta: cleanName }).eq('hasta', oldName),
+        supabase.from('hasta_saglik').update({ hasta: cleanName }).eq('hasta', oldName),
+      ]).catch(() => {});
+    }
+
+    return {
+      success: true,
+      message: `"${cleanName}" hasta kartı güncellendi.`,
+      profile: mapPatientRow(data),
+    };
+  }
+
+  const { data, error } = await supabase.from('hastalar').insert(row).select('*').single();
+  if (error) throw error;
+  return {
+    success: true,
+    message: `"${cleanName}" hasta listesine eklendi.`,
+    profile: mapPatientRow(data),
+  };
+}
+
+export async function addPatient(hastaAdi, extra = {}) {
+  return savePatientProfile({ hastaAdi, ...extra });
+}
+
+export async function deletePatient(hastaAdi) {
+  const target = String(hastaAdi || '').trim();
+  if (!target) throw new Error('Silinecek hasta adı belirtilmelidir.');
+  const targetLower = target.toLocaleLowerCase('tr-TR');
+
+  const results = await Promise.all([
+    fetchAllRows(() => supabase.from('filmler').select('id, hasta, storage_path').order('id')),
+    fetchAllRows(() => supabase.from('kayitlar').select('id, hasta').order('id')),
+    fetchAllRows(() => supabase.from('odemeler').select('id, hasta').order('id')),
+    fetchAllRows(() => supabase.from('tedavi_planlari').select('id, hasta').order('id')),
+    fetchAllRows(() => supabase.from('randevular').select('id, hasta').order('id')),
+    fetchAllRows(() => supabase.from('hastalar').select('id, hasta_adi').order('id')),
+  ]);
+  const readErr = results.find((r) => r.error)?.error;
+  if (readErr) throw readErr;
+  const [{ data: fRows }, { data: kRows }, { data: oRows }, { data: tpRows }, { data: rRows }, { data: hRows }] = results;
+
+  const matchName = (val) => String(val || '').trim().toLocaleLowerCase('tr-TR') === targetLower;
+
+  const filmsToDel = (fRows || []).filter((r) => matchName(r.hasta));
+  const storagePaths = filmsToDel.map((f) => f.storage_path).filter(Boolean);
+  if (storagePaths.length > 0) {
+    await supabase.storage.from('hasta-filmleri').remove(storagePaths);
+  }
+  const filmIds = filmsToDel.map((f) => f.id);
+  if (filmIds.length > 0) {
+    const { error } = await supabase.from('filmler').delete().in('id', filmIds);
+    if (error) throw error;
+  }
+
+  for (const [table, rows] of [
+    ['tedavi_planlari', tpRows],
+    ['odemeler', oRows],
+    ['kayitlar', kRows],
+    ['randevular', rRows],
+  ]) {
+    const ids = (rows || []).filter((r) => matchName(r.hasta)).map((r) => r.id);
+    if (ids.length > 0) {
+      const { error } = await supabase.from(table).delete().in('id', ids);
+      if (error) throw error;
+    }
+  }
+
+  const patientIds = (hRows || []).filter((r) => matchName(r.hasta_adi)).map((r) => r.id);
+  if (patientIds.length > 0) {
+    const { error } = await supabase.from('hastalar').delete().in('id', patientIds);
+    if (error) throw error;
+  }
+
+  await saveHastaSaglik(target, { etiketler: [], not: '' }).catch(() => {});
+
+  return { success: true, message: `"${target}" ve tüm kayıtları silindi.` };
+}
+
+// ---------------------------------------------------------------------------
+// KAYITLAR & AYLIK VERİ
+// ---------------------------------------------------------------------------
+
+export async function getAppData(year, month) {
+  const now = new Date();
+  const y = Number(year) || now.getFullYear();
+  const m = Number(month) || now.getMonth() + 1;
+  const prefix = `${y}-${String(m).padStart(2, '0')}`;
+
+  const [tarife, doctors, { data: recRows, error: recErr }, { data: payRows, error: payErr }, patients] =
+    await Promise.all([
+      ensureDefaultTarife(),
+      getDoctors(),
+      fetchAllRows(() =>
+        supabase.from('kayitlar').select('*').like('tarih', `${prefix}%`).order('id')
+      ),
+      fetchAllRows(() =>
+        supabase.from('odemeler').select('*').like('tarih', `${prefix}%`).order('id')
+      ),
+      readUniquePatients(),
+    ]);
+
+  if (recErr) throw recErr;
+  if (payErr) throw payErr;
+
+  const records = sortRecordsChronological(
+    (recRows || []).map(mapRecordRow).filter((rec) => !isNonClinicalRecord(rec))
+  );
+  const payments = (payRows || []).map(mapPaymentRow);
+
+  let totalPrim = 0;
+  let totalUcret = 0;
+  let totalCount = 0;
+  const byProcedureMap = {};
+
+  records.forEach((rec) => {
+    totalPrim += rec.toplamPrim;
+    totalUcret += rec.toplamUcret;
+    totalCount += rec.adet;
+    if (!byProcedureMap[rec.islem]) {
+      byProcedureMap[rec.islem] = { islem: rec.islem, adet: 0, toplamPrim: 0, toplamUcret: 0 };
+    }
+    byProcedureMap[rec.islem].adet += rec.adet;
+    byProcedureMap[rec.islem].toplamPrim += rec.toplamPrim;
+    byProcedureMap[rec.islem].toplamUcret += rec.toplamUcret;
+  });
+
+  const totalCollected = payments.reduce((sum, p) => sum + p.tutar, 0);
+  const byProcedure = Object.values(byProcedureMap).sort(
+    (a, b) => b.toplamPrim - a.toplamPrim || b.toplamUcret - a.toplamUcret
+  );
+
+  return {
+    year: y,
+    month: m,
+    tarife,
+    doctors,
+    records,
+    payments,
+    summary: {
+      totalPrim,
+      totalUcret,
+      totalCollected,
+      totalCount,
+      recordRows: records.length,
+      byProcedure,
+    },
+    patients,
+  };
+}
+
+async function syncRecordToAppointment(rec, durationMinutes = 30) {
+  if (!rec || !rec.tarih || rec.tarih === 'Belirsiz') return;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(rec.tarih)) return;
+  if (String(rec.not || '').includes('[Anamnez]')) return;
+
+  const hastaLower = String(rec.hasta || '').trim().toLocaleLowerCase('tr-TR');
+  const { data: dayAppts } = await supabase
+    .from('randevular')
+    .select('*')
+    .eq('tarih', rec.tarih);
+
+  const appts = dayAppts || [];
+
+  if (!rec.saat) {
+    if (rec.isUpdate) {
+      const oldRange = parseTimeRange(rec.oldSaat || '');
+      const toDelete = [...appts].reverse().find((a) => {
+        const dh = String(a.hasta || '').trim().toLocaleLowerCase('tr-TR');
+        const ds = String(a.baslangic_saati || '').trim();
+        const dStatus = String(a.durum || '').trim();
+        return dh === hastaLower && dStatus === 'Tamamlandı' && (!oldRange.start || ds === oldRange.start);
+      });
+      if (toDelete) {
+        await supabase.from('randevular').delete().eq('id', toDelete.id);
+      }
+    }
+    return;
+  }
+
+  const range = parseTimeRange(rec.saat);
+  if (!range.start || !/^\d{2}:\d{2}$/.test(range.start)) return;
+  const start = range.start;
+  const end = range.end || addMinutesToTime(start, durationMinutes);
+  const oldParsed = parseTimeRange(rec.oldSaat || '');
+
+  const match = appts.find((a) => {
+    const rh = String(a.hasta || '').trim().toLocaleLowerCase('tr-TR');
+    const rs = String(a.baslangic_saati || '').trim();
+    return rh === hastaLower && (rs === start || !rs || (oldParsed.start && rs === oldParsed.start));
+  });
+
+  if (match) {
+    await supabase
+      .from('randevular')
+      .update({
+        baslangic_saati: start,
+        bitis_saati: end,
+        doktor_id: rec.doktorId || match.doktor_id || null,
+        dis_no: rec.disNo || '',
+        islem: rec.islem || '',
+        durum: 'Tamamlandı',
+      })
+      .eq('id', match.id);
+  } else {
+    await supabase.from('randevular').insert({
+      tarih: rec.tarih,
+      baslangic_saati: start,
+      bitis_saati: end,
+      hasta: rec.hasta,
+      doktor_id: rec.doktorId || null,
+      dis_no: rec.disNo || '',
+      islem: rec.islem || '',
+      durum: 'Tamamlandı',
+      not_text: rec.not || '',
+    });
+  }
+}
+
+export async function addRecord(payload) {
+  const isUnknownDate = String(payload?.tarih || '').trim() === 'Belirsiz';
+  const tarih = isUnknownDate ? 'Belirsiz' : String(payload?.tarih || '').trim();
+  const hasta = String(payload?.hasta || '').trim();
+  const doktorId = String(payload?.doktorId || '').trim() || null;
+  const disNo = String(payload?.disNo || '').trim();
+  const islem = String(payload?.islem || '').trim();
+  const adet = Number(payload?.adet);
+  let not = String(payload?.not || '').trim();
+  const primsiz = Boolean(payload?.primsiz);
+  const anamnez = Boolean(payload?.anamnez);
+  const saat = tarih === 'Belirsiz' ? '' : String(payload?.saat || '').trim();
+  let teslimDurumu = String(payload?.teslimDurumu || '').trim();
+  const simantasyonDurumu = String(payload?.simantasyonDurumu || '').trim();
+
+  if (anamnez) {
+    not = not ? `[Anamnez] ${not}` : '[Anamnez]';
+  }
+
+  if (!isUnknownDate && !/^\d{4}-\d{2}-\d{2}$/.test(tarih)) {
+    throw new Error('Geçerli bir tarih seçiniz (YYYY-AA-GG).');
+  }
+  if (!hasta) throw new Error('Hasta Adı veya Protokol No boş bırakılamaz.');
+  if (!islem) throw new Error('Lütfen bir işlem seçiniz.');
+  if (!adet || adet < 1 || !Number.isFinite(adet)) throw new Error('Adet en az 1 olmalıdır.');
+
+  const tarifeList = await ensureDefaultTarife();
+  const meta = detectProcedureMeta(islem, tarifeList);
+
+  let birimPrim = 0;
+  if (primsiz || anamnez) {
+    birimPrim = 0;
+  } else if (meta.isProtezStage) {
+    if (meta.isDeliveryStage && teslimDurumu === 'Teslim Edildi') {
+      const unit = getProcedureUnitPrim(islem, tarifeList);
+      birimPrim = unit !== null ? unit : 0;
+    } else if (meta.isDeliveryStage && teslimDurumu !== 'Teslim Edildi') {
+      birimPrim = 0;
+    } else {
+      birimPrim = 0;
+    }
+  } else if (meta.isEndo) {
+    if (meta.isEndoPaid) {
+      const unit = getProcedureUnitPrim(islem, tarifeList);
+      birimPrim = unit !== null ? unit : 0;
+      if (islem.toLocaleLowerCase('tr-TR').includes('kanal dolumu')) {
+        teslimDurumu = 'Kanal Tamamlandı';
+      }
+    } else {
+      birimPrim = 0;
+    }
+  } else {
+    const unit = getProcedureUnitPrim(islem, tarifeList);
+    birimPrim = unit !== null ? unit : 0;
+  }
+
+  // Hasta ücreti (tarifeden veya kullanıcının girdiği değerden)
+  let birimUcret = 0;
+  if (!anamnez) {
+    if (payload?.birimUcret !== undefined && payload?.birimUcret !== '' && !Number.isNaN(Number(payload.birimUcret))) {
+      birimUcret = Math.max(0, Number(payload.birimUcret));
+    } else {
+      birimUcret = getProcedureDefaultFee(islem, tarifeList);
+    }
+  }
+
+  const toplamPrim = adet * birimPrim;
+  const toplamUcret = adet * birimUcret;
+
+  const { data: inserted, error } = await supabase
+    .from('kayitlar')
+    .insert({
+      tarih,
+      saat,
+      hasta,
+      doktor_id: doktorId,
+      dis_no: disNo,
+      islem,
+      kategori: meta.kategori,
+      adet,
+      birim_prim: birimPrim,
+      toplam_prim: toplamPrim,
+      birim_ucret: birimUcret,
+      toplam_ucret: toplamUcret,
+      not_text: not,
+      teslim_durumu: teslimDurumu,
+      simantasyon_durumu: simantasyonDurumu,
+    })
+    .select('*')
+    .single();
+
+  if (error) throw error;
+
+  await ensurePatientExists(hasta, { doktorId: doktorId || '' });
+  const savedRecord = mapRecordRow(inserted);
+  await syncRecordToAppointment(savedRecord, 30);
+
+  return {
+    success: true,
+    message: 'İşlem başarıyla kaydedildi.',
+    record: savedRecord,
+  };
+}
+
+export async function addAnamnezRecords(hastaAdi, items = [], doktorId = '') {
+  const hasta = String(hastaAdi || '').trim();
+  if (!hasta) throw new Error('Hasta adı eksik.');
+  if (!Array.isArray(items) || items.length === 0) {
+    throw new Error('Kaydedilecek anamnez bulgusu bulunmuyor.');
+  }
+
+  const validDate = toIsoDateLocal(new Date());
+  const rows = items.map((it) => ({
+    tarih: validDate,
+    saat: '',
+    hasta,
+    doktor_id: doktorId || null,
+    dis_no: String(it.disNo || '').trim(),
+    islem: String(it.islem || '').trim(),
+    kategori: detectProcedureMeta(it.islem).kategori,
+    adet: Math.max(1, Number(it.adet) || 1),
+    birim_prim: 0,
+    toplam_prim: 0,
+    birim_ucret: 0,
+    toplam_ucret: 0,
+    not_text: buildNoteWithTags({
+      not: it.not || '',
+      isAnamnez: true,
+      isTarihBelirsiz: true,
+      implantBrand: it.implantBrand || '',
+    }),
+    teslim_durumu: it.teslimDurumu || '',
+    simantasyon_durumu: '',
+  }));
+
+  const { error } = await supabase.from('kayitlar').insert(rows);
+  if (error) throw error;
+
+  await ensurePatientExists(hasta, { doktorId });
+  return {
+    success: true,
+    count: rows.length,
+    message: `${rows.length} anamnez kaydı eklendi (0 ₺).`,
+  };
+}
+
+export async function updateRecord(payload) {
+  const id = String(payload?.id || '').trim();
+  if (!id) throw new Error('Güncellenecek kayıt ID bilgisi eksik.');
+
+  const tarihRaw = String(payload?.tarih || '').trim();
+  const tarih = tarihRaw === 'Belirsiz' ? 'Belirsiz' : tarihRaw;
+  const hasta = String(payload?.hasta || '').trim();
+  const doktorId = String(payload?.doktorId || '').trim() || null;
+  const disNo = String(payload?.disNo || '').trim();
+  const islem = String(payload?.islem || '').trim();
+  const adet = Number(payload?.adet);
+  const birimPrim = Number(payload?.birimPrim);
+  const birimUcret = Math.max(0, Number(payload?.birimUcret || 0));
+  const not = String(payload?.not || '').trim();
+  const teslimDurumu = String(payload?.teslimDurumu || '').trim();
+  const simantasyonDurumu = String(payload?.simantasyonDurumu || '').trim();
+  const saat = tarih === 'Belirsiz' ? '' : String(payload?.saat || '').trim();
+
+  if (tarih !== 'Belirsiz' && !/^\d{4}-\d{2}-\d{2}$/.test(tarih)) {
+    throw new Error('Geçerli bir tarih seçiniz (YYYY-AA-GG) veya Belirsiz işaretleyiniz.');
+  }
+  if (!hasta) throw new Error('Hasta Adı boş bırakılamaz.');
+  if (!islem) throw new Error('İşlem adı boş bırakılamaz.');
+  if (!adet || adet < 1 || !Number.isFinite(adet)) throw new Error('Adet en az 1 olmalıdır.');
+  if (Number.isNaN(birimPrim) || birimPrim < 0) throw new Error('Geçerli bir birim prim tutarı giriniz.');
+
+  const { data: oldRow } = await supabase.from('kayitlar').select('saat').eq('id', id).single();
+  const existingSaat = oldRow?.saat || '';
+  const toplamPrim = adet * birimPrim;
+  const toplamUcret = adet * birimUcret;
+  const kategori = detectProcedureMeta(islem).kategori;
+
+  const { data: updated, error } = await supabase
+    .from('kayitlar')
+    .update({
+      tarih,
+      saat,
+      hasta,
+      doktor_id: doktorId,
+      dis_no: disNo,
+      islem,
+      kategori,
+      adet,
+      birim_prim: birimPrim,
+      toplam_prim: toplamPrim,
+      birim_ucret: birimUcret,
+      toplam_ucret: toplamUcret,
+      not_text: not,
+      teslim_durumu: teslimDurumu,
+      simantasyon_durumu: simantasyonDurumu,
+    })
+    .eq('id', id)
+    .select('*')
+    .single();
+
+  if (error) throw error;
+
+  await ensurePatientExists(hasta, { doktorId: doktorId || '' });
+  const updatedRecord = {
+    ...mapRecordRow(updated),
+    oldSaat: existingSaat,
+    isUpdate: true,
+  };
+  await syncRecordToAppointment(updatedRecord);
+
+  return {
+    success: true,
+    message: 'Kayıt başarıyla güncellendi.',
+    record: updatedRecord,
+  };
+}
+
+export async function reviseRecord(payload) {
+  const oldRecord = payload?.oldRecord;
+  if (!oldRecord?.id) throw new Error('Revize edilecek kayıt bulunamadı.');
+
+  const newIslem = String(payload?.newIslem || '').trim();
+  const newTarih = String(payload?.newTarih || '').trim();
+  const newSaat = String(payload?.newSaat || '').trim();
+  const newBirimPrim = Number(payload?.newBirimPrim);
+  const newBirimUcret = Math.max(0, Number(payload?.newBirimUcret ?? oldRecord.birimUcret ?? 0));
+  const newDoktorId = String(payload?.doktorId ?? oldRecord.doktorId ?? '').trim() || null;
+  const adet = Math.max(1, Number(oldRecord.adet) || 1);
+
+  if (!newIslem) throw new Error('Lütfen yeni işlemi seçiniz.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(newTarih)) throw new Error('Lütfen geçerli bir yeni tarih seçiniz.');
+  if (Number.isNaN(newBirimPrim) || newBirimPrim < 0) throw new Error('Geçerli bir yeni prim tutarı giriniz.');
+
+  const oldMeta = parseNoteMetadata(oldRecord.not);
+  const oldUpdatedNot = buildNoteWithTags({
+    not: oldMeta.cleanNote,
+    isPrimsiz: oldMeta.isPrimsiz,
+    implantBrand: oldMeta.implantBrand,
+    isTarihBelirsiz: oldMeta.isTarihBelirsiz,
+    revisedTo: newIslem,
+  });
+
+  const { error: updErr } = await supabase
+    .from('kayitlar')
+    .update({
+      birim_prim: 0,
+      toplam_prim: 0,
+      birim_ucret: 0,
+      toplam_ucret: 0,
+      not_text: oldUpdatedNot,
+    })
+    .eq('id', oldRecord.id);
+  if (updErr) throw updErr;
+
+  const oldDateStr = formatDateTR(oldRecord.tarih, oldRecord.not);
+  const newNot = `Önceki işlem (${oldRecord.islem} - ${oldDateStr}) dönüştürüldü`;
+  const newTeslim = newIslem.toLocaleLowerCase('tr-TR').includes('kanal dolumu') ? 'Kanal Tamamlandı' : '';
+
+  const { data: inserted, error: insErr } = await supabase
+    .from('kayitlar')
+    .insert({
+      tarih: newTarih,
+      saat: newSaat,
+      hasta: oldRecord.hasta,
+      doktor_id: newDoktorId,
+      dis_no: oldRecord.disNo || '',
+      islem: newIslem,
+      kategori: detectProcedureMeta(newIslem).kategori,
+      adet,
+      birim_prim: newBirimPrim,
+      toplam_prim: adet * newBirimPrim,
+      birim_ucret: newBirimUcret,
+      toplam_ucret: adet * newBirimUcret,
+      not_text: newNot,
+      teslim_durumu: newTeslim,
+      simantasyon_durumu: '',
+    })
+    .select('*')
+    .single();
+  if (insErr) throw insErr;
+
+  const savedNewRecord = mapRecordRow(inserted);
+  await syncRecordToAppointment(savedNewRecord, 30);
+
+  return {
+    success: true,
+    message: `İşlem "${newIslem}" olarak revize edildi.`,
+    record: savedNewRecord,
+  };
+}
+
+export async function deleteRecord(id) {
+  if (!id) throw new Error('Silinecek kayıt ID bilgisi eksik.');
+  const { error } = await supabase.from('kayitlar').delete().eq('id', id);
+  if (error) throw error;
+  return { success: true, message: 'Kayıt başarıyla silindi.' };
+}
+
+// ---------------------------------------------------------------------------
+// ÖDEMELER (HASTA CARİ / TAHSİLAT)
+// ---------------------------------------------------------------------------
+
+export async function addPayment(payload) {
+  const hasta = String(payload?.hasta || '').trim();
+  const doktorId = String(payload?.doktorId || '').trim() || null;
+  const tarih = String(payload?.tarih || '').trim() || toIsoDateLocal(new Date());
+  const tutar = Number(payload?.tutar);
+  const odemeYontemi = String(payload?.odemeYontemi || 'Nakit').trim() || 'Nakit';
+  const aciklama = String(payload?.aciklama || '').trim();
+
+  if (!hasta) throw new Error('Hasta adı boş bırakılamaz.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(tarih)) throw new Error('Geçerli bir ödeme tarihi seçiniz.');
+  if (Number.isNaN(tutar) || tutar <= 0) throw new Error('Ödeme tutarı 0’dan büyük olmalıdır.');
+
+  const { data, error } = await supabase
+    .from('odemeler')
+    .insert({
+      hasta,
+      doktor_id: doktorId,
+      tarih,
+      tutar,
+      odeme_yontemi: odemeYontemi,
+      aciklama,
+    })
+    .select('*')
+    .single();
+  if (error) throw error;
+
+  await ensurePatientExists(hasta, { doktorId: doktorId || '' }).catch(() => {});
+  return {
+    success: true,
+    message: `${tutar} ₺ ödeme kaydedildi.`,
+    payment: mapPaymentRow(data),
+  };
+}
+
+export async function deletePayment(id) {
+  if (!id) throw new Error('Silinecek ödeme ID eksik.');
+  const { error } = await supabase.from('odemeler').delete().eq('id', id);
+  if (error) throw error;
+  return { success: true, message: 'Ödeme kaydı silindi.' };
+}
+
+// ---------------------------------------------------------------------------
+// TEDAVİ PLANLARI
+// ---------------------------------------------------------------------------
+
+export async function addTreatmentPlanItem(payload) {
+  const hasta = String(payload?.hasta || '').trim();
+  const doktorId = String(payload?.doktorId || '').trim() || null;
+  const tarih = String(payload?.tarih || '').trim() || toIsoDateLocal(new Date());
+  const disNo = String(payload?.disNo || '').trim();
+  const islem = String(payload?.islem || '').trim();
+  const adet = Math.max(1, Number(payload?.adet) || 1);
+  const birimUcret = Math.max(0, Number(payload?.birimUcret) || 0);
+  const durum = String(payload?.durum || 'Planlandı').trim();
+  const not = String(payload?.not || '').trim();
+
+  if (!hasta) throw new Error('Hasta adı boş bırakılamaz.');
+  if (!islem) throw new Error('Lütfen planlanacak işlemi seçiniz.');
+
+  const { data, error } = await supabase
+    .from('tedavi_planlari')
+    .insert({
+      hasta,
+      doktor_id: doktorId,
+      tarih,
+      dis_no: disNo,
+      islem,
+      adet,
+      birim_ucret: birimUcret,
+      toplam_ucret: adet * birimUcret,
+      durum,
+      not_text: not,
+    })
+    .select('*')
+    .single();
+  if (error) throw error;
+  return {
+    success: true,
+    message: `"${islem}" tedavi planına eklendi.`,
+    item: mapTreatmentPlanRow(data),
+  };
+}
+
+export async function updateTreatmentPlanStatus(id, durum) {
+  const { data, error } = await supabase
+    .from('tedavi_planlari')
+    .update({ durum })
+    .eq('id', id)
+    .select('*')
+    .single();
+  if (error) throw error;
+  return mapTreatmentPlanRow(data);
+}
+
+export async function deleteTreatmentPlanItem(id) {
+  const { error } = await supabase.from('tedavi_planlari').delete().eq('id', id);
+  if (error) throw error;
+  return { success: true, message: 'Plan kalemi silindi.' };
+}
+
+export async function completeTreatmentPlanItem(planItem, { doktorId, tarih } = {}) {
+  if (!planItem?.id) throw new Error('Plan kalemi bulunamadı.');
+  const tarifeList = await ensureDefaultTarife();
+  const meta = detectProcedureMeta(planItem.islem, tarifeList);
+
+  let teslimDurumu = '';
+  if (meta.isDeliveryStage) teslimDurumu = 'Teslim Edildi';
+  else if (planItem.islem.toLocaleLowerCase('tr-TR').includes('kanal dolumu')) {
+    teslimDurumu = 'Kanal Tamamlandı';
+  }
+
+  const res = await addRecord({
+    tarih: tarih || toIsoDateLocal(new Date()),
+    saat: '',
+    hasta: planItem.hasta,
+    doktorId: doktorId || planItem.doktorId || '',
+    disNo: planItem.disNo || '',
+    islem: planItem.islem,
+    adet: planItem.adet || 1,
+    birimUcret: planItem.birimUcret,
+    not: planItem.not || 'Tedavi planından tamamlandı',
+    teslimDurumu,
+  });
+
+  await supabase
+    .from('tedavi_planlari')
+    .update({
+      durum: 'Tamamlandı',
+      tamamlanan_kayit_id: res.record?.id || null,
+    })
+    .eq('id', planItem.id);
+
+  return res;
+}
+
+// ---------------------------------------------------------------------------
+// FİLMLER (STORAGE ADAPTER)
+// ---------------------------------------------------------------------------
+
+export async function getFilmSignedUrlsMap(storagePaths) {
+  return getSignedFilmUrls(storagePaths);
+}
+
+export { getSignedFilmUrls as getFilmSignedUrls };
+
+export async function getFilms() {
+  const [{ data, error }, patients] = await Promise.all([
+    fetchAllRows(() => supabase.from('filmler').select('*').order('id')),
+    readUniquePatients(),
+  ]);
+  if (error) throw error;
+
+  const films = (data || [])
+    .map(mapFilmRow)
+    .sort((a, b) => {
+      if (a.filmTarihi !== b.filmTarihi) return a.filmTarihi < b.filmTarihi ? -1 : 1;
+      return a.yuklemeZamani < b.yuklemeZamani ? -1 : a.yuklemeZamani > b.yuklemeZamani ? 1 : 0;
+    });
+
+  return { films, patients };
+}
+
+export async function uploadFilm({
+  hasta,
+  doktorId = '',
+  filmTarihi,
+  filmTuru,
+  disNo = '',
+  not,
+  blob,
+  fileName,
+}) {
+  const cleanHasta = String(hasta || '').trim();
+  const cleanDate = String(filmTarihi || '').trim();
+  const cleanType = String(filmTuru || 'Panoramik').trim();
+  const cleanDisNo = String(disNo || '').trim();
+  const cleanNot = String(not || '').trim();
+  const cleanDoktorId = String(doktorId || '').trim() || null;
+
+  if (!cleanHasta) throw new Error('Hasta Adı boş bırakılamaz.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) throw new Error('Geçerli bir film tarihi seçiniz.');
+  if (!blob) throw new Error('Lütfen bir film/radyografi görseli seçiniz.');
+
+  const user = await getCurrentUser();
+  const safeBase = String(fileName || 'radyografi.jpg').replace(/[^a-zA-Z0-9._-]/g, '_');
+  const safeFileName =
+    safeBase.toLowerCase().endsWith('.jpg') || safeBase.toLowerCase().endsWith('.jpeg')
+      ? safeBase
+      : `${safeBase}.jpg`;
+  const relativePath = `${user.id}/${Date.now()}_${safeFileName}`;
+
+  const uploadRes = await uploadFilmFile({
+    userId: user.id,
+    storagePath: relativePath,
+    blob,
+    contentType: 'image/jpeg',
+  });
+
+  const { data: inserted, error: dbErr } = await supabase
+    .from('filmler')
+    .insert({
+      hasta: cleanHasta,
+      doktor_id: cleanDoktorId,
+      film_tarihi: cleanDate,
+      film_turu: cleanType,
+      dis_no: cleanDisNo,
+      not_text: cleanNot,
+      storage_provider: uploadRes.storageProvider,
+      storage_path: uploadRes.storagePath,
+      drive_file_id: uploadRes.driveFileId || '',
+    })
+    .select('*')
+    .single();
+
+  if (dbErr) {
+    await deleteFilmFile({ storagePath: uploadRes.storagePath }).catch(() => {});
+    throw dbErr;
+  }
+
+  await ensurePatientExists(cleanHasta, { doktorId: cleanDoktorId || '' });
+  return {
+    success: true,
+    message: 'Hasta filmi özel arşive kaydedildi.',
+    film: mapFilmRow(inserted),
+  };
+}
+
+export async function deleteFilm(id, storagePath) {
+  if (!id) throw new Error('Silinecek film ID bilgisi eksik.');
+  if (storagePath) {
+    await deleteFilmFile({ storagePath }).catch(() => {});
+  }
+  const { error } = await supabase.from('filmler').delete().eq('id', id);
+  if (error) throw error;
+  return { success: true, message: 'Film kaydı silindi.' };
+}
+
+export async function analyzeXrayImage({ storagePath, imageUrl, filmType = 'Panoramik' }) {
+  const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+  const accessToken = sessionData?.session?.access_token;
+  if (sessionErr || !accessToken) {
+    throw new Error('Oturum doğrulanamadı. Lütfen tekrar giriş yapın.');
+  }
+
+  let blob = null;
+  if (storagePath) {
+    const { data: fileBlob, error: dlErr } = await supabase.storage
+      .from('hasta-filmleri')
+      .download(storagePath);
+    if (!dlErr && fileBlob) blob = fileBlob;
+  }
+  if (!blob && imageUrl) {
+    const imgRes = await fetch(imageUrl);
+    if (imgRes.ok) blob = await imgRes.blob();
+  }
+  if (!blob) throw new Error('Röntgen görseli indirilemedi.');
+
+  const compressed = await compressImageToJpeg(blob, 'xray.jpg');
+  const dataUrl = compressed?.dataUrl || '';
+  const base64Match = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
+  if (!base64Match) throw new Error('Röntgen görseli Base64 biçimine dönüştürülemedi.');
+
+  const response = await fetch('/api/analyze-xray', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({
+      imageBase64: base64Match[2],
+      mimeType: base64Match[1] || 'image/jpeg',
+      filmType: filmType === 'Periapikal' ? 'Periapikal' : 'Panoramik',
+    }),
+  });
+
+  let resJson = null;
+  try {
+    resJson = await response.json();
+  } catch {
+    resJson = null;
+  }
+  if (!response.ok) {
+    throw new Error(resJson?.error || `AI röntgen analizi başarısız oldu (HTTP ${response.status}).`);
+  }
+  return resJson;
+}
+
+// ---------------------------------------------------------------------------
+// RANDEVU & VARDİYA (DOKTOR BAZLI)
+// ---------------------------------------------------------------------------
+
+export async function getScheduleData(startDate, endDate) {
+  const [{ data: vRows, error: vErr }, { data: rRows, error: rErr }, { data: kRows, error: kErr }] =
+    await Promise.all([
+      fetchAllRows(() =>
+        supabase.from('vardiyalar').select('*').gte('tarih', startDate).lte('tarih', endDate).order('id')
+      ),
+      fetchAllRows(() =>
+        supabase.from('randevular').select('*').gte('tarih', startDate).lte('tarih', endDate).order('id')
+      ),
+      fetchAllRows(() =>
+        supabase.from('kayitlar').select('*').gte('tarih', startDate).lte('tarih', endDate).order('id')
+      ),
+    ]);
+
+  if (vErr) throw vErr;
+  if (rErr) throw rErr;
+  if (kErr) throw kErr;
+
+  // shifts[tarih] = { [doktorKey]: { tarih, doktorId, doktorKey, vardiyaTipi, not } }
+  const shifts = {};
+  (vRows || []).forEach((v) => {
+    if (!v.tarih) return;
+    const dKey = v.doktor_key || v.doktor_id || 'genel';
+    if (!shifts[v.tarih]) shifts[v.tarih] = {};
+    shifts[v.tarih][dKey] = {
+      id: v.id,
+      tarih: v.tarih,
+      doktorId: v.doktor_id || '',
+      doktorKey: dKey,
+      vardiyaTipi: v.vardiya_tipi || '',
+      not: v.not_text || '',
+    };
+  });
+
+  const appointments = (rRows || []).map(mapAppointmentRow).sort((a, b) => {
+    if (a.tarih !== b.tarih) return a.tarih < b.tarih ? -1 : 1;
+    if (a.baslangicSaati !== b.baslangicSaati) return a.baslangicSaati < b.baslangicSaati ? -1 : 1;
+    return a.olusturmaZamani < b.olusturmaZamani ? -1 : 1;
+  });
+
+  const records = (kRows || [])
+    .filter((k) => k.tarih && k.tarih !== 'Belirsiz')
+    .map(mapRecordRow)
+    .filter((rec) => !isNonClinicalRecord(rec));
+
+  return { startDate, endDate, shifts, appointments, records };
+}
+
+export async function saveShift(tarih, vardiyaTipi, doktorId = '', not = '') {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(tarih)) {
+    throw new Error('Geçerli bir tarih belirtiniz (YYYY-AA-GG).');
+  }
+  const tip = String(vardiyaTipi || '').trim();
+  const cleanDocId = String(doktorId || '').trim() || null;
+  const doktorKey = cleanDocId || 'genel';
+
+  if (!tip) {
+    const { error } = await supabase
+      .from('vardiyalar')
+      .delete()
+      .eq('tarih', tarih)
+      .eq('doktor_key', doktorKey);
+    if (error) throw error;
+    return {
+      success: true,
+      tarih,
+      doktorId: cleanDocId || '',
+      doktorKey,
+      vardiyaTipi: '',
+      not: '',
+      message: 'Vardiya kaydı temizlendi.',
+    };
+  }
+
+  const user = await getCurrentUser();
+  const { error } = await supabase
+    .from('vardiyalar')
+    .upsert(
+      {
+        user_id: user.id,
+        tarih,
+        doktor_id: cleanDocId,
+        doktor_key: doktorKey,
+        vardiya_tipi: tip,
+        not_text: String(not || '').trim(),
+      },
+      { onConflict: 'user_id,tarih,doktor_key' }
+    );
+  if (error) throw error;
+
+  return {
+    success: true,
+    tarih,
+    doktorId: cleanDocId || '',
+    doktorKey,
+    vardiyaTipi: tip,
+    not: String(not || '').trim(),
+    message: `${tarih} vardiyası "${tip}" olarak kaydedildi.`,
+  };
+}
+
+export async function saveAppointment(payload) {
+  const id = String(payload?.id || '').trim();
+  const tarih = String(payload?.tarih || '').trim();
+  const baslangic = String(payload?.baslangicSaati || '').trim();
+  const bitis = String(payload?.bitisSaati || '').trim();
+  const hasta = String(payload?.hasta || '').trim();
+  const doktorId = String(payload?.doktorId || '').trim() || null;
+  const disNo = String(payload?.disNo || '').trim();
+  const islem = String(payload?.islem || '').trim();
+  const durum = String(payload?.durum || 'Planlandı').trim();
+  const not = String(payload?.not || '').trim();
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(tarih)) throw new Error('Geçerli bir randevu tarihi seçiniz.');
+  if (!baslangic) throw new Error('Başlangıç saati belirtilmelidir.');
+  if (!hasta) throw new Error('Hasta Adı / Protokol No boş bırakılamaz.');
+  if (!islem) throw new Error('Yapılacak / yapılan işlem boş bırakılamaz.');
+
+  if (id) {
+    const { data: oldAppt } = await supabase
+      .from('randevular')
+      .select('tarih, baslangic_saati, bitis_saati, hasta')
+      .eq('id', id)
+      .single();
+
+    const { error } = await supabase
+      .from('randevular')
+      .update({
+        tarih,
+        baslangic_saati: baslangic,
+        bitis_saati: bitis,
+        hasta,
+        doktor_id: doktorId,
+        dis_no: disNo,
+        islem,
+        durum,
+        not_text: not,
+      })
+      .eq('id', id);
+    if (error) throw error;
+
+    if (oldAppt) {
+      const oldHastaLower = String(oldAppt.hasta || '').trim().toLocaleLowerCase('tr-TR');
+      const oldStart = String(oldAppt.baslangic_saati || '').trim();
+      const oldEnd = String(oldAppt.bitis_saati || '').trim();
+      const newSaatRange = bitis ? `${baslangic} - ${bitis}` : baslangic;
+
+      const { data: candRecs, error: candErr } = await supabase
+        .from('kayitlar')
+        .select('id, hasta, saat, islem, adet, birim_prim, not_text, teslim_durumu')
+        .eq('tarih', oldAppt.tarih);
+      if (candErr) throw candErr;
+
+      const matchingRecs = (candRecs || []).filter((r) => {
+        if (String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') !== oldHastaLower) return false;
+        const p = parseTimeRange(r.saat || '');
+        if (!p.start) return false;
+        if (oldEnd && p.end) return p.start === oldStart && p.end === oldEnd;
+        return p.start === oldStart;
+      });
+
+      if (matchingRecs.length > 0) {
+        const tarifeList = await ensureDefaultTarife();
+        const newIslemLower = islem.toLocaleLowerCase('tr-TR');
+
+        for (const r of matchingRecs) {
+          const patch = {
+            tarih,
+            saat: newSaatRange,
+            hasta,
+            doktor_id: doktorId,
+            dis_no: disNo,
+            islem,
+            kategori: detectProcedureMeta(islem, tarifeList).kategori,
+          };
+          const islemChanged =
+            String(r.islem || '').trim().toLocaleLowerCase('tr-TR') !== newIslemLower;
+
+          if (islemChanged) {
+            const oldUnit = Number(r.birim_prim) || 0;
+            let newUnit = oldUnit;
+            if (oldUnit === 0 || hasPrimsizTag(r.not_text)) {
+              newUnit = 0;
+            } else {
+              const pMeta = getSelectedProtezMeta(islem);
+              if (pMeta?.isDeliveryStage && r.teslim_durumu !== 'Teslim Edildi') {
+                newUnit = 0;
+              } else {
+                const unit = getProcedureUnitPrim(islem, tarifeList);
+                if (unit !== null) newUnit = unit;
+              }
+            }
+            const qty = Math.max(1, Number(r.adet) || 1);
+            patch.birim_prim = newUnit;
+            patch.toplam_prim = qty * newUnit;
+          }
+
+          const { error: recUpdErr } = await supabase.from('kayitlar').update(patch).eq('id', r.id);
+          if (recUpdErr) throw recUpdErr;
+        }
+      }
+    }
+  } else {
+    const { error } = await supabase.from('randevular').insert({
+      tarih,
+      baslangic_saati: baslangic,
+      bitis_saati: bitis,
+      hasta,
+      doktor_id: doktorId,
+      dis_no: disNo,
+      islem,
+      durum,
+      not_text: not,
+    });
+    if (error) throw error;
+  }
+
+  await ensurePatientExists(hasta, { doktorId: doktorId || '' });
+
+  if (durum === 'Tamamlandı') {
+    const tarifeList = await ensureDefaultTarife();
+    const unitPrim = getProcedureUnitPrim(islem, tarifeList);
+    if (hasPrimsizTag(not) || unitPrim === 0) {
+      const saatRange = bitis ? `${baslangic} - ${bitis}` : baslangic;
+      const hastaLower = hasta.toLocaleLowerCase('tr-TR');
+      const islemLower = islem.toLocaleLowerCase('tr-TR');
+      const unitFee = getProcedureDefaultFee(islem, tarifeList);
+
+      const { data: existingRecs } = await supabase
+        .from('kayitlar')
+        .select('id, hasta, islem, saat')
+        .eq('tarih', tarih);
+
+      const alreadyExists = (existingRecs || []).some((r) => {
+        if (String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') !== hastaLower) return false;
+        if (String(r.islem || '').trim().toLocaleLowerCase('tr-TR') !== islemLower) return false;
+        const p = parseTimeRange(r.saat || '');
+        return p.start === baslangic;
+      });
+
+      if (!alreadyExists) {
+        await supabase.from('kayitlar').insert({
+          tarih,
+          saat: saatRange,
+          hasta,
+          doktor_id: doktorId,
+          dis_no: disNo,
+          islem,
+          kategori: detectProcedureMeta(islem, tarifeList).kategori,
+          adet: 1,
+          birim_prim: 0,
+          toplam_prim: 0,
+          birim_ucret: unitFee,
+          toplam_ucret: unitFee,
+          not_text: stripPrimsizTag(not),
+          teslim_durumu: '',
+          simantasyon_durumu: '',
+        });
+      }
+    }
+  }
+
+  return {
+    success: true,
+    message: id ? 'Randevu güncellendi.' : 'Randevu çizelgeye eklendi.',
+  };
+}
+
+export async function completeAppointmentWithPrim(appt, { withPrim }) {
+  if (!appt || !appt.id) throw new Error('Randevu bilgisi eksik.');
+
+  const tarifeList = await ensureDefaultTarife();
+  const rawUnit = getProcedureUnitPrim(appt.islem, tarifeList);
+  const unitPrim = withPrim ? Math.max(0, Number(rawUnit) || 0) : 0;
+  const unitFee = getProcedureDefaultFee(appt.islem, tarifeList);
+
+  const teethCount = getSelectedToothCount(appt.disNo);
+  const adet =
+    teethCount > 0 && !isSessionOnlyProcedure(appt.islem, tarifeList) ? teethCount : 1;
+  const toplamPrim = adet * unitPrim;
+  const toplamUcret = adet * unitFee;
+
+  let teslimDurumu = '';
+  if (appt.islem.toLocaleLowerCase('tr-TR').includes('kanal dolumu')) {
+    teslimDurumu = 'Kanal Tamamlandı';
+  } else {
+    const pMeta = getSelectedProtezMeta(appt.islem);
+    if (pMeta?.isDeliveryStage) teslimDurumu = 'Teslim Edildi';
+  }
+
+  const { error: updErr } = await supabase
+    .from('randevular')
+    .update({ durum: 'Tamamlandı' })
+    .eq('id', appt.id);
+  if (updErr) throw updErr;
+
+  const saatRange = appt.bitisSaati
+    ? `${appt.baslangicSaati} - ${appt.bitisSaati}`
+    : appt.baslangicSaati;
+  const hastaLower = String(appt.hasta || '').trim().toLocaleLowerCase('tr-TR');
+  const islemLower = String(appt.islem || '').trim().toLocaleLowerCase('tr-TR');
+
+  const { data: existingRecs } = await supabase
+    .from('kayitlar')
+    .select('id, hasta, islem, saat')
+    .eq('tarih', appt.tarih);
+
+  const alreadyExists = (existingRecs || []).some((r) => {
+    if (String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') !== hastaLower) return false;
+    if (String(r.islem || '').trim().toLocaleLowerCase('tr-TR') !== islemLower) return false;
+    const p = parseTimeRange(r.saat || '');
+    return p.start === appt.baslangicSaati;
+  });
+
+  if (!alreadyExists) {
+    const { error: insErr } = await supabase.from('kayitlar').insert({
+      tarih: appt.tarih,
+      saat: saatRange,
+      hasta: appt.hasta,
+      doktor_id: appt.doktorId || null,
+      dis_no: appt.disNo || '',
+      islem: appt.islem,
+      kategori: detectProcedureMeta(appt.islem, tarifeList).kategori,
+      adet,
+      birim_prim: unitPrim,
+      toplam_prim: toplamPrim,
+      birim_ucret: unitFee,
+      toplam_ucret: toplamUcret,
+      not_text: stripPrimsizTag(appt.not),
+      teslim_durumu: teslimDurumu,
+      simantasyon_durumu: '',
+    });
+    if (insErr) throw insErr;
+  }
+
+  await ensurePatientExists(appt.hasta, { doktorId: appt.doktorId || '' });
+  return {
+    success: true,
+    toplamPrim,
+    message:
+      withPrim && toplamPrim > 0
+        ? `${appt.hasta} tamamlandı ve ${toplamPrim} ₺ prim işlendi.`
+        : `${appt.hasta} primsiz (0 ₺) olarak tamamlandı.`,
+  };
+}
+
+export async function deleteAppointment(id) {
+  if (!id) throw new Error('Silinecek randevu ID eksik.');
+
+  const { data: oldAppt } = await supabase
+    .from('randevular')
+    .select('tarih, baslangic_saati, bitis_saati, hasta')
+    .eq('id', id)
+    .single();
+
+  const { error } = await supabase.from('randevular').delete().eq('id', id);
+  if (error) throw error;
+
+  if (oldAppt) {
+    const oldHastaLower = String(oldAppt.hasta || '').trim().toLocaleLowerCase('tr-TR');
+    const oldStart = String(oldAppt.baslangic_saati || '').trim();
+    const { data: candRecs } = await supabase
+      .from('kayitlar')
+      .select('id, hasta, saat')
+      .eq('tarih', oldAppt.tarih);
+
+    const matchingRecIds = (candRecs || [])
+      .filter((r) => {
+        if (String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') !== oldHastaLower) return false;
+        const p = parseTimeRange(r.saat || '');
+        return p.start === oldStart;
+      })
+      .map((r) => r.id);
+
+    if (matchingRecIds.length > 0) {
+      await supabase.from('kayitlar').update({ saat: '' }).in('id', matchingRecIds);
+    }
+  }
+
+  return { success: true, message: 'Randevu silindi.' };
+}
+
+export async function assignTimeToRecordAndSchedule(recordId, baslangicSaati, bitisSaati) {
+  const start = String(baslangicSaati || '').trim();
+  if (!recordId) throw new Error('Kayıt ID eksik.');
+  if (!start || !/^\d{2}:\d{2}$/.test(start)) throw new Error('Geçerli bir başlangıç saati seçiniz.');
+
+  const end = String(bitisSaati || '').trim() || addMinutesToTime(start, 30);
+  const saatRange = `${start} - ${end}`;
+
+  const { data: updated, error } = await supabase
+    .from('kayitlar')
+    .update({ saat: saatRange })
+    .eq('id', recordId)
+    .select('*')
+    .single();
+
+  if (error) throw error;
+  const rec = mapRecordRow(updated);
+  await syncRecordToAppointment(rec);
+
+  return {
+    success: true,
+    message: `${rec.hasta} (${saatRange}) çizelgeye eklendi.`,
+    record: rec,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// NOTLAR (MANTAR PANO)
+// ---------------------------------------------------------------------------
+
+export async function getNotes() {
+  const { data, error } = await supabase
+    .from('notlar')
+    .select('*')
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return { notes: (data || []).map(mapNoteRow) };
+}
+
+export async function addNote({ doktorId = '', baslik = '', icerik = '', tarih = '', renk = 'yellow' }) {
+  const cleanIcerik = String(icerik || '').trim();
+  if (!cleanIcerik) throw new Error('Not içeriği boş bırakılamaz.');
+  const { data, error } = await supabase
+    .from('notlar')
+    .insert({
+      doktor_id: String(doktorId || '').trim() || null,
+      baslik: String(baslik || '').trim(),
+      icerik: cleanIcerik,
+      tarih: String(tarih || '').trim(),
+      renk: String(renk || 'yellow').trim() || 'yellow',
+    })
+    .select('*')
+    .single();
+  if (error) throw error;
+  return { success: true, note: mapNoteRow(data) };
+}
+
+export async function updateNote({ id, doktorId = '', baslik = '', icerik = '', tarih = '', renk = 'yellow' }) {
+  const cleanId = String(id || '').trim();
+  const cleanIcerik = String(icerik || '').trim();
+  if (!cleanId) throw new Error('Güncellenecek not ID eksik.');
+  if (!cleanIcerik) throw new Error('Not içeriği boş bırakılamaz.');
+  const { data, error } = await supabase
+    .from('notlar')
+    .update({
+      doktor_id: String(doktorId || '').trim() || null,
+      baslik: String(baslik || '').trim(),
+      icerik: cleanIcerik,
+      tarih: String(tarih || '').trim(),
+      renk: String(renk || 'yellow').trim() || 'yellow',
+    })
+    .eq('id', cleanId)
+    .select('*')
+    .single();
+  if (error) throw error;
+  return { success: true, note: mapNoteRow(data) };
+}
+
+export async function deleteNote(id) {
+  const cleanId = String(id || '').trim();
+  if (!cleanId) throw new Error('Silinecek not ID eksik.');
+  const { error } = await supabase.from('notlar').delete().eq('id', cleanId);
+  if (error) throw error;
+  return { success: true };
+}
+
+// ---------------------------------------------------------------------------
+// LABORATUVAR İŞLERİ
+// ---------------------------------------------------------------------------
+
+function cleanLabFields(fields = {}) {
+  const out = {};
+  if (fields.hasta !== undefined) out.hasta = String(fields.hasta || '').trim();
+  if (fields.doktorId !== undefined) out.doktor_id = String(fields.doktorId || '').trim() || null;
+  if (fields.protezTuru !== undefined) out.protez_turu = String(fields.protezTuru || '').trim();
+  if (fields.lab !== undefined) out.lab = String(fields.lab || '').trim();
+  if (fields.isAdi !== undefined) out.is_adi = String(fields.isAdi || '').trim();
+  if (fields.disNo !== undefined) out.dis_no = String(fields.disNo || '').trim();
+  if (fields.renk !== undefined) out.renk = String(fields.renk || '').trim();
+  if (fields.not !== undefined) out.not_text = String(fields.not || '').trim();
+  if (fields.tarih !== undefined) out.tarih = String(fields.tarih || '').trim();
+  return out;
+}
+
+export async function getLabIsleri() {
+  const { data, error } = await fetchAllRows(() =>
+    supabase.from('lab_isleri').select('*').order('created_at', { ascending: true }).order('id')
+  );
+  if (error) throw error;
+  return { items: (data || []).map(mapLabRow), tableMissing: false };
+}
+
+export async function addLabGiden({ beklenenler = [], ...fields }) {
+  const base = cleanLabFields(fields);
+  if (!base.hasta) throw new Error('Hasta adı boş bırakılamaz.');
+  if (!base.is_adi) throw new Error('Gönderilen işi seçiniz.');
+  if (!base.tarih) throw new Error('Gönderim tarihini seçiniz.');
+
+  const { data: giden, error: gErr } = await supabase
+    .from('lab_isleri')
+    .insert({ ...base, yon: 'giden', durum: 'gitti' })
+    .select('*')
+    .single();
+  if (gErr) throw gErr;
+
+  const expects = [...new Set((beklenenler || []).map((b) => String(b || '').trim()).filter(Boolean))];
+  let beklenen = [];
+  if (expects.length > 0) {
+    const rows = expects.map((isAdi) => ({
+      hasta: base.hasta,
+      doktor_id: base.doktor_id || null,
+      protez_turu: base.protez_turu || '',
+      lab: base.lab || '',
+      dis_no: base.dis_no || '',
+      renk: base.renk || '',
+      is_adi: isAdi,
+      yon: 'gelen',
+      durum: 'bekleniyor',
+      tarih: '',
+      not_text: '',
+      kaynak_id: giden.id,
+    }));
+    const { data, error } = await supabase.from('lab_isleri').insert(rows).select('*');
+    if (error) {
+      await supabase.from('lab_isleri').delete().eq('id', giden.id);
+      throw error;
+    }
+    beklenen = data || [];
+  }
+
+  await ensurePatientExists(base.hasta, { doktorId: base.doktor_id || '' }).catch(() => {});
+  return { giden: mapLabRow(giden), beklenen: beklenen.map(mapLabRow) };
+}
+
+export async function addLabGelen({ durum = 'geldi', ...fields }) {
+  const base = cleanLabFields(fields);
+  if (!base.hasta) throw new Error('Hasta adı boş bırakılamaz.');
+  if (!base.is_adi) throw new Error('Gelen işi seçiniz.');
+  const finalDurum = durum === 'bekleniyor' ? 'bekleniyor' : 'geldi';
+  if (finalDurum === 'geldi' && !base.tarih) throw new Error('Geliş tarihini seçiniz.');
+
+  const { data: row, error } = await supabase
+    .from('lab_isleri')
+    .insert({
+      ...base,
+      tarih: finalDurum === 'geldi' ? base.tarih : '',
+      yon: 'gelen',
+      durum: finalDurum,
+    })
+    .select('*')
+    .single();
+  if (error) throw error;
+  await ensurePatientExists(base.hasta, { doktorId: base.doktor_id || '' }).catch(() => {});
+  return mapLabRow(row);
+}
+
+export async function markLabGeldi(id, { tarih, not } = {}) {
+  const cleanId = String(id || '').trim();
+  const cleanTarih = String(tarih || '').trim();
+  if (!cleanId) throw new Error('Kayıt ID eksik.');
+  if (!cleanTarih) throw new Error('Geliş tarihini seçiniz.');
+  const patch = { durum: 'geldi', tarih: cleanTarih };
+  if (not !== undefined) patch.not_text = String(not || '').trim();
+  const { data: row, error } = await supabase
+    .from('lab_isleri')
+    .update(patch)
+    .eq('id', cleanId)
+    .eq('yon', 'gelen')
+    .select('*')
+    .single();
+  if (error) throw error;
+  return mapLabRow(row);
+}
+
+export async function revertLabGeldi(id) {
+  const cleanId = String(id || '').trim();
+  if (!cleanId) throw new Error('Kayıt ID eksik.');
+  const { data: row, error } = await supabase
+    .from('lab_isleri')
+    .update({ durum: 'bekleniyor', tarih: '' })
+    .eq('id', cleanId)
+    .eq('yon', 'gelen')
+    .select('*')
+    .single();
+  if (error) throw error;
+  return mapLabRow(row);
+}
+
+export async function updateLabIs(id, fields) {
+  const cleanId = String(id || '').trim();
+  if (!cleanId) throw new Error('Kayıt ID eksik.');
+  const patch = cleanLabFields(fields);
+  if (patch.hasta === '') throw new Error('Hasta adı boş bırakılamaz.');
+  if (patch.is_adi === '') throw new Error('İş adı boş bırakılamaz.');
+  const { data: row, error } = await supabase
+    .from('lab_isleri')
+    .update(patch)
+    .eq('id', cleanId)
+    .select('*')
+    .single();
+  if (error) throw error;
+  return mapLabRow(row);
+}
+
+export async function deleteLabIs(id) {
+  const cleanId = String(id || '').trim();
+  if (!cleanId) throw new Error('Kayıt ID eksik.');
+  await supabase.from('lab_isleri').delete().eq('kaynak_id', cleanId).eq('durum', 'bekleniyor');
+  const { error } = await supabase.from('lab_isleri').delete().eq('id', cleanId);
+  if (error) throw error;
+  return { success: true };
+}
+
+// ---------------------------------------------------------------------------
+// REÇETE & İLAÇLAR
+// ---------------------------------------------------------------------------
+
+function mapIlacRow(row) {
+  return {
+    id: row.id,
+    ad: row.ad || '',
+    etkenMadde: row.etken_madde || '',
+    kategori: row.kategori || '',
+    form: row.form || '',
+    adet: Number(row.adet) > 0 ? Number(row.adet) : 1,
+    kullanim: row.kullanim || '',
+    aciklama: row.aciklama || '',
+    createdAt: row.created_at || '',
+  };
+}
+
+function cleanItems(items) {
+  return (Array.isArray(items) ? items : []).map(toReceteItem).filter((i) => i.ad);
+}
+
+function mapPresetRow(row) {
+  return {
+    id: row.id,
+    ad: row.ad || '',
+    aciklama: row.aciklama || '',
+    ilaclar: cleanItems(row.ilaclar),
+    createdAt: row.created_at || '',
+  };
+}
+
+function mapReceteRow(row) {
+  return {
+    id: row.id,
+    hasta: row.hasta || '',
+    doktorId: row.doktor_id || '',
+    tarih: row.tarih || '',
+    neden: row.neden || '',
+    ilaclar: cleanItems(row.ilaclar),
+    not: row.not_text || '',
+    createdAt: row.created_at || '',
+  };
+}
+
+function cleanIlacFields(fields = {}) {
+  const out = {};
+  if (fields.ad !== undefined) out.ad = String(fields.ad || '').trim();
+  if (fields.etkenMadde !== undefined) out.etken_madde = String(fields.etkenMadde || '').trim();
+  if (fields.kategori !== undefined) out.kategori = String(fields.kategori || '').trim();
+  if (fields.form !== undefined) out.form = String(fields.form || '').trim();
+  if (fields.adet !== undefined) {
+    const n = Number.parseInt(fields.adet, 10);
+    out.adet = Number.isFinite(n) && n > 0 ? n : 1;
+  }
+  if (fields.kullanim !== undefined) out.kullanim = String(fields.kullanim || '').trim();
+  if (fields.aciklama !== undefined) out.aciklama = String(fields.aciklama || '').trim();
+  return out;
+}
+
+export async function getReceteData() {
+  const results = await Promise.all(
+    ['ilaclar', 'recete_presetleri', 'receteler'].map((table) =>
+      fetchAllRows(() =>
+        supabase.from(table).select('*').order('created_at', { ascending: true }).order('id')
+      )
+    )
+  );
+  const failed = results.find((r) => r.error);
+  if (failed) throw failed.error;
+  const [ilacRes, presetRes, receteRes] = results;
+  return {
+    ilaclar: (ilacRes.data || []).map(mapIlacRow),
+    presetler: (presetRes.data || []).map(mapPresetRow),
+    receteler: (receteRes.data || []).map(mapReceteRow),
+    tableMissing: false,
+  };
+}
+
+export async function seedReceteDefaults({ includePresets = true } = {}) {
+  const { data: existingIlac, error: e1 } = await supabase.from('ilaclar').select('*');
+  if (e1) throw e1;
+  const known = new Map((existingIlac || []).map((r) => [normalizeIlacAdi(r.ad), r]));
+
+  const missingIlac = DEFAULT_ILACLAR.filter((d) => !known.has(normalizeIlacAdi(d.ad)));
+  if (missingIlac.length > 0) {
+    const { data: inserted, error: e2 } = await supabase
+      .from('ilaclar')
+      .insert(missingIlac.map((d) => cleanIlacFields(d)))
+      .select('*');
+    if (e2) throw e2;
+    (inserted || []).forEach((r) => known.set(normalizeIlacAdi(r.ad), r));
+  }
+
+  let presetCount = 0;
+  if (includePresets) {
+    const { data: existingPresets, error: e3 } = await supabase.from('recete_presetleri').select('ad');
+    if (e3) throw e3;
+    const presetNames = new Set((existingPresets || []).map((p) => normalizeIlacAdi(p.ad)));
+    const rows = DEFAULT_PRESETLER.filter((p) => !presetNames.has(normalizeIlacAdi(p.ad))).map((p) => ({
+      ad: p.ad,
+      aciklama: p.aciklama || '',
+      ilaclar: p.ilacAdlari
+        .map((name) => known.get(normalizeIlacAdi(name)))
+        .filter(Boolean)
+        .map((row) => toReceteItem(mapIlacRow(row))),
+    }));
+    if (rows.length > 0) {
+      const { error: e4 } = await supabase.from('recete_presetleri').insert(rows);
+      if (e4) throw e4;
+      presetCount = rows.length;
+    }
+  }
+  return { ilacCount: missingIlac.length, presetCount };
+}
+
+export async function addIlac(fields) {
+  const row = cleanIlacFields({ adet: 1, ...fields });
+  if (!row.ad) throw new Error('İlaç adı boş bırakılamaz.');
+  const { data, error } = await supabase.from('ilaclar').insert(row).select('*').single();
+  if (error) throw error;
+  return mapIlacRow(data);
+}
+
+export async function updateIlac(id, fields) {
+  const cleanId = String(id || '').trim();
+  const patch = cleanIlacFields(fields);
+  if (patch.ad === '') throw new Error('İlaç adı boş bırakılamaz.');
+  const { data, error } = await supabase.from('ilaclar').update(patch).eq('id', cleanId).select('*').single();
+  if (error) throw error;
+  return mapIlacRow(data);
+}
+
+export async function deleteIlac(id) {
+  const { error } = await supabase.from('ilaclar').delete().eq('id', id);
+  if (error) throw error;
+  return { success: true };
+}
+
+export async function addPreset(fields) {
+  const row = {
+    ad: String(fields?.ad || '').trim(),
+    aciklama: String(fields?.aciklama || '').trim(),
+    ilaclar: cleanItems(fields?.ilaclar),
+  };
+  if (!row.ad) throw new Error('Preset adı boş bırakılamaz.');
+  if (!row.ilaclar.length) throw new Error('Presete en az bir ilaç ekleyin.');
+  const { data, error } = await supabase.from('recete_presetleri').insert(row).select('*').single();
+  if (error) throw error;
+  return mapPresetRow(data);
+}
+
+export async function updatePreset(id, fields) {
+  const patch = {};
+  if (fields.ad !== undefined) patch.ad = String(fields.ad || '').trim();
+  if (fields.aciklama !== undefined) patch.aciklama = String(fields.aciklama || '').trim();
+  if (fields.ilaclar !== undefined) patch.ilaclar = cleanItems(fields.ilaclar);
+  const { data, error } = await supabase.from('recete_presetleri').update(patch).eq('id', id).select('*').single();
+  if (error) throw error;
+  return mapPresetRow(data);
+}
+
+export async function deletePreset(id) {
+  const { error } = await supabase.from('recete_presetleri').delete().eq('id', id);
+  if (error) throw error;
+  return { success: true };
+}
+
+export async function addRecete(fields) {
+  const row = {
+    hasta: String(fields?.hasta || '').trim(),
+    doktor_id: String(fields?.doktorId || '').trim() || null,
+    tarih: String(fields?.tarih || '').trim(),
+    neden: String(fields?.neden || '').trim(),
+    ilaclar: cleanItems(fields?.ilaclar),
+    not_text: String(fields?.not || '').trim(),
+  };
+  if (!row.hasta) throw new Error('Hasta adı boş bırakılamaz.');
+  if (!row.tarih) throw new Error('Reçete tarihini seçiniz.');
+  if (!row.ilaclar.length) throw new Error('Reçeteye en az bir ilaç ekleyin.');
+  const { data, error } = await supabase.from('receteler').insert(row).select('*').single();
+  if (error) throw error;
+  await ensurePatientExists(row.hasta, { doktorId: row.doktor_id || '' }).catch(() => {});
+  return mapReceteRow(data);
+}
+
+export async function updateRecete(id, fields) {
+  const patch = {};
+  if (fields.hasta !== undefined) patch.hasta = String(fields.hasta || '').trim();
+  if (fields.doktorId !== undefined) patch.doktor_id = String(fields.doktorId || '').trim() || null;
+  if (fields.tarih !== undefined) patch.tarih = String(fields.tarih || '').trim();
+  if (fields.neden !== undefined) patch.neden = String(fields.neden || '').trim();
+  if (fields.ilaclar !== undefined) patch.ilaclar = cleanItems(fields.ilaclar);
+  if (fields.not !== undefined) patch.not_text = String(fields.not || '').trim();
+  const { data, error } = await supabase.from('receteler').update(patch).eq('id', id).select('*').single();
+  if (error) throw error;
+  return mapReceteRow(data);
+}
+
+export async function deleteRecete(id) {
+  const { error } = await supabase.from('receteler').delete().eq('id', id);
+  if (error) throw error;
+  return { success: true };
+}
+
+export async function getHastaReceteleri(hastaAdi) {
+  const target = String(hastaAdi || '').trim();
+  if (!target) return { receteler: [], tableMissing: false };
+  const lower = target.toLocaleLowerCase('tr-TR');
+  const { data, error } = await fetchAllRows(() =>
+    supabase.from('receteler').select('*').ilike('hasta', target).order('id')
+  );
+  if (error) throw error;
+  const receteler = (data || [])
+    .filter((r) => String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') === lower)
+    .map(mapReceteRow)
+    .sort((a, b) => b.tarih.localeCompare(a.tarih) || b.createdAt.localeCompare(a.createdAt));
+  return { receteler, tableMissing: false };
+}
+
+// ---------------------------------------------------------------------------
+// HASTA SAĞLIK BİLGİLERİ
+// ---------------------------------------------------------------------------
+
+function cleanEtiketler(list) {
+  return [...new Set((Array.isArray(list) ? list : []).map((t) => String(t || '').trim()).filter(Boolean))];
+}
+
+async function findSaglikRow(target) {
+  const lower = target.toLocaleLowerCase('tr-TR');
+  const { data, error } = await supabase.from('hasta_saglik').select('*').ilike('hasta', target);
+  if (error) return { row: null, error };
+  const row = (data || []).find((r) => String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') === lower);
+  return { row: row || null, error: null };
+}
+
+export async function getHastaSaglik(hastaAdi) {
+  const target = String(hastaAdi || '').trim();
+  const empty = { etiketler: [], not: '', tableMissing: false };
+  if (!target) return empty;
+  const { row, error } = await findSaglikRow(target);
+  if (error) throw error;
+  if (!row) return empty;
+  return { etiketler: cleanEtiketler(row.etiketler), not: row.not_text || '', tableMissing: false };
+}
+
+export async function saveHastaSaglik(hastaAdi, { etiketler = [], not = '' } = {}) {
+  const target = String(hastaAdi || '').trim();
+  if (!target) throw new Error('Hasta adı belirtilmelidir.');
+  const payload = {
+    etiketler: cleanEtiketler(etiketler),
+    not_text: String(not || '').trim(),
+    updated_at: new Date().toISOString(),
+  };
+  const { row, error } = await findSaglikRow(target);
+  if (error) throw error;
+  const isEmpty = payload.etiketler.length === 0 && !payload.not_text;
+  let res;
+  if (row && isEmpty) {
+    res = await supabase.from('hasta_saglik').delete().eq('id', row.id);
+  } else if (row) {
+    res = await supabase.from('hasta_saglik').update(payload).eq('id', row.id);
+  } else if (!isEmpty) {
+    res = await supabase.from('hasta_saglik').insert({ hasta: target, ...payload });
+  }
+  if (res?.error) throw res.error;
+  return { etiketler: payload.etiketler, not: payload.not_text };
+}
+
+// ---------------------------------------------------------------------------
+// BUGÜN ÖZET EKRANI
+// ---------------------------------------------------------------------------
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function daysBetweenIso(fromIso, toIso) {
+  if (!ISO_DATE_RE.test(fromIso || '') || !ISO_DATE_RE.test(toIso || '')) return null;
+  return Math.round((parseIsoDateLocal(toIso) - parseIsoDateLocal(fromIso)) / 86400000);
+}
+
+export async function getTodayDashboardData({ implantWaitDays = 90, labWarnDays = 5 } = {}) {
+  const safeImplantWait = Math.max(14, Number(implantWaitDays) || 90);
+  const safeLabWarn = Math.max(1, Number(labWarnDays) || 5);
+
+  const now = new Date();
+  const todayIso = toIsoDateLocal(now);
+  const next7Iso = addDaysIso(todayIso, 7);
+  const curYear = now.getFullYear();
+  const curMonth = now.getMonth() + 1;
+  const monthPrefix = `${curYear}-${String(curMonth).padStart(2, '0')}`;
+
+  const [doctors, scheduleRes, notesRes, labRes, recordsRes, paymentsRes] = await Promise.all([
+    getDoctors().catch(() => []),
+    getScheduleData(todayIso, next7Iso),
+    getNotes().catch(() => ({ notes: [] })),
+    getLabIsleri().catch(() => ({ items: [] })),
+    fetchAllRows(() =>
+      supabase
+        .from('kayitlar')
+        .select('id, tarih, hasta, doktor_id, dis_no, islem, adet, toplam_prim, toplam_ucret, not_text, teslim_durumu')
+        .order('id')
+    ),
+    fetchAllRows(() =>
+      supabase.from('odemeler').select('id, tarih, tutar').like('tarih', `${monthPrefix}%`).order('id')
+    ),
+  ]);
+
+  if (recordsRes?.error) throw recordsRes.error;
+
+  const todayShiftsByDoctor = scheduleRes.shifts?.[todayIso] || {};
+  const allWindowAppts = scheduleRes.appointments || [];
+  const todayAppointments = allWindowAppts.filter((a) => a.tarih === todayIso);
+  const upcomingAppointments = allWindowAppts.filter((a) => a.durum === 'Planlandı');
+
+  const allNotes = notesRes?.notes || [];
+  const datedNotes = allNotes.filter((n) => ISO_DATE_RE.test(String(n?.tarih || '').trim()));
+  const overdueNotes = datedNotes
+    .filter((n) => n.tarih < todayIso)
+    .sort((a, b) => a.tarih.localeCompare(b.tarih));
+  const todayNotes = datedNotes.filter((n) => n.tarih === todayIso);
+  const upcomingNotes = datedNotes
+    .filter((n) => n.tarih > todayIso && n.tarih <= next7Iso)
+    .sort((a, b) => a.tarih.localeCompare(b.tarih));
+
+  const labItems = labRes?.items || [];
+  const labById = new Map(labItems.map((i) => [i.id, i]));
+  const pendingLabs = labItems
+    .filter((i) => i.yon === 'gelen' && i.durum === 'bekleniyor')
+    .map((item) => {
+      const sentDate = labById.get(item.kaynakId)?.tarih || '';
+      const daysWaiting = daysBetweenIso(sentDate, todayIso);
+      const isDelayed = daysWaiting !== null && daysWaiting >= safeLabWarn;
+      return { ...item, sentDate, daysWaiting, isDelayed };
+    })
+    .sort((a, b) => (a.sentDate || '9999-99-99').localeCompare(b.sentDate || '9999-99-99'));
+
+  const delayedLabs = pendingLabs.filter((i) => i.isDelayed);
+  const arrivedTodayLabs = labItems.filter(
+    (i) => i.yon === 'gelen' && i.durum === 'geldi' && i.tarih === todayIso
+  );
+
+  const rawRecords = (recordsRes?.data || []).map((row) => ({
+    id: row.id,
+    tarih: row.tarih || '',
+    hasta: row.hasta || '',
+    doktorId: row.doktor_id || '',
+    disNo: row.dis_no || '',
+    islem: row.islem || '',
+    adet: Number(row.adet) || 0,
+    toplamPrim: Number(row.toplam_prim) || 0,
+    toplamUcret: Number(row.toplam_ucret) || 0,
+    not: row.not_text || '',
+    teslimDurumu: row.teslim_durumu || '',
+  }));
+
+  let totalPrim = 0;
+  let totalUcret = 0;
+  let totalCount = 0;
+  let recordRows = 0;
+  let todayPrim = 0;
+  let todayUcret = 0;
+  let todayRecordsCount = 0;
+
+  const stagesByPatient = new Map();
+  const implantPlacements = [];
+
+  rawRecords.forEach((rec) => {
+    if (String(rec.tarih || '').startsWith(monthPrefix) && !isNonClinicalRecord(rec)) {
+      totalPrim += rec.toplamPrim;
+      totalUcret += rec.toplamUcret;
+      totalCount += rec.adet;
+      recordRows += 1;
+      if (rec.tarih === todayIso) {
+        todayPrim += rec.toplamPrim;
+        todayUcret += rec.toplamUcret;
+        todayRecordsCount += 1;
+      }
+    }
+
+    if (!ISO_DATE_RE.test(rec.tarih)) return;
+    const meta = parseNoteMetadata(rec.not);
+    if (meta.isAnamnez || meta.isTarihBelirsiz) return;
+    const hastaLower = String(rec.hasta || '').trim().toLocaleLowerCase('tr-TR');
+    if (!hastaLower) return;
+
+    const islemLower = String(rec.islem || '').trim().toLocaleLowerCase('tr-TR');
+    if (islemLower.startsWith('implant üstü')) {
+      if (!stagesByPatient.has(hastaLower)) stagesByPatient.set(hastaLower, []);
+      stagesByPatient.get(hastaLower).push({
+        tarih: rec.tarih,
+        teeth: parseRecordTeeth(rec.disNo),
+      });
+    } else if (isImplantPlacementProcedure(rec.islem)) {
+      implantPlacements.push({ rec, hastaLower, implantBrand: meta.implantBrand });
+    }
+  });
+
+  const payRows = paymentsRes?.data || [];
+  const monthlyCollected = payRows.reduce((s, p) => s + (Number(p.tutar) || 0), 0);
+  const todayCollected = payRows
+    .filter((p) => p.tarih === todayIso)
+    .reduce((s, p) => s + (Number(p.tutar) || 0), 0);
+
+  const allWaitingImplants = [];
+  implantPlacements.forEach(({ rec, hastaLower, implantBrand }) => {
+    const laterStages = (stagesByPatient.get(hastaLower) || []).filter((s) => s.tarih >= rec.tarih);
+    const placedTeeth = parseRecordTeeth(rec.disNo);
+    let displayTeeth = rec.disNo;
+
+    if (placedTeeth.length > 0) {
+      const waitingTeeth = placedTeeth.filter(
+        (t) => !laterStages.some((s) => s.teeth.length === 0 || s.teeth.includes(t))
+      );
+      if (waitingTeeth.length === 0) return;
+      displayTeeth = waitingTeeth.join(', ');
+    } else if (laterStages.length > 0) {
+      return;
+    }
+
+    const targetDate = addDaysIso(rec.tarih, safeImplantWait);
+    const daysElapsed = daysBetweenIso(rec.tarih, todayIso) ?? 0;
+    const daysUntilDue = daysBetweenIso(todayIso, targetDate) ?? 0;
+
+    allWaitingImplants.push({
+      id: rec.id,
+      hasta: rec.hasta,
+      doktorId: rec.doktorId,
+      disNo: displayTeeth,
+      placementDate: rec.tarih,
+      targetDate,
+      daysElapsed,
+      daysUntilDue,
+      implantBrand,
+      islem: rec.islem,
+    });
+  });
+
+  allWaitingImplants.sort((a, b) => a.daysUntilDue - b.daysUntilDue || a.placementDate.localeCompare(b.placementDate));
+
+  return {
+    todayIso,
+    doctors,
+    todayShiftsByDoctor,
+    todayAppointments,
+    upcomingAppointments,
+    overdueNotes,
+    todayNotes,
+    upcomingNotes,
+    totalActiveNotes: allNotes.length,
+    pendingLabs,
+    delayedLabs,
+    arrivedTodayLabs,
+    implantFollowups: allWaitingImplants.filter((item) => item.daysUntilDue <= 14),
+    todayStats: {
+      recordsCount: todayRecordsCount,
+      prim: todayPrim,
+      ucret: todayUcret,
+      collected: todayCollected,
+    },
+    currentMonthSummary: {
+      year: curYear,
+      month: curMonth,
+      totalPrim,
+      totalUcret,
+      monthlyCollected,
+      totalCount,
+      recordRows,
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// TAM YEDEKLEME & GERİ YÜKLEME
+// ---------------------------------------------------------------------------
+
+const BACKUP_TABLES = [
+  { name: 'doktorlar', order: 'created_at' },
+  { name: 'tarife', order: 'created_at' },
+  { name: 'hastalar', order: 'created_at' },
+  { name: 'kayitlar', order: 'created_at' },
+  { name: 'odemeler', order: 'created_at' },
+  { name: 'tedavi_planlari', order: 'created_at' },
+  { name: 'vardiyalar', order: 'tarih' },
+  { name: 'randevular', order: 'tarih' },
+  { name: 'filmler', order: 'created_at' },
+  { name: 'notlar', order: 'created_at' },
+  { name: 'lab_isleri', order: 'created_at' },
+  { name: 'ilaclar', order: 'created_at' },
+  { name: 'recete_presetleri', order: 'created_at' },
+  { name: 'receteler', order: 'created_at' },
+  { name: 'hasta_saglik', order: 'updated_at' },
+];
+
+export async function exportAllBackupData() {
+  const results = await Promise.all(
+    BACKUP_TABLES.map(({ name, order }) =>
+      fetchAllRows(() =>
+        supabase
+          .from(name)
+          .select('*')
+          .order(order, { ascending: true })
+          .order('id', { ascending: true })
+      )
+    )
+  );
+
+  const firstErr = results.find((r) => r.error)?.error;
+  if (firstErr) throw firstErr;
+
+  const tables = {};
+  BACKUP_TABLES.forEach(({ name }, idx) => {
+    tables[name] = results[idx].data || [];
+  });
+
+  return {
+    version: 3,
+    app: 'klinik-hasta-takip',
+    exportedAt: new Date().toISOString(),
+    tables,
+  };
+}
+
+const RESTORE_CHUNK_SIZE = 500;
+
+async function upsertInChunks(table, rows, options) {
+  for (let i = 0; i < rows.length; i += RESTORE_CHUNK_SIZE) {
+    const { error } = await supabase
+      .from(table)
+      .upsert(rows.slice(i, i + RESTORE_CHUNK_SIZE), options);
+    if (error) throw error;
+  }
+}
+
+export async function restoreBackupData(backupJson) {
+  if (!backupJson || typeof backupJson !== 'object' || !backupJson.tables) {
+    throw new Error('Geçersiz yedek dosyası formatı.');
+  }
+
+  const { tables } = backupJson;
+  for (const { name } of BACKUP_TABLES) {
+    if (tables[name] !== undefined && !Array.isArray(tables[name])) {
+      throw new Error(`Yedek dosyasındaki "${name}" tablosu bozuk.`);
+    }
+  }
+
+  const user = await getCurrentUser();
+  const stats = {};
+  const rowsOf = (name) => (Array.isArray(tables[name]) ? tables[name] : []);
+  const withUser = (rows) => rows.map((row) => ({ ...row, user_id: user.id }));
+
+  for (const name of ['doktorlar', 'tarife']) {
+    const rows = rowsOf(name);
+    if (rows.length > 0) {
+      await upsertInChunks(name, withUser(rows), { onConflict: 'id' });
+      stats[name] = rows.length;
+    }
+  }
+
+  const hastaRows = rowsOf('hastalar');
+  if (hastaRows.length > 0) {
+    const { data: existingPatients, error: exErr } = await fetchAllRows(() =>
+      supabase.from('hastalar').select('id, hasta_adi').order('id')
+    );
+    if (exErr) throw exErr;
+    const seenNames = new Set(
+      (existingPatients || []).map((p) => String(p.hasta_adi || '').trim().toLocaleLowerCase('tr-TR'))
+    );
+    const existingIds = new Set((existingPatients || []).map((p) => p.id));
+
+    const toInsert = [];
+    hastaRows.forEach((row) => {
+      if (existingIds.has(row.id)) return;
+      const k = String(row.hasta_adi || '').trim().toLocaleLowerCase('tr-TR');
+      if (!k || seenNames.has(k)) return;
+      seenNames.add(k);
+      toInsert.push(row);
+    });
+
+    if (toInsert.length > 0) {
+      await upsertInChunks('hastalar', withUser(toInsert), {
+        onConflict: 'id',
+        ignoreDuplicates: true,
+      });
+    }
+    stats.hastalar = toInsert.length;
+  }
+
+  for (const name of [
+    'kayitlar',
+    'odemeler',
+    'tedavi_planlari',
+    'filmler',
+    'randevular',
+    'notlar',
+    'ilaclar',
+    'recete_presetleri',
+    'receteler',
+  ]) {
+    const rows = rowsOf(name);
+    if (rows.length > 0) {
+      await upsertInChunks(name, withUser(rows), { onConflict: 'id' });
+      stats[name] = rows.length;
+    }
+  }
+
+  const vardiyaRows = rowsOf('vardiyalar');
+  if (vardiyaRows.length > 0) {
+    const cleaned = withUser(vardiyaRows).map(({ id: _id, ...rest }) => ({
+      ...rest,
+      doktor_key: rest.doktor_key || rest.doktor_id || 'genel',
+    }));
+    await upsertInChunks('vardiyalar', cleaned, { onConflict: 'user_id,tarih,doktor_key' });
+    stats.vardiyalar = vardiyaRows.length;
+  }
+
+  const labRows = rowsOf('lab_isleri');
+  if (labRows.length > 0) {
+    const ordered = [...labRows.filter((r) => !r.kaynak_id), ...labRows.filter((r) => r.kaynak_id)];
+    await upsertInChunks('lab_isleri', withUser(ordered), { onConflict: 'id' });
+    stats.lab_isleri = labRows.length;
+  }
+
+  const saglikRows = rowsOf('hasta_saglik').filter(
+    (r) => r.hasta && ((Array.isArray(r.etiketler) && r.etiketler.length) || r.not_text)
+  );
+  for (const r of saglikRows) {
+    await saveHastaSaglik(r.hasta, { etiketler: r.etiketler, not: r.not_text });
+  }
+  if (saglikRows.length > 0) stats.hasta_saglik = saglikRows.length;
+
+  return { success: true, stats };
+}

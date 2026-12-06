@@ -1,0 +1,548 @@
+import { useState } from 'react';
+import {
+  FDI_LOWER,
+  FDI_PRIMARY_LOWER,
+  FDI_PRIMARY_UPPER,
+  FDI_UPPER,
+} from '../lib/constants';
+import { getToothRootCount } from '../lib/utils';
+
+export function AnatomicalToothSvg({ num, toothState, isUpper }) {
+  const st = toothState || {};
+  const unit = num % 10;
+  const roots = getToothRootCount(num);
+
+  let rootPaths = null;
+  let canalLines = null;
+  let crownPathD = '';
+  let cervicalD = '';
+  let fillingPathD = '';
+
+  if (roots === 3) {
+    rootPaths = (
+      <>
+        <path d="M7,33 C6,22 5,11 7,5 C8,3 10,4 11,8 L14,29 Z" />
+        <path d="M14,32 C15,20 16,9 18,3 C20,3 21,9 22,32 Z" />
+        <path d="M22,29 L25,8 C26,4 28,3 29,5 C31,11 30,22 29,33 Z" />
+      </>
+    );
+    canalLines = (
+      <>
+        <path d="M11,33 Q9,20 8,6" fill="none" />
+        <path d="M18,33 Q18,18 18,4" fill="none" />
+        <path d="M25,33 Q27,20 28,6" fill="none" />
+      </>
+    );
+    crownPathD =
+      'M6,32 C5,37 4,46 6,52 C8,56 12,56 15,54 C17,53 19,53 21,54 C24,56 28,56 30,52 C32,46 31,37 30,32 C24,30 12,30 6,32 Z';
+    cervicalD = 'M7,32 Q18,35 29,32';
+    fillingPathD =
+      'M11,39 C14,37 22,37 25,39 C26,42 25,48 22,49 C19,50 17,50 14,49 C11,48 10,42 11,39 Z';
+  } else if (roots === 2) {
+    rootPaths = (
+      <path d="M7,33 C7,21 7,10 9,4 C11,3 13,5 14,12 L17,27 Q18,24 19,27 L22,12 C23,5 25,3 27,4 C29,10 29,21 29,33 Z" />
+    );
+    canalLines = (
+      <>
+        <path d="M13,33 Q11,19 10,6" fill="none" />
+        <path d="M23,33 Q25,19 26,6" fill="none" />
+      </>
+    );
+    crownPathD =
+      'M6,32 C5,38 5,47 7,52 C9,56 14,56 18,54 C22,56 27,56 29,52 C31,47 31,38 30,32 C24,30 12,30 6,32 Z';
+    cervicalD = 'M7,32 Q18,35 29,32';
+    fillingPathD =
+      'M11,39 C14,37 22,37 25,39 C26,43 24,49 18,49 C12,49 10,43 11,39 Z';
+  } else if (unit === 4 || unit === 5) {
+    rootPaths = (
+      <path d="M11,33 C12,21 14,10 17,4 C18,2 19,2 20,4 C22,10 24,21 25,33 Z" />
+    );
+    canalLines = <path d="M18,33 Q18,18 18,5" fill="none" />;
+    crownPathD =
+      'M10,32 C9,38 8,46 10,52 C12,55 15,56 18,54 C21,56 24,55 26,52 C28,46 27,38 26,32 C22,30 14,30 10,32 Z';
+    cervicalD = 'M11,32 Q18,35 25,32';
+    fillingPathD =
+      'M13,39 C16,37 20,37 23,39 C23,44 21,49 18,49 C15,49 13,44 13,39 Z';
+  } else if (unit === 3) {
+    rootPaths = (
+      <path d="M11,33 C12,20 14,9 17,2 C18,1 19,1 20,2 C22,9 24,20 25,33 Z" />
+    );
+    canalLines = <path d="M18,33 Q18,17 18,4" fill="none" />;
+    crownPathD =
+      'M11,32 C10,39 10,46 13,51 L18,57 L23,51 C26,46 26,39 25,32 C21,30 15,30 11,32 Z';
+    cervicalD = 'M11,32 Q18,35 25,32';
+    fillingPathD =
+      'M14,38 C16,37 20,37 22,38 C22,44 20,48 18,49 C16,48 14,44 14,38 Z';
+  } else {
+    const isWide = isUpper && unit === 1;
+    const xL = isWide ? 9 : 11;
+    const xR = isWide ? 27 : 25;
+    rootPaths = (
+      <path
+        d={`M${xL + 1},33 C${xL + 2},21 15,10 17,4 C18,2 19,2 19,4 C21,10 ${xR - 2},21 ${xR - 1},33 Z`}
+      />
+    );
+    canalLines = <path d="M18,33 Q18,18 18,5" fill="none" />;
+    crownPathD = `M${xL},32 C${xL - 1},39 ${xL - 1},48 ${xL},53 C${xL + 2},56 ${xR - 2},56 ${xR},53 C${xR + 1},48 ${xR + 1},39 ${xR},32 C22,30 14,30 ${xL},32 Z`;
+    cervicalD = `M${xL + 1},32 Q18,35 ${xR - 1},32`;
+    fillingPathD =
+      'M14,38 C16,37 20,37 22,38 C22,44 21,49 18,49 C15,49 14,44 14,38 Z';
+  }
+
+  const fillingColor = st.filling === 'estetik' ? '#06B6D4' : '#0284C7';
+  const fillingStroke = st.filling === 'kuafaj' ? '#EAB308' : '#0369A1';
+  const fillingStrokeW = st.filling === 'kuafaj' ? '1.8' : '0.8';
+  const isDeliveredCrown = st.crown === 'delivered';
+
+  return (
+    <svg viewBox="0 0 36 62" className="w-full h-12 sm:h-14 overflow-visible">
+      <g
+        transform={isUpper ? undefined : 'translate(0, 62) scale(1, -1)'}
+        opacity={st.extracted ? 0.2 : st.impacted ? 0.75 : 1}
+      >
+        {!st.implant && !st.pontic && (
+          <g
+            fill="url(#gradRoot)"
+            stroke={st.radix ? '#B45309' : st.impacted ? '#7C3AED' : '#78716C'}
+            strokeWidth={st.radix ? '1.5' : '1'}
+            strokeDasharray={st.impacted ? '2.5,2' : undefined}
+            strokeLinejoin="round"
+          >
+            {rootPaths}
+          </g>
+        )}
+
+        {st.implant && (
+          <g>
+            <path
+              d="M13,32 L13.8,9 Q14,5 18,5 Q22,5 22.2,9 L23,32 Z"
+              fill="url(#gradImplant)"
+              stroke="#475569"
+              strokeWidth="1"
+            />
+            <path
+              d="M12.5,11 L23.5,12.5 M12.5,15.5 L23.5,17 M12.8,20 L23.2,21.5 M13,24.5 L23,26 M13.2,28.5 L22.8,30"
+              stroke="#334155"
+              strokeWidth="1.1"
+              strokeLinecap="round"
+            />
+          </g>
+        )}
+
+        {st.canal && (
+          <g
+            stroke={st.canal === 'in_progress' ? '#F97316' : '#EF4444'}
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeDasharray={st.canal === 'in_progress' ? '2.5,2' : undefined}
+          >
+            {canalLines}
+          </g>
+        )}
+
+        {!st.pontic && (
+          <g
+            fill="url(#gradCrown)"
+            stroke={st.impacted ? '#7C3AED' : '#64748B'}
+            strokeWidth="1.05"
+            strokeDasharray={st.impacted ? '2.5,2' : undefined}
+            opacity={st.radix ? 0.16 : 1}
+            strokeLinejoin="round"
+          >
+            <path d={crownPathD} />
+            <path d={cervicalD} fill="none" stroke="#94A3B8" strokeWidth="0.7" />
+          </g>
+        )}
+
+        {st.radix && !st.pontic && (
+          <path
+            d="M9,34 L14,31 L18,35 L23,31 L27,34"
+            fill="none"
+            stroke="#B45309"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        )}
+
+        {st.post && (
+          <rect
+            x="16.7"
+            y="13"
+            width="2.6"
+            height="27"
+            rx="1"
+            fill="#6D28D9"
+            stroke="#4C1D95"
+            strokeWidth="0.6"
+          />
+        )}
+
+        {st.filling && (
+          <path
+            d={fillingPathD}
+            fill={fillingColor}
+            stroke={fillingStroke}
+            strokeWidth={fillingStrokeW}
+          />
+        )}
+
+        {st.crown && (
+          <g
+            fill={isDeliveredCrown ? 'url(#gradProsthetic)' : 'rgba(37,99,235,0.16)'}
+            fillOpacity={isDeliveredCrown ? 0.92 : 1}
+            stroke={isDeliveredCrown ? '#1D4ED8' : '#2563EB'}
+            strokeWidth={isDeliveredCrown ? 1.2 : 1.5}
+            strokeDasharray={isDeliveredCrown ? undefined : '3,2'}
+          >
+            <path d={crownPathD} />
+            {(st.bridgeLeft || st.pontic) && (
+              <line x1="-3" y1="42" x2="7" y2="42" stroke={isDeliveredCrown ? '#1D4ED8' : '#2563EB'} strokeWidth="2.4" strokeDasharray="none" />
+            )}
+            {(st.bridgeRight || st.pontic) && (
+              <line x1="29" y1="42" x2="39" y2="42" stroke={isDeliveredCrown ? '#1D4ED8' : '#2563EB'} strokeWidth="2.4" strokeDasharray="none" />
+            )}
+          </g>
+        )}
+      </g>
+
+      {st.extracted && (
+        <g stroke="#DC2626" strokeWidth="2.2" strokeLinecap="round">
+          <line x1="7" y1="12" x2="29" y2="50" />
+          <line x1="29" y1="12" x2="7" y2="50" />
+        </g>
+      )}
+    </svg>
+  );
+}
+
+export function OdontogramLegend() {
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600 pt-1 border-t border-slate-200/70">
+      <span className="inline-flex items-center gap-1">
+        <span className="w-2.5 h-2.5 rounded-sm bg-[#2563EB] inline-block" /> Mavi Kuron: Kron/Protez
+      </span>
+      <span className="inline-flex items-center gap-1">
+        <span className="w-2.5 h-2.5 rounded-sm bg-[#EF4444] inline-block" /> Kırmızı Kök: Kanal
+      </span>
+      <span className="inline-flex items-center gap-1">
+        <span className="w-2.5 h-2.5 rounded-sm bg-[#6D28D9] inline-block" /> Mor: Post
+      </span>
+      <span className="inline-flex items-center gap-1">
+        <span className="w-2.5 h-2.5 rounded-sm bg-[#0284C7] inline-block" /> Mavi Orta: Dolgu
+      </span>
+      <span className="inline-flex items-center gap-1">
+        <span className="w-2.5 h-2.5 rounded-sm bg-slate-500 inline-block" /> Vida: İmplant
+      </span>
+      <span className="inline-flex items-center gap-1">
+        <span className="px-1 rounded bg-indigo-600 text-white text-[9px] font-bold leading-tight">G</span> Gövde
+      </span>
+      <span className="inline-flex items-center gap-1">
+        <span className="px-1 rounded bg-amber-600 text-white text-[9px] font-bold leading-tight">K</span> Kanat
+      </span>
+      <span className="inline-flex items-center gap-1">
+        <span className="px-1 rounded bg-purple-600 text-white text-[9px] font-bold leading-tight">Göm</span> Gömülü
+      </span>
+      <span className="inline-flex items-center gap-1">
+        <span className="px-1 rounded bg-amber-700 text-white text-[9px] font-bold leading-tight">Kök</span> Kök Artığı
+      </span>
+      <span className="inline-flex items-center gap-1">
+        <span className="font-bold text-rose-600">X</span> Çekim
+      </span>
+    </div>
+  );
+}
+
+function isToothInArchOrQuadrant(num, selectedArch, isUpper) {
+  if (!selectedArch) return false;
+  if (selectedArch === 'Tüm Çene (Alt + Üst)' || selectedArch === 'Tüm Çene') return true;
+  if (selectedArch === 'Üst Çene') return isUpper;
+  if (selectedArch === 'Alt Çene') return !isUpper;
+  const q = Math.floor(num / 10);
+  if (selectedArch === 'Sağ Üst (1. Bölge)') return q === 1 || q === 5;
+  if (selectedArch === 'Sol Üst (2. Bölge)') return q === 2 || q === 6;
+  if (selectedArch === 'Sol Alt (3. Bölge)') return q === 3 || q === 7;
+  if (selectedArch === 'Sağ Alt (4. Bölge)') return q === 4 || q === 8;
+  return false;
+}
+
+export default function Odontogram({
+  mode = 'interactive',
+  odontogramMap = {},
+  filmToothCounts = {},
+  selectedTeeth = [],
+  selectedArch = '',
+  activeToothFilter = null,
+  showPrimaryTeeth = false,
+  showQuadrants = false,
+  onTogglePrimary,
+  onToggleTooth,
+  onSelectArch,
+  onClearTeeth,
+  onDetailToothClick,
+}) {
+  const [hoveredTooth, setHoveredTooth] = useState(null);
+
+  const renderToothButton = (num, isPrimary, isUpper) => {
+    const tState = odontogramMap[num] || null;
+    const history = tState?.history || [];
+    const filmCount = filmToothCounts[num] || 0;
+
+    if (mode === 'detail') {
+      const count = history.length + filmCount;
+      const isActive = activeToothFilter === num;
+      let cls = `tooth-btn relative flex flex-col items-center justify-between p-0.5 rounded-lg border select-none ${
+        isPrimary ? 'w-9 ' : 'w-full '
+      }`;
+      if (isActive) {
+        cls += 'border-emerald-600 ring-2 ring-emerald-500 bg-emerald-50 cursor-pointer';
+      } else if (count > 0) {
+        cls += 'border-teal-300 bg-white hover:border-emerald-500 cursor-pointer';
+      } else {
+        cls += 'border-slate-200 bg-slate-50/70 opacity-75 cursor-default';
+      }
+      const label = (
+        <span
+          className={`text-[10px] font-bold leading-none ${
+            isActive ? 'text-emerald-700' : count > 0 ? 'text-slate-700' : 'text-slate-400'
+          }`}
+        >
+          {num}
+        </span>
+      );
+      const svg = <AnatomicalToothSvg num={num} toothState={tState} isUpper={isUpper} />;
+      const combinedHistory =
+        filmCount > 0 ? [...history, `📷 ${filmCount} Radyografi Filmi`] : history;
+
+      return (
+        <button
+          key={num}
+          type="button"
+          onClick={() => count > 0 && onDetailToothClick && onDetailToothClick(num)}
+          onMouseEnter={() => count > 0 && setHoveredTooth({ num, history: combinedHistory })}
+          onMouseLeave={() => setHoveredTooth(null)}
+          title={count > 0 ? combinedHistory.join(' | ') : undefined}
+          className={cls}
+        >
+          {filmCount > 0 && (
+            <span
+              className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-sky-500 ring-1 ring-white"
+              title={`${filmCount} film`}
+            />
+          )}
+          {tState?.ponticType && (
+            <span
+              className={`absolute -top-1 -left-1 px-1 rounded text-[9px] font-extrabold leading-tight ring-1 ring-white shadow-xs ${
+                tState.ponticType === 'G' ? 'bg-indigo-600 text-white' : 'bg-amber-600 text-white'
+              }`}
+            >
+              {tState.ponticType}
+            </span>
+          )}
+          {!tState?.ponticType && tState?.impacted && (
+            <span className="absolute -top-1 -left-1 px-1 rounded text-[9px] font-extrabold leading-tight ring-1 ring-white shadow-xs bg-purple-600 text-white">
+              Göm
+            </span>
+          )}
+          {!tState?.ponticType && !tState?.impacted && tState?.radix && (
+            <span className="absolute -top-1 -left-1 px-1 rounded text-[9px] font-extrabold leading-tight ring-1 ring-white shadow-xs bg-amber-700 text-white">
+              Kök
+            </span>
+          )}
+          {isUpper ? (
+            <>
+              {label}
+              {svg}
+            </>
+          ) : (
+            <>
+              {svg}
+              {label}
+            </>
+          )}
+        </button>
+      );
+    }
+
+    const isSel = selectedTeeth.includes(num);
+    const archHl = isToothInArchOrQuadrant(num, selectedArch, isUpper);
+
+    let cls = `tooth-btn relative flex flex-col items-center justify-between p-0.5 rounded-lg border cursor-pointer select-none ${
+      isPrimary ? 'w-9 ' : 'w-full '
+    }`;
+    if (isSel) {
+      cls += 'border-emerald-500 ring-2 ring-emerald-500/30 bg-emerald-50/60';
+    } else if (archHl) {
+      cls += 'border-teal-400 ring-1 ring-teal-400 bg-teal-50/60';
+    } else {
+      cls += 'border-slate-200 bg-white hover:border-teal-400';
+    }
+
+    const label = (
+      <span className={`text-[10px] font-bold leading-none ${isSel ? 'text-emerald-700' : 'text-slate-600'}`}>
+        {num}
+      </span>
+    );
+    const svg = <AnatomicalToothSvg num={num} toothState={tState} isUpper={isUpper} />;
+
+    return (
+      <button
+        key={num}
+        type="button"
+        onClick={() => onToggleTooth && onToggleTooth(num)}
+        onMouseEnter={() => history.length > 0 && setHoveredTooth({ num, history })}
+        onMouseLeave={() => setHoveredTooth(null)}
+        title={history.length > 0 ? `${num}: ${history.join(', ')}` : undefined}
+        className={cls}
+      >
+        {tState?.ponticType && (
+          <span
+            className={`absolute -top-1 -left-1 px-1 rounded text-[9px] font-extrabold leading-tight ring-1 ring-white shadow-xs ${
+              tState.ponticType === 'G' ? 'bg-indigo-600 text-white' : 'bg-amber-600 text-white'
+            }`}
+          >
+            {tState.ponticType}
+          </span>
+        )}
+        {!tState?.ponticType && tState?.impacted && (
+          <span className="absolute -top-1 -left-1 px-1 rounded text-[9px] font-extrabold leading-tight ring-1 ring-white shadow-xs bg-purple-600 text-white">
+            Göm
+          </span>
+        )}
+        {!tState?.ponticType && !tState?.impacted && tState?.radix && (
+          <span className="absolute -top-1 -left-1 px-1 rounded text-[9px] font-extrabold leading-tight ring-1 ring-white shadow-xs bg-amber-700 text-white">
+            Kök
+          </span>
+        )}
+        {isUpper ? (
+          <>
+            {label}
+            {svg}
+          </>
+        ) : (
+          <>
+            {svg}
+            {label}
+          </>
+        )}
+      </button>
+    );
+  };
+
+  return (
+    <div className="space-y-3">
+      {mode === 'interactive' && (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                FDI Diş Şeması &amp; Çene Kısayolları
+              </span>
+              {Object.keys(odontogramMap || {}).length > 0 && (
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-teal-50 text-teal-700 border border-teal-200">
+                  Kayıtlı ağız durumu yüklendi
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={onTogglePrimary}
+              className="text-xs font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 border border-teal-200 px-2.5 py-1 rounded-lg transition"
+            >
+              {showPrimaryTeeth ? '− Süt Dişlerini Gizle' : '+ Süt Dişlerini Göster'}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {['Tüm Çene (Alt + Üst)', 'Üst Çene', 'Alt Çene'].map((lbl) => (
+              <button
+                key={lbl}
+                type="button"
+                onClick={() => onSelectArch(lbl)}
+                className={`px-2.5 py-2 text-xs font-semibold rounded-xl border transition ${
+                  selectedArch === lbl
+                    ? 'border-teal-600 bg-teal-600 text-white'
+                    : 'border-slate-200 bg-white hover:bg-teal-50 hover:border-teal-300 text-slate-700'
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={onClearTeeth}
+              className="px-2.5 py-2 text-xs font-semibold rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-700 transition"
+            >
+              Temizle
+            </button>
+          </div>
+
+          {showQuadrants && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {[
+                'Sağ Üst (1. Bölge)',
+                'Sol Üst (2. Bölge)',
+                'Sol Alt (3. Bölge)',
+                'Sağ Alt (4. Bölge)',
+              ].map((qLabel) => (
+                <button
+                  key={qLabel}
+                  type="button"
+                  onClick={() => onSelectArch(qLabel)}
+                  className={`px-2.5 py-1.5 text-[11px] font-semibold rounded-xl border transition ${
+                    selectedArch === qLabel
+                      ? 'border-teal-600 bg-teal-600 text-white'
+                      : 'border-slate-200 bg-white hover:bg-teal-50 hover:border-teal-300 text-slate-700'
+                  }`}
+                >
+                  {qLabel}
+                </button>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      <div className="overflow-x-auto pb-1">
+        <div className="min-w-[600px] flex items-center gap-2">
+          <div className="text-xs font-extrabold text-slate-400 select-none w-4 text-center">R</div>
+          <div className="flex-1 space-y-1.5">
+            <div className="grid grid-cols-16 gap-1">
+              {FDI_UPPER.map((n) => renderToothButton(n, false, true))}
+            </div>
+            {showPrimaryTeeth && (
+              <div className="flex justify-center gap-1 pt-0.5">
+                <div className="flex gap-1">
+                  {FDI_PRIMARY_UPPER.map((n) => renderToothButton(n, true, true))}
+                </div>
+              </div>
+            )}
+            <div className="border-t-2 border-slate-300 my-1" />
+            {showPrimaryTeeth && (
+              <div className="flex justify-center gap-1 pb-0.5">
+                <div className="flex gap-1">
+                  {FDI_PRIMARY_LOWER.map((n) => renderToothButton(n, true, false))}
+                </div>
+              </div>
+            )}
+            <div className="grid grid-cols-16 gap-1">
+              {FDI_LOWER.map((n) => renderToothButton(n, false, false))}
+            </div>
+          </div>
+          <div className="text-xs font-extrabold text-slate-400 select-none w-4 text-center">L</div>
+        </div>
+      </div>
+
+      {hoveredTooth && (
+        <div className="rounded-xl bg-slate-800 text-white px-3 py-2 text-xs shadow-sm">
+          <div className="font-bold text-teal-300 mb-0.5">Diş {hoveredTooth.num} Geçmişi:</div>
+          {hoveredTooth.history.map((h, i) => (
+            <div key={i}>• {h}</div>
+          ))}
+        </div>
+      )}
+
+      <OdontogramLegend />
+    </div>
+  );
+}

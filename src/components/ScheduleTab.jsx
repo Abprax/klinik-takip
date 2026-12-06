@@ -1,0 +1,603 @@
+import { useMemo, useState } from 'react';
+import { ChevronLeft, ChevronRight, Columns3, List, Plus } from 'lucide-react';
+import { DAYS_TR, HOUR_SLOTS, MONTHS_TR, SHIFT_TYPES } from '../lib/constants';
+import {
+  addDaysIso,
+  formatDateTR,
+  formatDoctorName,
+  getDoctorColorStyles,
+  getMondayOfWeek,
+  isHourOffHours,
+  parseIsoDateLocal,
+  toIsoDateLocal,
+} from '../lib/utils';
+import DoctorSelect, { DoctorBadge } from './DoctorSelect';
+
+function ShiftPill({ tip }) {
+  if (!tip) return <span className="text-[11px] text-slate-400">Vardiya Yok</span>;
+  if (tip === 'Sabahçı') {
+    return (
+      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+        Sabahçı (09:30-18:30)
+      </span>
+    );
+  }
+  if (tip === 'Akşamcı') {
+    return (
+      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-200">
+        Akşamcı (12:00-21:00)
+      </span>
+    );
+  }
+  if (tip === 'Tam Gün') {
+    return (
+      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+        Tam Gün
+      </span>
+    );
+  }
+  return (
+    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-200 text-slate-700">
+      İzinli
+    </span>
+  );
+}
+
+function StatusBadge({ durum }) {
+  if (durum === 'Tamamlandı') {
+    return <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">Tamamlandı</span>;
+  }
+  if (durum === 'Gelmedi') {
+    return <span className="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-rose-600 text-white uppercase">GELMEDİ</span>;
+  }
+  if (durum === 'İptal') {
+    return <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800">İptal</span>;
+  }
+  return <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-100 text-sky-800">Planlandı</span>;
+}
+
+export default function ScheduleTab({
+  scheduleView,
+  scheduleDate,
+  shifts = {},
+  appointments = [],
+  doctors = [],
+  onChangeView,
+  onNavigate,
+  onGoToday,
+  onJumpToDaily,
+  onSaveShift,
+  onOpenApptModal,
+  onMarkNoShow,
+  onAppointmentArrived,
+  onDeleteAppt,
+  onOpenPatient,
+}) {
+  const [doctorFilter, setDoctorFilter] = useState('ALL');
+  const [dailyLayout, setDailyLayout] = useState('columns'); // 'columns' | 'list'
+
+  const activeDoctors = useMemo(
+    () => (doctors || []).filter((d) => d.aktif !== false),
+    [doctors]
+  );
+
+  const d = parseIsoDateLocal(scheduleDate);
+  const periodTitle =
+    scheduleView === 'daily'
+      ? `${d.getDate()} ${MONTHS_TR[d.getMonth()]} ${d.getFullYear()} ${DAYS_TR[d.getDay()]}`
+      : scheduleView === 'weekly'
+      ? (() => {
+          const mon = getMondayOfWeek(scheduleDate);
+          const sun = addDaysIso(mon, 6);
+          return `Haftalık Çizelge: ${formatDateTR(mon)} – ${formatDateTR(sun)}`;
+        })()
+      : `${MONTHS_TR[d.getMonth()]} ${d.getFullYear()} — Aylık Vardiya & Randevu Takvimi`;
+
+  const visibleAppts = useMemo(() => {
+    if (doctorFilter === 'ALL') return appointments;
+    return appointments.filter((a) => a.doktorId === doctorFilter);
+  }, [appointments, doctorFilter]);
+
+  const dayShifts = shifts[scheduleDate] || {};
+  const dayAppts = visibleAppts.filter((a) => a.tarih === scheduleDate);
+
+  const columnsToShow = useMemo(() => {
+    if (doctorFilter !== 'ALL') {
+      return activeDoctors.filter((doc) => doc.id === doctorFilter);
+    }
+    return activeDoctors;
+  }, [activeDoctors, doctorFilter]);
+
+  const weekDays = useMemo(() => {
+    const mon = getMondayOfWeek(scheduleDate);
+    return Array.from({ length: 7 }, (_, i) => addDaysIso(mon, i));
+  }, [scheduleDate]);
+
+  const monthCells = useMemo(() => {
+    const first = new Date(d.getFullYear(), d.getMonth(), 1);
+    const daysInMonth = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    const startOffset = (first.getDay() + 6) % 7;
+    const cells = [];
+    for (let i = 0; i < startOffset; i++) cells.push(null);
+    for (let day = 1; day <= daysInMonth; day++) {
+      const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      cells.push(iso);
+    }
+    return cells;
+  }, [d]);
+
+  return (
+    <section className="space-y-4">
+      {/* Üst Kontroller */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base sm:text-lg font-bold text-slate-900">{periodTitle}</h2>
+            <p className="text-xs text-slate-500">
+              Hekim sütunlu günlük ajanda, vardiya yönetimi, haftalık ve aylık randevu takvimi.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl bg-slate-100 p-1">
+              {[
+                { id: 'daily', label: 'Günlük' },
+                { id: 'weekly', label: 'Haftalık' },
+                { id: 'monthly', label: 'Aylık' },
+              ].map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => onChangeView(v.id)}
+                  className={`px-3 py-1 rounded-lg text-xs font-semibold transition ${
+                    scheduleView === v.id ? 'bg-white text-teal-700 shadow-xs' : 'text-slate-600'
+                  }`}
+                >
+                  {v.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => onNavigate(-1)}
+                className="p-2 rounded-xl border border-slate-200 hover:bg-slate-50"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={onGoToday}
+                className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold hover:bg-slate-50"
+              >
+                Bugün
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate(1)}
+                className="p-2 rounded-xl border border-slate-200 hover:bg-slate-50"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() =>
+                onOpenApptModal({
+                  editingAppt: null,
+                  defaultDate: scheduleDate,
+                  defaultStart: '09:00',
+                  defaultDoktorId: doctorFilter !== 'ALL' ? doctorFilter : '',
+                })
+              }
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold shadow-xs transition"
+            >
+              <Plus className="w-4 h-4" />
+              Randevu Ekle
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+          <div className="w-full sm:w-64">
+            <DoctorSelect
+              id="scheduleDocFilter"
+              label=""
+              value={doctorFilter}
+              onChange={setDoctorFilter}
+              doctors={doctors}
+              includeAllOption
+              allLabel="Tüm Hekimler"
+              onlyActive={false}
+            />
+          </div>
+
+          {scheduleView === 'daily' && (
+            <div className="inline-flex rounded-xl bg-slate-100 p-1">
+              <button
+                type="button"
+                onClick={() => setDailyLayout('columns')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold ${
+                  dailyLayout === 'columns' ? 'bg-white text-teal-700 shadow-xs' : 'text-slate-600'
+                }`}
+              >
+                <Columns3 className="w-3.5 h-3.5" />
+                Doktor Sütunları
+              </button>
+              <button
+                type="button"
+                onClick={() => setDailyLayout('list')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold ${
+                  dailyLayout === 'list' ? 'bg-white text-teal-700 shadow-xs' : 'text-slate-600'
+                }`}
+              >
+                <List className="w-3.5 h-3.5" />
+                Liste
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* GÜNLÜK GÖRÜNÜM */}
+      {scheduleView === 'daily' && (
+        dailyLayout === 'columns' && columnsToShow.length > 0 ? (
+          <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-x-auto">
+            <div
+              className="min-w-[680px] grid divide-x divide-slate-200"
+              style={{
+                gridTemplateColumns: `72px repeat(${columnsToShow.length}, minmax(210px, 1fr))`,
+              }}
+            >
+              {/* Header Row */}
+              <div className="p-3 bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-500 flex items-center justify-center">
+                Saat
+              </div>
+              {columnsToShow.map((doc) => {
+                const st = getDoctorColorStyles(doc.renk);
+                const docShift = dayShifts[doc.id]?.vardiyaTipi || '';
+                return (
+                  <div
+                    key={doc.id}
+                    className={`p-3 border-b border-slate-200 space-y-2 ${st.bg}`}
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${st.dot}`} />
+                      <span className={`text-xs font-bold truncate ${st.text}`}>
+                        {formatDoctorName(doc)}
+                      </span>
+                    </div>
+                    <select
+                      value={docShift}
+                      onChange={(e) => onSaveShift(scheduleDate, e.target.value, doc.id)}
+                      className="w-full rounded-lg border border-slate-300/80 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 outline-none"
+                    >
+                      <option value="">Vardiya Seç...</option>
+                      {SHIFT_TYPES.map((t) => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                );
+              })}
+
+              {/* Hour Rows */}
+              {HOUR_SLOTS.map((hour) => {
+                const hh = String(hour).padStart(2, '0');
+                return (
+                  <div key={hour} className="contents">
+                    <div className="p-2 border-b border-slate-100 bg-slate-50/50 text-xs font-bold text-slate-500 flex items-start justify-center pt-3">
+                      {hh}:00
+                    </div>
+                    {columnsToShow.map((doc) => {
+                      const docShift = dayShifts[doc.id]?.vardiyaTipi || '';
+                      const offHours = isHourOffHours(hour, docShift);
+                      const slotAppts = dayAppts.filter((a) => {
+                        if (a.doktorId !== doc.id) return false;
+                        const h = parseInt((a.baslangicSaati || '').split(':')[0], 10);
+                        return h === hour;
+                      });
+                      const st = getDoctorColorStyles(doc.renk);
+
+                      return (
+                        <div
+                          key={`${hour}-${doc.id}`}
+                          className={`p-1.5 border-b border-slate-100 min-h-[76px] space-y-1.5 ${
+                            offHours ? 'bg-slate-100/75' : 'bg-white'
+                          }`}
+                        >
+                          {slotAppts.map((appt) => (
+                            <div
+                              key={appt.id}
+                              className={`rounded-xl border p-2 text-xs space-y-1 shadow-2xs ${st.bg} ${st.border}`}
+                            >
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="font-bold text-slate-700">
+                                  {appt.baslangicSaati}
+                                  {appt.bitisSaati ? `-${appt.bitisSaati}` : ''}
+                                </span>
+                                <StatusBadge durum={appt.durum} />
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => onOpenPatient?.(appt.hasta)}
+                                className="font-bold text-slate-900 hover:text-teal-700 text-left block truncate w-full"
+                              >
+                                {appt.hasta}
+                              </button>
+                              <div className="text-[11px] text-slate-700 truncate">
+                                {appt.islem}
+                                {appt.disNo ? ` (${appt.disNo})` : ''}
+                              </div>
+                              <div className="flex flex-wrap gap-1 pt-1">
+                                {appt.durum === 'Planlandı' && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => onAppointmentArrived?.(appt)}
+                                      className="px-1.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-semibold"
+                                    >
+                                      Geldi
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => onMarkNoShow?.(appt)}
+                                      className="px-1.5 py-0.5 rounded bg-rose-100 hover:bg-rose-200 text-rose-800 text-[10px] font-semibold"
+                                    >
+                                      Gelmedi
+                                    </button>
+                                  </>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenApptModal({ editingAppt: appt })}
+                                  className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-700 text-[10px] font-semibold"
+                                >
+                                  Düzenle
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onDeleteAppt?.(appt)}
+                                  className="px-1.5 py-0.5 rounded bg-white border border-rose-200 text-rose-700 text-[10px] font-semibold"
+                                >
+                                  Sil
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onOpenApptModal({
+                                editingAppt: null,
+                                defaultDate: scheduleDate,
+                                defaultStart: `${hh}:00`,
+                                defaultDoktorId: doc.id,
+                              })
+                            }
+                            className="w-full py-1 rounded-lg border border-dashed border-slate-200 hover:border-teal-400 hover:bg-teal-50/40 text-[10px] font-semibold text-slate-400 hover:text-teal-700 transition"
+                          >
+                            + Ekle
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          /* Liste Günlük Görünüm */
+          <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+              <span className="text-sm font-bold text-slate-800">
+                Günün Randevuları ({dayAppts.length})
+              </span>
+            </div>
+            {dayAppts.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-400">
+                Bugün için planlanmış randevu bulunmuyor.
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {dayAppts.map((appt) => (
+                  <div
+                    key={appt.id}
+                    className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-slate-50/70"
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-bold text-teal-700 bg-teal-50 px-2 py-0.5 rounded-md">
+                          {appt.baslangicSaati}
+                          {appt.bitisSaati ? ` - ${appt.bitisSaati}` : ''}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onOpenPatient?.(appt.hasta)}
+                          className="text-sm font-bold text-slate-900 hover:text-teal-700"
+                        >
+                          {appt.hasta}
+                        </button>
+                        <DoctorBadge doktorId={appt.doktorId} doctors={doctors} size="xs" />
+                        <StatusBadge durum={appt.durum} />
+                      </div>
+                      <div className="text-xs text-slate-600">
+                        {appt.islem}
+                        {appt.disNo ? ` • Diş: ${appt.disNo}` : ''}
+                        {appt.not ? ` • ${appt.not}` : ''}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      {appt.durum === 'Planlandı' && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => onAppointmentArrived?.(appt)}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                          >
+                            Geldi / İşle
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onMarkNoShow?.(appt)}
+                            className="px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-800 text-xs font-semibold"
+                          >
+                            Gelmedi
+                          </button>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onOpenApptModal({ editingAppt: appt })}
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        Düzenle
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteAppt?.(appt)}
+                        className="px-2.5 py-1 rounded-lg border border-rose-200 text-xs font-semibold text-rose-700 hover:bg-rose-50"
+                      >
+                        Sil
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )
+      )}
+
+      {/* HAFTALIK GÖRÜNÜM */}
+      {scheduleView === 'weekly' && (
+        <div className="grid grid-cols-1 md:grid-cols-7 gap-3">
+          {weekDays.map((iso) => {
+            const dt = parseIsoDateLocal(iso);
+            const isToday = iso === toIsoDateLocal(new Date());
+            const list = visibleAppts.filter((a) => a.tarih === iso);
+            const wDayShifts = Object.values(shifts[iso] || {});
+            return (
+              <div
+                key={iso}
+                className={`bg-white border rounded-2xl p-3 shadow-xs space-y-2 ${
+                  isToday ? 'border-teal-500 ring-1 ring-teal-500/30' : 'border-slate-200'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => onJumpToDaily(iso)}
+                  className="w-full text-left flex items-center justify-between border-b border-slate-100 pb-2"
+                >
+                  <div>
+                    <div className="text-xs font-bold text-slate-900">
+                      {dt.getDate()} {MONTHS_TR[dt.getMonth()].slice(0, 3)}
+                    </div>
+                    <div className="text-[11px] text-slate-500">{DAYS_TR[dt.getDay()]}</div>
+                  </div>
+                  <span className="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-bold text-slate-700">
+                    {list.length}
+                  </span>
+                </button>
+
+                {wDayShifts.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {wDayShifts.map((sh) => {
+                      const doc = doctors.find((x) => x.id === sh.doktorId);
+                      return (
+                        <div key={sh.doktorKey} className="text-[10px] text-slate-600">
+                          {doc ? `${doc.adSoyad.split(' ')[0]}: ` : ''}
+                          <ShiftPill tip={sh.vardiyaTipi} />
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="space-y-1.5 max-h-64 overflow-y-auto">
+                  {list.length === 0 ? (
+                    <p className="text-[11px] text-slate-400">Randevu yok</p>
+                  ) : (
+                    list.map((a) => {
+                      const doc = doctors.find((x) => x.id === a.doktorId);
+                      const st = getDoctorColorStyles(doc?.renk || 'teal');
+                      return (
+                        <button
+                          key={a.id}
+                          type="button"
+                          onClick={() => onOpenApptModal({ editingAppt: a })}
+                          className={`w-full text-left rounded-lg border p-1.5 text-[11px] ${st.bg} ${st.border}`}
+                        >
+                          <div className="font-bold text-slate-800 truncate">
+                            {a.baslangicSaati} • {a.hasta}
+                          </div>
+                          <div className="text-slate-600 truncate">{a.islem}</div>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* AYLIK GÖRÜNÜM */}
+      {scheduleView === 'monthly' && (
+        <div className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 shadow-sm overflow-x-auto">
+          <div className="min-w-[640px] grid grid-cols-7 gap-1.5">
+            {['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'].map((dn) => (
+              <div key={dn} className="text-center text-xs font-bold text-slate-500 py-1">
+                {dn}
+              </div>
+            ))}
+            {monthCells.map((iso, idx) => {
+              if (!iso) return <div key={`empty-${idx}`} className="min-h-[82px] bg-slate-50/40 rounded-xl" />;
+              const dayNum = Number(iso.split('-')[2]);
+              const list = visibleAppts.filter((a) => a.tarih === iso);
+              const isToday = iso === toIsoDateLocal(new Date());
+              return (
+                <button
+                  key={iso}
+                  type="button"
+                  onClick={() => onJumpToDaily(iso)}
+                  className={`min-h-[82px] text-left p-2 rounded-xl border transition flex flex-col justify-between ${
+                    isToday
+                      ? 'border-teal-500 bg-teal-50/40'
+                      : 'border-slate-200 bg-white hover:border-teal-300'
+                  }`}
+                >
+                  <div className="flex items-center justify-between w-full">
+                    <span className="text-xs font-bold text-slate-800">{dayNum}</span>
+                    {list.length > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-teal-100 text-teal-800 text-[10px] font-bold">
+                        {list.length}
+                      </span>
+                    )}
+                  </div>
+                  <div className="space-y-0.5 w-full mt-1">
+                    {list.slice(0, 2).map((a) => (
+                      <div key={a.id} className="text-[10px] truncate text-slate-600 bg-slate-100 px-1 rounded">
+                        {a.baslangicSaati} {a.hasta}
+                      </div>
+                    ))}
+                    {list.length > 2 && (
+                      <div className="text-[10px] text-teal-700 font-semibold">+{list.length - 2} daha</div>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

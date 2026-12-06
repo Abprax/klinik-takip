@@ -1,0 +1,1088 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { CheckCircle2 } from 'lucide-react';
+import { MONTHS_TR } from './lib/constants';
+import { isSupabaseConfigured, supabase } from './lib/supabase';
+import {
+  addDaysIso,
+  formatTL,
+  getMondayOfWeek,
+  getProcedureUnitPrim,
+  hasPrimsizTag,
+  parseIsoDateLocal,
+  toIsoDateLocal,
+} from './lib/utils';
+import {
+  completeAppointmentWithPrim,
+  deleteAppointment,
+  deleteFilm,
+  deleteNote,
+  deletePatient,
+  deleteRecord,
+  exportAllBackupData,
+  FILM_URL_TTL_SECONDS,
+  getAppData,
+  getDoctors,
+  getFilms,
+  getFilmSignedUrls,
+  getNotes,
+  getPatientDetail,
+  getPatientsOverview,
+  getScheduleData,
+  getTodayDashboardData,
+  markLabGeldi,
+  reviseRecord,
+  saveAppointment,
+  saveShift,
+  updateRecord,
+} from './lib/api';
+import AppointmentModal from './components/AppointmentModal';
+import BackupModal, { triggerJsonDownload } from './components/BackupModal';
+import DoctorsTab from './components/DoctorsTab';
+import EditRecordModal from './components/EditRecordModal';
+import FilmsTab, { LightboxModal } from './components/FilmsTab';
+import HeaderNav from './components/HeaderNav';
+import LabTab from './components/LabTab';
+import LoginScreen from './components/LoginScreen';
+import NotesTab from './components/NotesTab';
+import PatientsTab from './components/PatientsTab';
+import QuickAddTab from './components/QuickAddTab';
+import ReceteTab from './components/ReceteTab';
+import ReportTab from './components/ReportTab';
+import ScheduleTab from './components/ScheduleTab';
+import { ConfirmModal, LoadingOverlay, SvgDefs, ToastContainer } from './components/SharedUI';
+import TariffTab from './components/TariffTab';
+import TodayTab from './components/TodayTab';
+import ToothDetailModal from './components/ToothDetailModal';
+
+const FILM_URL_REFRESH_MS = Math.max(60, FILM_URL_TTL_SECONDS - 10 * 60) * 1000;
+
+const TAB_TO_PATH = {
+  bugun: '/bugun',
+  ekle: '/hizli-ekle',
+  doktorlar: '/doktorlar',
+  hastalar: '/hastalar',
+  randevu: '/randevu-vardiya',
+  rapor: '/aylik-kayitlar',
+  filmler: '/hasta-filmleri',
+  lab: '/laboratuvar',
+  recete: '/recete',
+  notlar: '/notlar',
+  tarife: '/tarife-ayarlari',
+};
+
+const PATH_TO_TAB = {
+  '/': 'bugun',
+  '/bugun': 'bugun',
+  '/hizli-ekle': 'ekle',
+  '/doktorlar': 'doktorlar',
+  '/hastalar': 'hastalar',
+  '/hastalarim': 'hastalar',
+  '/randevu-vardiya': 'randevu',
+  '/aylik-kayitlar': 'rapor',
+  '/hasta-filmleri': 'filmler',
+  '/laboratuvar': 'lab',
+  '/recete': 'recete',
+  '/notlar': 'notlar',
+  '/tarife-ayarlari': 'tarife',
+};
+
+function parseRouteFromLocation() {
+  const rawPath = window.location.pathname.replace(/\/+$/, '') || '/';
+  const tab = PATH_TO_TAB[rawPath] || 'bugun';
+  const params = new URLSearchParams(window.location.search);
+  const hastaParam = params.get('hasta') || '';
+  return { tab, hastaParam };
+}
+
+export default function App() {
+  const [authChecked, setAuthChecked] = useState(false);
+  const [session, setSession] = useState(null);
+
+  const [activeTab, setActiveTab] = useState(() => parseRouteFromLocation().tab);
+  const [year, setYear] = useState(() => new Date().getFullYear());
+  const [month, setMonth] = useState(() => new Date().getMonth() + 1);
+  const [tarife, setTarife] = useState([]);
+  const [doctors, setDoctors] = useState([]);
+  const [doctorsRefreshKey, setDoctorsRefreshKey] = useState(0);
+  const [records, setRecords] = useState([]);
+  const [payments, setPayments] = useState([]);
+  const [patients, setPatients] = useState([]);
+
+  // Patients tab state
+  const [patientsOverview, setPatientsOverview] = useState([]);
+  const [patientsLoaded, setPatientsLoaded] = useState(false);
+  const [currentPatientDetail, setCurrentPatientDetail] = useState(null);
+  const [toothModalNum, setToothModalNum] = useState(null);
+
+  // Films state
+  const [films, setFilms] = useState([]);
+  const [filmsLoaded, setFilmsLoaded] = useState(false);
+  const [filmUrlCache, setFilmUrlCache] = useState({});
+  const [lightboxFilm, setLightboxFilm] = useState(null);
+
+  // Notes state
+  const [notes, setNotes] = useState([]);
+  const [notesLoaded, setNotesLoaded] = useState(false);
+
+  // Today dashboard state
+  const [todayDashboard, setTodayDashboard] = useState(null);
+  const [todayDashboardLoading, setTodayDashboardLoading] = useState(false);
+
+  // Schedule state
+  const [scheduleView, setScheduleView] = useState('daily');
+  const [scheduleDate, setScheduleDate] = useState(() => toIsoDateLocal(new Date()));
+  const [scheduleLoaded, setScheduleLoaded] = useState(false);
+  const [scheduleShifts, setScheduleShifts] = useState({});
+  const [scheduleAppointments, setScheduleAppointments] = useState([]);
+  const [apptModalState, setApptModalState] = useState({
+    open: false,
+    editingAppt: null,
+    defaultDate: '',
+    defaultStart: '09:00',
+    defaultDoktorId: '',
+  });
+
+  // Modals & feedback
+  const [editingRecord, setEditingRecord] = useState(null);
+  const [quickAddPrefill, setQuickAddPrefill] = useState(null);
+  const [backupModalOpen, setBackupModalOpen] = useState(false);
+  const [arrivalPrompt, setArrivalPrompt] = useState(null);
+  const [confirmState, setConfirmState] = useState({
+    open: false,
+    title: '',
+    message: '',
+    onConfirm: null,
+  });
+  const [loadingState, setLoadingState] = useState({ visible: false, message: '' });
+  const [toasts, setToasts] = useState([]);
+
+  const showLoading = useCallback((message) => {
+    setLoadingState({ visible: true, message: message || 'İşlem yapılıyor...' });
+  }, []);
+
+  const hideLoading = useCallback(() => {
+    setLoadingState({ visible: false, message: '' });
+  }, []);
+
+  const showToast = useCallback((message, type = 'success') => {
+    const id = `${Date.now()}_${Math.random()}`;
+    setToasts((prev) => [...prev, { id, message, type }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3200);
+  }, []);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) {
+      setSession(null);
+      setAuthChecked(true);
+      return;
+    }
+
+    supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        setSession(data?.session || null);
+        setAuthChecked(true);
+      })
+      .catch(() => {
+        setSession(null);
+        setAuthChecked(true);
+      });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, newSession) => {
+      setSession(newSession);
+      setAuthChecked(true);
+    });
+    return () => subscription.unsubscribe();
+  }, []);
+
+  const refreshDoctors = useCallback(async () => {
+    try {
+      const list = await getDoctors();
+      setDoctors(list);
+      setDoctorsRefreshKey((k) => k + 1);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const loadAppData = useCallback(
+    async (y, m) => {
+      showLoading('Klinik verileri yükleniyor...');
+      try {
+        const res = await getAppData(y, m);
+        setYear(res.year);
+        setMonth(res.month);
+        setTarife(res.tarife || []);
+        setDoctors(res.doctors || []);
+        setRecords(res.records || []);
+        setPayments(res.payments || []);
+        setPatients(res.patients || []);
+        setDoctorsRefreshKey((k) => k + 1);
+      } catch (err) {
+        showToast(err.message || 'Veriler yüklenirken hata oluştu.', 'error');
+      } finally {
+        hideLoading();
+      }
+    },
+    [showLoading, hideLoading, showToast]
+  );
+
+  const loadTodayDashboard = useCallback(
+    async ({ silent = true } = {}) => {
+      if (!silent) setTodayDashboardLoading(true);
+      try {
+        const data = await getTodayDashboardData();
+        setTodayDashboard(data);
+        return data;
+      } catch (err) {
+        if (!silent) showToast(err?.message || 'Günlük özet yüklenemedi.', 'error');
+        return null;
+      } finally {
+        if (!silent) setTodayDashboardLoading(false);
+      }
+    },
+    [showToast]
+  );
+
+  useEffect(() => {
+    if (!session) return;
+    loadAppData(year, month);
+    loadTodayDashboard({ silent: false });
+    const { tab, hastaParam } = parseRouteFromLocation();
+    if (tab === 'filmler') {
+      loadFilmsList();
+    } else if (tab === 'hastalar') {
+      loadPatientsOverview();
+      if (hastaParam) handleOpenPatientDetail(hastaParam, { pushUrl: false });
+    } else if (tab === 'randevu') {
+      loadSchedule(scheduleView, scheduleDate);
+    } else if (tab === 'notlar') {
+      loadNotes();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session]);
+
+  // Masaüstü tarayıcıda 24 saatte bir otomatik JSON yedeği indir
+  useEffect(() => {
+    if (!session) return;
+    const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+    if (isMobile) return;
+    if (localStorage.getItem('klinik_takip_auto_backup') === 'false') return;
+
+    const lastStr = localStorage.getItem('klinik_takip_last_backup_at');
+    const lastMs = lastStr ? new Date(lastStr).getTime() : 0;
+    if (lastMs && Date.now() - lastMs < 24 * 60 * 60 * 1000) return;
+
+    let cancelled = false;
+    exportAllBackupData()
+      .then((data) => {
+        if (cancelled) return;
+        const today = toIsoDateLocal(new Date());
+        triggerJsonDownload(data, `KlinikTakip_Yedek_${today}.json`);
+        localStorage.setItem('klinik_takip_last_backup_at', new Date().toISOString());
+        showToast('Günlük otomatik JSON yedeği indirildi.', 'success');
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [session, showToast]);
+
+  const filmUrlSignedAtRef = useRef({});
+  const filmUrlCacheRef = useRef(filmUrlCache);
+  useEffect(() => {
+    filmUrlCacheRef.current = filmUrlCache;
+  }, [filmUrlCache]);
+
+  const isFilmUrlFresh = useCallback((path) => {
+    const url = filmUrlCacheRef.current[path];
+    if (!url) return false;
+    if (url.startsWith('data:')) return true;
+    const signedAt = filmUrlSignedAtRef.current[path] || 0;
+    return Date.now() - signedAt < FILM_URL_REFRESH_MS;
+  }, []);
+
+  const signFilmPaths = useCallback(async (paths) => {
+    const map = await getFilmSignedUrls(paths);
+    const signedPaths = Object.keys(map);
+    if (signedPaths.length === 0) return map;
+    const now = Date.now();
+    signedPaths.forEach((p) => {
+      filmUrlSignedAtRef.current[p] = now;
+    });
+    filmUrlCacheRef.current = { ...filmUrlCacheRef.current, ...map };
+    setFilmUrlCache((prev) => ({ ...prev, ...map }));
+    return map;
+  }, []);
+
+  const hydrateFilmUrls = useCallback(
+    async (filmList) => {
+      const stale = (filmList || [])
+        .map((f) => f.storagePath)
+        .filter((path) => path && !isFilmUrlFresh(path));
+      if (stale.length > 0) await signFilmPaths(stale);
+    },
+    [isFilmUrlFresh, signFilmPaths]
+  );
+
+  const loadPatientsOverview = useCallback(async () => {
+    showLoading('Hastalar yükleniyor...');
+    try {
+      const res = await getPatientsOverview();
+      setPatientsOverview(res.patients || []);
+      setPatientsLoaded(true);
+    } catch (err) {
+      showToast(err.message || 'Hastalar yüklenemedi.', 'error');
+    } finally {
+      hideLoading();
+    }
+  }, [showLoading, hideLoading, showToast]);
+
+  const loadFilmsList = useCallback(async () => {
+    showLoading('Hasta filmleri yükleniyor...');
+    try {
+      const res = await getFilms();
+      setFilms(res.films || []);
+      setFilmsLoaded(true);
+      if (res.patients) setPatients(res.patients);
+      hydrateFilmUrls(res.films || []);
+    } catch (err) {
+      showToast(err.message || 'Filmler yüklenemedi.', 'error');
+    } finally {
+      hideLoading();
+    }
+  }, [showLoading, hideLoading, showToast, hydrateFilmUrls]);
+
+  const loadNotes = useCallback(async () => {
+    try {
+      const res = await getNotes();
+      setNotes(res.notes || []);
+      setNotesLoaded(true);
+    } catch (err) {
+      showToast(err.message || 'Notlar yüklenemedi.', 'error');
+    }
+  }, [showToast]);
+
+  const getScheduleRangeFor = useCallback((view, dateIso) => {
+    const d = parseIsoDateLocal(dateIso);
+    if (view === 'daily') return { start: dateIso, end: dateIso };
+    if (view === 'weekly') {
+      const mon = getMondayOfWeek(dateIso);
+      return { start: mon, end: addDaysIso(mon, 6) };
+    }
+    const first = new Date(d.getFullYear(), d.getMonth(), 1);
+    const last = new Date(d.getFullYear(), d.getMonth() + 1, 0);
+    return { start: toIsoDateLocal(first), end: toIsoDateLocal(last) };
+  }, []);
+
+  const loadSchedule = useCallback(
+    async (view = scheduleView, dateIso = scheduleDate) => {
+      const range = getScheduleRangeFor(view, dateIso);
+      showLoading('Çizelge yükleniyor...');
+      try {
+        const res = await getScheduleData(range.start, range.end);
+        setScheduleLoaded(true);
+        setScheduleShifts(res.shifts || {});
+        setScheduleAppointments(res.appointments || []);
+      } catch (err) {
+        showToast(err.message || 'Çizelge yüklenemedi.', 'error');
+      } finally {
+        hideLoading();
+      }
+    },
+    [scheduleView, scheduleDate, getScheduleRangeFor, showLoading, hideLoading, showToast]
+  );
+
+  const handleOpenPatientDetail = useCallback(
+    async (hastaAdi, { pushUrl = true } = {}) => {
+      showLoading('Hasta kartı açılıyor...');
+      try {
+        const res = await getPatientDetail(hastaAdi);
+        setCurrentPatientDetail(res);
+        hydrateFilmUrls(res.films || []);
+        if (pushUrl) {
+          const targetUrl = `/hastalar?hasta=${encodeURIComponent(res.hastaAdi || hastaAdi)}`;
+          if (window.location.pathname + window.location.search !== targetUrl) {
+            window.history.pushState(null, '', targetUrl);
+          }
+        }
+      } catch (err) {
+        showToast(err.message || 'Hasta bilgileri yüklenemedi.', 'error');
+      } finally {
+        hideLoading();
+      }
+    },
+    [showLoading, hideLoading, hydrateFilmUrls, showToast]
+  );
+
+  const handleSwitchTab = useCallback(
+    (tabId, { pushUrl = true } = {}) => {
+      setActiveTab(tabId);
+      if (pushUrl) {
+        const targetPath = TAB_TO_PATH[tabId] || '/bugun';
+        if (window.location.pathname !== targetPath || window.location.search) {
+          window.history.pushState(null, '', targetPath);
+        }
+      }
+      if (tabId === 'bugun') loadTodayDashboard({ silent: true });
+      else if (tabId === 'filmler' && !filmsLoaded) loadFilmsList();
+      else if (tabId === 'hastalar' && !patientsLoaded) loadPatientsOverview();
+      else if (tabId === 'randevu') loadSchedule(scheduleView, scheduleDate);
+      else if (tabId === 'notlar' && !notesLoaded) loadNotes();
+    },
+    [
+      filmsLoaded,
+      patientsLoaded,
+      notesLoaded,
+      loadTodayDashboard,
+      loadFilmsList,
+      loadPatientsOverview,
+      loadSchedule,
+      loadNotes,
+      scheduleView,
+      scheduleDate,
+    ]
+  );
+
+  useEffect(() => {
+    const onPopState = () => {
+      const { tab, hastaParam } = parseRouteFromLocation();
+      setActiveTab(tab);
+      if (tab === 'hastalar') {
+        if (!patientsLoaded) loadPatientsOverview();
+        if (hastaParam) handleOpenPatientDetail(hastaParam, { pushUrl: false });
+        else setCurrentPatientDetail(null);
+      } else if (tab === 'filmler' && !filmsLoaded) loadFilmsList();
+      else if (tab === 'randevu') loadSchedule(scheduleView, scheduleDate);
+      else if (tab === 'notlar' && !notesLoaded) loadNotes();
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [
+    patientsLoaded,
+    filmsLoaded,
+    notesLoaded,
+    loadPatientsOverview,
+    handleOpenPatientDetail,
+    loadFilmsList,
+    loadSchedule,
+    loadNotes,
+    scheduleView,
+    scheduleDate,
+  ]);
+
+  const handleSaveEditRecord = async (payload) => {
+    setEditingRecord(null);
+    showLoading('Kayıt güncelleniyor...');
+    try {
+      const res = await updateRecord(payload);
+      showToast(res.message || 'Kayıt güncellendi.', 'success');
+      setPatientsLoaded(false);
+      await loadAppData(year, month);
+      if (currentPatientDetail) await handleOpenPatientDetail(currentPatientDetail.hastaAdi);
+      if (scheduleLoaded) await loadSchedule(scheduleView, scheduleDate);
+      loadTodayDashboard({ silent: true });
+    } catch (err) {
+      showToast(err.message || 'Kayıt güncellenemedi.', 'error');
+    } finally {
+      hideLoading();
+    }
+  };
+
+  const handleReviseRecord = async (payload) => {
+    setEditingRecord(null);
+    showLoading('İşlem dönüştürülüyor...');
+    try {
+      const res = await reviseRecord(payload);
+      showToast(res.message || 'İşlem revize edildi.', 'success');
+      setPatientsLoaded(false);
+      await loadAppData(year, month);
+      if (currentPatientDetail) await handleOpenPatientDetail(currentPatientDetail.hastaAdi);
+      if (scheduleLoaded) await loadSchedule(scheduleView, scheduleDate);
+      loadTodayDashboard({ silent: true });
+    } catch (err) {
+      showToast(err.message || 'İşlem revize edilemedi.', 'error');
+    } finally {
+      hideLoading();
+    }
+  };
+
+  const handleAskDeleteRecord = (rec) => {
+    setConfirmState({
+      open: true,
+      title: 'Kaydı Sil',
+      message: `"${rec.hasta} - ${rec.islem}" kaydını silmek istediğinize emin misiniz?`,
+      onConfirm: async () => {
+        setConfirmState((s) => ({ ...s, open: false }));
+        showLoading('Kayıt siliniyor...');
+        try {
+          const res = await deleteRecord(rec.id);
+          showToast(res.message || 'Kayıt silindi.', 'success');
+          setPatientsLoaded(false);
+          await loadAppData(year, month);
+          if (scheduleLoaded) await loadSchedule(scheduleView, scheduleDate);
+          if (currentPatientDetail) await handleOpenPatientDetail(currentPatientDetail.hastaAdi);
+          loadTodayDashboard({ silent: true });
+        } catch (err) {
+          showToast(err.message || 'Kayıt silinemedi.', 'error');
+        } finally {
+          hideLoading();
+        }
+      },
+    });
+  };
+
+  const handleAskDeleteFilm = (film) => {
+    setConfirmState({
+      open: true,
+      title: 'Filmi Sil',
+      message: `"${film.hasta} - ${film.filmTuru}" filmini silmek istediğinize emin misiniz?`,
+      onConfirm: async () => {
+        setConfirmState((s) => ({ ...s, open: false }));
+        showLoading('Film siliniyor...');
+        try {
+          const res = await deleteFilm(film.id, film.storagePath);
+          setLightboxFilm(null);
+          showToast(res.message || 'Film silindi.', 'success');
+          setPatientsLoaded(false);
+          setFilms((prev) => prev.filter((f) => f.id !== film.id));
+          if (currentPatientDetail) await handleOpenPatientDetail(currentPatientDetail.hastaAdi);
+        } catch (err) {
+          showToast(err.message || 'Film silinemedi.', 'error');
+        } finally {
+          hideLoading();
+        }
+      },
+    });
+  };
+
+  const handleAskDeletePatient = (hastaAdi) => {
+    setConfirmState({
+      open: true,
+      title: 'Hastayı Sil',
+      message: `"${hastaAdi}" hastasını ve tüm işlem, ödeme, tedavi planı, film ve randevu kayıtlarını silmek istediğinize emin misiniz?`,
+      onConfirm: async () => {
+        setConfirmState((s) => ({ ...s, open: false }));
+        showLoading('Hasta ve kayıtları siliniyor...');
+        try {
+          const res = await deletePatient(hastaAdi);
+          showToast(res.message || 'Hasta silindi.', 'success');
+          setCurrentPatientDetail(null);
+          if (window.location.search) window.history.pushState(null, '', '/hastalar');
+          setPatientsLoaded(false);
+          setFilmsLoaded(false);
+          await loadAppData(year, month);
+          await loadPatientsOverview();
+          if (scheduleLoaded) await loadSchedule(scheduleView, scheduleDate);
+        } catch (err) {
+          showToast(err.message || 'Hasta silinemedi.', 'error');
+        } finally {
+          hideLoading();
+        }
+      },
+    });
+  };
+
+  const handleOpenLightbox = async (film) => {
+    setLightboxFilm(film);
+    if (film.storagePath && !isFilmUrlFresh(film.storagePath)) {
+      await signFilmPaths([film.storagePath]);
+    }
+  };
+
+  const handleSaveShift = async (iso, tip, doktorId = '') => {
+    showLoading('Vardiya kaydediliyor...');
+    try {
+      const res = await saveShift(iso, tip, doktorId, '');
+      const dKey = doktorId || 'genel';
+      setScheduleShifts((prev) => {
+        const next = { ...prev, [iso]: { ...(prev[iso] || {}) } };
+        if (tip) next[iso][dKey] = { tarih: iso, doktorId, doktorKey: dKey, vardiyaTipi: tip, not: '' };
+        else delete next[iso][dKey];
+        return next;
+      });
+      showToast(res.message || 'Vardiya güncellendi.', 'success');
+      loadTodayDashboard({ silent: true });
+    } catch (err) {
+      showToast(err.message || 'Vardiya kaydedilemedi.', 'error');
+    } finally {
+      hideLoading();
+    }
+  };
+
+  const handleSaveAppointment = async (payload) => {
+    if (!payload.tarih || !payload.hasta || !payload.islem) {
+      showToast('Lütfen tarih, hasta ve işlem alanlarını doldurunuz.', 'error');
+      return;
+    }
+    setApptModalState((s) => ({ ...s, open: false }));
+    showLoading('Randevu kaydediliyor...');
+    try {
+      const res = await saveAppointment(payload);
+      showToast(res.message || 'Randevu kaydedildi.', 'success');
+      await loadSchedule(scheduleView, scheduleDate);
+      setPatientsLoaded(false);
+      await loadAppData(year, month);
+      loadTodayDashboard({ silent: true });
+    } catch (err) {
+      showToast(err.message || 'Randevu kaydedilemedi.', 'error');
+    } finally {
+      hideLoading();
+    }
+  };
+
+  const handleMarkNoShow = async (appt) => {
+    showLoading('Durum güncelleniyor...');
+    try {
+      await saveAppointment({ ...appt, durum: 'Gelmedi' });
+      setScheduleAppointments((prev) =>
+        prev.map((a) => (a.id === appt.id ? { ...a, durum: 'Gelmedi' } : a))
+      );
+      showToast(`${appt.hasta} "Gelmedi" olarak işaretlendi.`, 'success');
+      loadTodayDashboard({ silent: true });
+    } catch (err) {
+      showToast(err.message || 'Durum güncellenemedi.', 'error');
+    } finally {
+      hideLoading();
+    }
+  };
+
+  const executeAppointmentArrival = async (appt, withPrim) => {
+    setArrivalPrompt(null);
+    showLoading('İşlem kaydediliyor...');
+    try {
+      const res = await completeAppointmentWithPrim(appt, { withPrim });
+      setScheduleAppointments((prev) =>
+        prev.map((a) => (a.id === appt.id ? { ...a, durum: 'Tamamlandı' } : a))
+      );
+      setPatientsLoaded(false);
+      await loadAppData(year, month);
+      loadTodayDashboard({ silent: true });
+      showToast(res.message || 'İşlem kaydedildi.', 'success');
+    } catch (err) {
+      showToast(err.message || 'İşlem kaydedilemedi.', 'error');
+    } finally {
+      hideLoading();
+    }
+  };
+
+  const handleAppointmentArrived = (appt) => {
+    if (!appt) return;
+    const rawUnit = getProcedureUnitPrim(appt.islem, tarife);
+    if (hasPrimsizTag(appt.not) || rawUnit === 0) {
+      executeAppointmentArrival(appt, false);
+      return;
+    }
+    setArrivalPrompt({ appt, unitPrim: rawUnit });
+  };
+
+  const handleAskDeleteAppt = (appt) => {
+    setConfirmState({
+      open: true,
+      title: 'Randevuyu Sil',
+      message: `"${appt.hasta} (${appt.baslangicSaati})" randevusunu silmek istiyor musunuz?`,
+      onConfirm: async () => {
+        setConfirmState((s) => ({ ...s, open: false }));
+        showLoading('Randevu siliniyor...');
+        try {
+          await deleteAppointment(appt.id);
+          showToast('Randevu silindi.', 'success');
+          await loadSchedule(scheduleView, scheduleDate);
+          await loadAppData(year, month);
+          loadTodayDashboard({ silent: true });
+        } catch (err) {
+          showToast(err.message || 'Randevu silinemedi.', 'error');
+        } finally {
+          hideLoading();
+        }
+      },
+    });
+  };
+
+  const handleSignOut = async () => {
+    await supabase.auth.signOut();
+    setSession(null);
+  };
+
+  if (!authChecked) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
+        <div className="w-9 h-9 border-4 border-teal-100 border-t-teal-600 rounded-full animate-spin" />
+      </div>
+    );
+  }
+
+  if (!session) {
+    return <LoginScreen />;
+  }
+
+  return (
+    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-800 pb-20 sm:pb-8">
+      <SvgDefs />
+
+      <HeaderNav
+        activeTab={activeTab}
+        onSwitchTab={(id) => handleSwitchTab(id)}
+        year={year}
+        month={month}
+        onOpenBackup={() => setBackupModalOpen(true)}
+        onSignOut={handleSignOut}
+      />
+
+      <main className="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 py-4 sm:py-6">
+        {activeTab === 'bugun' && (
+          <TodayTab
+            dashboardData={todayDashboard}
+            loading={todayDashboardLoading}
+            onRefresh={() => loadTodayDashboard({ silent: false })}
+            onSwitchTab={(t) => handleSwitchTab(t)}
+            onOpenPatient={(hastaAdi) => {
+              handleSwitchTab('hastalar');
+              handleOpenPatientDetail(hastaAdi);
+            }}
+            onOpenApptModal={(opts) => setApptModalState({ open: true, ...opts })}
+            onAppointmentArrived={handleAppointmentArrived}
+            onMarkNoShow={handleMarkNoShow}
+            onCompleteNote={async (n) => {
+              await deleteNote(n.id);
+              loadNotes();
+              loadTodayDashboard({ silent: true });
+            }}
+            onMarkLabArrived={async (lab) => {
+              await markLabGeldi(lab.id, { tarih: toIsoDateLocal(new Date()) });
+              loadTodayDashboard({ silent: true });
+              showToast(`${lab.hasta} lab işi geldi olarak işaretlendi.`, 'success');
+            }}
+          />
+        )}
+
+        {activeTab === 'ekle' && (
+          <QuickAddTab
+            tarife={tarife}
+            doctors={doctors}
+            patients={patients}
+            prefill={quickAddPrefill}
+            onClearPrefill={() => setQuickAddPrefill(null)}
+            onSaved={async () => {
+              setPatientsLoaded(false);
+              await loadAppData(year, month);
+              loadTodayDashboard({ silent: true });
+            }}
+            showLoading={showLoading}
+            hideLoading={hideLoading}
+            showToast={showToast}
+          />
+        )}
+
+        {activeTab === 'doktorlar' && (
+          <DoctorsTab
+            year={year}
+            month={month}
+            doctors={doctors}
+            refreshKey={doctorsRefreshKey}
+            onDoctorsChanged={refreshDoctors}
+            onOpenPatient={(hastaAdi) => {
+              handleSwitchTab('hastalar');
+              handleOpenPatientDetail(hastaAdi);
+            }}
+            onEditRecord={(rec) => setEditingRecord(rec)}
+            onDeleteRecord={handleAskDeleteRecord}
+            showLoading={showLoading}
+            hideLoading={hideLoading}
+            showToast={showToast}
+          />
+        )}
+
+        {activeTab === 'hastalar' && (
+          <PatientsTab
+            patientsOverview={patientsOverview}
+            patientsLoaded={patientsLoaded}
+            currentPatientDetail={currentPatientDetail}
+            filmUrlCache={filmUrlCache}
+            tarife={tarife}
+            doctors={doctors}
+            patients={patients}
+            onOpenPatientDetail={(name) => handleOpenPatientDetail(name)}
+            onClosePatientDetail={() => {
+              setCurrentPatientDetail(null);
+              if (window.location.search) window.history.pushState(null, '', '/hastalar');
+            }}
+            onRefreshOverview={loadPatientsOverview}
+            onEditRecord={(rec) => setEditingRecord(rec)}
+            onDeleteRecord={handleAskDeleteRecord}
+            onOpenLightbox={handleOpenLightbox}
+            onDeleteFilm={handleAskDeleteFilm}
+            onOpenToothModal={(num) => setToothModalNum(num)}
+            onPatientFilmUploaded={async (newFilm, previewDataUrl) => {
+              if (newFilm && previewDataUrl) {
+                setFilmUrlCache((p) => ({ ...p, [newFilm.storagePath]: previewDataUrl }));
+              }
+              setFilmsLoaded(false);
+              setPatientsLoaded(false);
+              if (currentPatientDetail) await handleOpenPatientDetail(currentPatientDetail.hastaAdi);
+            }}
+            onPatientRecordAdded={async () => {
+              setPatientsLoaded(false);
+              await loadAppData(year, month);
+              if (currentPatientDetail) await handleOpenPatientDetail(currentPatientDetail.hastaAdi);
+              loadTodayDashboard({ silent: true });
+            }}
+            onDeletePatient={handleAskDeletePatient}
+            showLoading={showLoading}
+            hideLoading={hideLoading}
+            showToast={showToast}
+          />
+        )}
+
+        {activeTab === 'randevu' && (
+          <ScheduleTab
+            scheduleView={scheduleView}
+            scheduleDate={scheduleDate}
+            shifts={scheduleShifts}
+            appointments={scheduleAppointments}
+            doctors={doctors}
+            onChangeView={(v) => {
+              setScheduleView(v);
+              loadSchedule(v, scheduleDate);
+            }}
+            onNavigate={(delta) => {
+              const dt = parseIsoDateLocal(scheduleDate);
+              let nextIso = scheduleDate;
+              if (scheduleView === 'daily') nextIso = addDaysIso(scheduleDate, delta);
+              else if (scheduleView === 'weekly') nextIso = addDaysIso(getMondayOfWeek(scheduleDate), delta * 7);
+              else {
+                dt.setMonth(dt.getMonth() + delta);
+                nextIso = toIsoDateLocal(new Date(dt.getFullYear(), dt.getMonth(), 1));
+              }
+              setScheduleDate(nextIso);
+              loadSchedule(scheduleView, nextIso);
+            }}
+            onGoToday={() => {
+              const t = toIsoDateLocal(new Date());
+              setScheduleDate(t);
+              loadSchedule(scheduleView, t);
+            }}
+            onJumpToDaily={(iso) => {
+              setScheduleView('daily');
+              setScheduleDate(iso);
+              loadSchedule('daily', iso);
+            }}
+            onSaveShift={handleSaveShift}
+            onOpenApptModal={(opts) => setApptModalState({ open: true, ...opts })}
+            onMarkNoShow={handleMarkNoShow}
+            onAppointmentArrived={handleAppointmentArrived}
+            onDeleteAppt={handleAskDeleteAppt}
+            onOpenPatient={(hastaAdi) => {
+              handleSwitchTab('hastalar');
+              handleOpenPatientDetail(hastaAdi);
+            }}
+          />
+        )}
+
+        {activeTab === 'rapor' && (
+          <ReportTab
+            year={year}
+            month={month}
+            records={records}
+            payments={payments}
+            doctors={doctors}
+            onPeriodChange={(y, m) => loadAppData(y, m)}
+            onEditRecord={(rec) => setEditingRecord(rec)}
+            onDeleteRecord={handleAskDeleteRecord}
+            onOpenPatient={(hastaAdi) => {
+              handleSwitchTab('hastalar');
+              handleOpenPatientDetail(hastaAdi);
+            }}
+            showToast={showToast}
+          />
+        )}
+
+        {activeTab === 'filmler' && (
+          <FilmsTab
+            isActive={activeTab === 'filmler'}
+            patients={patients}
+            doctors={doctors}
+            films={films}
+            filmUrlCache={filmUrlCache}
+            onFilmUploaded={(newFilm, previewDataUrl) => {
+              if (newFilm && previewDataUrl) {
+                setFilmUrlCache((p) => ({ ...p, [newFilm.storagePath]: previewDataUrl }));
+              }
+              loadFilmsList();
+              setPatientsLoaded(false);
+            }}
+            onOpenLightbox={handleOpenLightbox}
+            onDeleteFilm={handleAskDeleteFilm}
+            showLoading={showLoading}
+            hideLoading={hideLoading}
+            showToast={showToast}
+          />
+        )}
+
+        {activeTab === 'lab' && (
+          <LabTab
+            patients={patients}
+            doctors={doctors}
+            showLoading={showLoading}
+            hideLoading={hideLoading}
+            showToast={showToast}
+          />
+        )}
+
+        {activeTab === 'recete' && (
+          <ReceteTab
+            patients={patients}
+            doctors={doctors}
+            showLoading={showLoading}
+            hideLoading={hideLoading}
+            showToast={showToast}
+          />
+        )}
+
+        {activeTab === 'notlar' && (
+          <NotesTab
+            notes={notes}
+            notesLoaded={notesLoaded}
+            doctors={doctors}
+            onRefreshNotes={loadNotes}
+            showLoading={showLoading}
+            hideLoading={hideLoading}
+            showToast={showToast}
+          />
+        )}
+
+        {activeTab === 'tarife' && (
+          <TariffTab
+            tarife={tarife}
+            onTariffUpdated={(next) => setTarife(next || [])}
+            showLoading={showLoading}
+            hideLoading={hideLoading}
+            showToast={showToast}
+          />
+        )}
+      </main>
+
+      <EditRecordModal
+        record={editingRecord}
+        tarife={tarife}
+        doctors={doctors}
+        onClose={() => setEditingRecord(null)}
+        onSave={handleSaveEditRecord}
+        onRevise={handleReviseRecord}
+      />
+
+      <AppointmentModal
+        open={apptModalState.open}
+        editingAppt={apptModalState.editingAppt}
+        defaultDate={apptModalState.defaultDate || scheduleDate}
+        defaultStart={apptModalState.defaultStart || '09:00'}
+        defaultDoktorId={apptModalState.defaultDoktorId || ''}
+        tarife={tarife}
+        doctors={doctors}
+        patients={patients}
+        onClose={() => setApptModalState((s) => ({ ...s, open: false }))}
+        onSave={handleSaveAppointment}
+      />
+
+      <ToothDetailModal
+        toothNum={toothModalNum}
+        patientDetail={currentPatientDetail}
+        doctors={doctors}
+        filmUrlCache={filmUrlCache}
+        onClose={() => setToothModalNum(null)}
+        onEditRecord={(rec) => {
+          setToothModalNum(null);
+          setEditingRecord(rec);
+        }}
+        onDeleteRecord={(rec) => {
+          setToothModalNum(null);
+          handleAskDeleteRecord(rec);
+        }}
+        onOpenLightbox={handleOpenLightbox}
+      />
+
+      <LightboxModal
+        film={lightboxFilm}
+        imageUrl={lightboxFilm ? filmUrlCache[lightboxFilm.storagePath] : ''}
+        onClose={() => setLightboxFilm(null)}
+        onDelete={handleAskDeleteFilm}
+      />
+
+      <BackupModal
+        open={backupModalOpen}
+        onClose={() => setBackupModalOpen(false)}
+        onRestored={async () => {
+          await loadAppData(year, month);
+          setPatientsLoaded(false);
+          setFilmsLoaded(false);
+          loadTodayDashboard({ silent: true });
+        }}
+        showLoading={showLoading}
+        hideLoading={hideLoading}
+        showToast={showToast}
+      />
+
+      {arrivalPrompt && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 px-4">
+          <div className="bg-white rounded-2xl shadow-xl max-w-md w-full p-5 border border-slate-100 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                <CheckCircle2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Randevuyu Tamamla</h3>
+                <p className="text-xs sm:text-sm text-slate-600 mt-1">
+                  <strong>{arrivalPrompt.appt.hasta}</strong> — {arrivalPrompt.appt.islem}
+                </p>
+                {arrivalPrompt.unitPrim > 0 && (
+                  <p className="text-xs text-teal-700 font-semibold mt-1">
+                    Tarife Birim Primi: {formatTL(arrivalPrompt.unitPrim)}
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="flex flex-col sm:flex-row justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setArrivalPrompt(null)}
+                className="px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-slate-100 rounded-xl"
+              >
+                Vazgeç
+              </button>
+              <button
+                type="button"
+                onClick={() => executeAppointmentArrival(arrivalPrompt.appt, false)}
+                className="px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 bg-slate-200 hover:bg-slate-300 rounded-xl"
+              >
+                Primsiz Tamamla (0 ₺)
+              </button>
+              <button
+                type="button"
+                onClick={() => executeAppointmentArrival(arrivalPrompt.appt, true)}
+                className="px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl"
+              >
+                Primli Tamamla
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <ConfirmModal
+        open={confirmState.open}
+        title={confirmState.title}
+        message={confirmState.message}
+        onConfirm={confirmState.onConfirm}
+        onCancel={() => setConfirmState((s) => ({ ...s, open: false }))}
+      />
+
+      <LoadingOverlay visible={loadingState.visible} message={loadingState.message} />
+      <ToastContainer toasts={toasts} />
+    </div>
+  );
+}

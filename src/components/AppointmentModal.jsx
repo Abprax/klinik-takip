@@ -1,0 +1,441 @@
+import { useEffect, useMemo, useState } from 'react';
+import { X } from 'lucide-react';
+import { ARCH_AND_QUADRANT_LABELS, IMPLANT_BRANDS, SCHEDULE_TIME_SLOTS } from '../lib/constants';
+import { getPatientDetail } from '../lib/api';
+import {
+  addMinutesToTime,
+  applyBridgeAndCantileverGroup,
+  buildNoteWithTags,
+  isImplantBridgeStage,
+  isImplantPlacementProcedure,
+  parseNoteMetadata,
+  parseRecordTeeth,
+  resolvePatientOdontogram,
+} from '../lib/utils';
+import AutocompleteInput from './AutocompleteInput';
+import DoctorSelect from './DoctorSelect';
+import Odontogram from './Odontogram';
+import UnifiedProcedurePicker from './UnifiedProcedurePicker';
+
+export default function AppointmentModal({
+  open,
+  editingAppt,
+  defaultDate,
+  defaultStart,
+  defaultDoktorId = '',
+  tarife = [],
+  doctors = [],
+  patients = [],
+  onClose,
+  onSave,
+}) {
+  const [tarih, setTarih] = useState('');
+  const [baslangicSaati, setBaslangicSaati] = useState('09:00');
+  const [bitisSaati, setBitisSaati] = useState('09:30');
+  const [duration, setDuration] = useState(30);
+  const [hasta, setHasta] = useState('');
+  const [doktorId, setDoktorId] = useState('');
+  const [disNo, setDisNo] = useState('');
+  const [selectedTeeth, setSelectedTeeth] = useState([]);
+  const [selectedArch, setSelectedArch] = useState('');
+  const [showPrimaryTeeth, setShowPrimaryTeeth] = useState(false);
+  const [islem, setIslem] = useState('');
+  const [implantBrand, setImplantBrand] = useState('');
+  const [tarihBelirsiz, setTarihBelirsiz] = useState(false);
+  const [primsiz, setPrimsiz] = useState(false);
+  const [durum, setDurum] = useState('Planlandı');
+  const [not, setNot] = useState('');
+  const [patientOdontogramMap, setPatientOdontogramMap] = useState({});
+
+  const syncFromDisNo = (val) => {
+    const trimmed = String(val || '').trim();
+    if (ARCH_AND_QUADRANT_LABELS.includes(trimmed)) {
+      setSelectedArch(trimmed);
+      setSelectedTeeth([]);
+    } else {
+      setSelectedArch('');
+      setSelectedTeeth(parseRecordTeeth(trimmed));
+    }
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    if (editingAppt) {
+      setTarih(editingAppt.tarih || defaultDate);
+      const st = editingAppt.baslangicSaati || '09:00';
+      setBaslangicSaati(st);
+      setDuration(30);
+      setBitisSaati(editingAppt.bitisSaati || addMinutesToTime(st, 30));
+      setHasta(editingAppt.hasta || '');
+      setDoktorId(editingAppt.doktorId || defaultDoktorId || '');
+      const dStr = editingAppt.disNo || '';
+      setDisNo(dStr);
+      syncFromDisNo(dStr);
+      setIslem(editingAppt.islem || '');
+      const meta = parseNoteMetadata(editingAppt.not);
+      setImplantBrand(meta.implantBrand || '');
+      setTarihBelirsiz(meta.isTarihBelirsiz);
+      setPrimsiz(meta.isPrimsiz);
+      setDurum(editingAppt.durum || 'Planlandı');
+      setNot(meta.cleanNote);
+    } else {
+      const st = defaultStart || '09:00';
+      setTarih(defaultDate);
+      setBaslangicSaati(st);
+      setDuration(30);
+      setBitisSaati(addMinutesToTime(st, 30));
+      setHasta('');
+      const fallbackDoc = defaultDoktorId || doctors.find((d) => d.aktif !== false)?.id || '';
+      setDoktorId(fallbackDoc);
+      setDisNo('');
+      setSelectedTeeth([]);
+      setSelectedArch('');
+      setIslem('');
+      setImplantBrand('');
+      setTarihBelirsiz(false);
+      setPrimsiz(false);
+      setDurum('Planlandı');
+      setNot('');
+      setPatientOdontogramMap({});
+    }
+  }, [open, editingAppt, defaultDate, defaultStart, defaultDoktorId, doctors]);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    const trimmed = String(hasta || '').trim();
+    if (!trimmed) {
+      setPatientOdontogramMap({});
+      return;
+    }
+    const exact = (patients || []).find(
+      (p) => p.trim().toLocaleLowerCase('tr-TR') === trimmed.toLocaleLowerCase('tr-TR')
+    );
+    if (!exact) {
+      setPatientOdontogramMap({});
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const res = await getPatientDetail(exact);
+        if (!cancelled) {
+          setPatientOdontogramMap(resolvePatientOdontogram(res?.records || []));
+          if (!editingAppt && res?.profile?.doktorId && !defaultDoktorId) {
+            setDoktorId(res.profile.doktorId);
+          }
+        }
+      } catch {
+        if (!cancelled) setPatientOdontogramMap({});
+      }
+    }, 150);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [open, hasta, patients, editingAppt, defaultDoktorId]);
+
+  const previewOdontogramMap = useMemo(() => {
+    const cloned = {};
+    Object.entries(patientOdontogramMap || {}).forEach(([k, v]) => {
+      cloned[k] = { ...v, history: [...(v.history || [])] };
+    });
+    if (selectedTeeth.length > 0 && isImplantBridgeStage(islem)) {
+      applyBridgeAndCantileverGroup(cloned, selectedTeeth, durum === 'Tamamlandı');
+    }
+    return cloned;
+  }, [patientOdontogramMap, selectedTeeth, islem, durum]);
+
+  if (!open) return null;
+
+  const handleStartChange = (newStart) => {
+    setBaslangicSaati(newStart);
+    setBitisSaati(addMinutesToTime(newStart, duration));
+  };
+
+  const handleDurationClick = (mins) => {
+    setDuration(mins);
+    setBitisSaati(addMinutesToTime(baslangicSaati, mins));
+  };
+
+  const handleToggleTooth = (num) => {
+    setSelectedArch('');
+    const next = selectedTeeth.includes(num)
+      ? selectedTeeth.filter((t) => t !== num)
+      : [...selectedTeeth, num];
+    setSelectedTeeth(next);
+    setDisNo(next.join(', '));
+  };
+
+  const handleSelectArch = (label) => {
+    setSelectedTeeth([]);
+    setSelectedArch(label);
+    setDisNo(label);
+  };
+
+  const handleClearTeeth = () => {
+    setSelectedTeeth([]);
+    setSelectedArch('');
+    setDisNo('');
+  };
+
+  const isImplantPlace = isImplantPlacementProcedure(islem);
+
+  const handleSubmit = () => {
+    const finalNot = buildNoteWithTags({
+      not,
+      isPrimsiz: primsiz,
+      implantBrand: isImplantPlace ? implantBrand : '',
+      isTarihBelirsiz: isImplantPlace ? tarihBelirsiz : false,
+    });
+    onSave({
+      id: editingAppt?.id || '',
+      tarih,
+      baslangicSaati,
+      bitisSaati,
+      hasta: hasta.trim(),
+      doktorId,
+      disNo: disNo.trim(),
+      islem: islem.trim(),
+      durum,
+      not: finalNot,
+    });
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 px-4 py-6 overflow-y-auto">
+      <div className="bg-white rounded-2xl shadow-xl max-w-3xl w-full p-5 border border-slate-100 space-y-4 my-auto max-h-[92vh] overflow-y-auto">
+        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+          <h3 className="text-base font-bold text-slate-900">
+            {editingAppt?.id ? 'Randevu Düzenle' : 'Yeni Randevu Ekle'}
+          </h3>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Tarih *</label>
+              <input
+                type="date"
+                value={tarih}
+                onChange={(e) => setTarih(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm focus:bg-white focus:border-teal-500 outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                Başlangıç Saati *
+              </label>
+              <select
+                value={baslangicSaati}
+                onChange={(e) => handleStartChange(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm focus:bg-white focus:border-teal-500 outline-none"
+              >
+                {SCHEDULE_TIME_SLOTS.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Bitiş Saati</label>
+              <input
+                type="time"
+                value={bitisSaati}
+                onChange={(e) => setBitisSaati(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-800 focus:bg-white focus:border-teal-500 outline-none"
+              />
+            </div>
+            <DoctorSelect
+              id="apptDoctor"
+              label="Hekim *"
+              value={doktorId}
+              onChange={setDoktorId}
+              doctors={doctors}
+            />
+          </div>
+
+          <div>
+            <span className="block text-xs font-semibold text-slate-600 mb-1">
+              İşlem Süresi (Hızlı Seçim)
+            </span>
+            <div className="grid grid-cols-5 gap-1.5">
+              {[15, 30, 45, 60, 90].map((mins) => (
+                <button
+                  key={mins}
+                  type="button"
+                  onClick={() => handleDurationClick(mins)}
+                  className={`py-1.5 rounded-lg border text-xs font-semibold transition ${
+                    duration === mins
+                      ? 'border-teal-600 bg-teal-600 text-white'
+                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-teal-400'
+                  }`}
+                >
+                  {mins} dk
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                Hasta Adı / Protokol *
+              </label>
+              <AutocompleteInput
+                value={hasta}
+                onChange={setHasta}
+                options={patients}
+                placeholder="Örn: Ahmet Yılmaz"
+                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm focus:bg-white focus:border-teal-500 outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Durum</label>
+              <select
+                value={durum}
+                onChange={(e) => setDurum(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm focus:bg-white focus:border-teal-500 outline-none"
+              >
+                <option value="Planlandı">Planlandı</option>
+                <option value="Tamamlandı">Tamamlandı</option>
+                <option value="Gelmedi">Gelmedi</option>
+                <option value="İptal">İptal</option>
+              </select>
+            </div>
+          </div>
+
+          {/* TEK TİP DETAYLI İŞLEM SEÇİCİ */}
+          <UnifiedProcedurePicker
+            value={islem}
+            onChange={(val) => {
+              setIslem(val);
+              if (!isImplantPlacementProcedure(val)) {
+                setImplantBrand('');
+                setTarihBelirsiz(false);
+              }
+            }}
+            tarife={tarife}
+            compact
+            label="Yapılacak / Yapılan İşlem (Detaylı Liste) *"
+          />
+
+          {isImplantPlace && (
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 space-y-2.5">
+              <div>
+                <label className="block text-xs font-bold text-indigo-950 mb-1.5">
+                  İmplant Markası
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {IMPLANT_BRANDS.map((brand) => {
+                    const active = implantBrand === brand;
+                    return (
+                      <button
+                        key={brand}
+                        type="button"
+                        onClick={() => setImplantBrand(active ? '' : brand)}
+                        className={`py-1.5 px-2.5 rounded-lg border text-xs font-semibold transition ${
+                          active
+                            ? 'border-indigo-600 bg-indigo-600 text-white'
+                            : 'border-indigo-200 bg-white text-slate-700 hover:border-indigo-400'
+                        }`}
+                      >
+                        {brand}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={tarihBelirsiz}
+                  onChange={(e) => setTarihBelirsiz(e.target.checked)}
+                  className="w-4 h-4 rounded text-amber-600 border-slate-300"
+                />
+                <span className="text-xs font-medium text-slate-800">İşlem Tarihi Belirsiz</span>
+              </label>
+            </div>
+          )}
+
+          <label className="inline-flex items-center gap-2.5 cursor-pointer select-none bg-slate-50 border border-slate-200 px-3.5 py-2 rounded-xl">
+            <input
+              type="checkbox"
+              checked={primsiz}
+              onChange={(e) => setPrimsiz(e.target.checked)}
+              className="w-4 h-4 rounded text-teal-600 border-slate-300"
+            />
+            <span className="text-xs sm:text-sm font-medium text-slate-700">
+              Primsiz İşlem (0 ₺ olarak kaydet)
+            </span>
+          </label>
+
+          <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-3 space-y-2.5">
+            <Odontogram
+              mode="interactive"
+              showQuadrants
+              odontogramMap={previewOdontogramMap}
+              selectedTeeth={selectedTeeth}
+              selectedArch={selectedArch}
+              showPrimaryTeeth={showPrimaryTeeth}
+              onTogglePrimary={() => setShowPrimaryTeeth((v) => !v)}
+              onToggleTooth={handleToggleTooth}
+              onSelectArch={handleSelectArch}
+              onClearTeeth={handleClearTeeth}
+            />
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                Seçilen Diş No / Bölge
+              </label>
+              <input
+                type="text"
+                value={disNo}
+                onChange={(e) => {
+                  setDisNo(e.target.value);
+                  syncFromDisNo(e.target.value);
+                }}
+                placeholder="Örn: 16, 26 veya Sağ Üst (1. Bölge)"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-teal-500 outline-none"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Not</label>
+            <input
+              type="text"
+              value={not}
+              onChange={(e) => setNot(e.target.value)}
+              placeholder="Klinik randevu notu..."
+              className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm focus:bg-white focus:border-teal-500 outline-none"
+            />
+          </div>
+        </div>
+
+        <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition"
+          >
+            Vazgeç
+          </button>
+          <button
+            type="button"
+            onClick={handleSubmit}
+            className="px-5 py-2 text-sm font-semibold text-white bg-teal-600 hover:bg-teal-700 rounded-xl transition"
+          >
+            Kaydet
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,128 @@
+import {
+  BarChart3,
+  Building2,
+  CalendarDays,
+  FlaskConical,
+  HardDriveDownload,
+  Image as ImageIcon,
+  LogOut,
+  Pill,
+  Plus,
+  Settings,
+  Stethoscope,
+  StickyNote,
+  Sun,
+  Users,
+} from 'lucide-react';
+import { MONTHS_TR } from '../lib/constants';
+
+const TABS = [
+  { id: 'bugun', desktopLabel: 'Bugün', mobileLabel: 'Bugün', Icon: Sun },
+  { id: 'ekle', desktopLabel: 'Hızlı İşlem', mobileLabel: 'Ekle', Icon: Plus },
+  { id: 'doktorlar', desktopLabel: 'Doktor Takip', mobileLabel: 'Doktorlar', Icon: Stethoscope },
+  { id: 'hastalar', desktopLabel: 'Hastalar', mobileLabel: 'Hastalar', Icon: Users },
+  { id: 'randevu', desktopLabel: 'Randevu & Vardiya', mobileLabel: 'Randevu', Icon: CalendarDays },
+  { id: 'rapor', desktopLabel: 'Kayıtlar & Rapor', mobileLabel: 'Rapor', Icon: BarChart3 },
+  { id: 'filmler', desktopLabel: 'Filmler', mobileLabel: 'Filmler', Icon: ImageIcon },
+  { id: 'lab', desktopLabel: 'Laboratuvar', mobileLabel: 'Lab', Icon: FlaskConical },
+  { id: 'recete', desktopLabel: 'Reçete', mobileLabel: 'Reçete', Icon: Pill },
+  { id: 'notlar', desktopLabel: 'Notlar', mobileLabel: 'Notlar', Icon: StickyNote },
+  { id: 'tarife', desktopLabel: 'Tarife', mobileLabel: 'Tarife', Icon: Settings },
+];
+
+export default function HeaderNav({
+  activeTab,
+  onSwitchTab,
+  year,
+  month,
+  onOpenBackup,
+  onSignOut,
+}) {
+  const periodLabel = `${MONTHS_TR[month - 1]} ${year}`;
+
+  return (
+    <>
+      <header className="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm no-print">
+        <div className="max-w-6xl mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-teal-600 text-white flex items-center justify-center shadow-sm shrink-0">
+              <Building2 className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <h1 className="text-base sm:text-lg font-bold text-slate-900 leading-tight truncate">
+                Klinik Hasta &amp; Hekim Takip
+              </h1>
+              <p className="text-xs text-slate-500 truncate">
+                Hekim Performansı, Hasta Cari, Randevu &amp; Radyografi
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="text-xs sm:text-sm font-semibold text-teal-700 bg-teal-50 border border-teal-200 px-3 py-1.5 rounded-full">
+              {periodLabel}
+            </div>
+            <button
+              type="button"
+              onClick={onOpenBackup}
+              title="Lokal & Google Drive Yedekleme"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200 bg-slate-50 hover:bg-teal-50 hover:border-teal-200 hover:text-teal-700 text-xs font-semibold text-slate-600 transition"
+            >
+              <HardDriveDownload className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Yedekleme</span>
+            </button>
+            <button
+              type="button"
+              onClick={onSignOut}
+              title="Çıkış Yap"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200 bg-slate-50 hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700 text-xs font-semibold text-slate-600 transition"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Çıkış Yap</span>
+            </button>
+          </div>
+        </div>
+
+        <nav className="hidden sm:block border-t border-slate-100 bg-white">
+          <div className="max-w-6xl mx-auto px-4 flex gap-1 overflow-x-auto">
+            {TABS.map(({ id, desktopLabel, Icon }) => {
+              const active = activeTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => onSwitchTab(id)}
+                  className={`px-3 py-2.5 text-xs lg:text-sm font-semibold transition flex items-center gap-1.5 rounded-t-lg whitespace-nowrap ${
+                    active ? 'tab-active' : 'text-slate-600 hover:text-teal-700'
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                  {desktopLabel}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      </header>
+
+      <nav className="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 flex overflow-x-auto shadow-[0_-2px_10px_rgba(0,0,0,0.04)] no-print">
+        {TABS.map(({ id, mobileLabel, Icon }) => {
+          const active = activeTab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => onSwitchTab(id)}
+              className={`flex-none min-w-[62px] py-2 px-1.5 flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold ${
+                active ? 'text-teal-600 bg-teal-50/40' : 'text-slate-500'
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              {mobileLabel}
+            </button>
+          );
+        })}
+      </nav>
+    </>
+  );
+}
