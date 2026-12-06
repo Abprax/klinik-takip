@@ -1,9 +1,8 @@
 {
   "name": "klinik-hasta-takip",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "type": "module",
-  "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -11,41 +10,9 @@
     "backup": "node scripts/local-backup.mjs",
     "backup:drive": "node scripts/local-backup.mjs --sync-drive",
     "cap:sync": "npm run build && npx cap sync android",
-    "desktop:dev": "electron .",
-    "desktop:build": "npm run build && electron-builder --win --publish never"
-  },
-  "build": {
-    "appId": "com.kliniktakip.desktop",
-    "productName": "Klinik Takip",
-    "directories": {
-      "output": "dist-electron",
-      "buildResources": "build"
-    },
-    "files": [
-      "dist/**/*",
-      "electron/**/*",
-      "build/icon.png",
-      "package.json"
-    ],
-    "asar": true,
-    "win": {
-      "target": [
-        { "target": "nsis", "arch": ["x64"] },
-        { "target": "portable", "arch": ["x64"] }
-      ],
-      "icon": "build/icon.ico"
-    },
-    "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "shortcutName": "Klinik Takip",
-      "artifactName": "Klinik-Takip-Setup-v${version}.exe"
-    },
-    "portable": {
-      "artifactName": "Klinik-Takip-Portable-v${version}.exe"
-    }
+    "tauri": "tauri",
+    "desktop:dev": "tauri dev",
+    "desktop:build": "tauri build"
   },
   "dependencies": {
     "@capacitor/android": "^9.0.0",
@@ -59,9 +26,8 @@
   "devDependencies": {
     "@capacitor/cli": "^9.0.0",
     "@tailwindcss/vite": "^4.0.9",
+    "@tauri-apps/cli": "^2.4.0",
     "@vitejs/plugin-react": "^4.3.4",
-    "electron": "^35.0.0",
-    "electron-builder": "^25.1.8",
     "tailwindcss": "^4.0.9",
     "vite": "^6.2.0"
   }

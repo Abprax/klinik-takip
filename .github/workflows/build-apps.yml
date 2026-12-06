@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Sürüm numarası (ör. 1.0.0)'
+        description: 'Sürüm numarası (ör. 1.0.1)'
         required: true
-        default: '1.0.0'
+        default: '1.0.1'
         type: string
 
 permissions:
@@ -52,9 +52,7 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Install dependencies (skip Electron binary)
-        env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - name: Install dependencies
         run: npm ci
 
       - name: Build web bundle
@@ -121,29 +119,59 @@ jobs:
           node-version: '24'
           cache: 'npm'
 
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
       - name: Install dependencies
         run: npm ci
 
-      - name: Sync package version
+      - name: Sync version across package.json, tauri.conf.json, and Cargo.toml
         shell: bash
-        run: npm version "${{ steps.ver.outputs.version_name }}" --no-git-tag-version --allow-same-version
+        env:
+          VERSION_NAME: ${{ steps.ver.outputs.version_name }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const ver = process.env.VERSION_NAME;
+            for (const file of ["package.json", "src-tauri/tauri.conf.json"]) {
+              const data = JSON.parse(fs.readFileSync(file, "utf8"));
+              data.version = ver;
+              fs.writeFileSync(file, JSON.stringify(data, null, 2) + "\n");
+            }
+            const cargo = fs.readFileSync("src-tauri/Cargo.toml", "utf8")
+              .replace(/^version = ".*"$/m, `version = "${ver}"`);
+            fs.writeFileSync("src-tauri/Cargo.toml", cargo);
+          '
 
-      - name: Build web bundle
+      - name: Build Tauri (Rust) Windows Installer & Binary
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
           VITE_STORAGE_PROVIDER: supabase
           VITE_API_BASE_URL: https://klinik-takip-eosin.vercel.app
-        run: npm run build
+        run: npx tauri build --bundles nsis
 
-      - name: Build Windows Setup & Portable EXE
-        run: npx electron-builder --win --publish never
+      - name: Collect Windows EXE files
+        shell: bash
+        env:
+          VERSION_NAME: ${{ steps.ver.outputs.version_name }}
+        run: |
+          mkdir -p out-win
+          SETUP_EXE=$(ls src-tauri/target/release/bundle/nsis/*-setup.exe | head -n 1)
+          cp "${SETUP_EXE}" "out-win/Klinik-Takip-Setup-v${VERSION_NAME}.exe"
+          cp "src-tauri/target/release/klinik-takip.exe" "out-win/Klinik-Takip-Portable-v${VERSION_NAME}.exe"
+          ls -lh out-win
 
       - name: Upload Windows EXE artifacts
         uses: actions/upload-artifact@v4
         with:
           name: windows-app
-          path: dist-electron/*.exe
+          path: out-win/*.exe
           if-no-files-found: error
 
   publish-release:
@@ -190,5 +218,5 @@ jobs:
             gh release create "${TAG}" release_assets/* \
               --repo "${{ github.repository }}" \
               --title "Klinik Takip ${TAG}" \
-              --notes "Klinik Hasta & Hekim Takip ${TAG} — Android (APK) ve Windows (Setup + Portable EXE) kurulum dosyaları."
+              --notes "Klinik Hasta & Hekim Takip ${TAG} — Android (APK) ve hafif Rust/Tauri Windows (Setup + Portable EXE) kurulum dosyaları."
           fi

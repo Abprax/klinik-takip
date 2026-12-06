@@ -44,6 +44,8 @@ class ErrorBoundary extends Component {
 const isNativeApp =
   window.location.protocol === 'app:' ||
   window.location.protocol === 'file:' ||
+  window.location.hostname === 'tauri.localhost' ||
+  Boolean(window.__TAURI_INTERNALS__) ||
   Boolean(window.Capacitor?.isNativePlatform?.());
 if ('serviceWorker' in navigator && !isNativeApp) {
   window.addEventListener('load', () => {

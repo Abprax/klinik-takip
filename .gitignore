@@ -10,4 +10,5 @@ KlinikTakip_Yedek_*
 *.keystore
 keystore/
 releases/
-dist-electron/
+src-tauri/target/
+src-tauri/gen/schemas/
