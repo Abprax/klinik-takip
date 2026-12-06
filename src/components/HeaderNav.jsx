@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  Bell,
   Building2,
   CalendarDays,
   FlaskConical,
@@ -35,6 +36,8 @@ export default function HeaderNav({
   onSwitchTab,
   year,
   month,
+  pendingFilmsCount = 0,
+  onOpenPendingFilms,
   onOpenBackup,
   onSignOut,
 }) {
@@ -62,6 +65,26 @@ export default function HeaderNav({
             <div className="text-xs sm:text-sm font-semibold text-teal-700 bg-teal-50 border border-teal-200 px-3 py-1.5 rounded-full">
               {periodLabel}
             </div>
+            {onOpenPendingFilms && (
+              <button
+                type="button"
+                onClick={onOpenPendingFilms}
+                title="WhatsApp Onay Bekleyen Filmler"
+                className={`relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-semibold transition ${
+                  pendingFilmsCount > 0
+                    ? 'border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900'
+                    : 'border-slate-200 bg-slate-50 hover:bg-teal-50 hover:border-teal-200 hover:text-teal-700 text-slate-600'
+                }`}
+              >
+                <Bell className={`w-3.5 h-3.5 ${pendingFilmsCount > 0 ? 'text-amber-600 animate-pulse' : ''}`} />
+                <span className="hidden md:inline">Gelen Filmler</span>
+                {pendingFilmsCount > 0 && (
+                  <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold">
+                    {pendingFilmsCount}
+                  </span>
+                )}
+              </button>
+            )}
             <button
               type="button"
               onClick={onOpenBackup}

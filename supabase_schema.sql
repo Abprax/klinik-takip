@@ -372,3 +372,59 @@ alter default privileges in schema public
   grant select, insert, update, delete on tables to authenticated, service_role;
 alter default privileges in schema public
   grant usage, select on sequences to authenticated, service_role;
+
+-- 16. WHATSAPP FİLM GELEN KUTUSU (Otomatik Eşleşmeyen / Yeni Hastalar & Realtime Onay)
+create table if not exists public.film_gelen_kutusu (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  wa_message_id text not null default '',
+  wa_group_name text not null default '',
+  wa_sender text not null default '',
+  raw_caption text not null default '',
+  parsed_name text not null default '',
+  parsed_note text not null default '',
+  film_turu text not null default 'Panoramik',
+  dis_no text not null default '',
+  film_tarihi text not null,
+  storage_provider text not null default 'supabase',
+  storage_path text not null,
+  suggested_patient text not null default '',
+  match_confidence numeric not null default 0,
+  match_candidates jsonb not null default '[]'::jsonb,
+  durum text not null default 'bekliyor' check (durum in ('bekliyor', 'onaylandi', 'otomatik', 'reddedildi')),
+  linked_film_id uuid references public.filmler(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+create unique index if not exists idx_film_gelen_kutusu_user_wa_msg
+  on public.film_gelen_kutusu (user_id, wa_message_id)
+  where wa_message_id <> '';
+create index if not exists idx_film_gelen_kutusu_user_durum
+  on public.film_gelen_kutusu (user_id, durum, created_at desc);
+
+alter table public.film_gelen_kutusu enable row level security;
+drop policy if exists "film_gelen_kutusu_own_all" on public.film_gelen_kutusu;
+create policy "film_gelen_kutusu_own_all" on public.film_gelen_kutusu
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+grant select, insert, update, delete on public.film_gelen_kutusu to authenticated, service_role;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'film_gelen_kutusu'
+  ) then
+    alter publication supabase_realtime add table public.film_gelen_kutusu;
+  end if;
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'filmler'
+  ) then
+    alter publication supabase_realtime add table public.filmler;
+  end if;
+end $$;

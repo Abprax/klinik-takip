@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { HardDrive, Search, X } from 'lucide-react';
+import { Bell, HardDrive, MessageSquare, Search, X } from 'lucide-react';
 import { getStorageProviderInfo } from '../lib/storageAdapter';
 import { formatDateTR } from '../lib/utils';
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
@@ -70,6 +70,8 @@ export default function FilmsTab({
   doctors = [],
   films = [],
   filmUrlCache = {},
+  pendingFilmsCount = 0,
+  onOpenPendingFilms,
   onFilmUploaded,
   onOpenLightbox,
   onDeleteFilm,
@@ -119,6 +121,51 @@ export default function FilmsTab({
 
   return (
     <section className="space-y-4">
+      {onOpenPendingFilms && (
+        <div
+          className={`rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+            pendingFilmsCount > 0
+              ? 'border-amber-300 bg-amber-50/90'
+              : 'border-slate-200 bg-white'
+          }`}
+        >
+          <div className="flex items-start gap-3">
+            <div
+              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                pendingFilmsCount > 0 ? 'bg-amber-600 text-white' : 'bg-teal-50 text-teal-700'
+              }`}
+            >
+              {pendingFilmsCount > 0 ? <Bell className="w-4 h-4" /> : <MessageSquare className="w-4 h-4" />}
+            </div>
+            <div>
+              <div className="text-sm font-bold text-slate-900">
+                {pendingFilmsCount > 0
+                  ? `WhatsApp'tan Gelen ${pendingFilmsCount} Film Onay Bekliyor`
+                  : 'WhatsApp Canlı Film Gelen Kutusu Hazır'}
+              </div>
+              <p className="text-xs text-slate-600">
+                {pendingFilmsCount > 0
+                  ? 'Yeni hasta veya benzer isimli filmleri inceleyip hastaya bağlayın.'
+                  : 'Panoramik PC WhatsApp köprüsünden gelen yeni hastalar burada anında bildirilir.'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenPendingFilms}
+            className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition shrink-0 ${
+              pendingFilmsCount > 0
+                ? 'bg-amber-600 hover:bg-amber-700 text-white shadow-xs'
+                : 'border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700'
+            }`}
+          >
+            {pendingFilmsCount > 0
+              ? `Onay Bekleyenleri İncele (${pendingFilmsCount})`
+              : 'Gelen Kutusunu Aç'}
+          </button>
+        </div>
+      )}
+
       <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 shadow-sm space-y-4">
         <div className="border-b border-slate-100 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>

@@ -1,0 +1,440 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as baileys from '@whiskeysockets/baileys';
+import { createClient } from '@supabase/supabase-js';
+import pino from 'pino';
+import qrcode from 'qrcode-terminal';
+import sharp from 'sharp';
+import { matchPatientName, normalizeTurkishForMatch } from '../src/lib/patientNameMatcher.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const AUTH_DIR = path.join(__dirname, 'wa-auth');
+const PAIR_WINDOW_MS = 60 * 1000;
+
+const makeWASocket = baileys.default?.default || baileys.default || baileys.makeWASocket;
+const {
+  DisconnectReason,
+  downloadMediaMessage,
+  fetchLatestBaileysVersion,
+  useMultiFileAuthState,
+} = baileys;
+
+function parseEnvFile(filePath) {
+  if (!fs.existsSync(filePath)) return {};
+  const out = {};
+  const lines = fs.readFileSync(filePath, 'utf8').split(/\r?\n/);
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eqIdx = line.indexOf('=');
+    if (eqIdx === -1) continue;
+    const key = line.slice(0, eqIdx).trim();
+    const val = line.slice(eqIdx + 1).trim().replace(/^["']|["']$/g, '');
+    if (key) out[key] = val;
+  }
+  return out;
+}
+
+const localEnv = parseEnvFile(path.join(__dirname, '.env'));
+const rootEnv = parseEnvFile(path.join(__dirname, '..', '.env'));
+
+function getEnv(name, fallback = '') {
+  return String(process.env[name] || localEnv[name] || rootEnv[name] || fallback).trim();
+}
+
+const SUPABASE_URL = getEnv('SUPABASE_URL') || getEnv('VITE_SUPABASE_URL');
+const SUPABASE_ANON_KEY = getEnv('SUPABASE_ANON_KEY') || getEnv('VITE_SUPABASE_ANON_KEY');
+const CLINIC_EMAIL = getEnv('CLINIC_EMAIL');
+const CLINIC_PASSWORD = getEnv('CLINIC_PASSWORD');
+const TARGET_GROUP_NAME = getEnv('WHATSAPP_GROUP_NAME', 'Topçu panoramik grubu');
+const AUTO_MATCH_THRESHOLD = Number(getEnv('AUTO_MATCH_THRESHOLD', '0.86')) || 0.86;
+const REVIEW_THRESHOLD = Number(getEnv('REVIEW_THRESHOLD', '0.62')) || 0.62;
+
+if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+  console.error('HATA: SUPABASE_URL ve SUPABASE_ANON_KEY eksik. whatsapp-bridge/.env dosyasını doldurun.');
+  process.exit(1);
+}
+if (!CLINIC_EMAIL || !CLINIC_PASSWORD) {
+  console.error('HATA: CLINIC_EMAIL ve CLINIC_PASSWORD eksik. whatsapp-bridge/.env dosyasını doldurun.');
+  process.exit(1);
+}
+
+const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+async function ensureSupabaseUser() {
+  const { data: sessionRes } = await supabase.auth.getSession();
+  if (sessionRes?.session?.user) {
+    return sessionRes.session.user;
+  }
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email: CLINIC_EMAIL,
+    password: CLINIC_PASSWORD,
+  });
+  if (error || !data?.user) {
+    throw new Error(`Supabase oturumu açılamadı: ${error?.message || 'Bilinmeyen hata'}`);
+  }
+  return data.user;
+}
+
+function toLocalIsoDateFromTimestamp(tsSeconds) {
+  const ms = tsSeconds ? Number(tsSeconds) * 1000 : Date.now();
+  const d = Number.isFinite(ms) ? new Date(ms) : new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function unwrapMessageContent(rawMessage) {
+  let m = rawMessage;
+  for (let i = 0; i < 4 && m; i += 1) {
+    if (m.ephemeralMessage?.message) m = m.ephemeralMessage.message;
+    else if (m.viewOnceMessage?.message) m = m.viewOnceMessage.message;
+    else if (m.viewOnceMessageV2?.message) m = m.viewOnceMessageV2.message;
+    else if (m.documentWithCaptionMessage?.message) m = m.documentWithCaptionMessage.message;
+    else break;
+  }
+  return m || {};
+}
+
+function extractImageAndText(msg) {
+  const content = unwrapMessageContent(msg?.message);
+  const imageMsg = content.imageMessage || null;
+  const docMsg =
+    content.documentMessage && String(content.documentMessage.mimetype || '').startsWith('image/')
+      ? content.documentMessage
+      : null;
+
+  const hasImage = Boolean(imageMsg || docMsg);
+  const caption =
+    imageMsg?.caption ||
+    docMsg?.caption ||
+    content.conversation ||
+    content.extendedTextMessage?.text ||
+    '';
+
+  return { hasImage, text: String(caption || '').trim() };
+}
+
+async function fetchUniquePatientNames() {
+  const [{ data: hRows }, { data: kRows }, { data: fRows }] = await Promise.all([
+    supabase.from('hastalar').select('hasta_adi'),
+    supabase.from('kayitlar').select('hasta'),
+    supabase.from('filmler').select('hasta'),
+  ]);
+
+  const byLower = new Map();
+  const addName = (name) => {
+    const clean = String(name || '').trim();
+    if (!clean) return;
+    const key = clean.toLocaleLowerCase('tr-TR');
+    if (!byLower.has(key)) byLower.set(key, clean);
+  };
+
+  (hRows || []).forEach((r) => addName(r.hasta_adi));
+  (kRows || []).forEach((r) => addName(r.hasta));
+  (fRows || []).forEach((r) => addName(r.hasta));
+
+  return [...byLower.values()];
+}
+
+async function isAlreadyProcessed(waMessageId) {
+  if (!waMessageId) return false;
+  const { data } = await supabase
+    .from('film_gelen_kutusu')
+    .select('id')
+    .eq('wa_message_id', waMessageId)
+    .limit(1);
+  return Array.isArray(data) && data.length > 0;
+}
+
+async function processIncomingFilm({ sock, msg, rawCaption, groupName }) {
+  const waMessageId = String(msg?.key?.id || '').trim();
+  if (!waMessageId) return;
+  if (await isAlreadyProcessed(waMessageId)) {
+    console.log(`[Atlandı - Zaten İşlendi] ${waMessageId}`);
+    return;
+  }
+
+  const user = await ensureSupabaseUser();
+  const logger = pino({ level: 'silent' });
+  const rawBuffer = await downloadMediaMessage(
+    msg,
+    'buffer',
+    {},
+    { logger, reuploadRequest: sock.updateMediaMessage }
+  );
+  if (!rawBuffer || rawBuffer.length === 0) {
+    throw new Error('WhatsApp görseli indirilemedi.');
+  }
+
+  const jpegBuffer = await sharp(rawBuffer)
+    .rotate()
+    .resize(2048, 2048, { fit: 'inside', withoutEnlargement: true })
+    .jpeg({ quality: 84, mozjpeg: true })
+    .toBuffer();
+
+  const rand = Math.random().toString(36).slice(2, 8);
+  const storagePath = `${user.id}/wa_${Date.now()}_${rand}.jpg`;
+
+  const { error: uploadErr } = await supabase.storage
+    .from('hasta-filmleri')
+    .upload(storagePath, jpegBuffer, {
+      contentType: 'image/jpeg',
+      upsert: false,
+    });
+  if (uploadErr) throw uploadErr;
+
+  const existingPatients = await fetchUniquePatientNames();
+  const matchRes = matchPatientName(rawCaption, existingPatients, {
+    autoThreshold: AUTO_MATCH_THRESHOLD,
+    reviewThreshold: REVIEW_THRESHOLD,
+  });
+
+  const senderLabel =
+    msg?.pushName ||
+    String(msg?.key?.participant || msg?.participant || '')
+      .replace(/@.*/, '')
+      .trim();
+  const filmTarihi = toLocalIsoDateFromTimestamp(msg?.messageTimestamp);
+  const { parsed } = matchRes;
+
+  if (matchRes.action === 'auto_match' && matchRes.matchedPatient) {
+    const finalNote = parsed.parsedNote
+      ? `${parsed.parsedNote} [WhatsApp]`
+      : '[WhatsApp]';
+
+    // Otomatik doktor eşleştirmesi yapılmaz (doktor_id = null)
+    const { data: insertedFilm, error: filmErr } = await supabase
+      .from('filmler')
+      .insert({
+        hasta: matchRes.matchedPatient,
+        doktor_id: null,
+        film_tarihi: filmTarihi,
+        film_turu: parsed.filmTuru || 'Panoramik',
+        dis_no: parsed.disNo || '',
+        not_text: finalNote,
+        storage_provider: 'supabase',
+        storage_path: storagePath,
+        drive_file_id: '',
+      })
+      .select('id')
+      .single();
+
+    if (filmErr) {
+      await supabase.storage.from('hasta-filmleri').remove([storagePath]).catch(() => {});
+      throw filmErr;
+    }
+
+    await supabase.from('film_gelen_kutusu').insert({
+      wa_message_id: waMessageId,
+      wa_group_name: groupName,
+      wa_sender: senderLabel,
+      raw_caption: rawCaption,
+      parsed_name: parsed.parsedName,
+      parsed_note: parsed.parsedNote,
+      film_turu: parsed.filmTuru || 'Panoramik',
+      dis_no: parsed.disNo || '',
+      film_tarihi: filmTarihi,
+      storage_provider: 'supabase',
+      storage_path: storagePath,
+      suggested_patient: matchRes.matchedPatient,
+      match_confidence: matchRes.confidence,
+      match_candidates: matchRes.candidates,
+      durum: 'otomatik',
+      linked_film_id: insertedFilm.id,
+    });
+
+    console.log(
+      `[OTOMATİK EŞLEŞTİ] "${rawCaption}" -> "${matchRes.matchedPatient}" (%${Math.round(
+        matchRes.confidence * 100
+      )})`
+    );
+    return;
+  }
+
+  // Yeni hasta veya şüpheli eşleşme -> Onay kuyruğuna düşer (Realtime bildirim tetikler)
+  const topCandidate = matchRes.candidates?.[0]?.hastaAdi || '';
+  const { error: inboxErr } = await supabase.from('film_gelen_kutusu').insert({
+    wa_message_id: waMessageId,
+    wa_group_name: groupName,
+    wa_sender: senderLabel,
+    raw_caption: rawCaption,
+    parsed_name: parsed.parsedName,
+    parsed_note: parsed.parsedNote,
+    film_turu: parsed.filmTuru || 'Panoramik',
+    dis_no: parsed.disNo || '',
+    film_tarihi: filmTarihi,
+    storage_provider: 'supabase',
+    storage_path: storagePath,
+    suggested_patient: topCandidate,
+    match_confidence: matchRes.confidence || 0,
+    match_candidates: matchRes.candidates || [],
+    durum: 'bekliyor',
+  });
+
+  if (inboxErr) {
+    await supabase.storage.from('hasta-filmleri').remove([storagePath]).catch(() => {});
+    throw inboxErr;
+  }
+
+  console.log(
+    `[ONAY KUYRUĞUNA ALINDI] "${rawCaption || '(İsimsiz)'}" -> Öneri: "${
+      topCandidate || 'Yeni Hasta'
+    }"`
+  );
+}
+
+const pendingTextBySender = new Map();
+const pendingImageBySender = new Map();
+
+function clearExpiredEntry(map, key) {
+  const existing = map.get(key);
+  if (existing?.timer) clearTimeout(existing.timer);
+  map.delete(key);
+}
+
+async function startBridge() {
+  await ensureSupabaseUser();
+  console.log('Supabase oturumu doğrulandı.');
+  console.log(`Hedef WhatsApp grubu: "${TARGET_GROUP_NAME}"`);
+
+  const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
+  const { version } = await fetchLatestBaileysVersion();
+
+  const sock = makeWASocket({
+    version,
+    auth: state,
+    logger: pino({ level: 'silent' }),
+    printQRInTerminal: false,
+    browser: ['Klinik Takip PC', 'Chrome', '124.0'],
+  });
+
+  const targetNorm = normalizeTurkishForMatch(TARGET_GROUP_NAME);
+  const groupCache = new Map(); // jid -> subject
+
+  const refreshGroups = async () => {
+    try {
+      const groups = await sock.groupFetchAllParticipating();
+      groupCache.clear();
+      const matchedNames = [];
+      for (const [jid, meta] of Object.entries(groups || {})) {
+        const subject = String(meta?.subject || '').trim();
+        groupCache.set(jid, subject);
+        const subjNorm = normalizeTurkishForMatch(subject);
+        if (subjNorm === targetNorm || (targetNorm && subjNorm.includes(targetNorm))) {
+          matchedNames.push(`${subject} (${jid})`);
+        }
+      }
+      if (matchedNames.length > 0) {
+        console.log('Hedef grup bulundu:', matchedNames.join(', '));
+      } else {
+        console.warn(
+          `UYARI: "${TARGET_GROUP_NAME}" adlı grup henüz eşleşmedi. Mevcut gruplar:`,
+          [...groupCache.values()].join(' | ')
+        );
+      }
+    } catch (err) {
+      console.warn('Grup listesi alınamadı:', err?.message || err);
+    }
+  };
+
+  sock.ev.on('creds.update', saveCreds);
+
+  sock.ev.on('connection.update', async (update) => {
+    const { connection, lastDisconnect, qr } = update;
+    if (qr) {
+      console.log('\n=== WHATSAPP BAĞLANTISI İÇİN QR KODUNU TELEFONDAN TARATIN ===');
+      qrcode.generate(qr, { small: true });
+    }
+    if (connection === 'open') {
+      console.log('WhatsApp bağlantısı başarılı! Grup dinleniyor...');
+      await refreshGroups();
+    } else if (connection === 'close') {
+      const statusCode = lastDisconnect?.error?.output?.statusCode;
+      const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
+      console.warn(`WhatsApp bağlantısı kapandı (kod: ${statusCode}). Yeniden bağlanılıyor: ${shouldReconnect}`);
+      if (shouldReconnect) {
+        setTimeout(() => startBridge().catch(console.error), 5000);
+      } else {
+        console.error('Oturum kapatılmış (loggedOut). wa-auth klasörünü silip tekrar QR taratın.');
+      }
+    }
+  });
+
+  sock.ev.on('messages.upsert', async ({ messages, type }) => {
+    if (type !== 'notify') return;
+
+    for (const msg of messages || []) {
+      try {
+        const remoteJid = String(msg?.key?.remoteJid || '');
+        if (!remoteJid.endsWith('@g.us')) continue;
+
+        let subject = groupCache.get(remoteJid);
+        if (!subject) {
+          await refreshGroups();
+          subject = groupCache.get(remoteJid) || '';
+        }
+        const subjNorm = normalizeTurkishForMatch(subject);
+        if (!subjNorm || (subjNorm !== targetNorm && !subjNorm.includes(targetNorm))) {
+          continue;
+        }
+
+        const { hasImage, text } = extractImageAndText(msg);
+        const senderKey = `${remoteJid}::${msg?.key?.participant || msg?.participant || 'self'}`;
+
+        if (hasImage && text) {
+          clearExpiredEntry(pendingTextBySender, senderKey);
+          clearExpiredEntry(pendingImageBySender, senderKey);
+          await processIncomingFilm({ sock, msg, rawCaption: text, groupName: subject });
+          continue;
+        }
+
+        if (hasImage && !text) {
+          const prevText = pendingTextBySender.get(senderKey);
+          if (prevText) {
+            clearExpiredEntry(pendingTextBySender, senderKey);
+            await processIncomingFilm({ sock, msg, rawCaption: prevText.text, groupName: subject });
+          } else {
+            clearExpiredEntry(pendingImageBySender, senderKey);
+            const timer = setTimeout(async () => {
+              pendingImageBySender.delete(senderKey);
+              await processIncomingFilm({ sock, msg, rawCaption: '', groupName: subject }).catch((err) =>
+                console.error('Zaman aşımı görsel işleme hatası:', err?.message || err)
+              );
+            }, PAIR_WINDOW_MS);
+            pendingImageBySender.set(senderKey, { msg, groupName: subject, timer });
+          }
+          continue;
+        }
+
+        if (!hasImage && text) {
+          const prevImg = pendingImageBySender.get(senderKey);
+          if (prevImg) {
+            clearExpiredEntry(pendingImageBySender, senderKey);
+            await processIncomingFilm({
+              sock,
+              msg: prevImg.msg,
+              rawCaption: text,
+              groupName: prevImg.groupName,
+            });
+          } else {
+            clearExpiredEntry(pendingTextBySender, senderKey);
+            const timer = setTimeout(() => {
+              pendingTextBySender.delete(senderKey);
+            }, PAIR_WINDOW_MS);
+            pendingTextBySender.set(senderKey, { text, timer });
+          }
+        }
+      } catch (err) {
+        console.error('Mesaj işleme hatası:', err?.message || err);
+      }
+    }
+  });
+}
+
+startBridge().catch((err) => {
+  console.error('WhatsApp köprüsü başlatılamadı:', err);
+  process.exit(1);
+});

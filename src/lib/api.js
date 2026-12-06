@@ -189,6 +189,29 @@ function mapFilmRow(row) {
   };
 }
 
+export function mapPendingFilmRow(row) {
+  return {
+    id: row.id,
+    waMessageId: row.wa_message_id || '',
+    waGroupName: row.wa_group_name || '',
+    waSender: row.wa_sender || '',
+    rawCaption: row.raw_caption || '',
+    parsedName: row.parsed_name || '',
+    parsedNote: row.parsed_note || '',
+    filmTuru: row.film_turu || 'Panoramik',
+    disNo: row.dis_no || '',
+    filmTarihi: row.film_tarihi || '',
+    storageProvider: row.storage_provider || 'supabase',
+    storagePath: row.storage_path || '',
+    suggestedPatient: row.suggested_patient || '',
+    matchConfidence: Number(row.match_confidence) || 0,
+    matchCandidates: Array.isArray(row.match_candidates) ? row.match_candidates : [],
+    durum: row.durum || 'bekliyor',
+    linkedFilmId: row.linked_film_id || null,
+    createdAt: row.created_at || '',
+  };
+}
+
 function mapNoteRow(row) {
   return {
     id: row.id,
@@ -1676,6 +1699,116 @@ export async function deleteFilm(id, storagePath) {
   const { error } = await supabase.from('filmler').delete().eq('id', id);
   if (error) throw error;
   return { success: true, message: 'Film kaydı silindi.' };
+}
+
+export async function getPendingFilmInbox() {
+  const { data, error } = await fetchAllRows(() =>
+    supabase
+      .from('film_gelen_kutusu')
+      .select('*')
+      .eq('durum', 'bekliyor')
+      .order('created_at', { ascending: false })
+  );
+  if (error) throw error;
+  return (data || []).map(mapPendingFilmRow);
+}
+
+export async function approvePendingFilm(
+  inboxItem,
+  {
+    mode = 'new',
+    existingHasta = '',
+    newPatientProfile = {},
+    filmTuru = '',
+    disNo = '',
+    filmTarihi = '',
+    not = '',
+    doktorId = '',
+  } = {}
+) {
+  if (!inboxItem?.id) throw new Error('Onaylanacak film kaydı bulunamadı.');
+
+  const cleanDoktorId = String(doktorId || '').trim() || null;
+  let targetHasta = '';
+
+  if (mode === 'existing') {
+    targetHasta = String(existingHasta || '').trim();
+    if (!targetHasta) throw new Error('Lütfen bağlanacak mevcut hastayı seçiniz.');
+  } else {
+    targetHasta = String(newPatientProfile?.hastaAdi || inboxItem.parsedName || '').trim();
+    if (!targetHasta) throw new Error('Yeni hasta için Ad Soyad giriniz.');
+    await savePatientProfile({
+      hastaAdi: targetHasta,
+      protokolNo: newPatientProfile?.protokolNo || '',
+      telefon: newPatientProfile?.telefon || '',
+      tcNo: newPatientProfile?.tcNo || '',
+      dogumTarihi: newPatientProfile?.dogumTarihi || '',
+      doktorId: cleanDoktorId || '',
+      not: newPatientProfile?.not || '',
+      doktorDegisimNotu: 'WhatsApp film onayı ile yeni hasta kaydı',
+    });
+  }
+
+  const finalType = String(filmTuru || inboxItem.filmTuru || 'Panoramik').trim() || 'Panoramik';
+  const finalDate =
+    String(filmTarihi || inboxItem.filmTarihi || '').trim() || toIsoDateLocal(new Date());
+  const finalDisNo = String(disNo ?? inboxItem.disNo ?? '').trim();
+  const baseNote = String(not ?? inboxItem.parsedNote ?? '').trim();
+  const finalNote = baseNote
+    ? baseNote.includes('[WhatsApp]')
+      ? baseNote
+      : `${baseNote} [WhatsApp]`
+    : '[WhatsApp]';
+
+  const { data: insertedFilm, error: filmErr } = await supabase
+    .from('filmler')
+    .insert({
+      hasta: targetHasta,
+      doktor_id: cleanDoktorId,
+      film_tarihi: finalDate,
+      film_turu: finalType,
+      dis_no: finalDisNo,
+      not_text: finalNote,
+      storage_provider: inboxItem.storageProvider || 'supabase',
+      storage_path: inboxItem.storagePath,
+      drive_file_id: '',
+    })
+    .select('*')
+    .single();
+  if (filmErr) throw filmErr;
+
+  if (mode === 'existing') {
+    await ensurePatientExists(targetHasta, { doktorId: cleanDoktorId || '' });
+  }
+
+  const { error: updErr } = await supabase
+    .from('film_gelen_kutusu')
+    .update({
+      durum: 'onaylandi',
+      linked_film_id: insertedFilm.id,
+    })
+    .eq('id', inboxItem.id);
+  if (updErr) throw updErr;
+
+  return {
+    success: true,
+    hastaAdi: targetHasta,
+    film: mapFilmRow(insertedFilm),
+    message: `Film "${targetHasta}" hastasına kaydedildi.`,
+  };
+}
+
+export async function rejectPendingFilm(inboxItem) {
+  if (!inboxItem?.id) throw new Error('Reddedilecek film kaydı bulunamadı.');
+  if (inboxItem.storagePath) {
+    await deleteFilmFile({ storagePath: inboxItem.storagePath }).catch(() => {});
+  }
+  const { error } = await supabase
+    .from('film_gelen_kutusu')
+    .update({ durum: 'reddedildi' })
+    .eq('id', inboxItem.id);
+  if (error) throw error;
+  return { success: true, message: 'Film gelen kutusundan kaldırıldı ve silindi.' };
 }
 
 export async function analyzeXrayImage({ storagePath, imageUrl, filmType = 'Panoramik' }) {

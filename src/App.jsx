@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CheckCircle2 } from 'lucide-react';
+import { Bell, CheckCircle2, X } from 'lucide-react';
 import { MONTHS_TR } from './lib/constants';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import {
@@ -27,6 +27,7 @@ import {
   getNotes,
   getPatientDetail,
   getPatientsOverview,
+  getPendingFilmInbox,
   getScheduleData,
   getTodayDashboardData,
   markLabGeldi,
@@ -45,6 +46,7 @@ import LabTab from './components/LabTab';
 import LoginScreen from './components/LoginScreen';
 import NotesTab from './components/NotesTab';
 import PatientsTab from './components/PatientsTab';
+import PendingFilmsModal from './components/PendingFilmsModal';
 import QuickAddTab from './components/QuickAddTab';
 import ReceteTab from './components/ReceteTab';
 import ReportTab from './components/ReportTab';
@@ -55,6 +57,31 @@ import TodayTab from './components/TodayTab';
 import ToothDetailModal from './components/ToothDetailModal';
 
 const FILM_URL_REFRESH_MS = Math.max(60, FILM_URL_TTL_SECONDS - 10 * 60) * 1000;
+
+function playNotificationChime() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    [587.33, 880].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.13);
+      gain.gain.setValueAtTime(0.001, now + idx * 0.13);
+      gain.gain.exponentialRampToValueAtTime(0.08, now + idx * 0.13 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.13 + 0.14);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.13);
+      osc.stop(now + idx * 0.13 + 0.15);
+    });
+    setTimeout(() => ctx.close().catch(() => {}), 600);
+  } catch {
+    // ignore autoplay restriction
+  }
+}
 
 const TAB_TO_PATH = {
   bugun: '/bugun',
@@ -119,6 +146,9 @@ export default function App() {
   const [filmsLoaded, setFilmsLoaded] = useState(false);
   const [filmUrlCache, setFilmUrlCache] = useState({});
   const [lightboxFilm, setLightboxFilm] = useState(null);
+  const [pendingFilms, setPendingFilms] = useState([]);
+  const [pendingModalOpen, setPendingModalOpen] = useState(false);
+  const [pendingBannerDismissed, setPendingBannerDismissed] = useState(false);
 
   // Notes state
   const [notes, setNotes] = useState([]);
@@ -419,6 +449,80 @@ export default function App() {
     },
     [showLoading, hideLoading, hydrateFilmUrls, showToast]
   );
+
+  const currentPatientNameRef = useRef('');
+  const filmsLoadedRef = useRef(false);
+  const yearMonthRef = useRef({ year, month });
+  useEffect(() => {
+    currentPatientNameRef.current = currentPatientDetail?.hastaAdi || '';
+  }, [currentPatientDetail]);
+  useEffect(() => {
+    filmsLoadedRef.current = filmsLoaded;
+  }, [filmsLoaded]);
+  useEffect(() => {
+    yearMonthRef.current = { year, month };
+  }, [year, month]);
+
+  const loadPendingFilms = useCallback(async () => {
+    try {
+      const list = await getPendingFilmInbox();
+      setPendingFilms(list);
+      if (list.length > 0) hydrateFilmUrls(list);
+      return list;
+    } catch {
+      return [];
+    }
+  }, [hydrateFilmUrls]);
+
+  useEffect(() => {
+    if (!session) {
+      setPendingFilms([]);
+      return;
+    }
+    loadPendingFilms();
+  }, [session, loadPendingFilms]);
+
+  useEffect(() => {
+    if (!session?.user?.id || !supabase) return undefined;
+    const channel = supabase
+      .channel(`klinik-wa-films-${session.user.id}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'film_gelen_kutusu' },
+        (payload) => {
+          if (payload.eventType === 'INSERT' && payload.new?.durum === 'bekliyor') {
+            setPendingBannerDismissed(false);
+            playNotificationChime();
+            const label = payload.new.parsed_name || payload.new.raw_caption || 'Yeni Hasta Filmi';
+            showToast(`WhatsApp'tan yeni film geldi: ${label} (Onay bekliyor)`, 'success');
+          }
+          loadPendingFilms();
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'filmler' },
+        (payload) => {
+          const rec = payload.new;
+          if (!rec || !String(rec.not_text || '').includes('[WhatsApp]')) return;
+          showToast(`WhatsApp filmi hastaya eklendi: ${rec.hasta}`, 'success');
+          setPatientsLoaded(false);
+          if (filmsLoadedRef.current) loadFilmsList();
+          const openName = currentPatientNameRef.current;
+          if (
+            openName &&
+            openName.toLocaleLowerCase('tr-TR') === String(rec.hasta || '').toLocaleLowerCase('tr-TR')
+          ) {
+            handleOpenPatientDetail(openName, { pushUrl: false });
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [session?.user?.id, loadPendingFilms, loadFilmsList, handleOpenPatientDetail, showToast]);
 
   const handleSwitchTab = useCallback(
     (tabId, { pushUrl = true } = {}) => {
@@ -730,9 +834,44 @@ export default function App() {
         onSwitchTab={(id) => handleSwitchTab(id)}
         year={year}
         month={month}
+        pendingFilmsCount={pendingFilms.length}
+        onOpenPendingFilms={() => setPendingModalOpen(true)}
         onOpenBackup={() => setBackupModalOpen(true)}
         onSignOut={handleSignOut}
       />
+
+      {pendingFilms.length > 0 && !pendingBannerDismissed && (
+        <div className="bg-amber-50 border-b border-amber-200 px-3 sm:px-4 py-2.5 no-print">
+          <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs sm:text-sm text-amber-950 min-w-0">
+              <Bell className="w-4 h-4 text-amber-600 shrink-0 animate-bounce" />
+              <span className="truncate">
+                <strong>{pendingFilms.length}</strong> adet WhatsApp filmi onay bekliyor
+                {pendingFilms[0]?.parsedName || pendingFilms[0]?.rawCaption
+                  ? ` — Son gelen: ${pendingFilms[0].parsedName || pendingFilms[0].rawCaption}`
+                  : ''}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setPendingModalOpen(true)}
+                className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition shadow-xs"
+              >
+                Onay Ekranını Aç
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingBannerDismissed(true)}
+                title="Şimdilik Gizle"
+                className="p-1 rounded-lg text-amber-700 hover:bg-amber-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <main className="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 py-4 sm:py-6">
         {activeTab === 'bugun' && (
@@ -909,6 +1048,8 @@ export default function App() {
             doctors={doctors}
             films={films}
             filmUrlCache={filmUrlCache}
+            pendingFilmsCount={pendingFilms.length}
+            onOpenPendingFilms={() => setPendingModalOpen(true)}
             onFilmUploaded={(newFilm, previewDataUrl) => {
               if (newFilm && previewDataUrl) {
                 setFilmUrlCache((p) => ({ ...p, [newFilm.storagePath]: previewDataUrl }));
@@ -1021,6 +1162,30 @@ export default function App() {
           setPatientsLoaded(false);
           setFilmsLoaded(false);
           loadTodayDashboard({ silent: true });
+        }}
+        showLoading={showLoading}
+        hideLoading={hideLoading}
+        showToast={showToast}
+      />
+
+      <PendingFilmsModal
+        open={pendingModalOpen}
+        pendingFilms={pendingFilms}
+        filmUrlCache={filmUrlCache}
+        patients={patients}
+        doctors={doctors}
+        onClose={() => setPendingModalOpen(false)}
+        onApproved={async () => {
+          await loadPendingFilms();
+          setPatientsLoaded(false);
+          await loadAppData(yearMonthRef.current.year, yearMonthRef.current.month);
+          if (filmsLoadedRef.current) await loadFilmsList();
+          if (currentPatientNameRef.current) {
+            await handleOpenPatientDetail(currentPatientNameRef.current, { pushUrl: false });
+          }
+        }}
+        onRejected={async () => {
+          await loadPendingFilms();
         }}
         showLoading={showLoading}
         hideLoading={hideLoading}
