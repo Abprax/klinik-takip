@@ -22,6 +22,20 @@ function pad2(n) {
   return String(n).padStart(2, '0');
 }
 
+function formatRawTimeHHMM(timeStr) {
+  const m = String(timeStr || '')
+    .trim()
+    .match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?$/i);
+  if (!m) return '';
+  let hh = parseInt(m[1], 10);
+  const mm = parseInt(m[2], 10);
+  const ap = (m[4] || '').toUpperCase();
+  if (ap === 'PM' && hh < 12) hh += 12;
+  if (ap === 'AM' && hh === 12) hh = 0;
+  if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return '';
+  return `${pad2(hh)}:${pad2(mm)}`;
+}
+
 function parseRawTimeToSeconds(timeStr) {
   const m = String(timeStr || '')
     .trim()
@@ -191,12 +205,14 @@ export function parseWhatsAppChatText(chatText, availableImageNames = []) {
 
     const caption = stripAttachmentTokens(msg.body, matchedFile);
     const filmTarihi = resolveDateIso(msg.rawDate, matchedFile, slashOrder);
+    const filmSaati = formatRawTimeHHMM(msg.rawTime);
     const tsMs = buildTimestampMs(filmTarihi, msg.rawTime);
 
     return {
       idx,
       sender: msg.sender,
       filmTarihi,
+      filmSaati,
       tsMs,
       matchedFile,
       isImageAttachment,
@@ -234,6 +250,7 @@ export function parseWhatsAppChatText(chatText, availableImageNames = []) {
       fileName: ev.matchedFile,
       sender: ev.sender,
       filmTarihi: ev.filmTarihi,
+      filmSaati: ev.filmSaati || '',
       tsMs: ev.tsMs || 0,
       rawCaption: ev.caption,
     }));
@@ -252,6 +269,12 @@ function guessDateFromFileName(fileName) {
   if (f2) return `${f2[1]}-${f2[2]}-${f2[3]}`;
   const now = new Date();
   return `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+}
+
+function guessTimeFromFileName(fileName) {
+  const m = String(fileName || '').match(/(?:PHOTO|IMG|VID)-(20\d{2})-(\d{2})-(\d{2})-(\d{2})-(\d{2})-(\d{2})/i);
+  if (m) return `${m[4]}:${m[5]}`;
+  return '';
 }
 
 export function markBurstDuplicates(items = [], { windowMs = 120 * 1000 } = {}) {
@@ -371,6 +394,7 @@ export async function parseWhatsAppZipFile(file, existingPatients = []) {
       relPath: img.relPath,
       blob,
       filmTarihi: meta?.filmTarihi || guessDateFromFileName(img.relPath),
+      filmSaati: meta?.filmSaati || guessTimeFromFileName(img.relPath),
       tsMs: meta?.tsMs || 0,
       sender: meta?.sender || '',
       rawCaption,

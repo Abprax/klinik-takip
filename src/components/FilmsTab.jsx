@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Bell, FileArchive, HardDrive, MessageSquare, Search, X } from 'lucide-react';
 import { getStorageProviderInfo } from '../lib/storageAdapter';
-import { formatDateTR } from '../lib/utils';
+import { formatDateTimeTR } from '../lib/utils';
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
 import FilmUploadForm from './FilmUploadForm';
 
@@ -16,7 +16,7 @@ export function LightboxModal({ film, imageUrl, onClose, onDelete }) {
             {film.disNo ? ` (Diş: ${film.disNo})` : ''}
           </div>
           <div className="text-xs text-slate-300 truncate">
-            Film Tarihi: {formatDateTR(film.filmTarihi)}
+            Film Tarihi: {formatDateTimeTR(film.filmTarihi, film.filmSaati)}
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
@@ -101,18 +101,22 @@ export default function FilmsTab({
       if (sortMode === 'alpha_asc') {
         const cmp = a.hasta.localeCompare(b.hasta, 'tr-TR');
         if (cmp !== 0) return cmp;
-        return (b.filmTarihi || '').localeCompare(a.filmTarihi || '');
+        if (a.filmTarihi !== b.filmTarihi) return (b.filmTarihi || '').localeCompare(a.filmTarihi || '');
+        return (b.filmSaati || '').localeCompare(a.filmSaati || '');
       }
       if (sortMode === 'alpha_desc') {
         const cmp = b.hasta.localeCompare(a.hasta, 'tr-TR');
         if (cmp !== 0) return cmp;
-        return (b.filmTarihi || '').localeCompare(a.filmTarihi || '');
+        if (a.filmTarihi !== b.filmTarihi) return (b.filmTarihi || '').localeCompare(a.filmTarihi || '');
+        return (b.filmSaati || '').localeCompare(a.filmSaati || '');
       }
       if (sortMode === 'date_asc') {
         if (a.filmTarihi !== b.filmTarihi) return (a.filmTarihi || '') < (b.filmTarihi || '') ? -1 : 1;
+        if ((a.filmSaati || '') !== (b.filmSaati || '')) return (a.filmSaati || '') < (b.filmSaati || '') ? -1 : 1;
         return (a.yuklemeZamani || '') < (b.yuklemeZamani || '') ? -1 : 1;
       }
       if (a.filmTarihi !== b.filmTarihi) return (a.filmTarihi || '') > (b.filmTarihi || '') ? -1 : 1;
+      if ((a.filmSaati || '') !== (b.filmSaati || '')) return (a.filmSaati || '') > (b.filmSaati || '') ? -1 : 1;
       return (a.yuklemeZamani || '') > (b.yuklemeZamani || '') ? -1 : 1;
     });
   }, [films, searchQuery, doctorFilter, sortMode]);
@@ -313,7 +317,7 @@ export default function FilmsTab({
                       {f.disNo ? ` • ${f.disNo}` : ''}
                     </span>
                     <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-teal-600/90 text-white">
-                      {formatDateTR(f.filmTarihi)}
+                      {formatDateTimeTR(f.filmTarihi, f.filmSaati)}
                     </span>
                   </div>
                   <div className="p-3 bg-white flex-1 flex flex-col justify-between gap-2">

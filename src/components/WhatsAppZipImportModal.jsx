@@ -147,6 +147,7 @@ export default function WhatsAppZipImportModal({
           parsedNote: row.parsedNote,
           hasta: row.hasta,
           filmTarihi: row.filmTarihi,
+          filmSaati: row.filmSaati || '',
           filmTuru: row.filmTuru,
           disNo: row.disNo,
           not: row.not,
@@ -377,12 +378,20 @@ export default function WhatsAppZipImportModal({
                     />
                   </div>
 
-                  <div className="sm:col-span-2">
+                  <div className="sm:col-span-2 space-y-1">
                     <input
                       type="date"
                       disabled={importing}
                       value={r.filmTarihi}
                       onChange={(e) => updateRow(r.id, { filmTarihi: e.target.value })}
+                      className="w-full rounded-lg border border-slate-300 px-2 py-1 text-xs outline-none"
+                    />
+                    <input
+                      type="time"
+                      aria-label="Film Saati"
+                      disabled={importing}
+                      value={r.filmSaati || ''}
+                      onChange={(e) => updateRow(r.id, { filmSaati: e.target.value })}
                       className="w-full rounded-lg border border-slate-300 px-2 py-1 text-xs outline-none"
                     />
                   </div>

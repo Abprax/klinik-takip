@@ -181,6 +181,7 @@ function mapFilmRow(row) {
     hasta: row.hasta || '',
     doktorId: row.doktor_id || '',
     filmTarihi: row.film_tarihi || '',
+    filmSaati: row.film_saati || '',
     filmTuru: row.film_turu || 'Panoramik',
     disNo: row.dis_no || '',
     not: row.not_text || '',
@@ -204,6 +205,7 @@ export function mapPendingFilmRow(row) {
     filmTuru: row.film_turu || 'Panoramik',
     disNo: row.dis_no || '',
     filmTarihi: row.film_tarihi || '',
+    filmSaati: row.film_saati || '',
     storageProvider: row.storage_provider || 'supabase',
     storagePath: row.storage_path || '',
     thumbPath: row.thumb_path || '',
@@ -817,6 +819,7 @@ export async function getPatientDetail(hastaAdi) {
     .map(mapFilmRow)
     .sort((a, b) => {
       if (a.filmTarihi !== b.filmTarihi) return a.filmTarihi < b.filmTarihi ? -1 : 1;
+      if (a.filmSaati !== b.filmSaati) return a.filmSaati < b.filmSaati ? -1 : 1;
       return a.yuklemeZamani < b.yuklemeZamani ? -1 : a.yuklemeZamani > b.yuklemeZamani ? 1 : 0;
     });
 
@@ -1624,6 +1627,7 @@ export async function getFilms() {
     .map(mapFilmRow)
     .sort((a, b) => {
       if (a.filmTarihi !== b.filmTarihi) return a.filmTarihi < b.filmTarihi ? -1 : 1;
+      if (a.filmSaati !== b.filmSaati) return a.filmSaati < b.filmSaati ? -1 : 1;
       return a.yuklemeZamani < b.yuklemeZamani ? -1 : a.yuklemeZamani > b.yuklemeZamani ? 1 : 0;
     });
 
@@ -1652,6 +1656,7 @@ export async function uploadFilm({
   hasta,
   doktorId = '',
   filmTarihi,
+  filmSaati = '',
   filmTuru,
   disNo = '',
   not,
@@ -1660,6 +1665,8 @@ export async function uploadFilm({
 }) {
   const cleanHasta = String(hasta || '').trim();
   const cleanDate = String(filmTarihi || '').trim();
+  const rawTime = String(filmSaati || '').trim();
+  const cleanTime = /^\d{2}:\d{2}/.test(rawTime) ? rawTime.slice(0, 5) : '';
   const cleanType = String(filmTuru || 'Panoramik').trim();
   const cleanDisNo = String(disNo || '').trim();
   const cleanNot = String(not || '').trim();
@@ -1693,6 +1700,7 @@ export async function uploadFilm({
       hasta: cleanHasta,
       doktor_id: cleanDoktorId,
       film_tarihi: cleanDate,
+      film_saati: cleanTime,
       film_turu: cleanType,
       dis_no: cleanDisNo,
       not_text: cleanNot,
@@ -1734,6 +1742,7 @@ export async function getPendingFilmInbox() {
       .select('*')
       .eq('durum', 'bekliyor')
       .order('film_tarihi', { ascending: false })
+      .order('film_saati', { ascending: false })
       .order('created_at', { ascending: false })
   );
   if (error) throw error;
@@ -1749,6 +1758,7 @@ export async function approvePendingFilm(
     filmTuru = '',
     disNo = '',
     filmTarihi = '',
+    filmSaati = '',
     not = '',
     doktorId = '',
   } = {}
@@ -1779,6 +1789,8 @@ export async function approvePendingFilm(
   const finalType = String(filmTuru || inboxItem.filmTuru || 'Panoramik').trim() || 'Panoramik';
   const finalDate =
     String(filmTarihi || inboxItem.filmTarihi || '').trim() || toIsoDateLocal(new Date());
+  const rawTime = String(filmSaati ?? inboxItem.filmSaati ?? '').trim();
+  const finalTime = /^\d{2}:\d{2}/.test(rawTime) ? rawTime.slice(0, 5) : '';
   const finalDisNo = String(disNo ?? inboxItem.disNo ?? '').trim();
   const baseNote = String(not ?? inboxItem.parsedNote ?? '').trim();
   const finalNote = baseNote
@@ -1793,6 +1805,7 @@ export async function approvePendingFilm(
       hasta: targetHasta,
       doktor_id: cleanDoktorId,
       film_tarihi: finalDate,
+      film_saati: finalTime,
       film_turu: finalType,
       dis_no: finalDisNo,
       not_text: finalNote,
@@ -1834,6 +1847,8 @@ export async function approvePendingFilmsBulk(
   const sorted = [...(pendingItems || [])].sort((a, b) => {
     const dCmp = String(a.filmTarihi || '').localeCompare(String(b.filmTarihi || ''));
     if (dCmp !== 0) return dCmp;
+    const tCmp = String(a.filmSaati || '').localeCompare(String(b.filmSaati || ''));
+    if (tCmp !== 0) return tCmp;
     return String(a.createdAt || a.id || '').localeCompare(String(b.createdAt || b.id || ''));
   });
 
@@ -1871,6 +1886,7 @@ export async function approvePendingFilmsBulk(
         filmTuru: item.filmTuru || matchRes?.parsed?.filmTuru || 'Panoramik',
         disNo: item.disNo || matchRes?.parsed?.disNo || '',
         filmTarihi: item.filmTarihi,
+        filmSaati: item.filmSaati || '',
         not: noteText,
         doktorId: '', // Otomatik doktor atanmaz
       });
@@ -1944,6 +1960,7 @@ export async function importWhatsAppFilmItem({
   parsedNote = '',
   hasta = '',
   filmTarihi,
+  filmSaati = '',
   filmTuru = 'Panoramik',
   disNo = '',
   not = '',
@@ -1975,6 +1992,8 @@ export async function importWhatsAppFilmItem({
   ]);
 
   const cleanDate = String(filmTarihi || '').trim() || toIsoDateLocal(new Date());
+  const rawTime = String(filmSaati || '').trim();
+  const cleanTime = /^\d{2}:\d{2}/.test(rawTime) ? rawTime.slice(0, 5) : '';
   const cleanType = String(filmTuru || 'Panoramik').trim() || 'Panoramik';
   const cleanDisNo = String(disNo || '').trim();
   const baseNote = String(not || '').trim();
@@ -1998,6 +2017,7 @@ export async function importWhatsAppFilmItem({
         hasta: cleanHasta,
         doktor_id: null,
         film_tarihi: cleanDate,
+        film_saati: cleanTime,
         film_turu: cleanType,
         dis_no: cleanDisNo,
         not_text: finalNote,
@@ -2026,6 +2046,7 @@ export async function importWhatsAppFilmItem({
       film_turu: cleanType,
       dis_no: cleanDisNo,
       film_tarihi: cleanDate,
+      film_saati: cleanTime,
       storage_provider: uploadRes.storageProvider,
       storage_path: uploadRes.storagePath,
       thumb_path: thumbPath,
@@ -2051,6 +2072,7 @@ export async function importWhatsAppFilmItem({
       film_turu: cleanType,
       dis_no: cleanDisNo,
       film_tarihi: cleanDate,
+      film_saati: cleanTime,
       storage_provider: uploadRes.storageProvider,
       storage_path: uploadRes.storagePath,
       thumb_path: thumbPath,

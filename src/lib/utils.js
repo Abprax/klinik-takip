@@ -22,6 +22,20 @@ export function formatDateTR(isoStr, notText = '') {
   return `${parts[2]}.${parts[1]}.${parts[0]}`;
 }
 
+export function formatDateTimeTR(isoStr, saatStr = '', notText = '') {
+  const d = formatDateTR(isoStr, notText);
+  if (!d || d === 'Tarih Belirsiz') return d;
+  const clean = String(saatStr || '').trim();
+  if (/^\d{2}:\d{2}/.test(clean)) return `${d} ${clean.slice(0, 5)}`;
+  return d;
+}
+
+export function toTimeHHMM(d = new Date()) {
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
 export function toIsoDateLocal(d = new Date()) {
   const yyyy = d.getFullYear();
   const mm = String(d.getMonth() + 1).padStart(2, '0');

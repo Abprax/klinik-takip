@@ -206,6 +206,7 @@ create table if not exists public.filmler (
   hasta text not null,
   doktor_id uuid references public.doktorlar(id) on delete set null,
   film_tarihi text not null,
+  film_saati text not null default '',
   film_turu text not null default 'Panoramik',
   dis_no text not null default '',
   not_text text not null default '',
@@ -218,6 +219,7 @@ create table if not exists public.filmler (
 
 alter table public.filmler add column if not exists doktor_id uuid references public.doktorlar(id) on delete set null;
 alter table public.filmler add column if not exists storage_provider text not null default 'supabase';
+alter table public.filmler add column if not exists film_saati text not null default '';
 alter table public.filmler add column if not exists thumb_path text not null default '';
 alter table public.filmler add column if not exists drive_file_id text not null default '';
 
@@ -388,6 +390,7 @@ create table if not exists public.film_gelen_kutusu (
   film_turu text not null default 'Panoramik',
   dis_no text not null default '',
   film_tarihi text not null,
+  film_saati text not null default '',
   storage_provider text not null default 'supabase',
   storage_path text not null,
   thumb_path text not null default '',
@@ -400,6 +403,7 @@ create table if not exists public.film_gelen_kutusu (
 );
 
 alter table public.film_gelen_kutusu add column if not exists thumb_path text not null default '';
+alter table public.film_gelen_kutusu add column if not exists film_saati text not null default '';
 
 create unique index if not exists idx_film_gelen_kutusu_user_wa_msg
   on public.film_gelen_kutusu (user_id, wa_message_id)

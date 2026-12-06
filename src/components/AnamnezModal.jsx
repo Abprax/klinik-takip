@@ -18,6 +18,7 @@ import {
   buildNoteWithTags,
   computePatientOdontogram,
   formatDateTR,
+  formatDateTimeTR,
   groupContiguousBridgeTeeth,
   toIsoDateLocal,
 } from '../lib/utils';
@@ -324,7 +325,7 @@ export default function AnamnezModal({
                 <option value="">✨ Kayıtlı Filmden AI ile Doldur</option>
                 {patientFilms.map((f) => (
                   <option key={f.id} value={f.id}>
-                    {f.filmTuru} ({formatDateTR(f.filmTarihi)})
+                    {f.filmTuru} ({formatDateTimeTR(f.filmTarihi, f.filmSaati)})
                   </option>
                 ))}
               </select>

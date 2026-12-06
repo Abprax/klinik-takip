@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ClipboardPaste, Upload } from 'lucide-react';
 import { FILM_TYPES } from '../lib/constants';
-import { compressImageToJpeg, parseRecordTeeth, toIsoDateLocal } from '../lib/utils';
+import { compressImageToJpeg, parseRecordTeeth, toIsoDateLocal, toTimeHHMM } from '../lib/utils';
 import { uploadFilm } from '../lib/api';
 import AutocompleteInput from './AutocompleteInput';
 import DoctorSelect from './DoctorSelect';
@@ -21,6 +21,7 @@ export default function FilmUploadForm({
   const [hasta, setHasta] = useState(lockedPatient || '');
   const [doktorId, setDoktorId] = useState(defaultDoktorId || '');
   const [filmTarihi, setFilmTarihi] = useState(() => toIsoDateLocal(new Date()));
+  const [filmSaati, setFilmSaati] = useState(() => toTimeHHMM(new Date()));
   const [filmTuru, setFilmTuru] = useState('Panoramik');
   const [disNo, setDisNo] = useState('');
   const [selectedTeeth, setSelectedTeeth] = useState([]);
@@ -136,6 +137,7 @@ export default function FilmUploadForm({
         hasta: cleanHasta,
         doktorId,
         filmTarihi,
+        filmSaati,
         filmTuru,
         disNo: disNo.trim(),
         not: not.trim(),
@@ -194,13 +196,22 @@ export default function FilmUploadForm({
         />
 
         <div>
-          <label className="block text-xs font-semibold text-slate-600 mb-1">Film Tarihi *</label>
-          <input
-            type="date"
-            value={filmTarihi}
-            onChange={(e) => setFilmTarihi(e.target.value)}
-            className="w-full rounded-xl border border-slate-300 bg-slate-50/70 px-3 py-2 text-sm text-slate-900 focus:bg-white focus:border-teal-500 outline-none"
-          />
+          <label className="block text-xs font-semibold text-slate-600 mb-1">Film Tarihi / Saati *</label>
+          <div className="flex gap-1.5">
+            <input
+              type="date"
+              value={filmTarihi}
+              onChange={(e) => setFilmTarihi(e.target.value)}
+              className="flex-1 min-w-0 rounded-xl border border-slate-300 bg-slate-50/70 px-2.5 py-2 text-sm text-slate-900 focus:bg-white focus:border-teal-500 outline-none"
+            />
+            <input
+              type="time"
+              aria-label="Film Saati"
+              value={filmSaati}
+              onChange={(e) => setFilmSaati(e.target.value)}
+              className="w-24 shrink-0 rounded-xl border border-slate-300 bg-slate-50/70 px-2 py-2 text-sm text-slate-900 focus:bg-white focus:border-teal-500 outline-none"
+            />
+          </div>
         </div>
 
         <div>

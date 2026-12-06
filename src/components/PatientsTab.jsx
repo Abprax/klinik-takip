@@ -21,6 +21,7 @@ import {
 import {
   computePatientOdontogram,
   formatDateTR,
+  formatDateTimeTR,
   formatDoctorName,
   formatTL,
   isImplantPlacementProcedure,
@@ -725,7 +726,7 @@ export default function PatientsTab({
                         {f.disNo ? ` • ${f.disNo}` : ''}
                       </span>
                       <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-teal-600/90 text-white">
-                        {formatDateTR(f.filmTarihi)}
+                        {formatDateTimeTR(f.filmTarihi, f.filmSaati)}
                       </span>
                     </div>
                     <div className="p-2.5 bg-white flex-1 flex flex-col justify-between gap-2">

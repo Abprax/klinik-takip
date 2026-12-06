@@ -14,7 +14,7 @@ import {
 import { FILM_TYPES } from '../lib/constants';
 import { approvePendingFilm, approvePendingFilmsBulk, rejectPendingFilm } from '../lib/api';
 import { normalizeTurkishForMatch } from '../lib/patientNameMatcher';
-import { formatDateTR, toIsoDateLocal } from '../lib/utils';
+import { formatDateTimeTR, toIsoDateLocal } from '../lib/utils';
 import AutocompleteInput from './AutocompleteInput';
 import DoctorSelect from './DoctorSelect';
 
@@ -44,6 +44,7 @@ export default function PendingFilmsModal({
   const [filmTuru, setFilmTuru] = useState('Panoramik');
   const [disNo, setDisNo] = useState('');
   const [filmTarihi, setFilmTarihi] = useState('');
+  const [filmSaati, setFilmSaati] = useState('');
   const [filmNot, setFilmNot] = useState('');
   const [zoomed, setZoomed] = useState(false);
   const [bulkProgress, setBulkProgress] = useState(null);
@@ -80,6 +81,7 @@ export default function PendingFilmsModal({
     setFilmTuru(activeItem.filmTuru || 'Panoramik');
     setDisNo(activeItem.disNo || '');
     setFilmTarihi(activeItem.filmTarihi || toIsoDateLocal(new Date()));
+    setFilmSaati(activeItem.filmSaati || '');
     setFilmNot(activeItem.parsedNote || '');
     setZoomed(false);
   }, [open, activeItem?.id]);
@@ -115,6 +117,7 @@ export default function PendingFilmsModal({
         filmTuru,
         disNo,
         filmTarihi,
+        filmSaati,
         not: filmNot,
         doktorId,
       });
@@ -293,7 +296,7 @@ export default function PendingFilmsModal({
                             </span>
                           )}
                           <span className={`text-[10px] ${isSel ? 'text-amber-100' : 'text-slate-400'}`}>
-                            {formatDateTR(item.filmTarihi)}
+                            {formatDateTimeTR(item.filmTarihi, item.filmSaati)}
                           </span>
                         </span>
                       </button>
@@ -305,7 +308,7 @@ export default function PendingFilmsModal({
               <div className="rounded-2xl border border-slate-200 bg-slate-950 overflow-hidden">
                 <div className="px-3 py-2 bg-slate-900 border-b border-slate-800 flex items-center justify-between">
                   <span className="text-xs font-semibold text-slate-200 truncate">
-                    {activeItem?.filmTuru} • {formatDateTR(activeItem?.filmTarihi)}
+                    {activeItem?.filmTuru} • {formatDateTimeTR(activeItem?.filmTarihi, activeItem?.filmSaati)}
                   </span>
                   <button
                     type="button"
@@ -513,7 +516,7 @@ export default function PendingFilmsModal({
                 <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
                   Film Detayları
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 mb-1">Film Türü</label>
                     <select
@@ -534,6 +537,15 @@ export default function PendingFilmsModal({
                       type="date"
                       value={filmTarihi}
                       onChange={(e) => setFilmTarihi(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Film Saati</label>
+                    <input
+                      type="time"
+                      value={filmSaati}
+                      onChange={(e) => setFilmSaati(e.target.value)}
                       className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none"
                     />
                   </div>

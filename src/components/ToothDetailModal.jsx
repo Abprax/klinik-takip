@@ -2,6 +2,7 @@ import { Image as ImageIcon, X } from 'lucide-react';
 import {
   computePatientOdontogram,
   formatDateTR,
+  formatDateTimeTR,
   isImplantPlacementProcedure,
   parseNoteMetadata,
   parseRecordTeeth,
@@ -165,7 +166,7 @@ export default function ToothDetailModal({
                           {f.filmTuru}
                         </span>
                         <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-teal-600/90 text-white">
-                          {formatDateTR(f.filmTarihi)}
+                          {formatDateTimeTR(f.filmTarihi, f.filmSaati)}
                         </span>
                       </div>
                       {f.not && (

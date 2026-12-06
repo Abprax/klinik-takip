@@ -92,6 +92,14 @@ function toLocalIsoDateFromTimestamp(tsSeconds) {
   return `${y}-${m}-${day}`;
 }
 
+function toLocalTimeHHMMFromTimestamp(tsSeconds) {
+  const ms = tsSeconds ? Number(tsSeconds) * 1000 : Date.now();
+  const d = Number.isFinite(ms) ? new Date(ms) : new Date();
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
 function unwrapMessageContent(rawMessage) {
   let m = rawMessage;
   for (let i = 0; i < 4 && m; i += 1) {
@@ -246,6 +254,7 @@ async function processIncomingFilm({ sock, msg, rawCaption, groupName }) {
     });
 
     const filmTarihi = toLocalIsoDateFromTimestamp(msg?.messageTimestamp);
+    const filmSaati = toLocalTimeHHMMFromTimestamp(msg?.messageTimestamp);
     const { parsed } = matchRes;
 
     if (matchRes.action === 'auto_match' && matchRes.matchedPatient) {
@@ -260,6 +269,7 @@ async function processIncomingFilm({ sock, msg, rawCaption, groupName }) {
           hasta: matchRes.matchedPatient,
           doktor_id: null,
           film_tarihi: filmTarihi,
+          film_saati: filmSaati,
           film_turu: parsed.filmTuru || 'Panoramik',
           dis_no: parsed.disNo || '',
           not_text: finalNote,
@@ -289,6 +299,7 @@ async function processIncomingFilm({ sock, msg, rawCaption, groupName }) {
         film_turu: parsed.filmTuru || 'Panoramik',
         dis_no: parsed.disNo || '',
         film_tarihi: filmTarihi,
+        film_saati: filmSaati,
         storage_provider: 'supabase',
         storage_path: storagePath,
         thumb_path: thumbPath,
@@ -319,6 +330,7 @@ async function processIncomingFilm({ sock, msg, rawCaption, groupName }) {
       film_turu: parsed.filmTuru || 'Panoramik',
       dis_no: parsed.disNo || '',
       film_tarihi: filmTarihi,
+      film_saati: filmSaati,
       storage_provider: 'supabase',
       storage_path: storagePath,
       thumb_path: thumbPath,
