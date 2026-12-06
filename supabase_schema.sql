@@ -211,12 +211,14 @@ create table if not exists public.filmler (
   not_text text not null default '',
   storage_provider text not null default 'supabase',
   storage_path text not null,
+  thumb_path text not null default '',
   drive_file_id text not null default '',
   created_at timestamptz not null default now()
 );
 
 alter table public.filmler add column if not exists doktor_id uuid references public.doktorlar(id) on delete set null;
 alter table public.filmler add column if not exists storage_provider text not null default 'supabase';
+alter table public.filmler add column if not exists thumb_path text not null default '';
 alter table public.filmler add column if not exists drive_file_id text not null default '';
 
 create index if not exists idx_filmler_user_hasta on public.filmler (user_id, hasta);
@@ -388,6 +390,7 @@ create table if not exists public.film_gelen_kutusu (
   film_tarihi text not null,
   storage_provider text not null default 'supabase',
   storage_path text not null,
+  thumb_path text not null default '',
   suggested_patient text not null default '',
   match_confidence numeric not null default 0,
   match_candidates jsonb not null default '[]'::jsonb,
@@ -395,6 +398,8 @@ create table if not exists public.film_gelen_kutusu (
   linked_film_id uuid references public.filmler(id) on delete set null,
   created_at timestamptz not null default now()
 );
+
+alter table public.film_gelen_kutusu add column if not exists thumb_path text not null default '';
 
 create unique index if not exists idx_film_gelen_kutusu_user_wa_msg
   on public.film_gelen_kutusu (user_id, wa_message_id)

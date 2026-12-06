@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Bell, FileArchive, HardDrive, MessageSquare, Search, X } from 'lucide-react';
 import { getStorageProviderInfo } from '../lib/storageAdapter';
 import { formatDateTR } from '../lib/utils';
@@ -64,6 +64,8 @@ export function LightboxModal({ film, imageUrl, onClose, onDelete }) {
   );
 }
 
+const PAGE_SIZE = 24;
+
 export default function FilmsTab({
   isActive,
   patients = [],
@@ -73,6 +75,7 @@ export default function FilmsTab({
   pendingFilmsCount = 0,
   onOpenPendingFilms,
   onOpenZipImport,
+  onHydrateVisibleFilms,
   onFilmUploaded,
   onOpenLightbox,
   onDeleteFilm,
@@ -83,6 +86,7 @@ export default function FilmsTab({
   const [searchQuery, setSearchQuery] = useState('');
   const [doctorFilter, setDoctorFilter] = useState('ALL');
   const [sortMode, setSortMode] = useState('date_desc');
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const storageInfo = getStorageProviderInfo();
 
   const filteredFilms = useMemo(() => {
@@ -112,6 +116,21 @@ export default function FilmsTab({
       return (a.yuklemeZamani || '') > (b.yuklemeZamani || '') ? -1 : 1;
     });
   }, [films, searchQuery, doctorFilter, sortMode]);
+
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+  }, [searchQuery, doctorFilter, sortMode]);
+
+  const visibleFilms = useMemo(
+    () => filteredFilms.slice(0, visibleCount),
+    [filteredFilms, visibleCount]
+  );
+
+  useEffect(() => {
+    if (isActive && visibleFilms.length > 0) {
+      onHydrateVisibleFilms?.(visibleFilms);
+    }
+  }, [isActive, visibleFilms, onHydrateVisibleFilms]);
 
   const sortButtons = [
     { id: 'date_desc', label: 'Tarih: Yeniden Eskiye' },
@@ -267,8 +286,8 @@ export default function FilmsTab({
               Kayıtlı film bulunamadı.
             </div>
           ) : (
-            filteredFilms.map((f) => {
-              const url = filmUrlCache[f.storagePath];
+            visibleFilms.map((f) => {
+              const url = filmUrlCache[f.thumbPath || f.storagePath] || filmUrlCache[f.storagePath];
               return (
                 <div
                   key={f.id}
@@ -279,7 +298,13 @@ export default function FilmsTab({
                     className="relative h-44 bg-slate-900 flex items-center justify-center overflow-hidden cursor-pointer"
                   >
                     {url ? (
-                      <img src={url} alt={f.filmTuru} className="w-full h-full object-cover" />
+                      <img
+                        src={url}
+                        alt={f.filmTuru}
+                        loading="lazy"
+                        decoding="async"
+                        className="w-full h-full object-cover"
+                      />
                     ) : (
                       <div className="text-xs text-slate-300">Yükleniyor...</div>
                     )}
@@ -319,6 +344,21 @@ export default function FilmsTab({
             })
           )}
         </div>
+
+        {visibleCount < filteredFilms.length && (
+          <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-2 border-t border-slate-100">
+            <span className="text-xs text-slate-500">
+              Gösterilen: <strong>{visibleFilms.length}</strong> / {filteredFilms.length} film
+            </span>
+            <button
+              type="button"
+              onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
+              className="px-4 py-2 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-800 text-xs font-semibold transition"
+            >
+              Daha Fazla Göster (+{Math.min(PAGE_SIZE, filteredFilms.length - visibleCount)})
+            </button>
+          </div>
+        )}
       </div>
     </section>
   );

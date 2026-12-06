@@ -353,13 +353,20 @@ export default function App() {
   }, []);
 
   const hydrateFilmUrls = useCallback(
-    async (filmList) => {
+    async (filmList, { preferThumb = true } = {}) => {
       const stale = (filmList || [])
-        .map((f) => f.storagePath)
+        .map((f) => (preferThumb ? f.thumbPath || f.storagePath : f.storagePath))
         .filter((path) => path && !isFilmUrlFresh(path));
       if (stale.length > 0) await signFilmPaths(stale);
     },
     [isFilmUrlFresh, signFilmPaths]
+  );
+
+  const handleHydrateVisibleFilms = useCallback(
+    (visibleList) => {
+      hydrateFilmUrls(visibleList, { preferThumb: true });
+    },
+    [hydrateFilmUrls]
   );
 
   const loadPatientsOverview = useCallback(async () => {
@@ -382,13 +389,12 @@ export default function App() {
       setFilms(res.films || []);
       setFilmsLoaded(true);
       if (res.patients) setPatients(res.patients);
-      hydrateFilmUrls(res.films || []);
     } catch (err) {
       showToast(err.message || 'Filmler yüklenemedi.', 'error');
     } finally {
       hideLoading();
     }
-  }, [showLoading, hideLoading, showToast, hydrateFilmUrls]);
+  }, [showLoading, hideLoading, showToast]);
 
   const loadNotes = useCallback(async () => {
     try {
@@ -469,7 +475,7 @@ export default function App() {
     try {
       const list = await getPendingFilmInbox();
       setPendingFilms(list);
-      if (list.length > 0) hydrateFilmUrls(list);
+      if (list.length > 0) hydrateFilmUrls(list, { preferThumb: false });
       return list;
     } catch {
       return [];
@@ -652,7 +658,7 @@ export default function App() {
         setConfirmState((s) => ({ ...s, open: false }));
         showLoading('Film siliniyor...');
         try {
-          const res = await deleteFilm(film.id, film.storagePath);
+          const res = await deleteFilm(film.id, film.storagePath, film.thumbPath);
           setLightboxFilm(null);
           showToast(res.message || 'Film silindi.', 'success');
           setPatientsLoaded(false);
@@ -1053,6 +1059,7 @@ export default function App() {
             pendingFilmsCount={pendingFilms.length}
             onOpenPendingFilms={() => setPendingModalOpen(true)}
             onOpenZipImport={() => setZipImportModalOpen(true)}
+            onHydrateVisibleFilms={handleHydrateVisibleFilms}
             onFilmUploaded={(newFilm, previewDataUrl) => {
               if (newFilm && previewDataUrl) {
                 setFilmUrlCache((p) => ({ ...p, [newFilm.storagePath]: previewDataUrl }));
@@ -1152,7 +1159,11 @@ export default function App() {
 
       <LightboxModal
         film={lightboxFilm}
-        imageUrl={lightboxFilm ? filmUrlCache[lightboxFilm.storagePath] : ''}
+        imageUrl={
+          lightboxFilm
+            ? filmUrlCache[lightboxFilm.storagePath] || filmUrlCache[lightboxFilm.thumbPath] || ''
+            : ''
+        }
         onClose={() => setLightboxFilm(null)}
         onDelete={handleAskDeleteFilm}
       />

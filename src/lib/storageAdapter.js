@@ -50,22 +50,28 @@ export async function getSignedFilmUrls(paths = []) {
   const uniquePaths = [...new Set((paths || []).filter(Boolean))];
   if (uniquePaths.length === 0) return {};
 
-  const { data, error } = await supabase.storage
-    .from(BUCKET_NAME)
-    .createSignedUrls(uniquePaths, FILM_URL_TTL_SECONDS);
-
-  if (error || !Array.isArray(data)) return {};
   const map = {};
-  data.forEach((entry) => {
-    if (entry?.path && entry?.signedUrl) {
-      map[entry.path] = entry.signedUrl;
+  const chunkSize = 50;
+  for (let i = 0; i < uniquePaths.length; i += chunkSize) {
+    const chunk = uniquePaths.slice(i, i + chunkSize);
+    const { data, error } = await supabase.storage
+      .from(BUCKET_NAME)
+      .createSignedUrls(chunk, FILM_URL_TTL_SECONDS);
+
+    if (!error && Array.isArray(data)) {
+      data.forEach((entry) => {
+        if (entry?.path && entry?.signedUrl) {
+          map[entry.path] = entry.signedUrl;
+        }
+      });
     }
-  });
+  }
   return map;
 }
 
-export async function deleteFilmFile({ storagePath }) {
-  if (!storagePath) return;
-  const { error } = await supabase.storage.from(BUCKET_NAME).remove([storagePath]);
+export async function deleteFilmFile({ storagePath, thumbPath = '' }) {
+  const targets = [storagePath, thumbPath].filter(Boolean);
+  if (targets.length === 0) return;
+  const { error } = await supabase.storage.from(BUCKET_NAME).remove(targets);
   if (error) throw error;
 }

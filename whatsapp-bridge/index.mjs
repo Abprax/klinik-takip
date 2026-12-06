@@ -176,7 +176,9 @@ async function processIncomingFilm({ sock, msg, rawCaption, groupName }) {
     .toBuffer();
 
   const rand = Math.random().toString(36).slice(2, 8);
-  const storagePath = `${user.id}/wa_${Date.now()}_${rand}.jpg`;
+  const stamp = Date.now();
+  const storagePath = `${user.id}/wa_${stamp}_${rand}.jpg`;
+  let thumbPath = `${user.id}/thumbs/wa_${stamp}_${rand}.jpg`;
 
   const { error: uploadErr } = await supabase.storage
     .from('hasta-filmleri')
@@ -185,6 +187,23 @@ async function processIncomingFilm({ sock, msg, rawCaption, groupName }) {
       upsert: false,
     });
   if (uploadErr) throw uploadErr;
+
+  try {
+    const thumbBuffer = await sharp(rawBuffer)
+      .rotate()
+      .resize(480, 480, { fit: 'inside', withoutEnlargement: true })
+      .jpeg({ quality: 72, mozjpeg: true })
+      .toBuffer();
+    const { error: thumbErr } = await supabase.storage
+      .from('hasta-filmleri')
+      .upload(thumbPath, thumbBuffer, {
+        contentType: 'image/jpeg',
+        upsert: false,
+      });
+    if (thumbErr) thumbPath = '';
+  } catch {
+    thumbPath = '';
+  }
 
   const existingPatients = await fetchUniquePatientNames();
   const matchRes = matchPatientName(rawCaption, existingPatients, {
@@ -217,13 +236,17 @@ async function processIncomingFilm({ sock, msg, rawCaption, groupName }) {
         not_text: finalNote,
         storage_provider: 'supabase',
         storage_path: storagePath,
+        thumb_path: thumbPath,
         drive_file_id: '',
       })
       .select('id')
       .single();
 
     if (filmErr) {
-      await supabase.storage.from('hasta-filmleri').remove([storagePath]).catch(() => {});
+      await supabase.storage
+        .from('hasta-filmleri')
+        .remove([storagePath, thumbPath].filter(Boolean))
+        .catch(() => {});
       throw filmErr;
     }
 
@@ -239,6 +262,7 @@ async function processIncomingFilm({ sock, msg, rawCaption, groupName }) {
       film_tarihi: filmTarihi,
       storage_provider: 'supabase',
       storage_path: storagePath,
+      thumb_path: thumbPath,
       suggested_patient: matchRes.matchedPatient,
       match_confidence: matchRes.confidence,
       match_candidates: matchRes.candidates,
@@ -268,6 +292,7 @@ async function processIncomingFilm({ sock, msg, rawCaption, groupName }) {
     film_tarihi: filmTarihi,
     storage_provider: 'supabase',
     storage_path: storagePath,
+    thumb_path: thumbPath,
     suggested_patient: topCandidate,
     match_confidence: matchRes.confidence || 0,
     match_candidates: matchRes.candidates || [],
@@ -275,7 +300,10 @@ async function processIncomingFilm({ sock, msg, rawCaption, groupName }) {
   });
 
   if (inboxErr) {
-    await supabase.storage.from('hasta-filmleri').remove([storagePath]).catch(() => {});
+    await supabase.storage
+      .from('hasta-filmleri')
+      .remove([storagePath, thumbPath].filter(Boolean))
+      .catch(() => {});
     throw inboxErr;
   }
 

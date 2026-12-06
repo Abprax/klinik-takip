@@ -696,7 +696,7 @@ export default function PatientsTab({
               </div>
             ) : (
               d.films.map((f) => {
-                const url = filmUrlCache[f.storagePath];
+                const url = filmUrlCache[f.thumbPath || f.storagePath] || filmUrlCache[f.storagePath];
                 return (
                   <div
                     key={f.id}
@@ -707,7 +707,13 @@ export default function PatientsTab({
                       className="relative h-40 bg-slate-900 flex items-center justify-center overflow-hidden cursor-pointer"
                     >
                       {url ? (
-                        <img src={url} alt={f.filmTuru} className="w-full h-full object-cover" />
+                        <img
+                          src={url}
+                          alt={f.filmTuru}
+                          loading="lazy"
+                          decoding="async"
+                          className="w-full h-full object-cover"
+                        />
                       ) : (
                         <div className="text-xs text-slate-300 flex flex-col items-center gap-1.5">
                           <div className="w-5 h-5 border-2 border-slate-500 border-t-teal-400 rounded-full animate-spin" />

@@ -16,6 +16,7 @@ import {
   addMinutesToTime,
   buildNoteWithTags,
   compressImageToJpeg,
+  createThumbnailJpeg,
   formatDateTR,
   getDisSimantasyonUnitPrim,
   getProcedureDefaultFee,
@@ -184,6 +185,7 @@ function mapFilmRow(row) {
     not: row.not_text || '',
     storageProvider: row.storage_provider || 'supabase',
     storagePath: row.storage_path || '',
+    thumbPath: row.thumb_path || '',
     driveFileId: row.drive_file_id || '',
     yuklemeZamani: row.created_at || '',
   };
@@ -203,6 +205,7 @@ export function mapPendingFilmRow(row) {
     filmTarihi: row.film_tarihi || '',
     storageProvider: row.storage_provider || 'supabase',
     storagePath: row.storage_path || '',
+    thumbPath: row.thumb_path || '',
     suggestedPatient: row.suggested_patient || '',
     matchConfidence: Number(row.match_confidence) || 0,
     matchCandidates: Array.isArray(row.match_candidates) ? row.match_candidates : [],
@@ -1626,6 +1629,24 @@ export async function getFilms() {
   return { films, patients };
 }
 
+async function uploadOptionalThumb(userId, blob, baseFileName) {
+  try {
+    const thumb = await createThumbnailJpeg(blob, 480, 0.72);
+    if (!thumb?.blob) return '';
+    const rand = Math.random().toString(36).slice(2, 7);
+    const thumbRelPath = `${userId}/thumbs/${Date.now()}_${rand}_${baseFileName}`;
+    const res = await uploadFilmFile({
+      userId,
+      storagePath: thumbRelPath,
+      blob: thumb.blob,
+      contentType: 'image/jpeg',
+    });
+    return res.storagePath || '';
+  } catch {
+    return '';
+  }
+}
+
 export async function uploadFilm({
   hasta,
   doktorId = '',
@@ -1655,12 +1676,15 @@ export async function uploadFilm({
       : `${safeBase}.jpg`;
   const relativePath = `${user.id}/${Date.now()}_${safeFileName}`;
 
-  const uploadRes = await uploadFilmFile({
-    userId: user.id,
-    storagePath: relativePath,
-    blob,
-    contentType: 'image/jpeg',
-  });
+  const [uploadRes, thumbPath] = await Promise.all([
+    uploadFilmFile({
+      userId: user.id,
+      storagePath: relativePath,
+      blob,
+      contentType: 'image/jpeg',
+    }),
+    uploadOptionalThumb(user.id, blob, safeFileName),
+  ]);
 
   const { data: inserted, error: dbErr } = await supabase
     .from('filmler')
@@ -1673,13 +1697,14 @@ export async function uploadFilm({
       not_text: cleanNot,
       storage_provider: uploadRes.storageProvider,
       storage_path: uploadRes.storagePath,
+      thumb_path: thumbPath,
       drive_file_id: uploadRes.driveFileId || '',
     })
     .select('*')
     .single();
 
   if (dbErr) {
-    await deleteFilmFile({ storagePath: uploadRes.storagePath }).catch(() => {});
+    await deleteFilmFile({ storagePath: uploadRes.storagePath, thumbPath }).catch(() => {});
     throw dbErr;
   }
 
@@ -1691,10 +1716,10 @@ export async function uploadFilm({
   };
 }
 
-export async function deleteFilm(id, storagePath) {
+export async function deleteFilm(id, storagePath, thumbPath = '') {
   if (!id) throw new Error('Silinecek film ID bilgisi eksik.');
-  if (storagePath) {
-    await deleteFilmFile({ storagePath }).catch(() => {});
+  if (storagePath || thumbPath) {
+    await deleteFilmFile({ storagePath, thumbPath }).catch(() => {});
   }
   const { error } = await supabase.from('filmler').delete().eq('id', id);
   if (error) throw error;
@@ -1771,6 +1796,7 @@ export async function approvePendingFilm(
       not_text: finalNote,
       storage_provider: inboxItem.storageProvider || 'supabase',
       storage_path: inboxItem.storagePath,
+      thumb_path: inboxItem.thumbPath || '',
       drive_file_id: '',
     })
     .select('*')
@@ -1800,8 +1826,11 @@ export async function approvePendingFilm(
 
 export async function rejectPendingFilm(inboxItem) {
   if (!inboxItem?.id) throw new Error('Reddedilecek film kaydı bulunamadı.');
-  if (inboxItem.storagePath) {
-    await deleteFilmFile({ storagePath: inboxItem.storagePath }).catch(() => {});
+  if (inboxItem.storagePath || inboxItem.thumbPath) {
+    await deleteFilmFile({
+      storagePath: inboxItem.storagePath,
+      thumbPath: inboxItem.thumbPath || '',
+    }).catch(() => {});
   }
   const { error } = await supabase
     .from('film_gelen_kutusu')
@@ -1860,12 +1889,15 @@ export async function importWhatsAppFilmItem({
   const rand = Math.random().toString(36).slice(2, 7);
   const relativePath = `${user.id}/wa_zip_${Date.now()}_${rand}_${safeFileName}`;
 
-  const uploadRes = await uploadFilmFile({
-    userId: user.id,
-    storagePath: relativePath,
-    blob,
-    contentType: 'image/jpeg',
-  });
+  const [uploadRes, thumbPath] = await Promise.all([
+    uploadFilmFile({
+      userId: user.id,
+      storagePath: relativePath,
+      blob,
+      contentType: 'image/jpeg',
+    }),
+    uploadOptionalThumb(user.id, blob, safeFileName),
+  ]);
 
   const cleanDate = String(filmTarihi || '').trim() || toIsoDateLocal(new Date());
   const cleanType = String(filmTuru || 'Panoramik').trim() || 'Panoramik';
@@ -1876,7 +1908,7 @@ export async function importWhatsAppFilmItem({
   if (destination === 'direct') {
     const cleanHasta = String(hasta || parsedName || '').trim();
     if (!cleanHasta) {
-      await deleteFilmFile({ storagePath: uploadRes.storagePath }).catch(() => {});
+      await deleteFilmFile({ storagePath: uploadRes.storagePath, thumbPath }).catch(() => {});
       throw new Error('Doğrudan kayıt için hasta adı gereklidir.');
     }
     const finalNote = baseNote
@@ -1896,13 +1928,14 @@ export async function importWhatsAppFilmItem({
         not_text: finalNote,
         storage_provider: uploadRes.storageProvider,
         storage_path: uploadRes.storagePath,
+        thumb_path: thumbPath,
         drive_file_id: '',
       })
       .select('*')
       .single();
 
     if (filmErr) {
-      await deleteFilmFile({ storagePath: uploadRes.storagePath }).catch(() => {});
+      await deleteFilmFile({ storagePath: uploadRes.storagePath, thumbPath }).catch(() => {});
       throw filmErr;
     }
 
@@ -1920,6 +1953,7 @@ export async function importWhatsAppFilmItem({
       film_tarihi: cleanDate,
       storage_provider: uploadRes.storageProvider,
       storage_path: uploadRes.storagePath,
+      thumb_path: thumbPath,
       suggested_patient: cleanHasta,
       match_confidence: matchConfidence || 1,
       match_candidates: matchCandidates,
@@ -1944,6 +1978,7 @@ export async function importWhatsAppFilmItem({
       film_tarihi: cleanDate,
       storage_provider: uploadRes.storageProvider,
       storage_path: uploadRes.storagePath,
+      thumb_path: thumbPath,
       suggested_patient: suggestedPatient || '',
       match_confidence: matchConfidence || 0,
       match_candidates: matchCandidates,
@@ -1953,7 +1988,7 @@ export async function importWhatsAppFilmItem({
     .single();
 
   if (inboxErr) {
-    await deleteFilmFile({ storagePath: uploadRes.storagePath }).catch(() => {});
+    await deleteFilmFile({ storagePath: uploadRes.storagePath, thumbPath }).catch(() => {});
     throw inboxErr;
   }
 

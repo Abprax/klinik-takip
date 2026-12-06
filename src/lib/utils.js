@@ -965,3 +965,39 @@ export async function compressImageToJpeg(fileOrBlob, displayName = 'radyografi.
     reader.readAsDataURL(fileOrBlob);
   });
 }
+
+export async function createThumbnailJpeg(fileOrBlob, maxW = 480, quality = 0.72) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Önizleme görseli okunamadı.'));
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Önizleme görseli yüklenemedi.'));
+      img.onload = () => {
+        let w = img.width;
+        let h = img.height;
+        if (w > maxW) {
+          h = Math.round((h * maxW) / w);
+          w = maxW;
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+        canvas.toBlob(
+          (blob) => {
+            if (!blob) {
+              reject(new Error('Önizleme sıkıştırılamadı.'));
+              return;
+            }
+            resolve({ blob, width: w, height: h });
+          },
+          'image/jpeg',
+          quality
+        );
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(fileOrBlob);
+  });
+}
