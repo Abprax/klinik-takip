@@ -1725,6 +1725,56 @@ export async function uploadFilm({
   };
 }
 
+export async function updateFilm(
+  id,
+  {
+    hasta,
+    doktorId = '',
+    filmTarihi,
+    filmSaati = '',
+    filmTuru = 'Panoramik',
+    disNo = '',
+    not = '',
+  } = {}
+) {
+  if (!id) throw new Error('Düzenlenecek film ID bilgisi eksik.');
+  const cleanHasta = String(hasta || '').trim();
+  const cleanDate = String(filmTarihi || '').trim();
+  const rawTime = String(filmSaati || '').trim();
+  const cleanTime = /^\d{2}:\d{2}/.test(rawTime) ? rawTime.slice(0, 5) : '';
+  const cleanType = String(filmTuru || 'Panoramik').trim() || 'Panoramik';
+  const cleanDisNo = String(disNo || '').trim();
+  const cleanNot = String(not || '').trim();
+  const cleanDoktorId = String(doktorId || '').trim() || null;
+
+  if (!cleanHasta) throw new Error('Hasta Adı boş bırakılamaz.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) throw new Error('Geçerli bir film tarihi seçiniz.');
+
+  const { data: updated, error } = await supabase
+    .from('filmler')
+    .update({
+      hasta: cleanHasta,
+      doktor_id: cleanDoktorId,
+      film_tarihi: cleanDate,
+      film_saati: cleanTime,
+      film_turu: cleanType,
+      dis_no: cleanDisNo,
+      not_text: cleanNot,
+    })
+    .eq('id', id)
+    .select('*')
+    .single();
+
+  if (error) throw error;
+
+  await ensurePatientExists(cleanHasta, { doktorId: cleanDoktorId || '' });
+  return {
+    success: true,
+    message: 'Film bilgileri güncellendi.',
+    film: mapFilmRow(updated),
+  };
+}
+
 export async function deleteFilm(id, storagePath, thumbPath = '') {
   if (!id) throw new Error('Silinecek film ID bilgisi eksik.');
   if (storagePath || thumbPath) {

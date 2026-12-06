@@ -39,6 +39,7 @@ import {
 import AppointmentModal from './components/AppointmentModal';
 import BackupModal, { triggerJsonDownload } from './components/BackupModal';
 import DoctorsTab from './components/DoctorsTab';
+import EditFilmModal from './components/EditFilmModal';
 import EditRecordModal from './components/EditRecordModal';
 import FilmsTab, { LightboxModal } from './components/FilmsTab';
 import HeaderNav from './components/HeaderNav';
@@ -147,6 +148,7 @@ export default function App() {
   const [filmsLoaded, setFilmsLoaded] = useState(false);
   const [filmUrlCache, setFilmUrlCache] = useState({});
   const [lightboxFilm, setLightboxFilm] = useState(null);
+  const [editingFilm, setEditingFilm] = useState(null);
   const [pendingFilms, setPendingFilms] = useState([]);
   const [pendingModalOpen, setPendingModalOpen] = useState(false);
   const [pendingBannerDismissed, setPendingBannerDismissed] = useState(false);
@@ -673,6 +675,23 @@ export default function App() {
     });
   };
 
+  const handleFilmUpdated = async (updatedFilm) => {
+    if (!updatedFilm) return;
+    setFilms((prev) => prev.map((f) => (f.id === updatedFilm.id ? updatedFilm : f)));
+    setLightboxFilm((prev) => (prev && prev.id === updatedFilm.id ? updatedFilm : prev));
+    if (updatedFilm.hasta) {
+      setPatients((prev) =>
+        prev.some((p) => p.toLocaleLowerCase('tr-TR') === updatedFilm.hasta.toLocaleLowerCase('tr-TR'))
+          ? prev
+          : [...prev, updatedFilm.hasta].sort((a, b) => a.localeCompare(b, 'tr-TR'))
+      );
+    }
+    setPatientsLoaded(false);
+    if (currentPatientDetail) {
+      await handleOpenPatientDetail(currentPatientDetail.hastaAdi);
+    }
+  };
+
   const handleAskDeletePatient = (hastaAdi) => {
     setConfirmState({
       open: true,
@@ -963,6 +982,7 @@ export default function App() {
             onEditRecord={(rec) => setEditingRecord(rec)}
             onDeleteRecord={handleAskDeleteRecord}
             onOpenLightbox={handleOpenLightbox}
+            onEditFilm={(film) => setEditingFilm(film)}
             onDeleteFilm={handleAskDeleteFilm}
             onOpenToothModal={(num) => setToothModalNum(num)}
             onPatientFilmUploaded={async (newFilm, previewDataUrl) => {
@@ -1068,6 +1088,7 @@ export default function App() {
               setPatientsLoaded(false);
             }}
             onOpenLightbox={handleOpenLightbox}
+            onEditFilm={(film) => setEditingFilm(film)}
             onDeleteFilm={handleAskDeleteFilm}
             showLoading={showLoading}
             hideLoading={hideLoading}
@@ -1165,7 +1186,26 @@ export default function App() {
             : ''
         }
         onClose={() => setLightboxFilm(null)}
+        onEdit={(film) => setEditingFilm(film)}
         onDelete={handleAskDeleteFilm}
+      />
+
+      <EditFilmModal
+        film={editingFilm}
+        imageUrl={
+          editingFilm
+            ? filmUrlCache[editingFilm.thumbPath || editingFilm.storagePath] ||
+              filmUrlCache[editingFilm.storagePath] ||
+              ''
+            : ''
+        }
+        patients={patients}
+        doctors={doctors}
+        onClose={() => setEditingFilm(null)}
+        onSaved={handleFilmUpdated}
+        showLoading={showLoading}
+        hideLoading={hideLoading}
+        showToast={showToast}
       />
 
       <BackupModal

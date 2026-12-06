@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Bell, FileArchive, HardDrive, MessageSquare, Search, X } from 'lucide-react';
+import { Bell, FileArchive, HardDrive, MessageSquare, Pencil, Search, X } from 'lucide-react';
 import { getStorageProviderInfo } from '../lib/storageAdapter';
 import { formatDateTimeTR } from '../lib/utils';
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
 import FilmUploadForm from './FilmUploadForm';
 
-export function LightboxModal({ film, imageUrl, onClose, onDelete }) {
+export function LightboxModal({ film, imageUrl, onClose, onEdit, onDelete }) {
   if (!film) return null;
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-slate-950/95 text-white">
@@ -20,6 +20,16 @@ export function LightboxModal({ film, imageUrl, onClose, onDelete }) {
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
+          {onEdit && (
+            <button
+              type="button"
+              onClick={() => onEdit(film)}
+              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-white/15 hover:bg-white/25 text-white rounded-lg transition"
+            >
+              <Pencil className="w-3.5 h-3.5" />
+              Düzenle
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onDelete(film)}
@@ -78,6 +88,7 @@ export default function FilmsTab({
   onHydrateVisibleFilms,
   onFilmUploaded,
   onOpenLightbox,
+  onEditFilm,
   onDeleteFilm,
   showLoading,
   hideLoading,
@@ -326,7 +337,7 @@ export default function FilmsTab({
                       {f.doktorId && <DoctorBadge doktorId={f.doktorId} doctors={doctors} size="xs" />}
                       {f.not && <div className="text-xs text-slate-500 truncate">{f.not}</div>}
                     </div>
-                    <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
                       <button
                         type="button"
                         onClick={() => onOpenLightbox(f)}
@@ -334,13 +345,25 @@ export default function FilmsTab({
                       >
                         Tam Ekran
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => onDeleteFilm(f)}
-                        className="text-xs font-semibold text-rose-600 hover:underline"
-                      >
-                        Sil
-                      </button>
+                      <div className="flex items-center gap-3">
+                        {onEditFilm && (
+                          <button
+                            type="button"
+                            onClick={() => onEditFilm(f)}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-700 hover:underline"
+                          >
+                            <Pencil className="w-3 h-3" />
+                            Düzenle
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onDeleteFilm(f)}
+                          className="text-xs font-semibold text-rose-600 hover:underline"
+                        >
+                          Sil
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>

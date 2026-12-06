@@ -120,6 +120,7 @@ export default function PatientsTab({
   onEditRecord,
   onDeleteRecord,
   onOpenLightbox,
+  onEditFilm,
   onDeleteFilm,
   onOpenToothModal,
   onPatientFilmUploaded,
@@ -750,6 +751,19 @@ export default function PatientsTab({
                           <Sparkles className="w-3 h-3" />
                           AI Dentogram
                         </button>
+                        {onEditFilm && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onEditFilm(f);
+                            }}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-700 hover:underline"
+                          >
+                            <Pencil className="w-3 h-3" />
+                            Düzenle
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={(e) => {
