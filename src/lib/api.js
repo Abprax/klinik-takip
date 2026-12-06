@@ -1733,6 +1733,7 @@ export async function getPendingFilmInbox() {
       .from('film_gelen_kutusu')
       .select('*')
       .eq('durum', 'bekliyor')
+      .order('film_tarihi', { ascending: false })
       .order('created_at', { ascending: false })
   );
   if (error) throw error;

@@ -6,11 +6,17 @@ import { createClient } from '@supabase/supabase-js';
 import pino from 'pino';
 import qrcode from 'qrcode-terminal';
 import sharp from 'sharp';
-import { matchPatientName, normalizeTurkishForMatch } from '../src/lib/patientNameMatcher.js';
+import {
+  matchPatientName,
+  normalizeTurkishForMatch,
+  parseWhatsAppFilmCaption,
+} from '../src/lib/patientNameMatcher.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const AUTH_DIR = path.join(__dirname, 'wa-auth');
 const PAIR_WINDOW_MS = 60 * 1000;
+const BURST_DEDUP_WINDOW_MS = 120 * 1000;
+const recentFilmByKey = new Map();
 
 const makeWASocket = baileys.default?.default || baileys.default || baileys.makeWASocket;
 const {
@@ -157,100 +163,153 @@ async function processIncomingFilm({ sock, msg, rawCaption, groupName }) {
     return;
   }
 
-  const user = await ensureSupabaseUser();
-  const logger = pino({ level: 'silent' });
-  const rawBuffer = await downloadMediaMessage(
-    msg,
-    'buffer',
-    {},
-    { logger, reuploadRequest: sock.updateMediaMessage }
-  );
-  if (!rawBuffer || rawBuffer.length === 0) {
-    throw new Error('WhatsApp görseli indirilemedi.');
-  }
-
-  const jpegBuffer = await sharp(rawBuffer)
-    .rotate()
-    .resize(2048, 2048, { fit: 'inside', withoutEnlargement: true })
-    .jpeg({ quality: 84, mozjpeg: true })
-    .toBuffer();
-
-  const rand = Math.random().toString(36).slice(2, 8);
-  const stamp = Date.now();
-  const storagePath = `${user.id}/wa_${stamp}_${rand}.jpg`;
-  let thumbPath = `${user.id}/thumbs/wa_${stamp}_${rand}.jpg`;
-
-  const { error: uploadErr } = await supabase.storage
-    .from('hasta-filmleri')
-    .upload(storagePath, jpegBuffer, {
-      contentType: 'image/jpeg',
-      upsert: false,
-    });
-  if (uploadErr) throw uploadErr;
-
-  try {
-    const thumbBuffer = await sharp(rawBuffer)
-      .rotate()
-      .resize(480, 480, { fit: 'inside', withoutEnlargement: true })
-      .jpeg({ quality: 72, mozjpeg: true })
-      .toBuffer();
-    const { error: thumbErr } = await supabase.storage
-      .from('hasta-filmleri')
-      .upload(thumbPath, thumbBuffer, {
-        contentType: 'image/jpeg',
-        upsert: false,
-      });
-    if (thumbErr) thumbPath = '';
-  } catch {
-    thumbPath = '';
-  }
-
-  const existingPatients = await fetchUniquePatientNames();
-  const matchRes = matchPatientName(rawCaption, existingPatients, {
-    autoThreshold: AUTO_MATCH_THRESHOLD,
-    reviewThreshold: REVIEW_THRESHOLD,
-  });
-
   const senderLabel =
     msg?.pushName ||
     String(msg?.key?.participant || msg?.participant || '')
       .replace(/@.*/, '')
       .trim();
-  const filmTarihi = toLocalIsoDateFromTimestamp(msg?.messageTimestamp);
-  const { parsed } = matchRes;
 
-  if (matchRes.action === 'auto_match' && matchRes.matchedPatient) {
-    const finalNote = parsed.parsedNote
-      ? `${parsed.parsedNote} [WhatsApp]`
-      : '[WhatsApp]';
+  const preParsed = parseWhatsAppFilmCaption(rawCaption);
+  let activeDedupKey = '';
+  if (preParsed.parsedName && senderLabel) {
+    const now = Date.now();
+    for (const [k, ts] of recentFilmByKey.entries()) {
+      if (now - ts > BURST_DEDUP_WINDOW_MS) {
+        recentFilmByKey.delete(k);
+      }
+    }
+    const dedupKey = `${normalizeTurkishForMatch(groupName)}::${normalizeTurkishForMatch(
+      senderLabel
+    )}::${normalizeTurkishForMatch(preParsed.parsedName)}`;
+    const prevTs = recentFilmByKey.get(dedupKey);
+    if (prevTs && now - prevTs <= BURST_DEDUP_WINDOW_MS) {
+      console.log(`[Atlandı - Çifte Gönderim (120sn)] "${rawCaption}" (${senderLabel})`);
+      return;
+    }
+    recentFilmByKey.set(dedupKey, now);
+    activeDedupKey = dedupKey;
+  }
 
-    // Otomatik doktor eşleştirmesi yapılmaz (doktor_id = null)
-    const { data: insertedFilm, error: filmErr } = await supabase
-      .from('filmler')
-      .insert({
-        hasta: matchRes.matchedPatient,
-        doktor_id: null,
-        film_tarihi: filmTarihi,
+  try {
+    const user = await ensureSupabaseUser();
+    const logger = pino({ level: 'silent' });
+    const rawBuffer = await downloadMediaMessage(
+      msg,
+      'buffer',
+      {},
+      { logger, reuploadRequest: sock.updateMediaMessage }
+    );
+    if (!rawBuffer || rawBuffer.length === 0) {
+      throw new Error('WhatsApp görseli indirilemedi.');
+    }
+
+    const jpegBuffer = await sharp(rawBuffer)
+      .rotate()
+      .resize(2048, 2048, { fit: 'inside', withoutEnlargement: true })
+      .jpeg({ quality: 84, mozjpeg: true })
+      .toBuffer();
+
+    const rand = Math.random().toString(36).slice(2, 8);
+    const stamp = Date.now();
+    const storagePath = `${user.id}/wa_${stamp}_${rand}.jpg`;
+    let thumbPath = `${user.id}/thumbs/wa_${stamp}_${rand}.jpg`;
+
+    const { error: uploadErr } = await supabase.storage
+      .from('hasta-filmleri')
+      .upload(storagePath, jpegBuffer, {
+        contentType: 'image/jpeg',
+        upsert: false,
+      });
+    if (uploadErr) throw uploadErr;
+
+    try {
+      const thumbBuffer = await sharp(rawBuffer)
+        .rotate()
+        .resize(480, 480, { fit: 'inside', withoutEnlargement: true })
+        .jpeg({ quality: 72, mozjpeg: true })
+        .toBuffer();
+      const { error: thumbErr } = await supabase.storage
+        .from('hasta-filmleri')
+        .upload(thumbPath, thumbBuffer, {
+          contentType: 'image/jpeg',
+          upsert: false,
+        });
+      if (thumbErr) thumbPath = '';
+    } catch {
+      thumbPath = '';
+    }
+
+    const existingPatients = await fetchUniquePatientNames();
+    const matchRes = matchPatientName(rawCaption, existingPatients, {
+      autoThreshold: AUTO_MATCH_THRESHOLD,
+      reviewThreshold: REVIEW_THRESHOLD,
+    });
+
+    const filmTarihi = toLocalIsoDateFromTimestamp(msg?.messageTimestamp);
+    const { parsed } = matchRes;
+
+    if (matchRes.action === 'auto_match' && matchRes.matchedPatient) {
+      const finalNote = parsed.parsedNote
+        ? `${parsed.parsedNote} [WhatsApp]`
+        : '[WhatsApp]';
+
+      // Otomatik doktor eşleştirmesi yapılmaz (doktor_id = null)
+      const { data: insertedFilm, error: filmErr } = await supabase
+        .from('filmler')
+        .insert({
+          hasta: matchRes.matchedPatient,
+          doktor_id: null,
+          film_tarihi: filmTarihi,
+          film_turu: parsed.filmTuru || 'Panoramik',
+          dis_no: parsed.disNo || '',
+          not_text: finalNote,
+          storage_provider: 'supabase',
+          storage_path: storagePath,
+          thumb_path: thumbPath,
+          drive_file_id: '',
+        })
+        .select('id')
+        .single();
+
+      if (filmErr) {
+        await supabase.storage
+          .from('hasta-filmleri')
+          .remove([storagePath, thumbPath].filter(Boolean))
+          .catch(() => {});
+        throw filmErr;
+      }
+
+      await supabase.from('film_gelen_kutusu').insert({
+        wa_message_id: waMessageId,
+        wa_group_name: groupName,
+        wa_sender: senderLabel,
+        raw_caption: rawCaption,
+        parsed_name: parsed.parsedName,
+        parsed_note: parsed.parsedNote,
         film_turu: parsed.filmTuru || 'Panoramik',
         dis_no: parsed.disNo || '',
-        not_text: finalNote,
+        film_tarihi: filmTarihi,
         storage_provider: 'supabase',
         storage_path: storagePath,
         thumb_path: thumbPath,
-        drive_file_id: '',
-      })
-      .select('id')
-      .single();
+        suggested_patient: matchRes.matchedPatient,
+        match_confidence: matchRes.confidence,
+        match_candidates: matchRes.candidates,
+        durum: 'otomatik',
+        linked_film_id: insertedFilm.id,
+      });
 
-    if (filmErr) {
-      await supabase.storage
-        .from('hasta-filmleri')
-        .remove([storagePath, thumbPath].filter(Boolean))
-        .catch(() => {});
-      throw filmErr;
+      console.log(
+        `[OTOMATİK EŞLEŞTİ] "${rawCaption}" -> "${matchRes.matchedPatient}" (%${Math.round(
+          matchRes.confidence * 100
+        )})`
+      );
+      return;
     }
 
-    await supabase.from('film_gelen_kutusu').insert({
+    // Yeni hasta veya şüpheli eşleşme -> Onay kuyruğuna düşer (Realtime bildirim tetikler)
+    const topCandidate = matchRes.candidates?.[0]?.hastaAdi || '';
+    const { error: inboxErr } = await supabase.from('film_gelen_kutusu').insert({
       wa_message_id: waMessageId,
       wa_group_name: groupName,
       wa_sender: senderLabel,
@@ -263,55 +322,29 @@ async function processIncomingFilm({ sock, msg, rawCaption, groupName }) {
       storage_provider: 'supabase',
       storage_path: storagePath,
       thumb_path: thumbPath,
-      suggested_patient: matchRes.matchedPatient,
-      match_confidence: matchRes.confidence,
-      match_candidates: matchRes.candidates,
-      durum: 'otomatik',
-      linked_film_id: insertedFilm.id,
+      suggested_patient: topCandidate,
+      match_confidence: matchRes.confidence || 0,
+      match_candidates: matchRes.candidates || [],
+      durum: 'bekliyor',
     });
 
+    if (inboxErr) {
+      await supabase.storage
+        .from('hasta-filmleri')
+        .remove([storagePath, thumbPath].filter(Boolean))
+        .catch(() => {});
+      throw inboxErr;
+    }
+
     console.log(
-      `[OTOMATİK EŞLEŞTİ] "${rawCaption}" -> "${matchRes.matchedPatient}" (%${Math.round(
-        matchRes.confidence * 100
-      )})`
+      `[ONAY KUYRUĞUNA ALINDI] "${rawCaption || '(İsimsiz)'}" -> Öneri: "${
+        topCandidate || 'Yeni Hasta'
+      }"`
     );
-    return;
+  } catch (err) {
+    if (activeDedupKey) recentFilmByKey.delete(activeDedupKey);
+    throw err;
   }
-
-  // Yeni hasta veya şüpheli eşleşme -> Onay kuyruğuna düşer (Realtime bildirim tetikler)
-  const topCandidate = matchRes.candidates?.[0]?.hastaAdi || '';
-  const { error: inboxErr } = await supabase.from('film_gelen_kutusu').insert({
-    wa_message_id: waMessageId,
-    wa_group_name: groupName,
-    wa_sender: senderLabel,
-    raw_caption: rawCaption,
-    parsed_name: parsed.parsedName,
-    parsed_note: parsed.parsedNote,
-    film_turu: parsed.filmTuru || 'Panoramik',
-    dis_no: parsed.disNo || '',
-    film_tarihi: filmTarihi,
-    storage_provider: 'supabase',
-    storage_path: storagePath,
-    thumb_path: thumbPath,
-    suggested_patient: topCandidate,
-    match_confidence: matchRes.confidence || 0,
-    match_candidates: matchRes.candidates || [],
-    durum: 'bekliyor',
-  });
-
-  if (inboxErr) {
-    await supabase.storage
-      .from('hasta-filmleri')
-      .remove([storagePath, thumbPath].filter(Boolean))
-      .catch(() => {});
-    throw inboxErr;
-  }
-
-  console.log(
-    `[ONAY KUYRUĞUNA ALINDI] "${rawCaption || '(İsimsiz)'}" -> Öneri: "${
-      topCandidate || 'Yeni Hasta'
-    }"`
-  );
 }
 
 const pendingTextBySender = new Map();

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { FILM_TYPES } from '../lib/constants';
 import { approvePendingFilm, approvePendingFilmsBulk, rejectPendingFilm } from '../lib/api';
+import { normalizeTurkishForMatch } from '../lib/patientNameMatcher';
 import { formatDateTR, toIsoDateLocal } from '../lib/utils';
 import AutocompleteInput from './AutocompleteInput';
 import DoctorSelect from './DoctorSelect';
@@ -51,6 +52,17 @@ export default function PendingFilmsModal({
     if (!Array.isArray(pendingFilms) || pendingFilms.length === 0) return null;
     return pendingFilms.find((p) => p.id === selectedId) || pendingFilms[0];
   }, [pendingFilms, selectedId]);
+
+  const { countByNormName, hasMultiDatePatients } = useMemo(() => {
+    const counts = new Map();
+    (pendingFilms || []).forEach((item) => {
+      const norm = normalizeTurkishForMatch(item.parsedName);
+      if (!norm) return;
+      counts.set(norm, (counts.get(norm) || 0) + 1);
+    });
+    const hasMulti = [...counts.values()].some((c) => c > 1);
+    return { countByNormName: counts, hasMultiDatePatients: hasMulti };
+  }, [pendingFilms]);
 
   useEffect(() => {
     if (!open || !activeItem) return;
@@ -235,12 +247,24 @@ export default function PendingFilmsModal({
             {/* Sol Kuyruk Listesi + Görsel Önizleme */}
             <div className="lg:col-span-5 space-y-3">
               {pendingFilms.length > 1 && (
-                <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-2 space-y-1 max-h-36 overflow-y-auto">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-amber-900 px-1">
-                    Bekleyen Kuyruk ({pendingFilms.length})
+                <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-2 space-y-1 max-h-40 overflow-y-auto">
+                  <div className="px-1">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-amber-900">
+                      Bekleyen Kuyruk ({pendingFilms.length})
+                    </div>
+                    {hasMultiDatePatients && (
+                      <div className="text-[10px] text-amber-800/90 leading-tight mt-0.5">
+                        Aynı hastanın farklı tarihlerdeki kontrol filmleri Akıllı Toplu Onay ile tek hasta kartında birleştirilir.
+                      </div>
+                    )}
                   </div>
                   {pendingFilms.map((item) => {
                     const isSel = item.id === activeItem?.id;
+                    const norm = normalizeTurkishForMatch(item.parsedName);
+                    const nameCount = norm ? countByNormName.get(norm) || 0 : 0;
+                    const noteShort = String(item.parsedNote || '').trim();
+                    const badgeLabel =
+                      noteShort || (nameCount > 1 ? `${nameCount} tarih` : '');
                     return (
                       <button
                         key={item.id}
@@ -252,11 +276,25 @@ export default function PendingFilmsModal({
                             : 'bg-white text-slate-700 hover:bg-amber-100/70'
                         }`}
                       >
-                        <span className="truncate">
+                        <span className="truncate min-w-0">
                           {item.parsedName || item.rawCaption || 'İsimsiz Görsel'}
                         </span>
-                        <span className={`text-[10px] shrink-0 ${isSel ? 'text-amber-100' : 'text-slate-400'}`}>
-                          {formatDateTR(item.filmTarihi)}
+                        <span className="flex items-center gap-1.5 shrink-0">
+                          {badgeLabel && (
+                            <span
+                              className={`text-[9px] font-bold px-1.5 py-0.5 rounded max-w-[90px] truncate ${
+                                isSel
+                                  ? 'bg-amber-500/80 text-white'
+                                  : 'bg-amber-100 text-amber-900'
+                              }`}
+                              title={badgeLabel}
+                            >
+                              {badgeLabel}
+                            </span>
+                          )}
+                          <span className={`text-[10px] ${isSel ? 'text-amber-100' : 'text-slate-400'}`}>
+                            {formatDateTR(item.filmTarihi)}
+                          </span>
                         </span>
                       </button>
                     );

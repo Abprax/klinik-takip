@@ -65,12 +65,15 @@ export default function WhatsAppZipImportModal({
         const previewUrl = URL.createObjectURL(it.blob);
         previewUrlsRef.current.push(previewUrl);
         const alreadyImported = existingIds.has(it.id);
+        const isDuplicate = Boolean(it.isDuplicate);
         const isAuto = it.action === 'auto_match' && Boolean(it.matchedPatient);
         return {
           ...it,
           previewUrl,
           alreadyImported,
-          selected: !alreadyImported,
+          isDuplicate,
+          duplicateReason: it.duplicateReason || '',
+          selected: !alreadyImported && !isDuplicate,
           hasta: isAuto ? it.matchedPatient : it.parsedName || '',
           not: it.parsedNote || '',
           destination: isAuto ? 'direct' : unmatchedMode,
@@ -106,8 +109,9 @@ export default function WhatsAppZipImportModal({
     const selectedCount = rows.filter((r) => r.selected).length;
     const autoCount = rows.filter((r) => r.action === 'auto_match').length;
     const dupCount = rows.filter((r) => r.alreadyImported).length;
+    const burstDupCount = rows.filter((r) => r.isDuplicate).length;
     const reviewOrNewCount = rows.length - autoCount;
-    return { selectedCount, autoCount, dupCount, reviewOrNewCount };
+    return { selectedCount, autoCount, dupCount, burstDupCount, reviewOrNewCount };
   }, [rows]);
 
   if (!open) return null;
@@ -262,6 +266,11 @@ export default function WhatsAppZipImportModal({
                   Zaten Aktarılmış: {stats.dupCount}
                 </span>
               )}
+              {stats.burstDupCount > 0 && (
+                <span className="px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 font-semibold">
+                  Çifte Kopya (Atlandı): {stats.burstDupCount}
+                </span>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -280,7 +289,7 @@ export default function WhatsAppZipImportModal({
                 disabled={importing}
                 onClick={() =>
                   setRows((prev) =>
-                    prev.map((r) => ({ ...r, selected: !r.alreadyImported }))
+                    prev.map((r) => ({ ...r, selected: !r.alreadyImported && !r.isDuplicate }))
                   )
                 }
                 className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 font-semibold"
@@ -306,7 +315,7 @@ export default function WhatsAppZipImportModal({
               <div
                 key={r.id}
                 className={`p-3 flex flex-col md:flex-row md:items-center gap-3 bg-white ${
-                  r.alreadyImported ? 'opacity-60 bg-slate-50/70' : ''
+                  r.alreadyImported || (r.isDuplicate && !r.selected) ? 'opacity-60 bg-slate-50/70' : ''
                 }`}
               >
                 <div className="flex items-center gap-2.5 shrink-0">
@@ -330,6 +339,13 @@ export default function WhatsAppZipImportModal({
                       {r.alreadyImported ? (
                         <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-700">
                           Zaten Aktarılmış
+                        </span>
+                      ) : r.isDuplicate ? (
+                        <span
+                          title={r.duplicateReason}
+                          className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-100 text-rose-800"
+                        >
+                          Çifte Kopya
                         </span>
                       ) : r.action === 'auto_match' ? (
                         <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">

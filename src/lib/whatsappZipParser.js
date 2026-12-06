@@ -1,5 +1,5 @@
 import JSZip from 'jszip';
-import { matchPatientName } from './patientNameMatcher.js';
+import { matchPatientName, normalizeTurkishForMatch } from './patientNameMatcher.js';
 
 const IMAGE_EXT_RE = /\.(jpe?g|png|webp|bmp)$/i;
 
@@ -234,6 +234,7 @@ export function parseWhatsAppChatText(chatText, availableImageNames = []) {
       fileName: ev.matchedFile,
       sender: ev.sender,
       filmTarihi: ev.filmTarihi,
+      tsMs: ev.tsMs || 0,
       rawCaption: ev.caption,
     }));
 
@@ -251,6 +252,80 @@ function guessDateFromFileName(fileName) {
   if (f2) return `${f2[1]}-${f2[2]}-${f2[3]}`;
   const now = new Date();
   return `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+}
+
+export function markBurstDuplicates(items = [], { windowMs = 120 * 1000 } = {}) {
+  const result = (items || []).map((it) => ({
+    ...it,
+    isDuplicate: false,
+    duplicateReason: '',
+  }));
+
+  const groups = new Map();
+  result.forEach((it, idx) => {
+    const senderNorm = normalizeTurkishForMatch(it.sender);
+    const nameNorm = normalizeTurkishForMatch(it.parsedName);
+    const dateKey = String(it.filmTarihi || '').trim();
+    if (!senderNorm || !nameNorm) return;
+    const key = `${senderNorm}::${nameNorm}::${dateKey}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(idx);
+  });
+
+  const getItemSize = (it) => Number(it?.blob?.size ?? it?.fileSize ?? 0) || 0;
+
+  for (const indices of groups.values()) {
+    if (indices.length < 2) continue;
+
+    const sortedIndices = [...indices].sort((ia, ib) => {
+      const ta = Number(result[ia].tsMs) || 0;
+      const tb = Number(result[ib].tsMs) || 0;
+      if (ta !== tb) return ta - tb;
+      return ia - ib;
+    });
+
+    const clusters = [];
+    let currentCluster = [sortedIndices[0]];
+
+    for (let k = 1; k < sortedIndices.length; k += 1) {
+      const prevIdx = currentCluster[currentCluster.length - 1];
+      const curIdx = sortedIndices[k];
+      const prevTs = Number(result[prevIdx].tsMs) || 0;
+      const curTs = Number(result[curIdx].tsMs) || 0;
+
+      if (prevTs === 0 || curTs === 0 || Math.abs(curTs - prevTs) <= windowMs) {
+        currentCluster.push(curIdx);
+      } else {
+        clusters.push(currentCluster);
+        currentCluster = [curIdx];
+      }
+    }
+    clusters.push(currentCluster);
+
+    for (const cluster of clusters) {
+      if (cluster.length < 2) continue;
+
+      let bestPos = 0;
+      let bestSize = getItemSize(result[cluster[0]]);
+      for (let p = 1; p < cluster.length; p += 1) {
+        const size = getItemSize(result[cluster[p]]);
+        if (size >= bestSize) {
+          bestSize = size;
+          bestPos = p;
+        }
+      }
+
+      const keepIdx = cluster[bestPos];
+      for (const idx of cluster) {
+        if (idx === keepIdx) continue;
+        result[idx].isDuplicate = true;
+        result[idx].duplicateReason =
+          'Aynı gönderen tarafından saniyeler içinde tekrar gönderilmiş kopya';
+      }
+    }
+  }
+
+  return result;
 }
 
 export async function parseWhatsAppZipFile(file, existingPatients = []) {
@@ -296,6 +371,7 @@ export async function parseWhatsAppZipFile(file, existingPatients = []) {
       relPath: img.relPath,
       blob,
       filmTarihi: meta?.filmTarihi || guessDateFromFileName(img.relPath),
+      tsMs: meta?.tsMs || 0,
       sender: meta?.sender || '',
       rawCaption,
       parsedName: parsed.parsedName,
@@ -309,9 +385,13 @@ export async function parseWhatsAppZipFile(file, existingPatients = []) {
     });
   }
 
+  const dedupedItems = markBurstDuplicates(items);
+  const duplicateCount = dedupedItems.filter((it) => it.isDuplicate).length;
+
   return {
-    items,
+    items: dedupedItems,
     totalImages: imageEntries.length,
+    duplicateCount,
     missingMediaCount: parsedChat.missingMediaCount,
     chatFileFound: Boolean(chatEntry),
   };

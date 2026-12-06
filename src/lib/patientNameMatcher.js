@@ -66,7 +66,19 @@ const CLINICAL_WORDS = new Set([
   'tekrar',
   'dis',
   'rk',
+  'implant',
+  'protez',
+  'kanal',
+  'cekim',
+  'dolgu',
+  'kaplama',
+  'zirkonyum',
+  'sinus',
+  'ortodonti',
 ]);
+
+const COMBINED_DURATION_RE = /^\d+\s*(?:ay|hafta|gun|yil)$/;
+const DURATION_UNIT_RE = /^(?:ay|hafta|gun|yil)$/;
 
 export function normalizeTurkishForMatch(str) {
   return String(str || '')
@@ -210,6 +222,17 @@ export function parseWhatsAppFilmCaption(rawCaption) {
     const next = wordMeta[i + 1];
 
     if (next && CLINICAL_PHRASES.includes(`${cur.norm} ${next.norm}`)) {
+      extractedNotes.push(`${cur.orig} ${next.orig}`);
+      i += 1;
+      continue;
+    }
+
+    if (COMBINED_DURATION_RE.test(cur.norm)) {
+      extractedNotes.push(cur.orig);
+      continue;
+    }
+
+    if (/^\d+$/.test(cur.norm) && next && DURATION_UNIT_RE.test(next.norm)) {
       extractedNotes.push(`${cur.orig} ${next.orig}`);
       i += 1;
       continue;
