@@ -363,3 +363,12 @@ alter table public.hasta_saglik enable row level security;
 drop policy if exists "hasta_saglik_own_all" on public.hasta_saglik;
 create policy "hasta_saglik_own_all" on public.hasta_saglik
   for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- 15. TABLO YETKİLERİ (Postgres 17 / Supabase uyumluluğu)
+grant usage on schema public to authenticated, service_role;
+grant select, insert, update, delete on all tables in schema public to authenticated, service_role;
+grant usage, select on all sequences in schema public to authenticated, service_role;
+alter default privileges in schema public
+  grant select, insert, update, delete on tables to authenticated, service_role;
+alter default privileges in schema public
+  grant usage, select on sequences to authenticated, service_role;
