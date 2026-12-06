@@ -69,6 +69,28 @@
   pointer-events: none;
 }
 
+.schedule-off-hours {
+  background-color: #f1f5f9;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(148, 163, 184, 0.16),
+    rgba(148, 163, 184, 0.16) 6px,
+    transparent 6px,
+    transparent 12px
+  );
+}
+
+.schedule-leave-hours {
+  background-color: #fff1f2;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(244, 63, 94, 0.12),
+    rgba(244, 63, 94, 0.12) 6px,
+    transparent 6px,
+    transparent 12px
+  );
+}
+
 @media print {
   .no-print {
     display: none !important;

@@ -1,6 +1,13 @@
 import { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Columns3, List, Plus } from 'lucide-react';
+import { Ban, ChevronLeft, ChevronRight, Columns3, List, Plus } from 'lucide-react';
 import { DAYS_TR, HOUR_SLOTS, MONTHS_TR, SHIFT_TYPES } from '../lib/constants';
+
+const SHIFT_SELECT_LABELS = {
+  Sabahçı: 'Sabahçı (09:30-18:30)',
+  Akşamcı: 'Akşamcı (12:00-21:00)',
+  'Tam Gün': 'Tam Gün (09:00-21:00)',
+  İzinli: 'İzinli (Çalışmıyor)',
+};
 import {
   addDaysIso,
   formatDateTR,
@@ -277,7 +284,7 @@ export default function ScheduleTab({
                       <option value="">Vardiya Seç...</option>
                       {SHIFT_TYPES.map((t) => (
                         <option key={t} value={t}>
-                          {t}
+                          {SHIFT_SELECT_LABELS[t] || t}
                         </option>
                       ))}
                     </select>
@@ -296,18 +303,40 @@ export default function ScheduleTab({
                     {columnsToShow.map((doc) => {
                       const docShift = dayShifts[doc.id]?.vardiyaTipi || '';
                       const offHours = isHourOffHours(hour, docShift);
+                      const isLeave = docShift === 'İzinli';
                       const slotAppts = dayAppts.filter((a) => {
                         if (a.doktorId !== doc.id) return false;
                         const h = parseInt((a.baslangicSaati || '').split(':')[0], 10);
                         return h === hour;
                       });
                       const st = getDoctorColorStyles(doc.renk);
+                      const offHint = isLeave
+                        ? 'Hekim bu gün izinli'
+                        : docShift === 'Sabahçı'
+                        ? "Sabahçı mesaisi 18:30'da biter"
+                        : docShift === 'Akşamcı'
+                        ? "Akşamcı mesaisi 12:00'de başlar"
+                        : 'Mesai dışı saat';
+                      const boundaryNote =
+                        !offHours && docShift === 'Sabahçı'
+                          ? hour === 9
+                            ? "09:30'da başlar"
+                            : hour === 18
+                            ? "18:30'da biter"
+                            : ''
+                          : '';
+                      const cellDefaultStart =
+                        docShift === 'Sabahçı' && hour === 9 ? '09:30' : `${hh}:00`;
 
                       return (
                         <div
                           key={`${hour}-${doc.id}`}
-                          className={`p-1.5 border-b border-slate-100 min-h-[76px] space-y-1.5 ${
-                            offHours ? 'bg-slate-100/75' : 'bg-white'
+                          className={`group p-1.5 border-b border-slate-100 min-h-[76px] space-y-1.5 transition ${
+                            isLeave
+                              ? 'schedule-leave-hours'
+                              : offHours
+                              ? 'schedule-off-hours'
+                              : 'bg-white'
                           }`}
                         >
                           {slotAppts.map((appt) => (
@@ -370,20 +399,57 @@ export default function ScheduleTab({
                             </div>
                           ))}
 
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onOpenApptModal({
-                                editingAppt: null,
-                                defaultDate: scheduleDate,
-                                defaultStart: `${hh}:00`,
-                                defaultDoktorId: doc.id,
-                              })
-                            }
-                            className="w-full py-1 rounded-lg border border-dashed border-slate-200 hover:border-teal-400 hover:bg-teal-50/40 text-[10px] font-semibold text-slate-400 hover:text-teal-700 transition"
-                          >
-                            + Ekle
-                          </button>
+                          {offHours ? (
+                            <div className="flex flex-col items-center justify-center gap-1 py-1.5">
+                              <span
+                                title={offHint}
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-bold ${
+                                  isLeave
+                                    ? 'border-rose-200 bg-rose-100/90 text-rose-700'
+                                    : 'border-slate-300/80 bg-white/80 text-slate-500'
+                                }`}
+                              >
+                                <Ban className="w-3 h-3" />
+                                {isLeave ? 'İzinli' : 'Mesai Dışı'}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onOpenApptModal({
+                                    editingAppt: null,
+                                    defaultDate: scheduleDate,
+                                    defaultStart: `${hh}:00`,
+                                    defaultDoktorId: doc.id,
+                                  })
+                                }
+                                className="opacity-0 group-hover:opacity-100 focus:opacity-100 transition text-[10px] font-medium text-slate-500 hover:text-teal-700"
+                              >
+                                + İstisna Ekle
+                              </button>
+                            </div>
+                          ) : (
+                            <>
+                              {boundaryNote && (
+                                <div className="px-2 py-0.5 rounded bg-amber-50 border border-amber-200/80 text-[10px] font-semibold text-amber-800 text-center">
+                                  {boundaryNote}
+                                </div>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onOpenApptModal({
+                                    editingAppt: null,
+                                    defaultDate: scheduleDate,
+                                    defaultStart: cellDefaultStart,
+                                    defaultDoktorId: doc.id,
+                                  })
+                                }
+                                className="w-full py-1 rounded-lg border border-dashed border-slate-200 hover:border-teal-400 hover:bg-teal-50/40 text-[10px] font-semibold text-slate-400 hover:text-teal-700 transition"
+                              >
+                                + Ekle
+                              </button>
+                            </>
+                          )}
                         </div>
                       );
                     })}
