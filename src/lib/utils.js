@@ -308,6 +308,9 @@ export function getProcedureUnitPrim(islemName, tarife = []) {
   const price = findTariffPrice(tarife, clean);
   if (price !== null) return price;
 
+  const pKey = getProtezTariffKey(clean);
+  if (pKey) return getProtezDeliveryUnitPrim(clean, tarife, '');
+
   return null;
 }
 
@@ -333,7 +336,12 @@ export function getProcedureDefaultFee(islemName, tarife = []) {
     return getProtezDeliveryUnitFee(clean, tarife, pMeta.protezKategori);
   }
   const fee = findTariffFee(tarife, clean);
-  return fee !== null ? fee : 0;
+  if (fee !== null) return fee;
+
+  const pKey = getProtezTariffKey(clean);
+  if (pKey) return getProtezDeliveryUnitFee(clean, tarife, '');
+
+  return 0;
 }
 
 export function isImplantPlacementProcedure(islemName) {

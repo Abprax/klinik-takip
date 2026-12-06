@@ -1477,6 +1477,53 @@ export async function addTreatmentPlanItem(payload) {
   };
 }
 
+export async function addTreatmentPlanItemsBatch(items) {
+  if (!Array.isArray(items) || items.length === 0) {
+    throw new Error('Planlanacak işlem bulunamadı.');
+  }
+
+  const rows = items.map((payload) => {
+    const hasta = String(payload?.hasta || '').trim();
+    const doktorId = String(payload?.doktorId || '').trim() || null;
+    const tarih = String(payload?.tarih || '').trim() || toIsoDateLocal(new Date());
+    const disNo = String(payload?.disNo || '').trim();
+    const islem = String(payload?.islem || '').trim();
+    const adet = Math.max(1, Number(payload?.adet) || 1);
+    const birimUcret = Math.max(0, Number(payload?.birimUcret) || 0);
+    const durum = String(payload?.durum || 'Planlandı').trim() || 'Planlandı';
+    const not = String(payload?.not || '').trim();
+
+    if (!hasta) throw new Error('Hasta adı boş bırakılamaz.');
+    if (!islem) throw new Error('Lütfen planlanacak işlemi seçiniz.');
+
+    return {
+      hasta,
+      doktor_id: doktorId,
+      tarih,
+      dis_no: disNo,
+      islem,
+      adet,
+      birim_ucret: birimUcret,
+      toplam_ucret: adet * birimUcret,
+      durum,
+      not_text: not,
+    };
+  });
+
+  const { data, error } = await supabase
+    .from('tedavi_planlari')
+    .insert(rows)
+    .select('*');
+  if (error) throw error;
+
+  const mapped = (data || []).map(mapTreatmentPlanRow);
+  return {
+    success: true,
+    message: `${mapped.length} kalem tedavi planına eklendi.`,
+    items: mapped,
+  };
+}
+
 export async function updateTreatmentPlanStatus(id, durum) {
   const { data, error } = await supabase
     .from('tedavi_planlari')

@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import { CheckCircle2, ClipboardCheck, Plus, Trash2 } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { CheckCircle2, ClipboardCheck, Eye, EyeOff, Paintbrush, Plus, Trash2 } from 'lucide-react';
+import { FDI_PRIMARY_LOWER, FDI_PRIMARY_UPPER } from '../lib/constants';
 import {
   addTreatmentPlanItem,
   completeTreatmentPlanItem,
@@ -7,14 +8,18 @@ import {
   updateTreatmentPlanStatus,
 } from '../lib/api';
 import {
+  computePatientOdontogram,
   formatDateTR,
   formatTL,
   getProcedureDefaultFee,
   getSelectedToothCount,
   isSessionOnlyProcedure,
+  parseRecordTeeth,
   toIsoDateLocal,
 } from '../lib/utils';
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
+import Odontogram from './Odontogram';
+import TreatmentPlanBrushModal from './TreatmentPlanBrushModal';
 import UnifiedProcedurePicker from './UnifiedProcedurePicker';
 
 const STATUS_BADGES = {
@@ -29,6 +34,7 @@ export default function TreatmentPlanPanel({
   defaultDoktorId = '',
   doctors = [],
   tarife = [],
+  patientRecords = [],
   plans = [],
   onChanged,
   showLoading,
@@ -36,6 +42,9 @@ export default function TreatmentPlanPanel({
   showToast,
 }) {
   const [showForm, setShowForm] = useState(false);
+  const [showBrushModal, setShowBrushModal] = useState(false);
+  const [showPlanChart, setShowPlanChart] = useState(true);
+  const [includeExistingOnChart, setIncludeExistingOnChart] = useState(false);
   const [islem, setIslem] = useState('');
   const [disNo, setDisNo] = useState('');
   const [adet, setAdet] = useState(1);
@@ -132,6 +141,49 @@ export default function TreatmentPlanPanel({
     .filter((p) => p.durum === 'Planlandı' || p.durum === 'Onaylandı')
     .reduce((s, p) => s + p.toplamUcret, 0);
 
+  const activeToothPlans = useMemo(
+    () =>
+      (plans || []).filter(
+        (p) =>
+          (p.durum === 'Planlandı' || p.durum === 'Onaylandı') &&
+          parseRecordTeeth(p.disNo).length > 0
+      ),
+    [plans]
+  );
+
+  const { planChartMap, planHasPrimary } = useMemo(() => {
+    const today = toIsoDateLocal(new Date());
+    const syntheticPlanRecords = activeToothPlans.map((p, idx) => ({
+      id: `plan-chart-${p.id || idx}`,
+      tarih: p.tarih || today,
+      saat: '',
+      hasta: hastaAdi,
+      disNo: p.disNo,
+      islem: p.islem,
+      adet: p.adet || 1,
+      birimPrim: 0,
+      toplamPrim: 0,
+      not: p.not ? `${p.not} [Plan]` : '[Plan]',
+      teslimDurumu: '',
+    }));
+
+    const combined = includeExistingOnChart
+      ? [...(patientRecords || []), ...syntheticPlanRecords]
+      : syntheticPlanRecords;
+
+    let hasPrimary = false;
+    combined.forEach((r) => {
+      parseRecordTeeth(r.disNo).forEach((n) => {
+        if (FDI_PRIMARY_UPPER.includes(n) || FDI_PRIMARY_LOWER.includes(n)) hasPrimary = true;
+      });
+    });
+
+    return {
+      planChartMap: computePatientOdontogram(combined),
+      planHasPrimary: hasPrimary,
+    };
+  }, [activeToothPlans, includeExistingOnChart, patientRecords, hastaAdi]);
+
   return (
     <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -148,15 +200,63 @@ export default function TreatmentPlanPanel({
             </p>
           )}
         </div>
-        <button
-          type="button"
-          onClick={() => setShowForm((v) => !v)}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          {showForm ? 'Formu Kapat' : 'Plana İşlem Ekle'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowBrushModal(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition shadow-xs"
+          >
+            <Paintbrush className="w-3.5 h-3.5" />
+            Şemadan Hızlı Planla
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowForm((v) => !v)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-semibold transition"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            {showForm ? 'Formu Kapat' : 'Listeden Ekle'}
+          </button>
+        </div>
       </div>
+
+      {activeToothPlans.length > 0 && (
+        <div className="rounded-xl border border-indigo-200 bg-indigo-50/35 p-3 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-bold text-indigo-950">
+              Planlanan İşlemler Diş Şeması ({activeToothPlans.length} aktif diş kalemi)
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setIncludeExistingOnChart((v) => !v)}
+                className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${
+                  includeExistingOnChart
+                    ? 'border-teal-300 bg-teal-50 text-teal-800'
+                    : 'border-indigo-200 bg-white text-indigo-800 hover:bg-indigo-50'
+                }`}
+              >
+                {includeExistingOnChart ? 'Mevcut + Planlanan' : 'Sadece Planlananlar'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowPlanChart((v) => !v)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 text-[11px] font-semibold transition"
+              >
+                {showPlanChart ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                {showPlanChart ? 'Gizle' : 'Göster'}
+              </button>
+            </div>
+          </div>
+          {showPlanChart && (
+            <Odontogram
+              mode="readonly"
+              odontogramMap={planChartMap}
+              showPrimaryTeeth={planHasPrimary}
+            />
+          )}
+        </div>
+      )}
 
       {showForm && (
         <form
@@ -331,6 +431,21 @@ export default function TreatmentPlanPanel({
           ))}
         </div>
       )}
+
+      <TreatmentPlanBrushModal
+        open={showBrushModal}
+        hastaAdi={hastaAdi}
+        defaultDoktorId={defaultDoktorId}
+        doctors={doctors}
+        tarife={tarife}
+        patientRecords={patientRecords}
+        plans={plans}
+        onClose={() => setShowBrushModal(false)}
+        onSaved={onChanged}
+        showLoading={showLoading}
+        hideLoading={hideLoading}
+        showToast={showToast}
+      />
     </div>
   );
 }

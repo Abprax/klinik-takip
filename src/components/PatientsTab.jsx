@@ -466,6 +466,7 @@ export default function PatientsTab({
           defaultDoktorId={profile.doktorId || ''}
           doctors={doctors}
           tarife={tarife}
+          patientRecords={d.records || []}
           plans={d.treatmentPlans || []}
           onChanged={async () => {
             await onPatientRecordAdded?.();
