@@ -55,6 +55,7 @@ import { ConfirmModal, LoadingOverlay, SvgDefs, ToastContainer } from './compone
 import TariffTab from './components/TariffTab';
 import TodayTab from './components/TodayTab';
 import ToothDetailModal from './components/ToothDetailModal';
+import WhatsAppZipImportModal from './components/WhatsAppZipImportModal';
 
 const FILM_URL_REFRESH_MS = Math.max(60, FILM_URL_TTL_SECONDS - 10 * 60) * 1000;
 
@@ -149,6 +150,7 @@ export default function App() {
   const [pendingFilms, setPendingFilms] = useState([]);
   const [pendingModalOpen, setPendingModalOpen] = useState(false);
   const [pendingBannerDismissed, setPendingBannerDismissed] = useState(false);
+  const [zipImportModalOpen, setZipImportModalOpen] = useState(false);
 
   // Notes state
   const [notes, setNotes] = useState([]);
@@ -1050,6 +1052,7 @@ export default function App() {
             filmUrlCache={filmUrlCache}
             pendingFilmsCount={pendingFilms.length}
             onOpenPendingFilms={() => setPendingModalOpen(true)}
+            onOpenZipImport={() => setZipImportModalOpen(true)}
             onFilmUploaded={(newFilm, previewDataUrl) => {
               if (newFilm && previewDataUrl) {
                 setFilmUrlCache((p) => ({ ...p, [newFilm.storagePath]: previewDataUrl }));
@@ -1189,6 +1192,22 @@ export default function App() {
         }}
         showLoading={showLoading}
         hideLoading={hideLoading}
+        showToast={showToast}
+      />
+
+      <WhatsAppZipImportModal
+        open={zipImportModalOpen}
+        patients={patients}
+        onClose={() => setZipImportModalOpen(false)}
+        onImported={async () => {
+          await loadPendingFilms();
+          setPatientsLoaded(false);
+          await loadAppData(yearMonthRef.current.year, yearMonthRef.current.month);
+          if (filmsLoadedRef.current) await loadFilmsList();
+          if (currentPatientNameRef.current) {
+            await handleOpenPatientDetail(currentPatientNameRef.current, { pushUrl: false });
+          }
+        }}
         showToast={showToast}
       />
 

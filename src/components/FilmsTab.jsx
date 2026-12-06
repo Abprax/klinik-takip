@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Bell, HardDrive, MessageSquare, Search, X } from 'lucide-react';
+import { Bell, FileArchive, HardDrive, MessageSquare, Search, X } from 'lucide-react';
 import { getStorageProviderInfo } from '../lib/storageAdapter';
 import { formatDateTR } from '../lib/utils';
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
@@ -72,6 +72,7 @@ export default function FilmsTab({
   filmUrlCache = {},
   pendingFilmsCount = 0,
   onOpenPendingFilms,
+  onOpenZipImport,
   onFilmUploaded,
   onOpenLightbox,
   onDeleteFilm,
@@ -150,19 +151,31 @@ export default function FilmsTab({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onOpenPendingFilms}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition shrink-0 ${
-              pendingFilmsCount > 0
-                ? 'bg-amber-600 hover:bg-amber-700 text-white shadow-xs'
-                : 'border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700'
-            }`}
-          >
-            {pendingFilmsCount > 0
-              ? `Onay Bekleyenleri İncele (${pendingFilmsCount})`
-              : 'Gelen Kutusunu Aç'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onOpenZipImport && (
+              <button
+                type="button"
+                onClick={onOpenZipImport}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-800 text-xs font-semibold transition"
+              >
+                <FileArchive className="w-3.5 h-3.5" />
+                WhatsApp ZIP İçe Aktar
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onOpenPendingFilms}
+              className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition ${
+                pendingFilmsCount > 0
+                  ? 'bg-amber-600 hover:bg-amber-700 text-white shadow-xs'
+                  : 'border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700'
+              }`}
+            >
+              {pendingFilmsCount > 0
+                ? `Onay Bekleyenleri İncele (${pendingFilmsCount})`
+                : 'Gelen Kutusunu Aç'}
+            </button>
+          </div>
         </div>
       )}
 
