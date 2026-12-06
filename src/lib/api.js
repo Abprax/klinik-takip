@@ -1843,11 +1843,7 @@ export async function approvePendingFilm(
   const finalTime = /^\d{2}:\d{2}/.test(rawTime) ? rawTime.slice(0, 5) : '';
   const finalDisNo = String(disNo ?? inboxItem.disNo ?? '').trim();
   const baseNote = String(not ?? inboxItem.parsedNote ?? '').trim();
-  const finalNote = baseNote
-    ? baseNote.includes('[WhatsApp]')
-      ? baseNote
-      : `${baseNote} [WhatsApp]`
-    : '[WhatsApp]';
+  const finalNote = baseNote;
 
   const { data: insertedFilm, error: filmErr } = await supabase
     .from('filmler')
@@ -2055,11 +2051,7 @@ export async function importWhatsAppFilmItem({
       await deleteFilmFile({ storagePath: uploadRes.storagePath, thumbPath }).catch(() => {});
       throw new Error('Doğrudan kayıt için hasta adı gereklidir.');
     }
-    const finalNote = baseNote
-      ? baseNote.includes('[WhatsApp]')
-        ? baseNote
-        : `${baseNote} [WhatsApp]`
-      : '[WhatsApp]';
+    const finalNote = baseNote;
 
     const { data: insertedFilm, error: filmErr } = await supabase
       .from('filmler')

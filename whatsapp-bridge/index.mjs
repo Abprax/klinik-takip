@@ -258,9 +258,7 @@ async function processIncomingFilm({ sock, msg, rawCaption, groupName }) {
     const { parsed } = matchRes;
 
     if (matchRes.action === 'auto_match' && matchRes.matchedPatient) {
-      const finalNote = parsed.parsedNote
-        ? `${parsed.parsedNote} [WhatsApp]`
-        : '[WhatsApp]';
+      const finalNote = parsed.parsedNote || '';
 
       // Otomatik doktor eşleştirmesi yapılmaz (doktor_id = null)
       const { data: insertedFilm, error: filmErr } = await supabase
