@@ -3,6 +3,7 @@ import {
   EXTRA_CERRAHI_PROCEDURES,
 } from './constants';
 import { detectProcedureMeta, normalizeCategoryName } from './procedureCatalog';
+import { matchPatientName } from './patientNameMatcher';
 import { DEFAULT_ILACLAR, DEFAULT_PRESETLER, normalizeIlacAdi, toReceteItem } from './receteData';
 import {
   deleteFilmFile,
@@ -1821,6 +1822,79 @@ export async function approvePendingFilm(
     hastaAdi: targetHasta,
     film: mapFilmRow(insertedFilm),
     message: `Film "${targetHasta}" hastasına kaydedildi.`,
+  };
+}
+
+export async function approvePendingFilmsBulk(
+  pendingItems = [],
+  existingPatients = [],
+  onProgress = null
+) {
+  const sorted = [...(pendingItems || [])].sort((a, b) => {
+    const dCmp = String(a.filmTarihi || '').localeCompare(String(b.filmTarihi || ''));
+    if (dCmp !== 0) return dCmp;
+    return String(a.createdAt || a.id || '').localeCompare(String(b.createdAt || b.id || ''));
+  });
+
+  const livePatients = [
+    ...new Set((existingPatients || []).map((p) => String(p || '').trim()).filter(Boolean)),
+  ];
+
+  let approvedCount = 0;
+  let mergedCount = 0;
+  let createdCount = 0;
+  let skippedCount = 0;
+  let errorCount = 0;
+
+  for (let i = 0; i < sorted.length; i += 1) {
+    const item = sorted[i];
+    const sourceText = item.parsedName || item.rawCaption || '';
+    const matchRes = matchPatientName(sourceText, livePatients);
+    const cleanName = String(matchRes?.parsed?.parsedName || item.parsedName || '').trim();
+
+    if (!cleanName || matchRes?.parsed?.isLikelyNoise) {
+      skippedCount += 1;
+      onProgress?.(i + 1, sorted.length);
+      continue;
+    }
+
+    try {
+      const isExisting = matchRes.action === 'auto_match' && Boolean(matchRes.matchedPatient);
+      const targetHasta = isExisting ? matchRes.matchedPatient : cleanName;
+      const noteText = String(item.parsedNote || matchRes?.parsed?.parsedNote || '').trim();
+
+      await approvePendingFilm(item, {
+        mode: isExisting ? 'existing' : 'new',
+        existingHasta: targetHasta,
+        newPatientProfile: { hastaAdi: targetHasta },
+        filmTuru: item.filmTuru || matchRes?.parsed?.filmTuru || 'Panoramik',
+        disNo: item.disNo || matchRes?.parsed?.disNo || '',
+        filmTarihi: item.filmTarihi,
+        not: noteText,
+        doktorId: '', // Otomatik doktor atanmaz
+      });
+
+      if (isExisting) {
+        mergedCount += 1;
+      } else {
+        createdCount += 1;
+        if (!livePatients.some((p) => p.toLocaleLowerCase('tr-TR') === targetHasta.toLocaleLowerCase('tr-TR'))) {
+          livePatients.push(targetHasta);
+        }
+      }
+      approvedCount += 1;
+    } catch {
+      errorCount += 1;
+    }
+    onProgress?.(i + 1, sorted.length);
+  }
+
+  return {
+    approvedCount,
+    mergedCount,
+    createdCount,
+    skippedCount,
+    errorCount,
   };
 }
 

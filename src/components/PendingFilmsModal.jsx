@@ -3,6 +3,7 @@ import {
   Check,
   Image as ImageIcon,
   MessageSquare,
+  Sparkles,
   Trash2,
   UserCheck,
   UserPlus,
@@ -11,7 +12,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { FILM_TYPES } from '../lib/constants';
-import { approvePendingFilm, rejectPendingFilm } from '../lib/api';
+import { approvePendingFilm, approvePendingFilmsBulk, rejectPendingFilm } from '../lib/api';
 import { formatDateTR, toIsoDateLocal } from '../lib/utils';
 import AutocompleteInput from './AutocompleteInput';
 import DoctorSelect from './DoctorSelect';
@@ -44,6 +45,7 @@ export default function PendingFilmsModal({
   const [filmTarihi, setFilmTarihi] = useState('');
   const [filmNot, setFilmNot] = useState('');
   const [zoomed, setZoomed] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState(null);
 
   const activeItem = useMemo(() => {
     if (!Array.isArray(pendingFilms) || pendingFilms.length === 0) return null;
@@ -140,7 +142,48 @@ export default function PendingFilmsModal({
     }
   };
 
-  const previewUrl = activeItem ? filmUrlCache[activeItem.storagePath] || '' : '';
+  const handleBulkApprove = async () => {
+    if (!Array.isArray(pendingFilms) || pendingFilms.length === 0 || bulkProgress) return;
+    if (
+      !window.confirm(
+        `Bekleyen ${pendingFilms.length} film tarih sırasıyla akıllı olarak işlenecek:\n\n• Benzer yazımlar ve aynı hastanın kontrol filmleri tek kartta birleştirilir.\n• Doktor ataması yapılmaz (sonra manuel seçebilirsiniz).\n\nDevam edilsin mi?`
+      )
+    ) {
+      return;
+    }
+
+    setBulkProgress({ done: 0, total: pendingFilms.length });
+    showLoading?.(`Akıllı toplu onay yapılıyor (0 / ${pendingFilms.length})...`);
+    try {
+      const res = await approvePendingFilmsBulk(pendingFilms, patients, (done, total) => {
+        setBulkProgress({ done, total });
+        showLoading?.(`Akıllı toplu onay yapılıyor (${done} / ${total})...`);
+      });
+      hideLoading?.();
+      setBulkProgress(null);
+
+      const summary = [
+        `${res.createdCount} yeni hasta açıldı`,
+        `${res.mergedCount} film mevcut hastaya birleştirildi`,
+      ];
+      if (res.skippedCount > 0) summary.push(`${res.skippedCount} isimsiz kayıt kuyrukta bırakıldı`);
+      if (res.errorCount > 0) summary.push(`${res.errorCount} hata oluştu`);
+
+      showToast?.(summary.join(', ') + '.', res.errorCount > 0 ? 'error' : 'success');
+      await onApproved?.(res);
+      if (res.skippedCount === 0 && res.errorCount === 0) {
+        onClose?.();
+      }
+    } catch (err) {
+      hideLoading?.();
+      setBulkProgress(null);
+      showToast?.(err.message || 'Toplu onay sırasında hata oluştu.', 'error');
+    }
+  };
+
+  const previewUrl = activeItem
+    ? filmUrlCache[activeItem.storagePath] || filmUrlCache[activeItem.thumbPath] || ''
+    : '';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 px-3 sm:px-4 py-4 overflow-y-auto">
@@ -155,13 +198,29 @@ export default function PendingFilmsModal({
               Sistemde otomatik eşleşmeyen veya yeni gelen hastaların filmlerini inceleyip kaydedin.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {pendingFilms.length > 1 && (
+              <button
+                type="button"
+                disabled={Boolean(bulkProgress)}
+                onClick={handleBulkApprove}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-semibold shadow-xs transition"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                {bulkProgress
+                  ? `Onaylanıyor (${bulkProgress.done}/${bulkProgress.total})...`
+                  : `Tümünü Akıllı Toplu Onayla (${pendingFilms.length})`}
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={Boolean(bulkProgress)}
+              onClick={onClose}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition disabled:opacity-40"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {pendingFilms.length === 0 ? (

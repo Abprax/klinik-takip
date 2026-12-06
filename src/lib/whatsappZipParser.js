@@ -11,7 +11,8 @@ const DASH_LINE_RE =
 
 const ATTACHED_TAG_RE = /<(?:eklendi|attached|ek):\s*([^>]+)>/i;
 const ATTACHED_FILE_RE =
-  /([^\s<>:"/\\|?*]+\.(?:jpe?g|png|webp|bmp))\s*\((?:dosya eklendi|file attached)\)/i;
+  /([^\s<>:"/\\|?*]+\.(?:jpe?g|png|webp|bmp))\s*\(\s*(?:dosya\s+ekli|dosya\s+eklendi|file\s+attached)\s*\)/i;
+const STANDALONE_ATTACHED_RE = /\(\s*(?:dosya\s+ekli|dosya\s+eklendi|file\s+attached)\s*\)/gi;
 const GENERIC_IMAGE_FILE_RE =
   /([A-Za-z0-9_.\- ]+\.(?:jpe?g|png|webp|bmp))/i;
 const MEDIA_OMITTED_RE =
@@ -117,6 +118,7 @@ function stripAttachmentTokens(body, detectedFile) {
   let out = String(body || '');
   out = out.replace(ATTACHED_TAG_RE, ' ');
   out = out.replace(ATTACHED_FILE_RE, ' ');
+  out = out.replace(STANDALONE_ATTACHED_RE, ' ');
   out = out.replace(MEDIA_OMITTED_RE, ' ');
   if (detectedFile) {
     const base = detectedFile.split('/').pop();

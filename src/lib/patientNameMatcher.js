@@ -177,6 +177,7 @@ export function parseWhatsAppFilmCaption(rawCaption) {
   const cleanedRaw = String(rawCaption || '')
     .replace(/[\u200e\u200f\u202a-\u202e]/g, '')
     .replace(/<görsel dahil edilmedi>|<gorsel dahil edilmedi>|<media omitted>|<image omitted>/gi, ' ')
+    .replace(/\(\s*(?:dosya\s+ekli|dosya\s+eklendi|file\s+attached)\s*\)/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 
