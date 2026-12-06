@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { CheckCircle2, ClipboardCheck, Eye, EyeOff, Paintbrush, Plus, Trash2 } from 'lucide-react';
 import { FDI_PRIMARY_LOWER, FDI_PRIMARY_UPPER } from '../lib/constants';
+import { detectProcedureMeta, TOMOGRAFI_REFERRAL_NOTE } from '../lib/procedureCatalog';
 import {
   addTreatmentPlanItem,
   completeTreatmentPlanItem,
@@ -57,7 +58,16 @@ export default function TreatmentPlanPanel({
     setIslem(val);
     if (!val) {
       setBirimUcret(0);
+      if (not.trim() === TOMOGRAFI_REFERRAL_NOTE) setNot('');
       return;
+    }
+    const meta = detectProcedureMeta(val, tarife);
+    if (meta.isTomografiReferral) {
+      if (!not.includes(TOMOGRAFI_REFERRAL_NOTE)) {
+        setNot(not.trim() ? `${not.trim()} — ${TOMOGRAFI_REFERRAL_NOTE}` : TOMOGRAFI_REFERRAL_NOTE);
+      }
+    } else if (not.trim() === TOMOGRAFI_REFERRAL_NOTE) {
+      setNot('');
     }
     setBirimUcret(getProcedureDefaultFee(val, tarife));
     const cnt = getSelectedToothCount(disNo);

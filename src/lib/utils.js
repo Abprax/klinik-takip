@@ -183,6 +183,7 @@ export function getSelectedProtezMeta(islemName) {
     protezKategori = 'sabit';
   } else if (
     islemName.startsWith('Total Protez') ||
+    islemName.startsWith('Vakumlu Total') ||
     islemName.startsWith('Parsiyel Protez') ||
     islemName.startsWith('Hassas Tutuculu') ||
     islemName.startsWith('Gece Plağı') ||
@@ -193,22 +194,28 @@ export function getSelectedProtezMeta(islemName) {
   if (!protezKategori) return null;
 
   const stage = islemName.split(' — ')[1] || '';
-  const isDentinProva = stage === 'İmplant Üstü Dentin Prova' || stage === 'Dentin Prova';
-  const isHareketliTeslim = stage === 'Protez Uyumlama ve Teslim';
+  const stageLower = stage.toLocaleLowerCase('tr-TR');
+  const isDentinProva =
+    stage === 'İmplant Üstü Dentin Prova' ||
+    stage === 'Dentin Prova' ||
+    stageLower.includes('dentin prova');
+  const isHareketliTeslim = protezKategori === 'hareketli' && stageLower.includes('teslim');
   return {
     protezKategori,
     stage,
     isDentinProva,
     isHareketliTeslim,
-    isDeliveryStage: isDentinProva || isHareketliTeslim,
+    isDeliveryStage: isDentinProva || stageLower.includes('teslim'),
   };
 }
 
 export const PROTEZ_TARIFF_FALLBACK = {
   Porselen: 350,
   Zirkon: 350,
+  'Monolitik Zirkon': 350,
   'E-max / Tam Seramik': 450,
   Total: 1250,
+  'Vakumlu Total': 1400,
   Parsiyel: 1250,
   'Gece Plağı': 250,
 };
@@ -216,8 +223,10 @@ export const PROTEZ_TARIFF_FALLBACK = {
 export const PROTEZ_FEE_FALLBACK = {
   Porselen: 6000,
   Zirkon: 7500,
+  'Monolitik Zirkon': 8500,
   'E-max / Tam Seramik': 9500,
   Total: 18000,
+  'Vakumlu Total': 22000,
   Parsiyel: 20000,
   'Gece Plağı': 4000,
 };
@@ -259,10 +268,12 @@ export function getProtezTariffKey(islemOrType) {
     .trim()
     .toLocaleLowerCase('tr-TR');
   if (!material) return '';
+  if (material.includes('vakumlu total')) return 'Vakumlu Total';
   if (material.startsWith('total') || material.includes('hibrit') || material.includes('geçici / immediat')) return 'Total';
   if (material.startsWith('parsiyel') || material.includes('hassas tutuculu')) return 'Parsiyel';
   if (material.includes('gece plağı')) return 'Gece Plağı';
   if (material.includes('e-max') || material.includes('lamine')) return 'E-max / Tam Seramik';
+  if (material.includes('monolitik zirkon')) return 'Monolitik Zirkon';
   if (material.includes('zirkon')) return 'Zirkon';
   if (material.includes('porselen')) return 'Porselen';
   return '';
@@ -297,9 +308,10 @@ export function getProcedureUnitPrim(islemName, tarife = []) {
   const lower = clean.toLocaleLowerCase('tr-TR');
 
   if (
-    lower === 'kanal başlangıcı (ekstirpasyon)' ||
-    lower === 'kanal ara seansı (biyomekanik preparasyon)' ||
-    lower === 'pansuman'
+    lower.startsWith('kanal başlangıcı') ||
+    lower.startsWith('kanal ara seansı') ||
+    lower === 'pansuman' ||
+    lower.startsWith('kanal içi pansuman')
   ) {
     return 0;
   }
@@ -334,9 +346,10 @@ export function getProcedureDefaultFee(islemName, tarife = []) {
   const lower = clean.toLocaleLowerCase('tr-TR');
 
   if (
-    lower === 'kanal başlangıcı (ekstirpasyon)' ||
-    lower === 'kanal ara seansı (biyomekanik preparasyon)' ||
-    lower === 'pansuman'
+    lower.startsWith('kanal başlangıcı') ||
+    lower.startsWith('kanal ara seansı') ||
+    lower === 'pansuman' ||
+    lower.startsWith('kanal içi pansuman')
   ) {
     return 0;
   }

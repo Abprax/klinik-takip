@@ -11,7 +11,7 @@ import {
   PAYMENT_METHODS,
   SIMAN_OPTIONS,
 } from '../lib/constants';
-import { detectProcedureMeta } from '../lib/procedureCatalog';
+import { detectProcedureMeta, TOMOGRAFI_REFERRAL_NOTE } from '../lib/procedureCatalog';
 import {
   applyBridgeAndCantileverGroup,
   buildNoteWithTags,
@@ -241,10 +241,18 @@ export default function QuickAddTab({
       setBirimUcret(0);
       setTeslimAnswer('');
       setSimantasyonAnswer('');
+      if (not.trim() === TOMOGRAFI_REFERRAL_NOTE) setNot('');
       return;
     }
 
     const meta = detectProcedureMeta(islemAdi, tarife);
+    if (meta.isTomografiReferral) {
+      if (!not.includes(TOMOGRAFI_REFERRAL_NOTE)) {
+        setNot(not.trim() ? `${not.trim()} — ${TOMOGRAFI_REFERRAL_NOTE}` : TOMOGRAFI_REFERRAL_NOTE);
+      }
+    } else if (not.trim() === TOMOGRAFI_REFERRAL_NOTE) {
+      setNot('');
+    }
     if (!meta.isImplantPlacement) {
       setImplantBrand('');
       setTarihBelirsiz(false);

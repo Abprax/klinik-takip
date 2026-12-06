@@ -6,7 +6,7 @@ import {
   IMPLANT_BRANDS,
   SIMAN_OPTIONS,
 } from '../lib/constants';
-import { detectProcedureMeta } from '../lib/procedureCatalog';
+import { detectProcedureMeta, TOMOGRAFI_REFERRAL_NOTE } from '../lib/procedureCatalog';
 import { getPatientDetail } from '../lib/api';
 import {
   buildNoteWithTags,
@@ -213,8 +213,18 @@ export default function EditRecordModal({
   const handleIslemChange = (val) => {
     setFormError('');
     setIslem(val);
-    if (!val) return;
+    if (!val) {
+      if (not.trim() === TOMOGRAFI_REFERRAL_NOTE) setNot('');
+      return;
+    }
     const m = detectProcedureMeta(val, tarife);
+    if (m.isTomografiReferral) {
+      if (!not.includes(TOMOGRAFI_REFERRAL_NOTE)) {
+        setNot(not.trim() ? `${not.trim()} — ${TOMOGRAFI_REFERRAL_NOTE}` : TOMOGRAFI_REFERRAL_NOTE);
+      }
+    } else if (not.trim() === TOMOGRAFI_REFERRAL_NOTE) {
+      setNot('');
+    }
 
     let nextTeslim = teslimDurumu;
     if (!m.isDeliveryStage && !m.isEndo) {

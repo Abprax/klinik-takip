@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import { ARCH_AND_QUADRANT_LABELS, IMPLANT_BRANDS, SCHEDULE_TIME_SLOTS } from '../lib/constants';
+import { detectProcedureMeta, TOMOGRAFI_REFERRAL_NOTE } from '../lib/procedureCatalog';
 import { getPatientDetail } from '../lib/api';
 import {
   addMinutesToTime,
@@ -178,6 +179,28 @@ export default function AppointmentModal({
     setDisNo('');
   };
 
+  const handleIslemChange = (val) => {
+    setIslem(val);
+    if (!val) {
+      setImplantBrand('');
+      setTarihBelirsiz(false);
+      if (not.trim() === TOMOGRAFI_REFERRAL_NOTE) setNot('');
+      return;
+    }
+    const meta = detectProcedureMeta(val, tarife);
+    if (meta.isTomografiReferral) {
+      if (!not.includes(TOMOGRAFI_REFERRAL_NOTE)) {
+        setNot(not.trim() ? `${not.trim()} — ${TOMOGRAFI_REFERRAL_NOTE}` : TOMOGRAFI_REFERRAL_NOTE);
+      }
+    } else if (not.trim() === TOMOGRAFI_REFERRAL_NOTE) {
+      setNot('');
+    }
+    if (!meta.isImplantPlacement) {
+      setImplantBrand('');
+      setTarihBelirsiz(false);
+    }
+  };
+
   const isImplantPlace = isImplantPlacementProcedure(islem);
 
   const handleSubmit = () => {
@@ -315,13 +338,7 @@ export default function AppointmentModal({
           {/* TEK TİP DETAYLI İŞLEM SEÇİCİ */}
           <UnifiedProcedurePicker
             value={islem}
-            onChange={(val) => {
-              setIslem(val);
-              if (!isImplantPlacementProcedure(val)) {
-                setImplantBrand('');
-                setTarihBelirsiz(false);
-              }
-            }}
+            onChange={handleIslemChange}
             tarife={tarife}
             compact
             label="Yapılacak / Yapılan İşlem (Detaylı Liste) *"

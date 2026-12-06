@@ -6,6 +6,7 @@ import {
   ENDO_STEPS,
   PROCEDURE_CATEGORIES,
   PROTEZ_3LEVEL,
+  TOMOGRAFI_REFERRAL_NOTE,
 } from '../lib/procedureCatalog';
 import { formatTL, getProcedureDefaultFee, getProcedureUnitPrim } from '../lib/utils';
 
@@ -277,6 +278,15 @@ export default function UnifiedProcedurePicker({
         )}
       </div>
 
+      {selectedMeta?.isTomografiReferral && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span className="font-extrabold">ⓘ {TOMOGRAFI_REFERRAL_NOTE}</span>
+          <span className="text-amber-800">
+            (Klinikte CBCT cihazı bulunmadığı için dış görüntüleme merkezine yönlendirme notu eklendi.)
+          </span>
+        </div>
+      )}
+
       {expanded && (
         <div className="rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden">
           {/* Arama Kutusu */}
@@ -441,7 +451,7 @@ export default function UnifiedProcedurePicker({
                           {subSec.materials.map((mat) => (
                             <div key={mat.name}>
                               <div className="pl-6 pr-3 py-1 text-teal-900 bg-slate-50 font-bold text-xs border-b border-slate-100">
-                                {mat.name}
+                                {mat.displayLabel || mat.name}
                               </div>
                               {mat.stages.map((stage) => {
                                 const fullVal = `${mat.name} — ${stage}`;
