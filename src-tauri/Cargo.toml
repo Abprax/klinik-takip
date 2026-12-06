@@ -1,6 +1,6 @@
 [package]
 name = "klinik-takip"
-version = "1.0.3"
+version = "1.0.4"
 description = "Klinik Hasta & Hekim Takip"
 authors = ["Abprax"]
 edition = "2021"
