@@ -1656,7 +1656,9 @@ export async function analyzeXrayImage({ storagePath, imageUrl, filmType = 'Pano
   const base64Match = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
   if (!base64Match) throw new Error('Röntgen görseli Base64 biçimine dönüştürülemedi.');
 
-  const response = await fetch('/api/analyze-xray', {
+  const apiBase = String(import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+  const analyzeUrl = apiBase ? `${apiBase}/api/analyze-xray` : '/api/analyze-xray';
+  const response = await fetch(analyzeUrl, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

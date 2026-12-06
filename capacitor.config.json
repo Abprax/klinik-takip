@@ -1,0 +1,8 @@
+{
+  "appId": "com.kliniktakip.app",
+  "appName": "Klinik Takip",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": false
+  }
+}

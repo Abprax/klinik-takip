@@ -8,3 +8,6 @@ backups
 KlinikTakip_Yedek_*
 *.jks
 *.keystore
+keystore/
+releases/
+dist-electron/

@@ -41,7 +41,11 @@ class ErrorBoundary extends Component {
   }
 }
 
-if ('serviceWorker' in navigator) {
+const isNativeApp =
+  window.location.protocol === 'app:' ||
+  window.location.protocol === 'file:' ||
+  Boolean(window.Capacitor?.isNativePlatform?.());
+if ('serviceWorker' in navigator && !isNativeApp) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
   });
