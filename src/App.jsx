@@ -123,9 +123,21 @@ function parseRouteFromLocation() {
   return { tab, hastaParam };
 }
 
+function isRecoveryUrl() {
+  if (typeof window === 'undefined') return false;
+  const rawPath = window.location.pathname.replace(/\/+$/, '') || '/';
+  const params = new URLSearchParams(window.location.search);
+  return (
+    rawPath === '/sifre-sifirla' ||
+    window.location.hash.includes('type=recovery') ||
+    params.get('type') === 'recovery'
+  );
+}
+
 export default function App() {
   const [authChecked, setAuthChecked] = useState(false);
   const [session, setSession] = useState(null);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(() => isRecoveryUrl());
 
   const [activeTab, setActiveTab] = useState(() => parseRouteFromLocation().tab);
   const [year, setYear] = useState(() => new Date().getFullYear());
@@ -226,7 +238,12 @@ export default function App() {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, newSession) => {
+    } = supabase.auth.onAuthStateChange((event, newSession) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        setIsPasswordRecovery(true);
+      } else if (event === 'SIGNED_OUT') {
+        setIsPasswordRecovery(false);
+      }
       setSession(newSession);
       setAuthChecked(true);
     });
@@ -283,7 +300,7 @@ export default function App() {
   );
 
   useEffect(() => {
-    if (!session) return;
+    if (!session || isPasswordRecovery) return;
     loadAppData(year, month);
     loadTodayDashboard({ silent: false });
     const { tab, hastaParam } = parseRouteFromLocation();
@@ -298,11 +315,11 @@ export default function App() {
       loadNotes();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session]);
+  }, [session, isPasswordRecovery]);
 
   // Masaüstü tarayıcıda 24 saatte bir otomatik JSON yedeği indir
   useEffect(() => {
-    if (!session) return;
+    if (!session || isPasswordRecovery) return;
     const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
     if (isMobile) return;
     if (localStorage.getItem('klinik_takip_auto_backup') === 'false') return;
@@ -325,7 +342,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [session, showToast]);
+  }, [session, isPasswordRecovery, showToast]);
 
   const filmUrlSignedAtRef = useRef({});
   const filmUrlCacheRef = useRef(filmUrlCache);
@@ -848,8 +865,25 @@ export default function App() {
     );
   }
 
-  if (!session) {
-    return <LoginScreen />;
+  if (!session || isPasswordRecovery) {
+    return (
+      <LoginScreen
+        initialMode={isPasswordRecovery ? 'update-password' : 'login'}
+        recoveryReady={Boolean(session && isPasswordRecovery)}
+        onRecoveryComplete={() => {
+          setIsPasswordRecovery(false);
+          if (window.location.pathname === '/sifre-sifirla' || window.location.hash) {
+            window.history.replaceState(null, '', '/bugun');
+          }
+        }}
+        onCancelRecovery={() => {
+          setIsPasswordRecovery(false);
+          if (window.location.pathname === '/sifre-sifirla' || window.location.hash) {
+            window.history.replaceState(null, '', '/');
+          }
+        }}
+      />
+    );
   }
 
   return (
