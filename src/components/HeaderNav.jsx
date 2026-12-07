@@ -6,6 +6,7 @@ import {
   FlaskConical,
   HardDriveDownload,
   Image as ImageIcon,
+  KeyRound,
   LogOut,
   Pill,
   Plus,
@@ -39,6 +40,7 @@ export default function HeaderNav({
   pendingFilmsCount = 0,
   onOpenPendingFilms,
   onOpenBackup,
+  onOpenChangePassword,
   onSignOut,
 }) {
   const periodLabel = `${MONTHS_TR[month - 1]} ${year}`;
@@ -94,6 +96,17 @@ export default function HeaderNav({
               <HardDriveDownload className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Yedekleme</span>
             </button>
+            {onOpenChangePassword && (
+              <button
+                type="button"
+                onClick={onOpenChangePassword}
+                title="Şifre Değiştir"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200 bg-slate-50 hover:bg-teal-50 hover:border-teal-200 hover:text-teal-700 text-xs font-semibold text-slate-600 transition"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">Şifre</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onSignOut}

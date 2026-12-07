@@ -38,6 +38,7 @@ import {
 } from './lib/api';
 import AppointmentModal from './components/AppointmentModal';
 import BackupModal, { triggerJsonDownload } from './components/BackupModal';
+import ChangePasswordModal from './components/ChangePasswordModal';
 import DoctorsTab from './components/DoctorsTab';
 import EditFilmModal from './components/EditFilmModal';
 import EditRecordModal from './components/EditRecordModal';
@@ -192,6 +193,7 @@ export default function App() {
   const [editingRecord, setEditingRecord] = useState(null);
   const [quickAddPrefill, setQuickAddPrefill] = useState(null);
   const [backupModalOpen, setBackupModalOpen] = useState(false);
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const [arrivalPrompt, setArrivalPrompt] = useState(null);
   const [confirmState, setConfirmState] = useState({
     open: false,
@@ -898,6 +900,7 @@ export default function App() {
         pendingFilmsCount={pendingFilms.length}
         onOpenPendingFilms={() => setPendingModalOpen(true)}
         onOpenBackup={() => setBackupModalOpen(true)}
+        onOpenChangePassword={() => setChangePasswordOpen(true)}
         onSignOut={handleSignOut}
       />
 
@@ -1253,6 +1256,13 @@ export default function App() {
         }}
         showLoading={showLoading}
         hideLoading={hideLoading}
+        showToast={showToast}
+      />
+
+      <ChangePasswordModal
+        open={changePasswordOpen}
+        userEmail={session?.user?.email || ''}
+        onClose={() => setChangePasswordOpen(false)}
         showToast={showToast}
       />
 
