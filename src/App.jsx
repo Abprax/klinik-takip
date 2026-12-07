@@ -324,7 +324,9 @@ export default function App() {
     if (!session || isPasswordRecovery) return;
     const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
     if (isMobile) return;
-    if (localStorage.getItem('klinik_takip_auto_backup') === 'false') return;
+    // Tüm hasta verisini içeren yedek, yalnızca kullanıcı açıkça etkinleştirdiyse indirilir
+    // (paylaşılan bilgisayarlarda İndirilenler klasörüne istemsiz KVKK verisi düşmesini önler).
+    if (localStorage.getItem('klinik_takip_auto_backup') !== 'true') return;
 
     const lastStr = localStorage.getItem('klinik_takip_last_backup_at');
     const lastMs = lastStr ? new Date(lastStr).getTime() : 0;

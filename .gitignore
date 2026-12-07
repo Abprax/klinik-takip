@@ -6,6 +6,10 @@ dist
 .vercel
 backups
 KlinikTakip_Yedek_*
+*service-account*.json
+*service_account*.json
+*.pem
+*.p12
 *.jks
 *.keystore
 keystore/

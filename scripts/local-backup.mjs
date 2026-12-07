@@ -24,11 +24,15 @@ async function loadEnvFile(envPath) {
   }
 }
 
-function sanitizeFolderName(name) {
+// Veritabanından gelen (kullanıcı kaynaklı) adları güvenli dosya/klasör adına çevirir;
+// "..", ayraç ve kontrol karakterleri ile yedek klasörü dışına yazmayı engeller.
+function sanitizeFolderName(name, maxLen = 80) {
   return String(name || 'Bilinmeyen_Hasta')
     .trim()
-    .replace(/[<>:"/\\|?*]+/g, '_')
-    .slice(0, 80) || 'Bilinmeyen_Hasta';
+    .replace(/[<>:"/\\|?*\x00-\x1f]+/g, '_')
+    .replace(/^\.+/, '_')
+    .slice(0, maxLen)
+    .replace(/[. ]+$/, '') || 'Bilinmeyen_Hasta';
 }
 
 async function run() {
@@ -163,7 +167,10 @@ async function run() {
     }
     const patientFolder = path.join(filmsDir, sanitizeFolderName(film.hasta));
     await fs.mkdir(patientFolder, { recursive: true });
-    const safeName = `${film.film_tarihi || 'tarihsiz'}_${film.id}_${path.basename(film.storage_path)}`;
+    const safeName = sanitizeFolderName(
+      `${film.film_tarihi || 'tarihsiz'}_${film.id}_${path.basename(film.storage_path)}`,
+      180
+    );
     const buf = Buffer.from(await blob.arrayBuffer());
     await fs.writeFile(path.join(patientFolder, safeName), buf);
     downloadedFilms++;

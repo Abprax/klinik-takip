@@ -22,7 +22,8 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self' ipc: http://ipc.localhost; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' ipc: http://ipc.localhost data: blob: https://*.supabase.co wss://*.supabase.co https://*.vercel.app; object-src 'none'; base-uri 'self'; form-action 'self'",
+      "devCsp": null
     }
   },
   "bundle": {

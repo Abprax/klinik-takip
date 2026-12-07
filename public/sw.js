@@ -1,4 +1,4 @@
-const CACHE_NAME = 'klinik-takip-v1';
+const CACHE_NAME = 'klinik-takip-v2';
 const STATIC_ASSETS = ['/manifest.json', '/icon.svg'];
 
 self.addEventListener('install', (event) => {
@@ -24,9 +24,20 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
+  // API yanıtları (hasta verisi içerebilir) asla önbelleğe alınmaz.
+  if (url.pathname.startsWith('/api/')) return;
+
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request).catch(() => caches.match('/index.html'))
+      fetch(request)
+        .then((response) => {
+          if (response && response.ok && response.type === 'basic') {
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', clone));
+          }
+          return response;
+        })
+        .catch(async () => (await caches.match('/index.html')) || Response.error())
     );
     return;
   }
@@ -40,6 +51,6 @@ self.addEventListener('fetch', (event) => {
         }
         return response;
       })
-      .catch(() => caches.match(request))
+      .catch(async () => (await caches.match(request)) || Response.error())
   );
 });

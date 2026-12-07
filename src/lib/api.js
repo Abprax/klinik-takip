@@ -43,6 +43,12 @@ export { FILM_URL_TTL_SECONDS };
 
 const PAGE_SIZE = 1000;
 
+// ILIKE desenindeki joker karakterleri (%, _) ve kaçış karakterini (\) düz metin yapar;
+// aksi halde "Ali_Veli" gibi adlar fazladan satır çeker, "\" içeren adlar ise hiç eşleşmez.
+function escapeLikePattern(value) {
+  return String(value || '').replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
+
 async function fetchAllRows(buildQuery) {
   const rows = [];
   for (let from = 0; ; from += PAGE_SIZE) {
@@ -798,11 +804,11 @@ export async function getPatientDetail(hastaAdi) {
     { data: oRows, error: oErr },
     { data: tpRows, error: tpErr },
   ] = await Promise.all([
-    fetchAllRows(() => supabase.from('hastalar').select('*').ilike('hasta_adi', target).order('id')),
-    fetchAllRows(() => supabase.from('kayitlar').select('*').ilike('hasta', target).order('id')),
-    fetchAllRows(() => supabase.from('filmler').select('*').ilike('hasta', target).order('id')),
-    fetchAllRows(() => supabase.from('odemeler').select('*').ilike('hasta', target).order('id')),
-    fetchAllRows(() => supabase.from('tedavi_planlari').select('*').ilike('hasta', target).order('id')),
+    fetchAllRows(() => supabase.from('hastalar').select('*').ilike('hasta_adi', escapeLikePattern(target)).order('id')),
+    fetchAllRows(() => supabase.from('kayitlar').select('*').ilike('hasta', escapeLikePattern(target)).order('id')),
+    fetchAllRows(() => supabase.from('filmler').select('*').ilike('hasta', escapeLikePattern(target)).order('id')),
+    fetchAllRows(() => supabase.from('odemeler').select('*').ilike('hasta', escapeLikePattern(target)).order('id')),
+    fetchAllRows(() => supabase.from('tedavi_planlari').select('*').ilike('hasta', escapeLikePattern(target)).order('id')),
   ]);
 
   if (hErr) throw hErr;
@@ -3049,7 +3055,7 @@ export async function getHastaReceteleri(hastaAdi) {
   if (!target) return { receteler: [], tableMissing: false };
   const lower = target.toLocaleLowerCase('tr-TR');
   const { data, error } = await fetchAllRows(() =>
-    supabase.from('receteler').select('*').ilike('hasta', target).order('id')
+    supabase.from('receteler').select('*').ilike('hasta', escapeLikePattern(target)).order('id')
   );
   if (error) throw error;
   const receteler = (data || [])
@@ -3069,7 +3075,7 @@ function cleanEtiketler(list) {
 
 async function findSaglikRow(target) {
   const lower = target.toLocaleLowerCase('tr-TR');
-  const { data, error } = await supabase.from('hasta_saglik').select('*').ilike('hasta', target);
+  const { data, error } = await supabase.from('hasta_saglik').select('*').ilike('hasta', escapeLikePattern(target));
   if (error) return { row: null, error };
   const row = (data || []).find((r) => String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') === lower);
   return { row: row || null, error: null };

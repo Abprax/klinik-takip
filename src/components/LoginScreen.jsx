@@ -12,7 +12,7 @@ import {
   Mail,
   UserPlus,
 } from 'lucide-react';
-import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { isSupabaseConfigured, MIN_PASSWORD_LENGTH, supabase } from '../lib/supabase';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PRODUCTION_WEB_URL = String(
@@ -46,8 +46,11 @@ function translateAuthError(err) {
   if (low.includes('user already registered') || low.includes('already been registered')) {
     return 'Bu e-posta adresi zaten kayıtlı. Giriş yapabilir veya şifrenizi sıfırlayabilirsiniz.';
   }
-  if (low.includes('at least 6 characters') || low.includes('password should be at least')) {
-    return 'Şifre en az 6 karakter olmalıdır.';
+  if (low.includes('password should be at least') || /at least \d+ characters/.test(low)) {
+    return `Şifre en az ${MIN_PASSWORD_LENGTH} karakter olmalıdır.`;
+  }
+  if (low.includes('weak') || low.includes('pwned') || low.includes('leaked')) {
+    return 'Bu şifre çok zayıf veya sızdırılmış şifre listelerinde yer alıyor. Lütfen daha güçlü bir şifre seçiniz.';
   }
   if (
     low.includes('rate limit') ||
@@ -158,8 +161,8 @@ export default function LoginScreen({
       setErrorMsg('Lütfen geçerli bir e-posta adresi giriniz.');
       return;
     }
-    if (password.length < 6) {
-      setErrorMsg('Şifre en az 6 karakter olmalıdır.');
+    if (password.length < MIN_PASSWORD_LENGTH) {
+      setErrorMsg(`Şifre en az ${MIN_PASSWORD_LENGTH} karakter olmalıdır.`);
       return;
     }
     if (password !== confirmPassword) {
@@ -233,8 +236,8 @@ export default function LoginScreen({
     setErrorMsg('');
     setSuccessMsg('');
 
-    if (password.length < 6) {
-      setErrorMsg('Yeni şifre en az 6 karakter olmalıdır.');
+    if (password.length < MIN_PASSWORD_LENGTH) {
+      setErrorMsg(`Yeni şifre en az ${MIN_PASSWORD_LENGTH} karakter olmalıdır.`);
       return;
     }
     if (password !== confirmPassword) {
@@ -430,7 +433,7 @@ export default function LoginScreen({
 
             <div>
               <label htmlFor="signupPassword" className="block text-xs font-semibold text-slate-600 mb-1.5">
-                Şifre (En az 6 karakter)
+                Şifre (En az {MIN_PASSWORD_LENGTH} karakter)
               </label>
               <div className="relative">
                 <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
@@ -439,7 +442,7 @@ export default function LoginScreen({
                   type={showPassword ? 'text' : 'password'}
                   autoComplete="new-password"
                   required
-                  minLength={6}
+                  minLength={MIN_PASSWORD_LENGTH}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
@@ -467,7 +470,7 @@ export default function LoginScreen({
                   type={showPassword ? 'text' : 'password'}
                   autoComplete="new-password"
                   required
-                  minLength={6}
+                  minLength={MIN_PASSWORD_LENGTH}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="••••••••"
@@ -567,7 +570,7 @@ export default function LoginScreen({
               <form onSubmit={handleUpdatePasswordSubmit} className="space-y-4">
                 <div>
                   <label htmlFor="newPassword" className="block text-xs font-semibold text-slate-600 mb-1.5">
-                    Yeni Şifre (En az 6 karakter)
+                    Yeni Şifre (En az {MIN_PASSWORD_LENGTH} karakter)
                   </label>
                   <div className="relative">
                     <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
@@ -576,7 +579,7 @@ export default function LoginScreen({
                       type={showPassword ? 'text' : 'password'}
                       autoComplete="new-password"
                       required
-                      minLength={6}
+                      minLength={MIN_PASSWORD_LENGTH}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="••••••••"
@@ -604,7 +607,7 @@ export default function LoginScreen({
                       type={showPassword ? 'text' : 'password'}
                       autoComplete="new-password"
                       required
-                      minLength={6}
+                      minLength={MIN_PASSWORD_LENGTH}
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       placeholder="••••••••"

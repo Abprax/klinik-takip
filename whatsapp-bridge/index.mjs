@@ -54,6 +54,9 @@ const SUPABASE_ANON_KEY = getEnv('SUPABASE_ANON_KEY') || getEnv('VITE_SUPABASE_A
 const CLINIC_EMAIL = getEnv('CLINIC_EMAIL');
 const CLINIC_PASSWORD = getEnv('CLINIC_PASSWORD');
 const TARGET_GROUP_NAME = getEnv('WHATSAPP_GROUP_NAME', 'Topçu panoramik grubu');
+// Önerilir: Grup adı herkes tarafından taklit edilebilir; JID sabitlenirse yalnızca o gruptan film alınır.
+const TARGET_GROUP_JID = getEnv('WHATSAPP_GROUP_JID');
+const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
 const AUTO_MATCH_THRESHOLD = Number(getEnv('AUTO_MATCH_THRESHOLD', '0.86')) || 0.86;
 const REVIEW_THRESHOLD = Number(getEnv('REVIEW_THRESHOLD', '0.62')) || 0.62;
 
@@ -209,6 +212,9 @@ async function processIncomingFilm({ sock, msg, rawCaption, groupName }) {
     );
     if (!rawBuffer || rawBuffer.length === 0) {
       throw new Error('WhatsApp görseli indirilemedi.');
+    }
+    if (rawBuffer.length > MAX_MEDIA_BYTES) {
+      throw new Error(`WhatsApp görseli çok büyük (${Math.round(rawBuffer.length / 1048576)} MB), atlandı.`);
     }
 
     const jpegBuffer = await sharp(rawBuffer)
@@ -370,6 +376,14 @@ async function startBridge() {
   await ensureSupabaseUser();
   console.log('Supabase oturumu doğrulandı.');
   console.log(`Hedef WhatsApp grubu: "${TARGET_GROUP_NAME}"`);
+  if (TARGET_GROUP_JID) {
+    console.log(`Grup JID sabitlendi: ${TARGET_GROUP_JID}`);
+  } else {
+    console.warn(
+      'UYARI: WHATSAPP_GROUP_JID tanımlı değil; grup yalnızca ada göre eşleşiyor. Aynı adı taşıyan başka bir grup da film gönderebilir. ' +
+        'Aşağıda listelenen hedef grubun JID değerini .env dosyasına WHATSAPP_GROUP_JID olarak ekleyin.'
+    );
+  }
 
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
   const { version } = await fetchLatestBaileysVersion();
@@ -441,6 +455,7 @@ async function startBridge() {
       try {
         const remoteJid = String(msg?.key?.remoteJid || '');
         if (!remoteJid.endsWith('@g.us')) continue;
+        if (TARGET_GROUP_JID && remoteJid !== TARGET_GROUP_JID) continue;
 
         let subject = groupCache.get(remoteJid);
         if (!subject) {
@@ -448,7 +463,10 @@ async function startBridge() {
           subject = groupCache.get(remoteJid) || '';
         }
         const subjNorm = normalizeTurkishForMatch(subject);
-        if (!subjNorm || (subjNorm !== targetNorm && !subjNorm.includes(targetNorm))) {
+        if (
+          !TARGET_GROUP_JID &&
+          (!subjNorm || (subjNorm !== targetNorm && !subjNorm.includes(targetNorm)))
+        ) {
           continue;
         }
 

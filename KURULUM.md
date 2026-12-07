@@ -10,7 +10,8 @@ Bu proje, `Prim Takip` uygulamanızdan tamamen bağımsız olarak yeni kliniğin
 
 1. [Supabase Dashboard](https://supabase.com/dashboard) üzerinden **New Project** diyerek örn. `klinik-hasta-takip` projesini oluşturun.
 2. Sol menüden **SQL Editor**'e girin, bu klasördeki `supabase_schema.sql` dosyasının içeriğini yapıştırıp **Run** butonuna basın.
-   - Tüm 15 tablo (`doktorlar`, `tarife`, `hastalar`, `kayitlar`, `odemeler`, `tedavi_planlari`, `vardiyalar`, `randevular`, `filmler`, `notlar`, `lab_isleri`, `ilaclar`, `recete_presetleri`, `receteler`, `hasta_saglik`) ve `hasta-filmleri` özel Storage bucket'ı tek seferde oluşturulur.
+   - Tüm 15 tablo (`doktorlar`, `tarife`, `hastalar`, `kayitlar`, `odemeler`, `tedavi_planlari`, `vardiyalar`, `randevular`, `filmler`, `notlar`, `lab_isleri`, `ilaclar`, `recete_presetleri`, `receteler`, `hasta_saglik`, `film_gelen_kutusu`, `ai_kullanim`) ve `hasta-filmleri` özel Storage bucket'ı tek seferde oluşturulur.
+   - Dosya tekrar çalıştırılabilir; güncelleme sonrası (yeni güvenlik politikaları için) **tekrar çalıştırın**.
 3. Sol menüden **Authentication → Users → Add User** kısmından kliniğin ortak kullanacağı e-posta ve şifreyi oluşturun (Örn: `klinik@klinikadiniz.com`).
 4. **Project Settings → API** ekranından şu iki bilgiyi kopyalayın:
    - `Project URL` (`VITE_SUPABASE_URL`)
@@ -45,7 +46,22 @@ npm run dev
    - `VITE_SUPABASE_URL`
    - `VITE_SUPABASE_ANON_KEY`
    - `GEMINI_API_KEY` (AI Röntgen Analizi için)
+   - İsteğe bağlı: `AI_DAILY_LIMIT` (kullanıcı başı günlük analiz, varsayılan 100), `AI_PER_MINUTE_LIMIT` (varsayılan 5), `AI_ALLOWED_EMAILS` (virgülle ayrılmış; doluysa yalnızca bu hesaplar AI analizini kullanabilir)
 4. Deploy edin.
+
+---
+
+## 3b. Supabase Güvenlik Ayarları (Önerilir — panelden yapılır)
+
+Kod tarafındaki korumalara ek olarak Supabase panelinde:
+
+1. **Authentication → Sign In / Providers → Email**
+   - Tek klinik kullanıyorsanız **"Allow new users to sign up"** kapatın (kayıt ekranı çalışmaz, hesapları panelden eklersiniz).
+   - **Confirm email** açık olsun.
+   - **Minimum password length: 8** (uygulama da 8 karakter ister).
+   - **Secure password change** ve **Leaked password protection** açık olsun.
+2. **Authentication → URL Configuration**: `Site URL` ve `Redirect URLs` yalnızca kendi alan adlarınızı içersin.
+3. Özel bir Supabase/Vercel alan adı kullanırsanız `vercel.json` ve `src-tauri/tauri.conf.json` içindeki CSP adreslerini güncelleyin.
 
 ---
 

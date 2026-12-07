@@ -65,6 +65,70 @@ const FINDING_KEYS = [
   'kok_artigi',
 ];
 
+const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+// Vercel gövde sınırı ~4.5 MB; base64 ~%33 şişirir -> ~3 MB ham görsel.
+const MAX_IMAGE_BASE64_LENGTH = 4 * 1024 * 1024;
+const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
+const MAX_WARNINGS = 20;
+const MAX_TEXT_LENGTH = 1000;
+
+function parseEmailList(raw) {
+  return new Set(
+    String(raw || '')
+      .split(/[,;\s]+/)
+      .map((e) => e.trim().toLowerCase())
+      .filter(Boolean)
+  );
+}
+
+function readPositiveInt(raw, fallback) {
+  const n = Number.parseInt(String(raw || ''), 10);
+  return Number.isInteger(n) && n > 0 ? n : fallback;
+}
+
+async function consumeAiQuota({ supabaseUrl, supabaseAnonKey, token }) {
+  const dailyLimit = readPositiveInt(process.env.AI_DAILY_LIMIT, 100);
+  const perMinuteLimit = readPositiveInt(process.env.AI_PER_MINUTE_LIMIT, 5);
+
+  const userClient = createClient(supabaseUrl, supabaseAnonKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { headers: { Authorization: `Bearer ${token}` } },
+  });
+
+  const countSince = async (ms) => {
+    const { count, error } = await userClient
+      .from('ai_kullanim')
+      .select('id', { count: 'exact', head: true })
+      .gte('created_at', new Date(Date.now() - ms).toISOString());
+    if (error) throw error;
+    return count || 0;
+  };
+
+  try {
+    const [lastMinute, lastDay] = await Promise.all([
+      countSince(60 * 1000),
+      countSince(24 * 60 * 60 * 1000),
+    ]);
+    if (lastMinute >= perMinuteLimit) {
+      return { ok: false, status: 429, error: 'Çok sık analiz isteği gönderildi. Lütfen bir dakika sonra tekrar deneyiniz.' };
+    }
+    if (lastDay >= dailyLimit) {
+      return { ok: false, status: 429, error: `Günlük yapay zekâ analiz sınırına (${dailyLimit}) ulaşıldı.` };
+    }
+    const { error: insErr } = await userClient.from('ai_kullanim').insert({ islem: 'analyze-xray' });
+    if (insErr) throw insErr;
+    return { ok: true };
+  } catch (err) {
+    console.error('AI kota kontrolü başarısız:', err);
+    return {
+      ok: false,
+      status: 503,
+      error:
+        'Yapay zekâ kullanım kotası doğrulanamadı. Yönetici supabase_schema.sql dosyasını (ai_kullanim tablosu) çalıştırmalıdır.',
+    };
+  }
+}
+
 function sanitizeToothArray(arr) {
   if (!Array.isArray(arr)) return [];
   const out = new Set();
@@ -202,14 +266,27 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: 'Sunucu Supabase yapılandırması eksik.' });
   }
 
+  let authUser = null;
   try {
-    const supabase = createClient(supabaseUrl, supabaseAnonKey);
+    const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
     const { data: userData, error: userErr } = await supabase.auth.getUser(token);
     if (userErr || !userData?.user) {
       return res.status(401).json({ error: 'Geçersiz veya süresi dolmuş oturum.' });
     }
+    authUser = userData.user;
   } catch {
     return res.status(401).json({ error: 'Oturum doğrulanamadı.' });
+  }
+
+  if (!authUser.email_confirmed_at && !authUser.confirmed_at) {
+    return res.status(403).json({ error: 'E-posta adresi doğrulanmamış hesaplar yapay zekâ analizini kullanamaz.' });
+  }
+
+  const allowedEmails = parseEmailList(process.env.AI_ALLOWED_EMAILS);
+  if (allowedEmails.size > 0 && !allowedEmails.has(String(authUser.email || '').toLowerCase())) {
+    return res.status(403).json({ error: 'Bu hesap yapay zekâ röntgen analizi için yetkili değil.' });
   }
 
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
@@ -220,13 +297,26 @@ export default async function handler(req, res) {
     });
   }
 
-  const body = req.body || {};
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
   const imageBase64 = String(body.imageBase64 || '').trim();
-  const mimeType = String(body.mimeType || 'image/jpeg').trim();
-  const filmType = String(body.filmType || 'Panoramik').trim();
+  const mimeType = String(body.mimeType || 'image/jpeg').trim().toLowerCase();
+  const filmType = String(body.filmType || '').trim() === 'Periapikal' ? 'Periapikal' : 'Panoramik';
 
   if (!imageBase64) {
     return res.status(400).json({ error: 'Röntgen görseli (imageBase64) gönderilmedi.' });
+  }
+  if (!ALLOWED_MIME_TYPES.has(mimeType)) {
+    return res.status(400).json({ error: 'Desteklenmeyen görsel türü. Yalnızca JPEG, PNG veya WEBP kabul edilir.' });
+  }
+  if (imageBase64.length > MAX_IMAGE_BASE64_LENGTH || !BASE64_RE.test(imageBase64)) {
+    return res.status(413).json({ error: 'Röntgen görseli geçersiz veya çok büyük (en fazla ~3 MB).' });
+  }
+
+  // Kullanıcı başına kota: kayıt açık olduğu için her hesabın Gemini kotasını sınırsız
+  // tüketmesini engeller. Sorgular kullanıcının kendi tokenıyla yapılır (RLS geçerli).
+  const quota = await consumeAiQuota({ supabaseUrl, supabaseAnonKey, token });
+  if (!quota.ok) {
+    return res.status(quota.status).json({ error: quota.error });
   }
 
   const buildEndpoint = (targetModel) =>
@@ -348,9 +438,12 @@ export default async function handler(req, res) {
     });
 
     const warnings = Array.isArray(parsed?.warnings)
-      ? parsed.warnings.map((w) => String(w || '').trim()).filter(Boolean)
+      ? parsed.warnings
+          .map((w) => String(w || '').trim().slice(0, MAX_TEXT_LENGTH))
+          .filter(Boolean)
+          .slice(0, MAX_WARNINGS)
       : [];
-    const summary = String(parsed?.summary || '').trim();
+    const summary = String(parsed?.summary || '').trim().slice(0, MAX_TEXT_LENGTH * 2);
 
     return res.status(200).json({
       findings: sanitizedFindings,
@@ -359,8 +452,9 @@ export default async function handler(req, res) {
       usedModel,
     });
   } catch (err) {
+    console.error('analyze-xray hata:', err);
     return res.status(500).json({
-      error: err?.message || 'Röntgen analizi sırasında beklenmeyen bir sunucu hatası oluştu.',
+      error: 'Röntgen analizi sırasında beklenmeyen bir sunucu hatası oluştu.',
     });
   }
 }

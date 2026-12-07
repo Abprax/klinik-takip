@@ -234,6 +234,14 @@ insert into storage.buckets (id, name, public)
 values ('hasta-filmleri', 'hasta-filmleri', false)
 on conflict (id) do nothing;
 
+-- Güvenlik: bucket gizli kalsın, yalnızca görsel kabul etsin ve dosya boyutu sınırlı olsun
+-- (uygulama tüm filmleri istemcide JPEG'e sıkıştırır; 15 MB fazlasıyla yeterlidir).
+update storage.buckets
+set public = false,
+    file_size_limit = 15728640,
+    allowed_mime_types = array['image/jpeg', 'image/png', 'image/webp']
+where id = 'hasta-filmleri';
+
 drop policy if exists "hasta_filmleri_select_own" on storage.objects;
 create policy "hasta_filmleri_select_own" on storage.objects
   for select using (
@@ -368,6 +376,68 @@ drop policy if exists "hasta_saglik_own_all" on public.hasta_saglik;
 create policy "hasta_saglik_own_all" on public.hasta_saglik
   for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
+-- 14b. YAPAY ZEKÂ KULLANIM KAYDI (api/analyze-xray kullanıcı başına kota)
+-- Kullanıcı yalnızca kendi kaydını ekleyip okuyabilir; silme/güncelleme yetkisi YOKTUR
+-- (aksi halde kotayı sıfırlayabilirdi).
+create table if not exists public.ai_kullanim (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  islem text not null default 'analyze-xray',
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_ai_kullanim_user_created on public.ai_kullanim (user_id, created_at desc);
+alter table public.ai_kullanim enable row level security;
+drop policy if exists "ai_kullanim_select_own" on public.ai_kullanim;
+create policy "ai_kullanim_select_own" on public.ai_kullanim
+  for select using (auth.uid() = user_id);
+drop policy if exists "ai_kullanim_insert_own" on public.ai_kullanim;
+create policy "ai_kullanim_insert_own" on public.ai_kullanim
+  for insert with check (auth.uid() = user_id and created_at > now() - interval '1 minute');
+
+-- 14c. HESAPLAR ARASI REFERANS KORUMASI
+-- doktor_id vb. alanların yalnızca aynı hesaba ait kayıtları göstermesini zorunlu kılar.
+-- (Fonksiyon SECURITY INVOKER çalışır; doktorlar tablosunun RLS'i de ayrıca uygulanır.)
+create or replace function public.is_own_doktor(p_id uuid)
+returns boolean
+language sql
+stable
+security invoker
+set search_path = public
+as $$
+  select p_id is null
+    or exists (select 1 from public.doktorlar d where d.id = p_id and d.user_id = auth.uid());
+$$;
+
+do $$
+declare
+  t text;
+begin
+  foreach t in array array[
+    'hastalar', 'kayitlar', 'odemeler', 'tedavi_planlari', 'vardiyalar',
+    'randevular', 'filmler', 'notlar', 'lab_isleri', 'receteler'
+  ] loop
+    execute format('drop policy if exists %I on public.%I', t || '_own_all', t);
+    execute format(
+      'create policy %I on public.%I for all using (auth.uid() = user_id) '
+      'with check (auth.uid() = user_id and public.is_own_doktor(doktor_id))',
+      t || '_own_all', t
+    );
+  end loop;
+end $$;
+
+drop policy if exists "tedavi_planlari_own_all" on public.tedavi_planlari;
+create policy "tedavi_planlari_own_all" on public.tedavi_planlari
+  for all using (auth.uid() = user_id)
+  with check (
+    auth.uid() = user_id
+    and public.is_own_doktor(doktor_id)
+    and (
+      tamamlanan_kayit_id is null
+      or exists (select 1 from public.kayitlar k where k.id = tamamlanan_kayit_id and k.user_id = auth.uid())
+    )
+  );
+
 -- 15. TABLO YETKİLERİ (Postgres 17 / Supabase uyumluluğu)
 grant usage on schema public to authenticated, service_role;
 grant select, insert, update, delete on all tables in schema public to authenticated, service_role;
@@ -414,7 +484,14 @@ create index if not exists idx_film_gelen_kutusu_user_durum
 alter table public.film_gelen_kutusu enable row level security;
 drop policy if exists "film_gelen_kutusu_own_all" on public.film_gelen_kutusu;
 create policy "film_gelen_kutusu_own_all" on public.film_gelen_kutusu
-  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+  for all using (auth.uid() = user_id)
+  with check (
+    auth.uid() = user_id
+    and (
+      linked_film_id is null
+      or exists (select 1 from public.filmler f where f.id = linked_film_id and f.user_id = auth.uid())
+    )
+  );
 
 grant select, insert, update, delete on public.film_gelen_kutusu to authenticated, service_role;
 

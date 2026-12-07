@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AlertCircle, Eye, EyeOff, KeyRound, Lock, X } from 'lucide-react';
-import { supabase } from '../lib/supabase';
+import { MIN_PASSWORD_LENGTH, supabase } from '../lib/supabase';
 
 function translatePasswordError(err) {
   const raw = String(err?.message || err || '').trim();
@@ -8,8 +8,11 @@ function translatePasswordError(err) {
   if (low.includes('different from the old password')) {
     return 'Yeni şifre mevcut şifrenizden farklı olmalıdır.';
   }
-  if (low.includes('at least 6 characters') || low.includes('password should be at least')) {
-    return 'Şifre en az 6 karakter olmalıdır.';
+  if (low.includes('password should be at least') || /at least \d+ characters/.test(low)) {
+    return `Şifre en az ${MIN_PASSWORD_LENGTH} karakter olmalıdır.`;
+  }
+  if (low.includes('weak') || low.includes('pwned') || low.includes('leaked')) {
+    return 'Bu şifre çok zayıf veya sızdırılmış şifre listelerinde yer alıyor. Lütfen daha güçlü bir şifre seçiniz.';
   }
   if (low.includes('rate limit') || low.includes('only request this after')) {
     return 'Çok fazla deneme yapıldı. Lütfen birkaç dakika bekleyip tekrar deneyiniz.';
@@ -49,8 +52,8 @@ export default function ChangePasswordModal({ open, userEmail = '', onClose, sho
       setErrorMsg('Lütfen mevcut şifrenizi giriniz.');
       return;
     }
-    if (newPassword.length < 6) {
-      setErrorMsg('Yeni şifre en az 6 karakter olmalıdır.');
+    if (newPassword.length < MIN_PASSWORD_LENGTH) {
+      setErrorMsg(`Yeni şifre en az ${MIN_PASSWORD_LENGTH} karakter olmalıdır.`);
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -140,7 +143,7 @@ export default function ChangePasswordModal({ open, userEmail = '', onClose, sho
 
           <div>
             <label htmlFor="cpNewPassword" className="block text-xs font-semibold text-slate-600 mb-1.5">
-              Yeni Şifre (En az 6 karakter)
+              Yeni Şifre (En az {MIN_PASSWORD_LENGTH} karakter)
             </label>
             <div className="relative">
               <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
@@ -149,7 +152,7 @@ export default function ChangePasswordModal({ open, userEmail = '', onClose, sho
                 type={showPasswords ? 'text' : 'password'}
                 autoComplete="new-password"
                 required
-                minLength={6}
+                minLength={MIN_PASSWORD_LENGTH}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 placeholder="••••••••"
@@ -169,7 +172,7 @@ export default function ChangePasswordModal({ open, userEmail = '', onClose, sho
                 type={showPasswords ? 'text' : 'password'}
                 autoComplete="new-password"
                 required
-                minLength={6}
+                minLength={MIN_PASSWORD_LENGTH}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="••••••••"

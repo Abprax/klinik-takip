@@ -76,7 +76,7 @@ export default function BackupModal({
   showToast,
 }) {
   const [autoBackup, setAutoBackup] = useState(
-    () => localStorage.getItem('klinik_takip_auto_backup') !== 'false'
+    () => localStorage.getItem('klinik_takip_auto_backup') === 'true'
   );
   const [lastBackupAt, setLastBackupAt] = useState(
     () => localStorage.getItem('klinik_takip_last_backup_at') || ''

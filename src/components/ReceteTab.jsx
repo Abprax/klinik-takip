@@ -208,10 +208,18 @@ export default function ReceteTab({
     const text = getReceteText(r);
     const w = window.open('', '_blank', 'width=640,height=720');
     if (!w) return;
-    w.document.write(
-      `<html><head><title>Reçete - ${r.hasta}</title><style>body{font-family:monospace;padding:32px;white-space:pre-wrap;font-size:14px;line-height:1.6;}</style></head><body>${text.replace(/</g, '&lt;')}</body></html>`
-    );
-    w.document.close();
+    // Hasta adı / reçete metni kullanıcı (veya WhatsApp) kaynaklı olabilir: HTML olarak yorumlanmamalı.
+    const doc = w.document;
+    doc.open();
+    doc.write('<!doctype html><html><head><meta charset="utf-8"><title></title></head><body></body></html>');
+    doc.close();
+    doc.title = `Reçete - ${r.hasta || ''}`;
+    const style = doc.createElement('style');
+    style.textContent =
+      'body{font-family:monospace;padding:32px;white-space:pre-wrap;font-size:14px;line-height:1.6;}';
+    doc.head.appendChild(style);
+    doc.body.textContent = text;
+    w.focus();
     w.print();
   };
 
