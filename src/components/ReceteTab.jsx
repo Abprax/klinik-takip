@@ -27,7 +27,7 @@ import {
   updatePreset,
   updateRecete,
 } from '../lib/api';
-import { formatReceteItemLines, formatReceteText } from '../lib/receteData';
+import { ILAC_KATEGORILERI, formatReceteItemLines, formatReceteText } from '../lib/receteData';
 import { MONTHS_TR } from '../lib/constants';
 import { formatDateTR, formatDoctorName } from '../lib/utils';
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
@@ -64,6 +64,7 @@ export default function ReceteTab({
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(0);
   const [doctorFilter, setDoctorFilter] = useState('ALL');
+  const [ilacCatFilter, setIlacCatFilter] = useState('ALL');
   const [query, setQuery] = useState('');
 
   const [receteForm, setReceteForm] = useState({ open: false, mode: 'recete', initial: null });
@@ -120,13 +121,32 @@ export default function ReceteTab({
     [data.presetler, matches]
   );
 
+  const ilacKategorileri = useMemo(() => {
+    const present = new Set(data.ilaclar.map((i) => i.kategori || 'Diğer'));
+    const ordered = ILAC_KATEGORILERI.filter((k) => present.has(k));
+    const extras = [...present].filter((k) => !ILAC_KATEGORILERI.includes(k)).sort((a, b) => a.localeCompare(b, 'tr'));
+    return [...ordered, ...extras];
+  }, [data.ilaclar]);
+
   const ilaclar = useMemo(
     () =>
       data.ilaclar
+        .filter((i) => ilacCatFilter === 'ALL' || (i.kategori || 'Diğer') === ilacCatFilter)
         .filter((i) => matches(`${i.ad} ${i.etkenMadde} ${i.kategori}`))
         .sort((a, b) => a.kategori.localeCompare(b.kategori, 'tr') || a.ad.localeCompare(b.ad, 'tr')),
-    [data.ilaclar, matches]
+    [data.ilaclar, ilacCatFilter, matches]
   );
+
+  const groupedIlaclar = useMemo(() => {
+    const map = new Map();
+    ilacKategorileri.forEach((k) => map.set(k, []));
+    ilaclar.forEach((i) => {
+      const cat = i.kategori || 'Diğer';
+      if (!map.has(cat)) map.set(cat, []);
+      map.get(cat).push(i);
+    });
+    return Array.from(map.entries()).filter(([, items]) => items.length > 0);
+  }, [ilaclar, ilacKategorileri]);
 
   const runAction = async (message, fn, success) => {
     showLoading?.(message);
@@ -470,32 +490,82 @@ export default function ReceteTab({
           ))}
         </div>
       ) : (
-        <div className="bg-white border border-slate-200 rounded-2xl shadow-sm divide-y divide-slate-100 overflow-hidden">
-          {ilaclar.map((i) => (
-            <div key={i.id} className="px-4 py-3 flex items-center justify-between gap-2 hover:bg-slate-50/70">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-bold text-slate-900">{i.ad}</span>
-                  {i.kategori && (
-                    <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold">
-                      {i.kategori}
-                    </span>
-                  )}
-                </div>
-                <div className="text-xs text-slate-500">
-                  {[i.etkenMadde, i.form, i.kullanim, i.aciklama].filter(Boolean).join(' · ')}
-                </div>
-              </div>
-              <div className="flex items-center gap-1 shrink-0">
-                <button type="button" onClick={() => setIlacForm({ open: true, initial: i })} className="p-1.5 text-slate-500 hover:text-teal-700">
-                  <Pencil className="w-4 h-4" />
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => setIlacCatFilter('ALL')}
+              className={`px-2.5 py-1 rounded-lg border text-xs font-semibold transition ${
+                ilacCatFilter === 'ALL'
+                  ? 'border-teal-600 bg-teal-600 text-white'
+                  : 'border-slate-200 bg-white text-slate-700 hover:border-teal-300'
+              }`}
+            >
+              Tümü ({data.ilaclar.length})
+            </button>
+            {ilacKategorileri.map((cat) => {
+              const cnt = data.ilaclar.filter((i) => (i.kategori || 'Diğer') === cat).length;
+              const active = ilacCatFilter === cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setIlacCatFilter(active ? 'ALL' : cat)}
+                  className={`px-2.5 py-1 rounded-lg border text-xs font-semibold transition ${
+                    active
+                      ? 'border-teal-600 bg-teal-600 text-white'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-teal-300'
+                  }`}
+                >
+                  {cat} ({cnt})
                 </button>
-                <button type="button" onClick={() => setDeleteTarget({ kind: 'ilac', item: i })} className="p-1.5 text-slate-500 hover:text-rose-700">
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
+              );
+            })}
+          </div>
+
+          {groupedIlaclar.length === 0 ? (
+            <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-sm text-slate-400">
+              Eşleşen ilaç bulunmuyor.
             </div>
-          ))}
+          ) : (
+            groupedIlaclar.map(([cat, items]) => (
+              <div key={cat} className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+                <div className="bg-slate-50 border-b border-slate-200 px-4 py-2 flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-800">{cat}</span>
+                  <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600 text-[11px] font-semibold">
+                    {items.length} ilaç
+                  </span>
+                </div>
+                <div className="divide-y divide-slate-100">
+                  {items.map((i) => (
+                    <div key={i.id} className="px-4 py-3 flex items-center justify-between gap-2 hover:bg-slate-50/70">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-bold text-slate-900">{i.ad}</span>
+                          {i.kategori && (
+                            <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold">
+                              {i.kategori}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs text-slate-500">
+                          {[i.etkenMadde, i.form, i.kullanim, i.aciklama].filter(Boolean).join(' · ')}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button type="button" onClick={() => setIlacForm({ open: true, initial: i })} className="p-1.5 text-slate-500 hover:text-teal-700">
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button type="button" onClick={() => setDeleteTarget({ kind: 'ilac', item: i })} className="p-1.5 text-slate-500 hover:text-rose-700">
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))
+          )}
         </div>
       )}
 

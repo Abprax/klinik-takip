@@ -63,21 +63,21 @@ const low = (s) => String(s || '').toLocaleLowerCase('tr-TR');
 const text = (item) => low(`${item?.ad || ''} ${item?.etkenMadde || ''}`);
 
 export const ilacSinifi = {
-  penisilin: (i) => /amoksisilin|ampisilin|penisilin|augmentin|amoklavin|largopen|klamoks/.test(text(i)),
+  penisilin: (i) => /amoksisilin|ampisilin|sultamisilin|penisilin|augmentin|amoklavin|largopen|klamoks|croxilex|alfasid/.test(text(i)),
   nsaii: (i) =>
-    /ibuprofen|deksketoprofen|ketoprofen|flurbiprofen|naproksen|diklofenak|etodolak|aspirin|asetilsalisilik|meloksikam|nimesulid|lornoksikam|arveles|dexofen|majezik|apranax|cataflam|brufen|etol/.test(
+    /ibuprofen|deksketoprofen|ketoprofen|flurbiprofen|naproksen|diklofenak|etodolak|tenoksikam|aspirin|asetilsalisilik|meloksikam|nimesulid|lornoksikam|arveles|dexofen|dex-forte|dexday|oksamen|tilcotil|majezik|apranax|aprol|cataflam|voltaren|dikloron|dolorex|brufen|nurofen|etol|melox/.test(
       text(i)
     ),
   parasetamol: (i) => /parasetamol|parol|calpol|tylol/.test(text(i)),
-  metronidazol: (i) => /metronidazol|flagyl/.test(text(i)),
-  makrolid: (i) => /azitromisin|klaritromisin|eritromisin|zitromax|azitro/.test(text(i)),
+  metronidazol: (i) => /metronidazol|flagyl|ornidazol|biteral/.test(text(i)),
+  makrolid: (i) => /azitromisin|klaritromisin|eritromisin|zitromax|azitro|macrol/.test(text(i)),
   kortikosteroid: (i) =>
-    /prednizolon|metilprednizolon|deksametazon|prednol|dekort|deltacortril/.test(text(i)) ||
+    /prednizolon|metilprednizolon|deksametazon|betametazon|prednol|dekort|deltacortril|diprospan/.test(text(i)) ||
     low(i?.kategori).includes('kortikosteroid'),
-  klorheksidin: (i) => /klorheksidin|kloroben|andorex|klorhex/.test(text(i)),
+  klorheksidin: (i) => /klorheksidin|kloroben|andorex|klorhex|fargen/.test(text(i)),
   antibiyotik: (i) =>
     low(i?.kategori).includes('antibiyotik') ||
-    /amoksisilin|klindamisin|metronidazol|azitromisin|sefuroksim/.test(text(i)),
+    /amoksisilin|sultamisilin|klindamisin|metronidazol|ornidazol|azitromisin|klaritromisin|sefuroksim|siprofloksasin/.test(text(i)),
 };
 
 export function getIlacUyarilari(etiketler = [], item) {

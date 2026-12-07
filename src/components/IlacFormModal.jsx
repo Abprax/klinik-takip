@@ -19,7 +19,26 @@ function chipCls(active) {
   }`;
 }
 
-const FORM_ONERILERI = ['Film tablet', 'Tablet', 'Kapsül', 'Draje', 'Gargara', 'Oral süspansiyon', 'Jel', 'Krem', 'Sprey'];
+const FORM_ONERILERI = [
+  'Film tablet',
+  'Tablet',
+  'Enterik tablet',
+  'Efervesan tablet',
+  'Uzatılmış salımlı tablet',
+  'Modifiye salımlı tablet',
+  'Dilaltı tablet',
+  'Kapsül',
+  'Sert kapsül',
+  'Uzatılmış salımlı kapsül',
+  'Draje',
+  'Ampul',
+  'Flakon',
+  'Gargara',
+  'Oral süspansiyon',
+  'Jel',
+  'Krem',
+  'Sprey',
+];
 
 export default function IlacFormModal({ open, initial, ilaclar = [], onClose, onSubmit }) {
   const [ad, setAd] = useState('');
