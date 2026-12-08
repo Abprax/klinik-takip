@@ -43,6 +43,9 @@ function translateAuthError(err) {
   if (low.includes('email not confirmed')) {
     return 'E-posta adresiniz henüz doğrulanmamış. Gelen kutunuzdaki onay bağlantısına tıklayınız.';
   }
+  if (low.includes('signups not allowed') || low.includes('signup_disabled')) {
+    return 'Yeni hesap oluşturma kapalı. Hesap açılması için klinik yöneticisine başvurunuz.';
+  }
   if (low.includes('user already registered') || low.includes('already been registered')) {
     return 'Bu e-posta adresi zaten kayıtlı. Giriş yapabilir veya şifrenizi sıfırlayabilirsiniz.';
   }
