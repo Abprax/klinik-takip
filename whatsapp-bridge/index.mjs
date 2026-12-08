@@ -293,7 +293,7 @@ async function processIncomingFilm({ sock, msg, rawCaption, groupName }) {
         throw filmErr;
       }
 
-      await supabase.from('film_gelen_kutusu').insert({
+      const { error: inboxLogErr } = await supabase.from('film_gelen_kutusu').insert({
         wa_message_id: waMessageId,
         wa_group_name: groupName,
         wa_sender: senderLabel,
@@ -313,6 +313,12 @@ async function processIncomingFilm({ sock, msg, rawCaption, groupName }) {
         durum: 'otomatik',
         linked_film_id: insertedFilm.id,
       });
+      if (inboxLogErr) {
+        console.warn(
+          '[UYARI] Film hastaya eklendi ancak gelen kutusu kaydı yazılamadı:',
+          inboxLogErr.message || inboxLogErr
+        );
+      }
 
       console.log(
         `[OTOMATİK EŞLEŞTİ] "${rawCaption}" -> "${matchRes.matchedPatient}" (%${Math.round(

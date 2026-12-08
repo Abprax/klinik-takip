@@ -521,31 +521,43 @@ export default function App() {
         'postgres_changes',
         { event: '*', schema: 'public', table: 'film_gelen_kutusu' },
         (payload) => {
-          if (payload.eventType === 'INSERT' && payload.new?.durum === 'bekliyor') {
-            setPendingBannerDismissed(false);
-            playNotificationChime();
-            const label = payload.new.parsed_name || payload.new.raw_caption || 'Yeni Hasta Filmi';
-            showToast(`WhatsApp'tan yeni film geldi: ${label} (Onay bekliyor)`, 'success');
+          const row = payload.new;
+          const isZipImport =
+            String(row?.storage_path || '').includes('/wa_zip_') ||
+            row?.wa_group_name === 'WhatsApp ZIP İçe Aktarım';
+
+          if (payload.eventType === 'INSERT' && row?.durum === 'bekliyor') {
+            if (!isZipImport) {
+              setPendingBannerDismissed(false);
+              playNotificationChime();
+              const label = row.parsed_name || row.raw_caption || 'Yeni Hasta Filmi';
+              showToast(`WhatsApp'tan yeni film geldi: ${label} (Onay bekliyor)`, 'success');
+            }
+            loadPendingFilms();
+            return;
           }
+
+          if (payload.eventType === 'INSERT' && row?.durum === 'otomatik') {
+            if (!isZipImport) {
+              const hastaAdi = String(row.suggested_patient || row.parsed_name || '').trim();
+              if (hastaAdi) {
+                showToast(`WhatsApp filmi hastaya eklendi: ${hastaAdi}`, 'success');
+              }
+              setPatientsLoaded(false);
+              if (filmsLoadedRef.current) loadFilmsList();
+              const openName = currentPatientNameRef.current;
+              if (
+                openName &&
+                hastaAdi &&
+                openName.toLocaleLowerCase('tr-TR') === hastaAdi.toLocaleLowerCase('tr-TR')
+              ) {
+                handleOpenPatientDetail(openName, { pushUrl: false });
+              }
+            }
+            return;
+          }
+
           loadPendingFilms();
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'filmler' },
-        (payload) => {
-          const rec = payload.new;
-          if (!rec || !String(rec.not_text || '').includes('[WhatsApp]')) return;
-          showToast(`WhatsApp filmi hastaya eklendi: ${rec.hasta}`, 'success');
-          setPatientsLoaded(false);
-          if (filmsLoadedRef.current) loadFilmsList();
-          const openName = currentPatientNameRef.current;
-          if (
-            openName &&
-            openName.toLocaleLowerCase('tr-TR') === String(rec.hasta || '').toLocaleLowerCase('tr-TR')
-          ) {
-            handleOpenPatientDetail(openName, { pushUrl: false });
-          }
         }
       )
       .subscribe();
