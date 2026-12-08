@@ -1,0 +1,700 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Copy,
+  FileText,
+  Printer,
+  RefreshCw,
+  Save,
+  Stethoscope,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  addKonsultasyon,
+  deleteKonsultasyon,
+  getHastaSaglik,
+  getKonsultasyonlar,
+  getPatientProfileByName,
+} from '../lib/api';
+import {
+  ANESTEZI_SECENEKLERI,
+  KONSULTASYON_BRANSLARI,
+  KONSULTASYON_ISLEMLERI,
+  generateKonsultasyonMetni,
+  printKonsultasyonDocument,
+  suggestBrans,
+} from '../lib/konsultasyonData';
+import { normalizeIlacAdi } from '../lib/receteData';
+import { SAGLIK_GRUPLARI, getPatientAgeYears } from '../lib/saglikUyari';
+import { formatDateTR, formatDoctorName, toIsoDateLocal } from '../lib/utils';
+import AutocompleteInput from './AutocompleteInput';
+import DoctorSelect, { DoctorBadge } from './DoctorSelect';
+import { copyText } from './ReceteFormModal';
+import { KronikIlacEtiketleri } from './SaglikUyari';
+import { ConfirmModal } from './SharedUI';
+import TitckIlacArama from './TitckIlacArama';
+
+const inputCls =
+  'w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:bg-white focus:border-teal-500 outline-none';
+
+const HIZLI_KONS_ILACLAR = [
+  { ad: 'Coraspin 100 mg', etkenMadde: 'acetylsalicylic acid', atcKodu: 'B01AC06' },
+  { ad: 'Plavix 75 mg', etkenMadde: 'clopidogrel', atcKodu: 'B01AC04' },
+  { ad: 'Brilinta 90 mg', etkenMadde: 'ticagrelor', atcKodu: 'B01AC24' },
+  { ad: 'Coumadin / Warfmadin 5 mg', etkenMadde: 'warfarin', atcKodu: 'B01AA03' },
+  { ad: 'Xarelto 20 mg', etkenMadde: 'rivaroxaban', atcKodu: 'B01AF01' },
+  { ad: 'Eliquis 5 mg', etkenMadde: 'apixaban', atcKodu: 'B01AF02' },
+  { ad: 'Cordarone 200 mg', etkenMadde: 'amiodarone', atcKodu: 'C01BD01' },
+  { ad: 'Beloc ZOK 50 mg', etkenMadde: 'metoprolol', atcKodu: 'C07AB02' },
+  { ad: 'Dideral 40 mg', etkenMadde: 'propranolol', atcKodu: 'C07AA05' },
+  { ad: 'Prolia 60 mg', etkenMadde: 'denosumab', atcKodu: 'M05BX04' },
+  { ad: 'Fosamax 70 mg', etkenMadde: 'alendronic acid', atcKodu: 'M05BA04' },
+  { ad: 'Glucophage 1000 mg', etkenMadde: 'metformin', atcKodu: 'A10BA02' },
+];
+
+const SISTEMIK_ETIKETLER = SAGLIK_GRUPLARI.filter((g) => g.baslik !== 'Alerjiler').flatMap((g) => g.etiketler);
+
+export default function KonsultasyonPanel({
+  patients = [],
+  doctors = [],
+  lockedHasta = '',
+  defaultDoktorId = '',
+  showLoading,
+  hideLoading,
+  showToast,
+  compact = false,
+}) {
+  const [tarih, setTarih] = useState(() => toIsoDateLocal(new Date()));
+  const [hasta, setHasta] = useState(lockedHasta || '');
+  const [doktorId, setDoktorId] = useState(
+    () => defaultDoktorId || doctors.find((d) => d.aktif !== false)?.id || ''
+  );
+  const [patientProfile, setPatientProfile] = useState(null);
+  const [hastaliklar, setHastaliklar] = useState([]);
+  const [ilaclar, setIlaclar] = useState([]);
+  const [islemler, setIslemler] = useState(['Basit diş çekimi']);
+  const [customIslem, setCustomIslem] = useState('');
+  const [disNo, setDisNo] = useState('');
+  const [anestezi, setAnestezi] = useState(ANESTEZI_SECENEKLERI[0]);
+  const [brans, setBrans] = useState('Kardiyoloji');
+  const [bransManual, setBransManual] = useState(false);
+  const [ekBilgi, setEkBilgi] = useState('');
+  const [metin, setMetin] = useState('');
+  const [metinEdited, setMetinEdited] = useState(false);
+
+  const [history, setHistory] = useState([]);
+  const [localOnly, setLocalOnly] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+
+  useEffect(() => {
+    if (lockedHasta) setHasta(lockedHasta);
+  }, [lockedHasta]);
+
+  useEffect(() => {
+    if (defaultDoktorId) setDoktorId(defaultDoktorId);
+  }, [defaultDoktorId]);
+
+  const loadHistory = useCallback(async () => {
+    try {
+      const res = await getKonsultasyonlar();
+      const list = lockedHasta
+        ? res.items.filter(
+            (x) => x.hasta.toLocaleLowerCase('tr-TR') === lockedHasta.toLocaleLowerCase('tr-TR')
+          )
+        : res.items;
+      setHistory(list);
+      setLocalOnly(Boolean(res.localOnly));
+    } catch {
+      setHistory([]);
+    }
+  }, [lockedHasta]);
+
+  useEffect(() => {
+    loadHistory();
+  }, [loadHistory]);
+
+  // Hasta seçilince kayıtlı sağlık bilgisi (hastalık + kronik ilaçlar) ve profili (TC, doğum tarihi) otomatik çek
+  useEffect(() => {
+    const name = String(hasta || '').trim();
+    if (!name) {
+      setPatientProfile(null);
+      return undefined;
+    }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const [saglik, profile] = await Promise.all([
+          getHastaSaglik(name).catch(() => null),
+          getPatientProfileByName(name).catch(() => null),
+        ]);
+        if (cancelled) return;
+        setPatientProfile(profile);
+        if (profile?.doktorId && !defaultDoktorId) {
+          setDoktorId(profile.doktorId);
+        }
+        if (saglik) {
+          if (saglik.etiketler?.length) setHastaliklar(saglik.etiketler);
+          if (saglik.kullandigiIlaclar?.length) setIlaclar(saglik.kullandigiIlaclar);
+          if (saglik.not) setEkBilgi(saglik.not);
+        }
+      } catch {
+        // ignore
+      }
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [hasta, defaultDoktorId]);
+
+  // Branşı otomatik öner (kullanıcı elle değiştirmediyse)
+  useEffect(() => {
+    if (!bransManual) {
+      setBrans(suggestBrans({ hastaliklar, ilaclar }));
+    }
+  }, [hastaliklar, ilaclar, bransManual]);
+
+  const selectedDocObj = useMemo(
+    () => doctors.find((d) => d.id === doktorId) || null,
+    [doctors, doktorId]
+  );
+
+  const generatedText = useMemo(
+    () =>
+      generateKonsultasyonMetni({
+        tarihLabel: tarih ? formatDateTR(tarih) : '',
+        hasta: hasta.trim(),
+        tcNo: patientProfile?.tcNo || '',
+        dogumTarihi: patientProfile?.dogumTarihi || '',
+        yas: getPatientAgeYears(patientProfile?.dogumTarihi),
+        doktorAdi: selectedDocObj ? formatDoctorName(selectedDocObj) : '',
+        brans: brans.trim(),
+        hastaliklar,
+        ilaclar,
+        islemler,
+        disNo: disNo.trim(),
+        anestezi,
+        ekBilgi: ekBilgi.trim(),
+      }),
+    [tarih, hasta, patientProfile, selectedDocObj, brans, hastaliklar, ilaclar, islemler, disNo, anestezi, ekBilgi]
+  );
+
+  useEffect(() => {
+    if (!metinEdited) {
+      setMetin(generatedText);
+    }
+  }, [generatedText, metinEdited]);
+
+  const selectedMedNames = useMemo(
+    () => new Set(ilaclar.map((m) => normalizeIlacAdi(m.ad))),
+    [ilaclar]
+  );
+
+  const toggleItem = (list, setList, val) => {
+    setList((prev) => (prev.includes(val) ? prev.filter((x) => x !== val) : [...prev, val]));
+  };
+
+  const toggleIlac = (med) => {
+    const key = normalizeIlacAdi(med.ad);
+    if (!key) return;
+    setIlaclar((prev) =>
+      prev.some((x) => normalizeIlacAdi(x.ad) === key)
+        ? prev.filter((x) => normalizeIlacAdi(x.ad) !== key)
+        : [
+            ...prev,
+            {
+              ad: med.ad,
+              etkenMadde: med.etkenMadde || '',
+              atcKodu: med.atcKodu || '',
+              barkod: med.barkod || '',
+              kategori: med.kategori || '',
+            },
+          ]
+    );
+    if (med.etiketOnerisi) {
+      setHastaliklar((prev) => (prev.includes(med.etiketOnerisi) ? prev : [...prev, med.etiketOnerisi]));
+    }
+  };
+
+  const addCustomProcedure = () => {
+    const clean = customIslem.trim();
+    if (!clean) return;
+    if (!islemler.includes(clean)) setIslemler((prev) => [...prev, clean]);
+    setCustomIslem('');
+  };
+
+  const handleCopy = async (textToCopy = metin) => {
+    const ok = await copyText(textToCopy);
+    showToast?.(ok ? 'Konsültasyon metni panoya kopyalandı.' : 'Kopyalanamadı.', ok ? 'success' : 'error');
+  };
+
+  const handlePrint = (docObj = null) => {
+    const textToPrint = docObj ? docObj.metin : metin;
+    const ok = printKonsultasyonDocument({
+      metin: textToPrint,
+      brans: docObj ? docObj.brans : brans,
+      hasta: docObj ? docObj.hasta : hasta,
+      doktorAdi: docObj
+        ? (() => {
+            const d = doctors.find((x) => x.id === docObj.doktorId);
+            return d ? formatDoctorName(d) : '';
+          })()
+        : selectedDocObj
+        ? formatDoctorName(selectedDocObj)
+        : '',
+      tarihLabel: formatDateTR(docObj ? docObj.tarih : tarih),
+    });
+    if (!ok) {
+      showToast?.('Yazdırma penceresi tarayıcı tarafından engellendi. Lütfen açılır pencerelere izin verin.', 'error');
+    }
+  };
+
+  const handleSave = async () => {
+    if (!hasta.trim()) {
+      showToast?.('Lütfen hasta seçiniz.', 'error');
+      return;
+    }
+    if (!metin.trim()) {
+      showToast?.('Konsültasyon metni boş olamaz.', 'error');
+      return;
+    }
+    showLoading?.('Konsültasyon kaydediliyor...');
+    try {
+      const res = await addKonsultasyon({
+        hasta: hasta.trim(),
+        doktorId,
+        tarih,
+        brans: brans.trim(),
+        hastaliklar,
+        ilaclar,
+        islemler,
+        metin: metin.trim(),
+        not: ekBilgi.trim(),
+      });
+      await loadHistory();
+      showToast?.(
+        res.localOnly
+          ? 'Konsültasyon yerel olarak kaydedildi (Supabase tablosu oluşturulunca buluta aktarılır).'
+          : 'Konsültasyon kaydedildi.',
+        'success'
+      );
+    } catch (err) {
+      showToast?.(err?.message || 'Konsültasyon kaydedilemedi.', 'error');
+    } finally {
+      hideLoading?.();
+    }
+  };
+
+  const handleDelete = async () => {
+    const target = deleteTarget;
+    setDeleteTarget(null);
+    if (!target) return;
+    showLoading?.('Siliniyor...');
+    try {
+      await deleteKonsultasyon(target.id);
+      await loadHistory();
+      showToast?.('Konsültasyon silindi.', 'success');
+    } catch (err) {
+      showToast?.(err?.message || 'Silinemedi.', 'error');
+    } finally {
+      hideLoading?.();
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-700 flex items-center justify-center">
+              <Stethoscope className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="text-sm sm:text-base font-bold text-slate-900">
+                Otomatik Konsültasyon Oluşturucu
+              </h3>
+              <p className="text-xs text-slate-500">
+                Kullandığı ilaçları ve yapılacak işlemi seçin; ilgili branşa uygun resmi konsültasyon metni otomatik oluşturulsun.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Temel Bilgiler */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <label className="block">
+            <span className="block text-xs font-bold text-slate-800 mb-1">Tarih</span>
+            <input type="date" value={tarih} onChange={(e) => setTarih(e.target.value)} className={inputCls} />
+          </label>
+          <div>
+            <span className="block text-xs font-bold text-slate-800 mb-1">Hasta</span>
+            <AutocompleteInput
+              value={hasta}
+              onChange={setHasta}
+              options={patients}
+              disabled={Boolean(lockedHasta)}
+              placeholder="Hasta adı (sağlık bilgileri otomatik gelir)..."
+              className={inputCls}
+            />
+          </div>
+          <DoctorSelect
+            id="konsDoctor"
+            label="İsteyen Hekim"
+            value={doktorId}
+            onChange={setDoktorId}
+            doctors={doctors}
+          />
+        </div>
+
+        {/* İlgili Branş */}
+        <div>
+          <span className="block text-xs font-bold text-slate-800 mb-1.5">
+            İlgili Branş <span className="font-normal text-slate-500">(ilaç ve hastalığa göre otomatik önerilir)</span>
+          </span>
+          <div className="flex flex-wrap gap-1.5 mb-2">
+            {KONSULTASYON_BRANSLARI.map((b) => (
+              <button
+                key={b}
+                type="button"
+                onClick={() => {
+                  setBrans(b);
+                  setBransManual(true);
+                }}
+                className={`py-1 px-2.5 rounded-lg border text-xs font-semibold transition ${
+                  brans === b
+                    ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs'
+                    : 'border-slate-300 bg-white text-slate-700 hover:border-indigo-400'
+                }`}
+              >
+                {b}
+              </button>
+            ))}
+          </div>
+          <input
+            type="text"
+            value={brans}
+            onChange={(e) => {
+              setBrans(e.target.value);
+              setBransManual(true);
+            }}
+            placeholder="Farklı bir branş yazın..."
+            className={inputCls}
+          />
+        </div>
+
+        {/* Kullandığı İlaçlar */}
+        <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-3 space-y-2.5">
+          <div>
+            <span className="block text-xs font-bold text-indigo-950">
+              Hastanın Kullandığı İlaçlar ({ilaclar.length})
+            </span>
+            <span className="block text-[11px] text-indigo-800/80">
+              Hasta kayıtlıysa kronik ilaçları otomatik dolar; TİTCK 8.000+ ilaçtan yenisini ekleyebilirsiniz.
+            </span>
+          </div>
+
+          <TitckIlacArama
+            onSelect={toggleIlac}
+            selectedNames={selectedMedNames}
+            placeholder="Kullandığı ilacı ara (örn: Plavix, Brilinta, Cordarone, Beloc, Coumadin, Xarelto, Prolia)..."
+            allowFreeAdd
+            compact
+          />
+
+          <div className="flex flex-wrap gap-1">
+            {HIZLI_KONS_ILACLAR.map((m) => {
+              const active = selectedMedNames.has(normalizeIlacAdi(m.ad));
+              return (
+                <button
+                  key={m.ad}
+                  type="button"
+                  onClick={() => toggleIlac(m)}
+                  className={`px-2 py-1 rounded-lg border text-[11px] font-semibold transition ${
+                    active
+                      ? 'border-indigo-600 bg-indigo-600 text-white'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-400'
+                  }`}
+                >
+                  {active ? '✓ ' : '+ '}
+                  {m.ad}
+                </button>
+              );
+            })}
+          </div>
+
+          {ilaclar.length > 0 && (
+            <div className="pt-1 border-t border-indigo-200/70">
+              <KronikIlacEtiketleri
+                ilaclar={ilaclar}
+                onRemove={(ad) =>
+                  setIlaclar((prev) => prev.filter((x) => normalizeIlacAdi(x.ad) !== normalizeIlacAdi(ad)))
+                }
+              />
+            </div>
+          )}
+        </div>
+
+        {/* Sistemik Hastalık / Geçmiş */}
+        <div>
+          <span className="block text-xs font-bold text-slate-800 mb-1.5">
+            Sistemik Hastalık / Öykü ({hastaliklar.length})
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {SISTEMIK_ETIKETLER.map((t) => {
+              const active = hastaliklar.includes(t);
+              return (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => toggleItem(hastaliklar, setHastaliklar, t)}
+                  className={`py-1 px-2.5 rounded-lg border text-xs font-semibold transition ${
+                    active
+                      ? 'border-amber-500 bg-amber-500 text-white'
+                      : 'border-slate-300 bg-white text-slate-700 hover:border-amber-400'
+                  }`}
+                >
+                  {active ? '✓ ' : ''}
+                  {t}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Yapılacak İşlem */}
+        <div className="space-y-2">
+          <span className="block text-xs font-bold text-slate-800">
+            Yapılacak Dental İşlem(ler) ({islemler.length})
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {KONSULTASYON_ISLEMLERI.map((p) => {
+              const active = islemler.includes(p.ad);
+              return (
+                <button
+                  key={p.ad}
+                  type="button"
+                  onClick={() => toggleItem(islemler, setIslemler, p.ad)}
+                  className={`py-1 px-2.5 rounded-lg border text-xs font-semibold transition ${
+                    active
+                      ? 'border-teal-600 bg-teal-600 text-white'
+                      : 'border-slate-300 bg-white text-slate-700 hover:border-teal-400'
+                  }`}
+                >
+                  {active ? '✓ ' : ''}
+                  {p.ad}
+                </button>
+              );
+            })}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={customIslem}
+                onChange={(e) => setCustomIslem(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    addCustomProcedure();
+                  }
+                }}
+                placeholder="Özel işlem ekle..."
+                className={inputCls}
+              />
+              <button
+                type="button"
+                onClick={addCustomProcedure}
+                className="px-3 rounded-xl border border-slate-300 bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 shrink-0"
+              >
+                Ekle
+              </button>
+            </div>
+            <input
+              type="text"
+              value={disNo}
+              onChange={(e) => setDisNo(e.target.value)}
+              placeholder="Diş no / bölge (örn: 46, 48 gömülü)"
+              className={inputCls}
+            />
+            <select
+              value={anestezi}
+              onChange={(e) => setAnestezi(e.target.value)}
+              className={inputCls}
+            >
+              {ANESTEZI_SECENEKLERI.map((a) => (
+                <option key={a} value={a}>
+                  {a}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* Ek Klinik Bilgi */}
+        <label className="block">
+          <span className="block text-xs font-bold text-slate-800 mb-1">
+            Ek Öykü / Not <span className="font-normal text-slate-500">(opsiyonel — örn. M.I. tarihi, stent sayısı, son INR)</span>
+          </span>
+          <input
+            type="text"
+            value={ekBilgi}
+            onChange={(e) => setEkBilgi(e.target.value)}
+            placeholder="Örn: 8 ay önce M.I. sonrası 2 ilaç salınımlı stent takılmış."
+            className={inputCls}
+          />
+        </label>
+
+        {/* Oluşturulan Konsültasyon Metni */}
+        <div className="rounded-2xl border border-teal-200 bg-teal-50/40 p-3.5 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-bold text-teal-950 inline-flex items-center gap-1.5">
+              <FileText className="w-4 h-4 text-teal-700" />
+              Oluşturulan Konsültasyon Metni (Düzenlenebilir)
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {metinEdited && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMetinEdited(false);
+                    setMetin(generatedText);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-semibold"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Otomatik Yenile
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => handleCopy(metin)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                Kopyala
+              </button>
+              <button
+                type="button"
+                onClick={() => handlePrint()}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-teal-300 bg-white hover:bg-teal-50 text-teal-800 text-xs font-semibold"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                A4 Yazdır (Yanıt Formlu)
+              </button>
+              <button
+                type="button"
+                onClick={handleSave}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold"
+              >
+                <Save className="w-3.5 h-3.5" />
+                Kaydet
+              </button>
+            </div>
+          </div>
+
+          <textarea
+            rows={compact ? 11 : 14}
+            value={metin}
+            onChange={(e) => {
+              setMetin(e.target.value);
+              setMetinEdited(true);
+            }}
+            className="w-full rounded-xl border border-teal-200 bg-white p-3 text-xs sm:text-sm text-slate-800 font-sans leading-relaxed outline-none focus:border-teal-500 resize-y"
+          />
+        </div>
+      </div>
+
+      {/* Kayıtlı Konsültasyon Geçmişi */}
+      {history.length > 0 && (
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between px-1">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              Kayıtlı Konsültasyonlar ({history.length})
+            </h4>
+            {localOnly && (
+              <span className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md">
+                Yerel kayıt modu (SQL güncellenince buluta geçer)
+              </span>
+            )}
+          </div>
+          {history.map((k) => (
+            <div key={k.id} className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-800 text-xs font-bold">
+                    {formatDateTR(k.tarih)}
+                  </span>
+                  <span className="text-sm font-bold text-slate-900">{k.hasta}</span>
+                  {k.brans && (
+                    <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs font-semibold">
+                      {k.brans}
+                    </span>
+                  )}
+                  {k.doktorId && <DoctorBadge doktorId={k.doktorId} doctors={doctors} size="xs" />}
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => handlePrint(k)}
+                    title="Yazdır"
+                    className="p-1.5 text-slate-500 hover:text-teal-700 rounded-lg"
+                  >
+                    <Printer className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(k.metin)}
+                    title="Kopyala"
+                    className="p-1.5 text-slate-500 hover:text-teal-700 rounded-lg"
+                  >
+                    <Copy className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTarget(k)}
+                    title="Sil"
+                    className="p-1.5 text-slate-500 hover:text-rose-700 rounded-lg"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+              <pre className="text-xs text-slate-700 whitespace-pre-wrap font-sans bg-slate-50 rounded-xl p-3 border border-slate-100 max-h-48 overflow-y-auto">
+                {k.metin}
+              </pre>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title="Konsültasyonu Sil"
+        message="Bu konsültasyon kaydını silmek istediğinize emin misiniz?"
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={handleDelete}
+      />
+    </div>
+  );
+}
+
+export function KonsultasyonModal({ open, onClose, ...props }) {
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 px-3 sm:px-4 py-5 overflow-y-auto">
+      <div className="bg-slate-50 rounded-2xl shadow-xl max-w-3xl w-full p-4 border border-slate-200 space-y-3 my-auto max-h-[94vh] overflow-y-auto">
+        <div className="flex items-center justify-between px-1">
+          <span className="text-sm font-bold text-slate-800">Konsültasyon Hazırla — {props.lockedHasta}</span>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200 transition"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+        <KonsultasyonPanel {...props} compact />
+      </div>
+    </div>
+  );
+}

@@ -89,6 +89,7 @@ async function run() {
     'recete_presetleri',
     'receteler',
     'hasta_saglik',
+    'konsultasyonlar',
   ];
 
   const tables = {};

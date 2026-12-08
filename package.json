@@ -1,7 +1,7 @@
 {
   "name": "klinik-hasta-takip",
   "private": true,
-  "version": "1.0.6",
+  "version": "1.0.7",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "backup": "node scripts/local-backup.mjs",
     "backup:drive": "node scripts/local-backup.mjs --sync-drive",
+    "sync:titck": "node scripts/sync-titck.mjs",
     "cap:sync": "npm run build && npx cap sync android",
     "tauri": "tauri",
     "desktop:dev": "tauri dev",

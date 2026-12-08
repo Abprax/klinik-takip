@@ -10,16 +10,21 @@ export const SAGLIK_GRUPLARI = [
     ],
   },
   {
-    baslik: 'Kullandığı İlaçlar',
-    etiketler: ['Kan sulandırıcı (Coumadin, Xarelto, Coraspin vb.)', 'Bifosfonat (osteoporoz / kanser tedavisi)'],
+    baslik: 'Riskli İlaç Grupları',
+    etiketler: [
+      'Kan sulandırıcı (Coumadin, Xarelto, Coraspin vb.)',
+      'Bifosfonat (osteoporoz / kanser tedavisi)',
+    ],
   },
   {
     baslik: 'Sistemik Hastalıklar',
     etiketler: [
-      'Diyabet',
-      'Hipertansiyon',
+      'M.I. (Kalp krizi) / Stent / Bypass öyküsü',
+      'Ritim bozukluğu (AF / Aritmi)',
       'Kalp hastalığı / kalp yetmezliği',
       'Kalp kapak protezi / endokardit öyküsü',
+      'Hipertansiyon',
+      'Diyabet',
       'Kanama bozukluğu',
       'Astım',
       'Mide ülseri / gastrit',
@@ -44,6 +49,8 @@ const T = {
   klorheksidin: 'Klorheksidin alerjisi',
   antikoagulan: 'Kan sulandırıcı (Coumadin, Xarelto, Coraspin vb.)',
   bifosfonat: 'Bifosfonat (osteoporoz / kanser tedavisi)',
+  mi: 'M.I. (Kalp krizi) / Stent / Bypass öyküsü',
+  ritim: 'Ritim bozukluğu (AF / Aritmi)',
   diyabet: 'Diyabet',
   hipertansiyon: 'Hipertansiyon',
   kalp: 'Kalp hastalığı / kalp yetmezliği',
@@ -53,6 +60,7 @@ const T = {
   ulser: 'Mide ülseri / gastrit',
   bobrek: 'Böbrek yetmezliği',
   karaciger: 'Karaciğer hastalığı',
+  epilepsi: 'Epilepsi',
   radyoterapi: 'Baş-boyun radyoterapisi',
   immun: 'Kemoterapi / bağışıklık baskılanması',
   gebelik: 'Gebelik',
@@ -60,72 +68,184 @@ const T = {
 };
 
 const low = (s) => String(s || '').toLocaleLowerCase('tr-TR');
+const atcOf = (item) => String(item?.atcKodu || item?.atc || '').trim().toUpperCase();
 const text = (item) => low(`${item?.ad || ''} ${item?.etkenMadde || ''}`);
 
 export const ilacSinifi = {
-  penisilin: (i) => /amoksisilin|ampisilin|sultamisilin|penisilin|augmentin|amoklavin|largopen|klamoks|croxilex|alfasid/.test(text(i)),
-  nsaii: (i) =>
-    /ibuprofen|deksketoprofen|ketoprofen|flurbiprofen|naproksen|diklofenak|etodolak|tenoksikam|aspirin|asetilsalisilik|meloksikam|nimesulid|lornoksikam|arveles|dexofen|dex-forte|dexday|oksamen|tilcotil|majezik|apranax|aprol|cataflam|voltaren|dikloron|dolorex|brufen|nurofen|etol|melox/.test(
+  penisilin: (i) =>
+    atcOf(i).startsWith('J01C') ||
+    /amoksisilin|amoxicillin|ampisilin|ampicillin|sultamisilin|sultamicillin|penisilin|penicillin|augmentin|amoklavin|largopen|klamoks|croxilex|alfasid/.test(
       text(i)
     ),
-  parasetamol: (i) => /parasetamol|parol|calpol|tylol/.test(text(i)),
-  metronidazol: (i) => /metronidazol|flagyl|ornidazol|biteral/.test(text(i)),
-  makrolid: (i) => /azitromisin|klaritromisin|eritromisin|zitromax|azitro|macrol/.test(text(i)),
+  sefalosporin: (i) =>
+    atcOf(i).startsWith('J01D') ||
+    /sefuroksim|cefuroxime|sefazolin|cefazolin|sefaleksin|cefalexin|seftriakson|ceftriaxone|sefiksim|cefixime|zinnat|aksef/.test(
+      text(i)
+    ),
+  florokinolon: (i) =>
+    atcOf(i).startsWith('J01M') ||
+    /siprofloksasin|ciprofloxacin|levofloksasin|levofloxacin|moksifloksasin|moxifloxacin|ofloksasin|cipro/.test(text(i)),
+  nsaii: (i) =>
+    atcOf(i).startsWith('M01A') ||
+    /ibuprofen|deksketoprofen|dexketoprofen|ketoprofen|flurbiprofen|naproksen|naproxen|diklofenak|diclofenac|etodolak|etodolac|tenoksikam|tenoxicam|aspirin|asetilsalisilik|acetylsalicylic|meloksikam|meloxicam|nimesulid|lornoksikam|arveles|dexofen|dex-forte|dexday|oksamen|tilcotil|majezik|apranax|aprol|cataflam|voltaren|dikloron|dolorex|brufen|nurofen|etol|melox/.test(
+      text(i)
+    ),
+  parasetamol: (i) =>
+    atcOf(i).startsWith('N02BE') || /parasetamol|paracetamol|parol|calpol|tylol|minofen/.test(text(i)),
+  metronidazol: (i) =>
+    atcOf(i).startsWith('P01AB') ||
+    atcOf(i).startsWith('J01XD') ||
+    /metronidazol|metronidazole|flagyl|nidazol|ornidazol|ornidazole|biteral/.test(text(i)),
+  makrolid: (i) =>
+    atcOf(i).startsWith('J01FA') ||
+    /azitromisin|azithromycin|klaritromisin|clarithromycin|eritromisin|erythromycin|zitromax|azitro|macrol|klacid/.test(
+      text(i)
+    ),
+  klaritromisin: (i) =>
+    atcOf(i) === 'J01FA09' || /klaritromisin|clarithromycin|macrol|klacid/.test(text(i)),
   kortikosteroid: (i) =>
-    /prednizolon|metilprednizolon|deksametazon|betametazon|prednol|dekort|deltacortril|diprospan/.test(text(i)) ||
+    atcOf(i).startsWith('H02AB') ||
+    /prednizolon|prednisolone|metilprednizolon|methylprednisolone|deksametazon|dexamethasone|betametazon|betamethasone|prednol|dekort|deltacortril|diprospan/.test(
+      text(i)
+    ) ||
     low(i?.kategori).includes('kortikosteroid'),
-  klorheksidin: (i) => /klorheksidin|kloroben|andorex|klorhex|fargen/.test(text(i)),
+  ppi: (i) =>
+    atcOf(i).startsWith('A02BC') ||
+    /lansoprazol|lansoprazole|pantoprazol|pantoprazole|esomeprazol|esomeprazole|omeprazol|omeprazole|rabeprazol|rabeprazole|lansor|nexium|panto|pantpas|pulcet|pariet|omeprol/.test(
+      text(i)
+    ),
+  klorheksidin: (i) =>
+    atcOf(i) === 'A01AB03' || /klorheksidin|chlorhexidine|kloroben|andorex|klorhex|fargen/.test(text(i)),
   antibiyotik: (i) =>
+    atcOf(i).startsWith('J01') ||
+    atcOf(i).startsWith('P01AB') ||
     low(i?.kategori).includes('antibiyotik') ||
-    /amoksisilin|sultamisilin|klindamisin|metronidazol|ornidazol|azitromisin|klaritromisin|sefuroksim|siprofloksasin/.test(text(i)),
+    /amoksisilin|amoxicillin|sultamisilin|klindamisin|clindamycin|metronidazol|ornidazol|azitromisin|klaritromisin|sefuroksim|siprofloksasin/.test(
+      text(i)
+    ),
+  antikoagulan: (i) =>
+    atcOf(i).startsWith('B01A') ||
+    /warfarin|varfarin|coumadin|warfmadin|plasorin|warsu|rivaroxaban|rivaroksaban|xarelto|apixaban|apiksaban|eliquis|dabigatran|pradaxa|edoxaban|edoksaban|lixiana|enoxaparin|enoksaparin|clexane|klopidogrel|clopidogrel|plavix|pingel|tikagrelor|ticagrelor|brilinta|prasugrel|effient|coraspin|ecoprin/.test(
+      text(i)
+    ),
+  varfarin: (i) =>
+    atcOf(i) === 'B01AA03' || /warfarin|varfarin|coumadin|warfmadin|plasorin|warsu/.test(text(i)),
+  statin: (i) =>
+    atcOf(i).startsWith('C10AA') || /atorvastatin|simvastatin|rosuvastatin|pravastatin|ator\b|lipitor|zocor|crestor/.test(text(i)),
+  digoksin: (i) => atcOf(i) === 'C01AA05' || /digoxin|digoksin/.test(text(i)),
+  amiodaron: (i) => atcOf(i) === 'C01BD01' || /amiodaron|amiodarone|cordarone/.test(text(i)),
+  betaBlokerNonSelektif: (i) => atcOf(i).startsWith('C07AA') || /propranolol|dideral/.test(text(i)),
+  bifosfonat: (i) =>
+    atcOf(i).startsWith('M05BA') ||
+    atcOf(i).startsWith('M05BB') ||
+    atcOf(i) === 'M05BX04' ||
+    /alendron|ibandron|zoledron|risedron|denosumab|prolia|xgeva|zometa|aclasta|fosamax|bonviva/.test(text(i)),
 };
 
-export function getIlacUyarilari(etiketler = [], item) {
-  const has = (t) => etiketler.includes(t);
-  const out = [];
-  const add = (seviye, mesaj) => out.push({ seviye, mesaj });
-  const c = ilacSinifi;
+export function getPatientAgeYears(dogumTarihi) {
+  const s = String(dogumTarihi || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+  const [y, m, d] = s.split('-').map(Number);
+  const now = new Date();
+  let age = now.getFullYear() - y;
+  if (now.getMonth() + 1 < m || (now.getMonth() + 1 === m && now.getDate() < d)) age -= 1;
+  return age >= 0 && age < 130 ? age : null;
+}
 
-  if (has(T.penisilin) && c.penisilin(item)) {
+export function getIlacUyarilari(etiketler = [], item, { kullandigiIlaclar = [], yas = null } = {}) {
+  const c = ilacSinifi;
+  const chronic = Array.isArray(kullandigiIlaclar) ? kullandigiIlaclar : [];
+
+  const hasTag = (t) => etiketler.includes(t);
+  const hasAntikoagulan = hasTag(T.antikoagulan) || chronic.some(c.antikoagulan);
+  const hasVarfarin = chronic.some(c.varfarin);
+  const hasStatin = chronic.some(c.statin);
+  const hasDigoksin = chronic.some(c.digoksin);
+  const hasAmiodaron = chronic.some(c.amiodaron);
+
+  const out = [];
+  const add = (seviye, mesaj) => {
+    if (!out.some((x) => x.mesaj === mesaj)) out.push({ seviye, mesaj });
+  };
+
+  if (hasTag(T.penisilin) && c.penisilin(item)) {
     add('tehlike', 'Penisilin alerjisi! Bu ilaç penisilin grubundandır. Alternatif: klindamisin veya azitromisin.');
   }
-  if (has(T.nsaiiAlerji) && c.nsaii(item)) {
+  if (hasTag(T.penisilin) && c.sefalosporin(item)) {
+    add('dikkat', 'Penisilin alerjisi: Sefalosporinlerde çapraz reaksiyon riski vardır (anafilaksi öyküsünde kaçının).');
+  }
+  if (hasTag(T.nsaiiAlerji) && c.nsaii(item)) {
     add('tehlike', 'NSAİİ / aspirin alerjisi! Ağrı kesici olarak parasetamol tercih edin.');
   }
-  if (has(T.klorheksidin) && c.klorheksidin(item)) {
+  if (hasTag(T.klorheksidin) && c.klorheksidin(item)) {
     add('tehlike', 'Klorheksidin alerjisi! Bu gargara klorheksidin içerir.');
   }
+
   if (c.nsaii(item)) {
-    if (has(T.antikoagulan)) add('tehlike', 'Kan sulandırıcı kullanıyor: NSAİİ kanama riskini artırır; parasetamol tercih edin.');
-    if (has(T.kanama)) add('tehlike', 'Kanama bozukluğu: NSAİİ kanama riskini artırır.');
-    if (has(T.ulser)) add('tehlike', 'Mide ülseri / gastrit: NSAİİ önerilmez; gerekirse mide koruyucu ekleyin.');
-    if (has(T.gebelik)) add('tehlike', 'Gebelikte NSAİİ önerilmez (özellikle 20. haftadan sonra); parasetamol tercih edin.');
-    if (has(T.bobrek)) add('tehlike', 'Böbrek yetmezliği: NSAİİ böbrek fonksiyonunu bozabilir.');
-    if (has(T.astim)) add('dikkat', 'Astım: NSAİİ bazı hastalarda atağı tetikleyebilir.');
-    if (has(T.hipertansiyon)) add('dikkat', 'Hipertansiyon: NSAİİ kan basıncını yükseltebilir.');
-    if (has(T.kalp)) add('dikkat', 'Kalp hastalığı: NSAİİ kalp yetmezliğini kötüleştirebilir.');
+    if (hasAntikoagulan) add('tehlike', 'Kan sulandırıcı kullanıyor: NSAİİ kanama riskini artırır; parasetamol tercih edin.');
+    if (hasTag(T.kanama)) add('tehlike', 'Kanama bozukluğu: NSAİİ kanama riskini artırır.');
+    if (hasTag(T.ulser)) add('tehlike', 'Mide ülseri / gastrit: NSAİİ önerilmez; gerekirse mide koruyucu ekleyin.');
+    if (hasTag(T.gebelik)) add('tehlike', 'Gebelikte NSAİİ önerilmez (özellikle 20. haftadan sonra); parasetamol tercih edin.');
+    if (hasTag(T.bobrek)) add('tehlike', 'Böbrek yetmezliği: NSAİİ böbrek fonksiyonunu bozabilir.');
+    if (hasTag(T.mi)) add('dikkat', 'M.I. / Stent öyküsü: NSAİİ kardiyovasküler olay riskini artırabilir; kısa süreli veya parasetamol tercih edin.');
+    if (hasTag(T.astim)) add('dikkat', 'Astım: NSAİİ bazı hastalarda bronkospazmı tetikleyebilir.');
+    if (hasTag(T.hipertansiyon)) add('dikkat', 'Hipertansiyon: NSAİİ kan basıncını yükseltebilir.');
+    if (hasTag(T.kalp)) add('dikkat', 'Kalp hastalığı: NSAİİ kalp yetmezliğini kötüleştirebilir.');
   }
+
+  if (c.florokinolon(item)) {
+    if (hasTag(T.gebelik) || hasTag(T.emzirme)) {
+      add('tehlike', 'Gebelik / Emzirme: Florokinolonlar (siprofloksasin) kullanılmamalıdır.');
+    }
+    if (yas !== null && yas < 18) {
+      add('tehlike', `Hasta ${yas} yaşında: 18 yaş altında florokinolonlar kıkırdak hasarı riski nedeniyle kontrendikedir.`);
+    }
+    if (hasTag(T.epilepsi)) {
+      add('tehlike', 'Epilepsi: Florokinolonlar nöbet eşiğini düşürebilir.');
+    }
+    if (hasAmiodaron || hasTag(T.ritim)) {
+      add('tehlike', 'Ritim bozukluğu / Amiodaron: Florokinolonlar QT uzaması ve aritmi riskini artırır.');
+    }
+  }
+
   if (c.metronidazol(item)) {
-    if (has(T.antikoagulan)) add('dikkat', 'Metronidazol varfarinin (Coumadin) etkisini artırır; INR yükselebilir.');
-    if (has(T.gebelik)) add('dikkat', 'Gebelik: metronidazolden ilk trimesterde kaçınılması önerilir.');
-    if (has(T.emzirme)) add('dikkat', 'Emzirme: metronidazol süte geçer; emzirmeye ara verilmesi gerekebilir.');
-    if (has(T.karaciger)) add('dikkat', 'Karaciğer hastalığı: metronidazol dozu azaltılmalıdır.');
+    if (hasVarfarin || hasAntikoagulan) add('dikkat', 'Metronidazol/Ornidazol varfarinin etkisini artırır; INR yükselebilir.');
+    if (hasTag(T.gebelik)) add('dikkat', 'Gebelik: Metronidazolden ilk trimesterde kaçınılması önerilir.');
+    if (hasTag(T.emzirme)) add('dikkat', 'Emzirme: Metronidazol süte geçer; emzirmeye ara verilmesi gerekebilir.');
+    if (hasTag(T.karaciger)) add('dikkat', 'Karaciğer hastalığı: Metronidazol dozu azaltılmalıdır.');
   }
-  if (c.makrolid(item) && has(T.antikoagulan)) {
-    add('dikkat', 'Azitromisin varfarinin etkisini artırabilir.');
+
+  if (c.makrolid(item)) {
+    const ilacAdi = c.klaritromisin(item) ? 'Klaritromisin' : 'Makrolid';
+    if (hasVarfarin || hasAntikoagulan) {
+      add('dikkat', `${ilacAdi} antikoagülan (özellikle varfarin) etkisini ve kanama riskini artırabilir.`);
+    }
+    if (c.klaritromisin(item) && hasStatin) {
+      add('tehlike', 'Statin etkileşimi! Klaritromisin atorvastatin/simvastatin düzeyini ciddi artırır (rabdomiyoliz riski).');
+    }
+    if (hasDigoksin) {
+      add('dikkat', `${ilacAdi} digoksin toksisitesi riskini artırabilir.`);
+    }
+    if (hasAmiodaron || hasTag(T.ritim)) {
+      add('tehlike', `Ritim bozukluğu / Amiodaron: ${ilacAdi} QT uzaması ve aritmi riskini artırır.`);
+    }
   }
-  if (c.parasetamol(item) && has(T.karaciger)) {
-    add('dikkat', 'Karaciğer hastalığı: parasetamol günlük dozu düşük tutulmalı (en fazla 2 g).');
+
+  if (c.parasetamol(item) && hasTag(T.karaciger)) {
+    add('dikkat', 'Karaciğer hastalığı: Parasetamol günlük dozu düşük tutulmalı (en fazla 2 g).');
   }
+
   if (c.kortikosteroid(item)) {
-    if (has(T.diyabet)) add('dikkat', 'Diyabet: kortikosteroid kan şekerini yükseltir.');
-    if (has(T.ulser)) add('dikkat', 'Mide ülseri / gastrit: kortikosteroid mideyi tahriş eder.');
-    if (has(T.hipertansiyon)) add('dikkat', 'Hipertansiyon: kortikosteroid tansiyonu yükseltebilir.');
-    if (has(T.gebelik)) add('dikkat', 'Gebelik: kortikosteroid için kadın doğum hekimine danışın.');
+    if (hasTag(T.diyabet)) add('dikkat', 'Diyabet: Kortikosteroid kan şekerini yükseltir.');
+    if (hasTag(T.ulser)) add('dikkat', 'Mide ülseri / gastrit: Kortikosteroid mideyi tahriş eder; PPİ ekleyin.');
+    if (hasTag(T.hipertansiyon)) add('dikkat', 'Hipertansiyon: Kortikosteroid tansiyonu yükseltebilir.');
+    if (hasTag(T.gebelik)) add('dikkat', 'Gebelik: Kortikosteroid için kadın doğum hekimine danışın.');
   }
-  if (c.antibiyotik(item) && has(T.bobrek)) {
-    add('dikkat', 'Böbrek yetmezliği: antibiyotik dozunun ayarlanması gerekebilir.');
+
+  if (c.antibiyotik(item) && hasTag(T.bobrek)) {
+    add('dikkat', 'Böbrek yetmezliği: Antibiyotik dozunun böbrek fonksiyonuna göre ayarlanması gerekebilir.');
   }
+
   return out;
 }
 
@@ -138,6 +258,43 @@ export function getReceteGenelUyarilari(items = []) {
       mesaj: `Reçetede birden fazla NSAİİ var (${nsaiiler.map((i) => i.ad).join(', ')}).`,
     });
   }
+
+  // Aynı etken madde / ATC tekrarı kontrolü
+  const byEtken = new Map();
+  items.forEach((i) => {
+    const key = low(i.etkenMadde || '').trim();
+    if (!key) return;
+    if (!byEtken.has(key)) byEtken.set(key, []);
+    byEtken.get(key).push(i.ad);
+  });
+  for (const [etken, names] of byEtken.entries()) {
+    if (names.length > 1) {
+      out.push({
+        seviye: 'tehlike',
+        mesaj: `Aynı etken madde (${etken}) birden fazla ilaçta tekrar ediyor: ${names.join(', ')}.`,
+      });
+    }
+  }
+
+  // NSAİİ + Kortikosteroid birlikte ama Mide Koruyucu yok
+  const hasNsaii = nsaiiler.length > 0;
+  const hasSteroid = items.some(ilacSinifi.kortikosteroid);
+  const hasPpi = items.some(ilacSinifi.ppi);
+  if (hasNsaii && hasSteroid && !hasPpi) {
+    out.push({
+      seviye: 'dikkat',
+      mesaj: 'NSAİİ + Kortikosteroid birlikte yazılmış: GI kanama riski için mide koruyucu (PPİ) eklenmesi önerilir.',
+    });
+  }
+
+  // Florokinolon + Kortikosteroid
+  if (items.some(ilacSinifi.florokinolon) && hasSteroid) {
+    out.push({
+      seviye: 'tehlike',
+      mesaj: 'Florokinolon + Kortikosteroid birlikte kullanımı tendon rüptürü riskini ciddi ölçüde artırır.',
+    });
+  }
+
   return out;
 }
 
@@ -147,30 +304,43 @@ export function isCerrahiIslem(islem) {
   return CERRAHI_RE.test(low(islem));
 }
 
-export function getIslemUyarilari(etiketler = [], islem = '') {
+export function getIslemUyarilari(etiketler = [], islem = '', kullandigiIlaclar = []) {
   const has = (t) => etiketler.includes(t);
+  const chronic = Array.isArray(kullandigiIlaclar) ? kullandigiIlaclar : [];
   const proc = low(islem);
   const cerrahi = isCerrahiIslem(islem);
   const kemik = /çekim|implant|sinüs|greft|gömülü/.test(proc);
   const out = [];
-  const add = (seviye, mesaj) => out.push({ seviye, mesaj });
+  const add = (seviye, mesaj) => {
+    if (!out.some((x) => x.mesaj === mesaj)) out.push({ seviye, mesaj });
+  };
+
+  const hasAntikoagulan = has(T.antikoagulan) || chronic.some(ilacSinifi.antikoagulan);
+  const hasBifosfonat = has(T.bifosfonat) || chronic.some(ilacSinifi.bifosfonat);
+  const hasNonSelBeta = chronic.some(ilacSinifi.betaBlokerNonSelektif);
 
   if (has(T.lokal)) add('tehlike', 'Lokal anestezik alerjisi! Anestezi öncesi alerji öyküsünü kontrol edin.');
   if (has(T.lateks)) add('tehlike', 'Lateks alerjisi! Lateks içermeyen eldiven ve malzeme kullanın.');
+  if (hasNonSelBeta) {
+    add('dikkat', 'Non-selektif beta bloker (propranolol): Adrenalinli lokal anestezikte hipertansif kriz riski.');
+  }
   if (cerrahi) {
-    if (has(T.antikoagulan)) add('tehlike', 'Kan sulandırıcı: işlem öncesi INR / kanama kontrolü, lokal hemostaz hazırlığı.');
-    if (has(T.kanama)) add('tehlike', 'Kanama bozukluğu: cerrahi öncesi hematoloji görüşü alın.');
-    if (has(T.diyabet)) add('dikkat', 'Diyabet: kan şekeri kontrolü; yara iyileşmesi gecikebilir.');
-    if (has(T.hipertansiyon)) add('dikkat', 'Hipertansiyon: işlem öncesi tansiyon ölçün; adrenalinli anestezikte dikkat.');
-    if (has(T.immun)) add('dikkat', 'Bağışıklık baskılanması: enfeksiyon riski; kan değerlerini kontrol edin.');
+    if (hasAntikoagulan) add('tehlike', 'Kan sulandırıcı: İşlem öncesi konsültasyon / INR kontrolü, lokal hemostaz hazırlığı.');
+    if (has(T.mi) || has(T.ritim)) {
+      add('tehlike', 'M.I. / Stent / Ritim bozukluğu öyküsü: Kardiyoloji konsültasyonu ve adrenalinli anestezi değerlendirmesi önerilir.');
+    }
+    if (has(T.kanama)) add('tehlike', 'Kanama bozukluğu: Cerrahi öncesi hematoloji görüşü alın.');
+    if (has(T.diyabet)) add('dikkat', 'Diyabet: Kan şekeri kontrolü; yara iyileşmesi gecikebilir.');
+    if (has(T.hipertansiyon)) add('dikkat', 'Hipertansiyon: İşlem öncesi tansiyon ölçün; adrenalinli anestezikte dikkat.');
+    if (has(T.immun)) add('dikkat', 'Bağışıklık baskılanması: Enfeksiyon riski; kan değerlerini kontrol edin.');
   }
   if (kemik) {
-    if (has(T.bifosfonat)) add('tehlike', 'Bifosfonat: çene kemiği osteonekrozu (MRONJ) riski.');
-    if (has(T.radyoterapi)) add('tehlike', 'Baş-boyun radyoterapisi: osteoradyonekroz riski.');
+    if (hasBifosfonat) add('tehlike', 'Bifosfonat / Denosumab: Çene kemiği osteonekrozu (MRONJ) riski; konsültasyon önerilir.');
+    if (has(T.radyoterapi)) add('tehlike', 'Baş-boyun radyoterapisi: Osteoradyonekroz riski.');
   }
   if ((cerrahi || /detpol|küretaj/.test(proc)) && has(T.kapak)) {
-    add('tehlike', 'Kalp kapak protezi / endokardit öyküsü: endokardit profilaksisi gerekebilir (işlemden 30-60 dk önce 2 g amoksisilin).');
+    add('tehlike', 'Kalp kapak protezi / endokardit öyküsü: Endokardit profilaksisi gerekebilir (işlemden 30-60 dk önce 2 g amoksisilin).');
   }
-  if (has(T.gebelik)) add('dikkat', 'Gebelik: röntgen çekimi ve ilaç seçiminde dikkat.');
+  if (has(T.gebelik)) add('dikkat', 'Gebelik: Röntgen çekimi ve ilaç seçiminde dikkat (2. trimester en güvenli dönem).');
   return out;
 }

@@ -54,6 +54,20 @@ export function triggerExcelBackupDownload(tables, fileName) {
       rows: (tables.hasta_saglik || []).map((r) => ({
         ...r,
         etiketler: Array.isArray(r.etiketler) ? r.etiketler.join(', ') : r.etiketler,
+        kullandigi_ilaclar: Array.isArray(r.kullandigi_ilaclar)
+          ? r.kullandigi_ilaclar.map((m) => (typeof m === 'string' ? m : m.ad)).join(', ')
+          : r.kullandigi_ilaclar || '',
+      })),
+    },
+    {
+      name: 'Konsültasyonlar',
+      rows: (tables.konsultasyonlar || []).map((k) => ({
+        ...k,
+        hastaliklar: Array.isArray(k.hastaliklar) ? k.hastaliklar.join(', ') : k.hastaliklar,
+        ilaclar: Array.isArray(k.ilaclar)
+          ? k.ilaclar.map((m) => (typeof m === 'string' ? m : m.ad)).join(', ')
+          : k.ilaclar,
+        islemler: Array.isArray(k.islemler) ? k.islemler.join(', ') : k.islemler,
       })),
     },
   ];
@@ -179,7 +193,7 @@ export default function BackupModal({
           <div>
             <h4 className="text-sm font-bold text-teal-950">Tam Yedek Al (JSON + Excel)</h4>
             <p className="text-xs text-teal-800 mt-0.5">
-              Tüm 15 klinik tablosunu (<code>doktorlar</code>, <code>hastalar</code>,{' '}
+              Tüm 16 klinik tablosunu (<code>doktorlar</code>, <code>hastalar</code>,{' '}
               <code>kayitlar</code>, <code>odemeler</code>, <code>tedavi_planlari</code>,{' '}
               <code>randevular</code>, <code>filmler</code> vb.) geri yüklenebilir JSON ve Excel
               olarak indirir.

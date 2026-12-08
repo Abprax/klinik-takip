@@ -4,7 +4,13 @@ import {
 } from './constants';
 import { detectProcedureMeta, normalizeCategoryName } from './procedureCatalog';
 import { matchPatientName } from './patientNameMatcher';
-import { DEFAULT_ILACLAR, DEFAULT_PRESETLER, normalizeIlacAdi, toReceteItem } from './receteData';
+import {
+  DEFAULT_ILACLAR,
+  DEFAULT_PRESETLER,
+  normalizeIlacAdi,
+  normalizeIlacKategori,
+  toReceteItem,
+} from './receteData';
 import {
   deleteFilmFile,
   FILM_URL_TTL_SECONDS,
@@ -792,6 +798,21 @@ export async function getPatientsOverview() {
   return { patients: list };
 }
 
+export async function getPatientProfileByName(hastaAdi) {
+  const target = String(hastaAdi || '').trim();
+  if (!target) return null;
+  const lower = target.toLocaleLowerCase('tr-TR');
+  const { data, error } = await supabase
+    .from('hastalar')
+    .select('*')
+    .ilike('hasta_adi', escapeLikePattern(target));
+  if (error) return null;
+  const found = (data || []).find(
+    (r) => String(r.hasta_adi || '').trim().toLocaleLowerCase('tr-TR') === lower
+  );
+  return found ? mapPatientRow(found) : null;
+}
+
 export async function getPatientDetail(hastaAdi) {
   const target = String(hastaAdi || '').trim();
   if (!target) throw new Error('Hasta adı belirtilmelidir.');
@@ -944,6 +965,7 @@ export async function savePatientProfile(payload) {
         supabase.from('lab_isleri').update({ hasta: cleanName }).eq('hasta', oldName),
         supabase.from('receteler').update({ hasta: cleanName }).eq('hasta', oldName),
         supabase.from('hasta_saglik').update({ hasta: cleanName }).eq('hasta', oldName),
+        supabase.from('konsultasyonlar').update({ hasta: cleanName }).eq('hasta', oldName),
       ]).catch(() => {});
     }
 
@@ -979,10 +1001,11 @@ export async function deletePatient(hastaAdi) {
     fetchAllRows(() => supabase.from('tedavi_planlari').select('id, hasta').order('id')),
     fetchAllRows(() => supabase.from('randevular').select('id, hasta').order('id')),
     fetchAllRows(() => supabase.from('hastalar').select('id, hasta_adi').order('id')),
+    fetchAllRows(() => supabase.from('receteler').select('id, hasta').order('id')),
   ]);
   const readErr = results.find((r) => r.error)?.error;
   if (readErr) throw readErr;
-  const [{ data: fRows }, { data: kRows }, { data: oRows }, { data: tpRows }, { data: rRows }, { data: hRows }] = results;
+  const [{ data: fRows }, { data: kRows }, { data: oRows }, { data: tpRows }, { data: rRows }, { data: hRows }, { data: recRows }] = results;
 
   const matchName = (val) => String(val || '').trim().toLocaleLowerCase('tr-TR') === targetLower;
 
@@ -1002,6 +1025,7 @@ export async function deletePatient(hastaAdi) {
     ['odemeler', oRows],
     ['kayitlar', kRows],
     ['randevular', rRows],
+    ['receteler', recRows],
   ]) {
     const ids = (rows || []).filter((r) => matchName(r.hasta)).map((r) => r.id);
     if (ids.length > 0) {
@@ -1016,7 +1040,8 @@ export async function deletePatient(hastaAdi) {
     if (error) throw error;
   }
 
-  await saveHastaSaglik(target, { etiketler: [], not: '' }).catch(() => {});
+  await saveHastaSaglik(target, { etiketler: [], kullandigiIlaclar: [], not: '' }).catch(() => {});
+  await supabase.from('konsultasyonlar').delete().ilike('hasta', escapeLikePattern(target)).catch(() => {});
 
   return { success: true, message: `"${target}" ve tüm kayıtları silindi.` };
 }
@@ -2849,12 +2874,29 @@ export async function deleteLabIs(id) {
 // REÇETE & İLAÇLAR
 // ---------------------------------------------------------------------------
 
+function isMissingColumnOrTableError(err, keyword = '') {
+  const code = String(err?.code || '');
+  const msg = String(err?.message || err?.details || '').toLowerCase();
+  const isSchema =
+    code === '42703' ||
+    code === '42P01' ||
+    code === 'PGRST204' ||
+    code === 'PGRST205' ||
+    msg.includes('does not exist') ||
+    msg.includes('schema cache') ||
+    msg.includes('could not find');
+  if (!isSchema) return false;
+  return !keyword || msg.includes(keyword.toLowerCase());
+}
+
 function mapIlacRow(row) {
   return {
     id: row.id,
     ad: row.ad || '',
     etkenMadde: row.etken_madde || '',
-    kategori: row.kategori || '',
+    atcKodu: row.atc_kodu || '',
+    barkod: row.barkod || '',
+    kategori: normalizeIlacKategori(row.kategori || ''),
     form: row.form || '',
     adet: Number(row.adet) > 0 ? Number(row.adet) : 1,
     kullanim: row.kullanim || '',
@@ -2890,11 +2932,13 @@ function mapReceteRow(row) {
   };
 }
 
-function cleanIlacFields(fields = {}) {
+function cleanIlacFields(fields = {}, { includeMeta = true } = {}) {
   const out = {};
   if (fields.ad !== undefined) out.ad = String(fields.ad || '').trim();
   if (fields.etkenMadde !== undefined) out.etken_madde = String(fields.etkenMadde || '').trim();
-  if (fields.kategori !== undefined) out.kategori = String(fields.kategori || '').trim();
+  if (includeMeta && fields.atcKodu !== undefined) out.atc_kodu = String(fields.atcKodu || '').trim().toUpperCase();
+  if (includeMeta && fields.barkod !== undefined) out.barkod = String(fields.barkod || '').trim();
+  if (fields.kategori !== undefined) out.kategori = normalizeIlacKategori(fields.kategori);
   if (fields.form !== undefined) out.form = String(fields.form || '').trim();
   if (fields.adet !== undefined) {
     const n = Number.parseInt(fields.adet, 10);
@@ -2903,6 +2947,11 @@ function cleanIlacFields(fields = {}) {
   if (fields.kullanim !== undefined) out.kullanim = String(fields.kullanim || '').trim();
   if (fields.aciklama !== undefined) out.aciklama = String(fields.aciklama || '').trim();
   return out;
+}
+
+function stripIlacMeta(row) {
+  const { atc_kodu: _a, barkod: _b, ...rest } = row;
+  return rest;
 }
 
 export async function getReceteData() {
@@ -2924,24 +2973,42 @@ export async function getReceteData() {
   };
 }
 
-export async function seedReceteDefaults({ includePresets = true } = {}) {
-  const { data: existingIlac, error: e1 } = await supabase.from('ilaclar').select('*');
+export async function seedReceteDefaults({ includePresets = true, normalizeCategories = false } = {}) {
+  const { data: existingIlac, error: e1 } = await fetchAllRows(() =>
+    supabase.from('ilaclar').select('*').order('id')
+  );
   if (e1) throw e1;
   const known = new Map((existingIlac || []).map((r) => [normalizeIlacAdi(r.ad), r]));
 
+  if (normalizeCategories) {
+    const toFix = (existingIlac || []).filter((r) => {
+      const norm = normalizeIlacKategori(r.kategori || '');
+      return norm && norm !== (r.kategori || '');
+    });
+    for (const r of toFix) {
+      await supabase.from('ilaclar').update({ kategori: normalizeIlacKategori(r.kategori || '') }).eq('id', r.id);
+    }
+  }
+
   const missingIlac = DEFAULT_ILACLAR.filter((d) => !known.has(normalizeIlacAdi(d.ad)));
   if (missingIlac.length > 0) {
-    const { data: inserted, error: e2 } = await supabase
-      .from('ilaclar')
-      .insert(missingIlac.map((d) => cleanIlacFields(d)))
-      .select('*');
+    const rows = missingIlac.map((d) => cleanIlacFields(d));
+    let { data: inserted, error: e2 } = await supabase.from('ilaclar').insert(rows).select('*');
+    if (e2 && isMissingColumnOrTableError(e2)) {
+      ({ data: inserted, error: e2 } = await supabase
+        .from('ilaclar')
+        .insert(rows.map(stripIlacMeta))
+        .select('*'));
+    }
     if (e2) throw e2;
     (inserted || []).forEach((r) => known.set(normalizeIlacAdi(r.ad), r));
   }
 
   let presetCount = 0;
   if (includePresets) {
-    const { data: existingPresets, error: e3 } = await supabase.from('recete_presetleri').select('ad');
+    const { data: existingPresets, error: e3 } = await fetchAllRows(() =>
+      supabase.from('recete_presetleri').select('ad').order('id')
+    );
     if (e3) throw e3;
     const presetNames = new Set((existingPresets || []).map((p) => normalizeIlacAdi(p.ad)));
     const rows = DEFAULT_PRESETLER.filter((p) => !presetNames.has(normalizeIlacAdi(p.ad))).map((p) => ({
@@ -2964,7 +3031,10 @@ export async function seedReceteDefaults({ includePresets = true } = {}) {
 export async function addIlac(fields) {
   const row = cleanIlacFields({ adet: 1, ...fields });
   if (!row.ad) throw new Error('İlaç adı boş bırakılamaz.');
-  const { data, error } = await supabase.from('ilaclar').insert(row).select('*').single();
+  let { data, error } = await supabase.from('ilaclar').insert(row).select('*').single();
+  if (error && isMissingColumnOrTableError(error)) {
+    ({ data, error } = await supabase.from('ilaclar').insert(stripIlacMeta(row)).select('*').single());
+  }
   if (error) throw error;
   return mapIlacRow(data);
 }
@@ -2973,7 +3043,15 @@ export async function updateIlac(id, fields) {
   const cleanId = String(id || '').trim();
   const patch = cleanIlacFields(fields);
   if (patch.ad === '') throw new Error('İlaç adı boş bırakılamaz.');
-  const { data, error } = await supabase.from('ilaclar').update(patch).eq('id', cleanId).select('*').single();
+  let { data, error } = await supabase.from('ilaclar').update(patch).eq('id', cleanId).select('*').single();
+  if (error && isMissingColumnOrTableError(error)) {
+    ({ data, error } = await supabase
+      .from('ilaclar')
+      .update(stripIlacMeta(patch))
+      .eq('id', cleanId)
+      .select('*')
+      .single());
+  }
   if (error) throw error;
   return mapIlacRow(data);
 }
@@ -2999,9 +3077,15 @@ export async function addPreset(fields) {
 
 export async function updatePreset(id, fields) {
   const patch = {};
-  if (fields.ad !== undefined) patch.ad = String(fields.ad || '').trim();
+  if (fields.ad !== undefined) {
+    patch.ad = String(fields.ad || '').trim();
+    if (!patch.ad) throw new Error('Preset adı boş bırakılamaz.');
+  }
   if (fields.aciklama !== undefined) patch.aciklama = String(fields.aciklama || '').trim();
-  if (fields.ilaclar !== undefined) patch.ilaclar = cleanItems(fields.ilaclar);
+  if (fields.ilaclar !== undefined) {
+    patch.ilaclar = cleanItems(fields.ilaclar);
+    if (!patch.ilaclar.length) throw new Error('Presete en az bir ilaç ekleyin.');
+  }
   const { data, error } = await supabase.from('recete_presetleri').update(patch).eq('id', id).select('*').single();
   if (error) throw error;
   return mapPresetRow(data);
@@ -3033,14 +3117,26 @@ export async function addRecete(fields) {
 
 export async function updateRecete(id, fields) {
   const patch = {};
-  if (fields.hasta !== undefined) patch.hasta = String(fields.hasta || '').trim();
+  if (fields.hasta !== undefined) {
+    patch.hasta = String(fields.hasta || '').trim();
+    if (!patch.hasta) throw new Error('Hasta adı boş bırakılamaz.');
+  }
   if (fields.doktorId !== undefined) patch.doktor_id = String(fields.doktorId || '').trim() || null;
-  if (fields.tarih !== undefined) patch.tarih = String(fields.tarih || '').trim();
+  if (fields.tarih !== undefined) {
+    patch.tarih = String(fields.tarih || '').trim();
+    if (!patch.tarih) throw new Error('Reçete tarihini seçiniz.');
+  }
   if (fields.neden !== undefined) patch.neden = String(fields.neden || '').trim();
-  if (fields.ilaclar !== undefined) patch.ilaclar = cleanItems(fields.ilaclar);
+  if (fields.ilaclar !== undefined) {
+    patch.ilaclar = cleanItems(fields.ilaclar);
+    if (!patch.ilaclar.length) throw new Error('Reçeteye en az bir ilaç ekleyin.');
+  }
   if (fields.not !== undefined) patch.not_text = String(fields.not || '').trim();
   const { data, error } = await supabase.from('receteler').update(patch).eq('id', id).select('*').single();
   if (error) throw error;
+  if (patch.hasta) {
+    await ensurePatientExists(patch.hasta, { doktorId: patch.doktor_id || '' }).catch(() => {});
+  }
   return mapReceteRow(data);
 }
 
@@ -3066,11 +3162,68 @@ export async function getHastaReceteleri(hastaAdi) {
 }
 
 // ---------------------------------------------------------------------------
-// HASTA SAĞLIK BİLGİLERİ
+// HASTA SAĞLIK BİLGİLERİ (Alerji, Sistemik Hastalık, Kullandığı Kronik İlaçlar)
 // ---------------------------------------------------------------------------
+
+const CHRONIC_MARKER_RE = /\n?<!--KRONIK_ILAC:([\s\S]*?)-->$/;
 
 function cleanEtiketler(list) {
   return [...new Set((Array.isArray(list) ? list : []).map((t) => String(t || '').trim()).filter(Boolean))];
+}
+
+function cleanKullandigiIlaclar(list) {
+  const seen = new Set();
+  const out = [];
+  for (const raw of Array.isArray(list) ? list : []) {
+    if (!raw) continue;
+    const item =
+      typeof raw === 'string'
+        ? { ad: raw.trim(), etkenMadde: '', atcKodu: '', barkod: '', kategori: '', dozNot: '' }
+        : {
+            ad: String(raw.ad || '').trim(),
+            etkenMadde: String(raw.etkenMadde || '').trim(),
+            atcKodu: String(raw.atcKodu || '').trim().toUpperCase(),
+            barkod: String(raw.barkod || '').trim(),
+            kategori: String(raw.kategori || '').trim(),
+            dozNot: String(raw.dozNot || '').trim(),
+          };
+    if (!item.ad) continue;
+    const key = normalizeIlacAdi(item.ad);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
+}
+
+function unpackSaglikRow(row) {
+  const rawNot = String(row?.not_text || '');
+  let cleanNot = rawNot;
+  let embeddedMeds = [];
+  const m = rawNot.match(CHRONIC_MARKER_RE);
+  if (m) {
+    cleanNot = rawNot.slice(0, m.index).trim();
+    try {
+      embeddedMeds = cleanKullandigiIlaclar(JSON.parse(m[1]));
+    } catch {
+      embeddedMeds = [];
+    }
+  }
+  const colMeds = cleanKullandigiIlaclar(row?.kullandigi_ilaclar);
+  const kullandigiIlaclar = colMeds.length > 0 ? colMeds : embeddedMeds;
+  return {
+    etiketler: cleanEtiketler(row?.etiketler),
+    kullandigiIlaclar,
+    not: cleanNot,
+    tableMissing: false,
+  };
+}
+
+function packNotWithFallbackMeds(not, meds) {
+  const base = String(not || '').trim();
+  if (!meds.length) return base;
+  const marker = `<!--KRONIK_ILAC:${JSON.stringify(meds)}-->`;
+  return base ? `${base}\n${marker}` : marker;
 }
 
 async function findSaglikRow(target) {
@@ -3083,35 +3236,155 @@ async function findSaglikRow(target) {
 
 export async function getHastaSaglik(hastaAdi) {
   const target = String(hastaAdi || '').trim();
-  const empty = { etiketler: [], not: '', tableMissing: false };
+  const empty = { etiketler: [], kullandigiIlaclar: [], not: '', tableMissing: false };
   if (!target) return empty;
   const { row, error } = await findSaglikRow(target);
   if (error) throw error;
   if (!row) return empty;
-  return { etiketler: cleanEtiketler(row.etiketler), not: row.not_text || '', tableMissing: false };
+  return unpackSaglikRow(row);
 }
 
-export async function saveHastaSaglik(hastaAdi, { etiketler = [], not = '' } = {}) {
+export async function saveHastaSaglik(hastaAdi, { etiketler = [], kullandigiIlaclar = [], not = '' } = {}) {
   const target = String(hastaAdi || '').trim();
   if (!target) throw new Error('Hasta adı belirtilmelidir.');
-  const payload = {
-    etiketler: cleanEtiketler(etiketler),
-    not_text: String(not || '').trim(),
-    updated_at: new Date().toISOString(),
-  };
+  const cleanedEtiketler = cleanEtiketler(etiketler);
+  const cleanedMeds = cleanKullandigiIlaclar(kullandigiIlaclar);
+  const cleanedNot = String(not || '').trim();
+
   const { row, error } = await findSaglikRow(target);
   if (error) throw error;
-  const isEmpty = payload.etiketler.length === 0 && !payload.not_text;
-  let res;
+  const isEmpty = cleanedEtiketler.length === 0 && cleanedMeds.length === 0 && !cleanedNot;
+
   if (row && isEmpty) {
-    res = await supabase.from('hasta_saglik').delete().eq('id', row.id);
-  } else if (row) {
-    res = await supabase.from('hasta_saglik').update(payload).eq('id', row.id);
-  } else if (!isEmpty) {
-    res = await supabase.from('hasta_saglik').insert({ hasta: target, ...payload });
+    const res = await supabase.from('hasta_saglik').delete().eq('id', row.id);
+    if (res.error) throw res.error;
+    return { etiketler: [], kullandigiIlaclar: [], not: '' };
   }
+  if (isEmpty) {
+    return { etiketler: [], kullandigiIlaclar: [], not: '' };
+  }
+
+  const nativePayload = {
+    etiketler: cleanedEtiketler,
+    kullandigi_ilaclar: cleanedMeds,
+    not_text: cleanedNot,
+    updated_at: new Date().toISOString(),
+  };
+
+  let res = row
+    ? await supabase.from('hasta_saglik').update(nativePayload).eq('id', row.id)
+    : await supabase.from('hasta_saglik').insert({ hasta: target, ...nativePayload });
+
+  // Eğer Supabase'de henüz kullandigi_ilaclar sütunu açılmadıysa geriye dönük uyumlu kaydet
+  if (res?.error && isMissingColumnOrTableError(res.error, 'kullandigi_ilaclar')) {
+    const fallbackPayload = {
+      etiketler: cleanedEtiketler,
+      not_text: packNotWithFallbackMeds(cleanedNot, cleanedMeds),
+      updated_at: new Date().toISOString(),
+    };
+    res = row
+      ? await supabase.from('hasta_saglik').update(fallbackPayload).eq('id', row.id)
+      : await supabase.from('hasta_saglik').insert({ hasta: target, ...fallbackPayload });
+  }
+
   if (res?.error) throw res.error;
-  return { etiketler: payload.etiketler, not: payload.not_text };
+  return { etiketler: cleanedEtiketler, kullandigiIlaclar: cleanedMeds, not: cleanedNot };
+}
+
+// ---------------------------------------------------------------------------
+// KONSÜLTASYONLAR (Tıbbi Konsültasyon İstekleri)
+// ---------------------------------------------------------------------------
+
+const LOCAL_KONS_KEY = 'klinik_takip_konsultasyonlar_v1';
+
+function readLocalKonsultasyonlar() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(LOCAL_KONS_KEY) || '[]');
+    return Array.isArray(arr) ? arr : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalKonsultasyonlar(list) {
+  try {
+    localStorage.setItem(LOCAL_KONS_KEY, JSON.stringify(list));
+  } catch {
+    // ignore
+  }
+}
+
+function mapKonsultasyonRow(row) {
+  return {
+    id: row.id,
+    hasta: row.hasta || '',
+    doktorId: row.doktor_id || row.doktorId || '',
+    tarih: row.tarih || '',
+    brans: row.brans || '',
+    hastaliklar: Array.isArray(row.hastaliklar) ? row.hastaliklar : [],
+    ilaclar: cleanKullandigiIlaclar(row.ilaclar),
+    islemler: Array.isArray(row.islemler) ? row.islemler : [],
+    metin: row.metin || '',
+    not: row.not_text ?? row.not ?? '',
+    createdAt: row.created_at || row.createdAt || '',
+  };
+}
+
+export async function getKonsultasyonlar() {
+  const { data, error } = await fetchAllRows(() =>
+    supabase.from('konsultasyonlar').select('*').order('created_at', { ascending: false }).order('id')
+  );
+  if (error) {
+    if (isMissingColumnOrTableError(error)) {
+      return { items: readLocalKonsultasyonlar().map(mapKonsultasyonRow), localOnly: true };
+    }
+    throw error;
+  }
+  return { items: (data || []).map(mapKonsultasyonRow), localOnly: false };
+}
+
+export async function addKonsultasyon(fields) {
+  const row = {
+    hasta: String(fields?.hasta || '').trim(),
+    doktor_id: String(fields?.doktorId || '').trim() || null,
+    tarih: String(fields?.tarih || '').trim() || toIsoDateLocal(new Date()),
+    brans: String(fields?.brans || '').trim(),
+    hastaliklar: cleanEtiketler(fields?.hastaliklar),
+    ilaclar: cleanKullandigiIlaclar(fields?.ilaclar),
+    islemler: cleanEtiketler(fields?.islemler),
+    metin: String(fields?.metin || '').trim(),
+    not_text: String(fields?.not || '').trim(),
+  };
+  if (!row.hasta) throw new Error('Hasta adı boş bırakılamaz.');
+  if (!row.metin) throw new Error('Konsültasyon metni boş bırakılamaz.');
+
+  const { data, error } = await supabase.from('konsultasyonlar').insert(row).select('*').single();
+  if (error) {
+    if (isMissingColumnOrTableError(error)) {
+      const localItem = mapKonsultasyonRow({
+        ...row,
+        id: `local_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        created_at: new Date().toISOString(),
+      });
+      const existing = readLocalKonsultasyonlar();
+      writeLocalKonsultasyonlar([localItem, ...existing]);
+      return { item: localItem, localOnly: true };
+    }
+    throw error;
+  }
+  await ensurePatientExists(row.hasta, { doktorId: row.doktor_id || '' }).catch(() => {});
+  return { item: mapKonsultasyonRow(data), localOnly: false };
+}
+
+export async function deleteKonsultasyon(id) {
+  if (String(id || '').startsWith('local_')) {
+    writeLocalKonsultasyonlar(readLocalKonsultasyonlar().filter((x) => x.id !== id));
+    return { success: true };
+  }
+  const { error } = await supabase.from('konsultasyonlar').delete().eq('id', id);
+  if (error && !isMissingColumnOrTableError(error)) throw error;
+  writeLocalKonsultasyonlar(readLocalKonsultasyonlar().filter((x) => x.id !== id));
+  return { success: true };
 }
 
 // ---------------------------------------------------------------------------
@@ -3336,6 +3609,7 @@ const BACKUP_TABLES = [
   { name: 'recete_presetleri', order: 'created_at' },
   { name: 'receteler', order: 'created_at' },
   { name: 'hasta_saglik', order: 'updated_at' },
+  { name: 'konsultasyonlar', order: 'created_at' },
 ];
 
 export async function exportAllBackupData() {
@@ -3442,6 +3716,7 @@ export async function restoreBackupData(backupJson) {
     'ilaclar',
     'recete_presetleri',
     'receteler',
+    'konsultasyonlar',
   ]) {
     const rows = rowsOf(name);
     if (rows.length > 0) {
@@ -3468,10 +3743,19 @@ export async function restoreBackupData(backupJson) {
   }
 
   const saglikRows = rowsOf('hasta_saglik').filter(
-    (r) => r.hasta && ((Array.isArray(r.etiketler) && r.etiketler.length) || r.not_text)
+    (r) =>
+      r.hasta &&
+      ((Array.isArray(r.etiketler) && r.etiketler.length) ||
+        (Array.isArray(r.kullandigi_ilaclar) && r.kullandigi_ilaclar.length) ||
+        r.not_text)
   );
   for (const r of saglikRows) {
-    await saveHastaSaglik(r.hasta, { etiketler: r.etiketler, not: r.not_text });
+    const unpacked = unpackSaglikRow(r);
+    await saveHastaSaglik(r.hasta, {
+      etiketler: unpacked.etiketler,
+      kullandigiIlaclar: unpacked.kullandigiIlaclar,
+      not: unpacked.not,
+    });
   }
   if (saglikRows.length > 0) stats.hasta_saglik = saglikRows.length;
 

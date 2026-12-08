@@ -1149,6 +1149,9 @@ export default function App() {
           <ReceteTab
             patients={patients}
             doctors={doctors}
+            onPatientMutated={() => {
+              setPatientsLoaded(false);
+            }}
             showLoading={showLoading}
             hideLoading={hideLoading}
             showToast={showToast}

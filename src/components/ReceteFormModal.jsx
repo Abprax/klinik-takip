@@ -1,18 +1,24 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Baby, ChevronDown, ChevronUp, Copy, Search, Trash2, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Baby, ChevronDown, ChevronUp, Copy, Database, Pill, Search, ShieldAlert, Trash2, X } from 'lucide-react';
+import { getPatientProfileByName } from '../lib/api';
 import {
+  DIS_ILAC_KATEGORILERI,
   KULLANIM_SECENEKLERI,
   NEDEN_SECENEKLERI,
+  SISTEMIK_ILAC_KATEGORILERI,
   formatReceteText,
+  getIlacGrubu,
   normalizeIlacAdi,
+  normalizeIlacKategori,
   toReceteItem,
 } from '../lib/receteData';
 import { formatDateTR, formatDoctorName, toIsoDateLocal } from '../lib/utils';
-import { getIlacUyarilari, getReceteGenelUyarilari } from '../lib/saglikUyari';
+import { getIlacUyarilari, getPatientAgeYears, getReceteGenelUyarilari } from '../lib/saglikUyari';
 import AutocompleteInput from './AutocompleteInput';
 import CocukDozuPanel from './CocukDozuPanel';
 import DoctorSelect from './DoctorSelect';
 import { SaglikKutusu, UyariListesi, useHastaSaglik } from './SaglikUyari';
+import TitckIlacArama from './TitckIlacArama';
 
 const inputCls =
   'w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:bg-white focus:border-teal-500 outline-none';
@@ -61,87 +67,222 @@ export async function copyText(text) {
   }
 }
 
+export function printReceteDocument({ text = '', hasta = '', doktorAdi = '', tarihLabel = '', neden = '' }) {
+  const w = window.open('', '_blank', 'width=720,height=860');
+  if (!w) return false;
+  const doc = w.document;
+  doc.open();
+  doc.write('<!doctype html><html><head><meta charset="utf-8"><title></title></head><body></body></html>');
+  doc.close();
+  doc.title = `Reçete - ${hasta || ''}`;
+
+  const style = doc.createElement('style');
+  style.textContent = `
+    @page { size: A5; margin: 14mm; }
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; color: #0f172a; margin: 0; padding: 24px; line-height: 1.55; font-size: 13px; }
+    .top { border-bottom: 2px solid #0f766e; padding-bottom: 10px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+    .top h1 { margin: 0; font-size: 17px; color: #0f766e; letter-spacing: 0.4px; }
+    .top .sub { font-size: 11px; color: #475569; margin-top: 2px; }
+    .top .date { font-size: 12px; font-weight: 600; color: #334155; }
+    .box { border: 1px solid #cbd5e1; border-radius: 10px; padding: 16px; background: #fff; white-space: pre-wrap; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; min-height: 260px; }
+    .foot { margin-top: 28px; display: flex; justify-content: flex-end; }
+    .sign { text-align: center; min-width: 190px; border-top: 1px solid #94a3b8; padding-top: 6px; font-size: 12px; color: #334155; }
+  `;
+  doc.head.appendChild(style);
+
+  const top = doc.createElement('div');
+  top.className = 'top';
+  const left = doc.createElement('div');
+  const h1 = doc.createElement('h1');
+  h1.textContent = 'REÇETE / İLAÇ BİLGİ FORMU';
+  const sub = doc.createElement('div');
+  sub.className = 'sub';
+  sub.textContent = [doktorAdi, neden].filter(Boolean).join(' · ') || 'Diş Hekimliği Kliniği';
+  left.append(h1, sub);
+  const dateDiv = doc.createElement('div');
+  dateDiv.className = 'date';
+  dateDiv.textContent = tarihLabel || '';
+  top.append(left, dateDiv);
+
+  const box = doc.createElement('div');
+  box.className = 'box';
+  box.textContent = text;
+
+  const foot = doc.createElement('div');
+  foot.className = 'foot';
+  const sign = doc.createElement('div');
+  sign.className = 'sign';
+  sign.textContent = doktorAdi ? `${doktorAdi}\nKaşe / İmza` : 'Hekim Kaşe / İmza';
+  sign.style.whiteSpace = 'pre-line';
+  foot.appendChild(sign);
+
+  doc.body.append(top, box, foot);
+  w.focus();
+  w.print();
+  return true;
+}
+
 function IlacPicker({ ilaclar, selectedNames, onToggle, isRisky = () => false }) {
+  const [sourceTab, setSourceTab] = useState('dis');
   const [query, setQuery] = useState('');
   const [kategori, setKategori] = useState('');
 
-  const kategoriler = useMemo(
-    () => [...new Set(ilaclar.map((i) => i.kategori).filter(Boolean))],
-    [ilaclar]
+  const groupIlaclar = useMemo(
+    () =>
+      ilaclar.filter((i) =>
+        sourceTab === 'sistemik' ? getIlacGrubu(i.kategori) === 'sistemik' : getIlacGrubu(i.kategori) === 'dis'
+      ),
+    [ilaclar, sourceTab]
   );
+
+  const kategoriler = useMemo(() => {
+    const base = sourceTab === 'sistemik' ? SISTEMIK_ILAC_KATEGORILERI : DIS_ILAC_KATEGORILERI;
+    const present = new Set(groupIlaclar.map((i) => normalizeIlacKategori(i.kategori)));
+    const ordered = base.filter((k) => present.has(k));
+    const extras = [...present].filter((k) => !base.includes(k)).sort((a, b) => a.localeCompare(b, 'tr'));
+    return [...ordered, ...extras];
+  }, [groupIlaclar, sourceTab]);
 
   const visible = useMemo(() => {
     const q = query.trim().toLocaleLowerCase('tr-TR');
-    return ilaclar
-      .filter((i) => !kategori || i.kategori === kategori)
+    return groupIlaclar
+      .filter((i) => !kategori || normalizeIlacKategori(i.kategori) === kategori)
       .filter(
         (i) =>
           !q ||
-          `${i.ad} ${i.etkenMadde} ${i.kategori}`.toLocaleLowerCase('tr-TR').includes(q)
+          `${i.ad} ${i.etkenMadde} ${i.kategori} ${i.atcKodu || ''}`.toLocaleLowerCase('tr-TR').includes(q)
       )
       .sort((a, b) => a.ad.localeCompare(b.ad, 'tr'));
-  }, [ilaclar, query, kategori]);
-
-  if (ilaclar.length === 0) {
-    return (
-      <p className="text-xs text-slate-500 bg-slate-50 rounded-xl p-3">
-        İlaç listesi boş. Reçete sekmesindeki İlaçlar bölümünden ilaç ekleyin.
-      </p>
-    );
-  }
+  }, [groupIlaclar, query, kategori]);
 
   return (
-    <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/60 p-2.5">
-      <div className="relative">
-        <input
-          type="text"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="İlaç ya da etken madde ara..."
-          className={`${smallInputCls} pl-7`}
-        />
-        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2 top-2" />
-      </div>
-      <div className="flex flex-wrap gap-1">
-        <button type="button" onClick={() => setKategori('')} className={chipCls(!kategori, 'sm')}>
-          Tümü
+    <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/60 p-2.5">
+      <div className="grid grid-cols-3 gap-1.5">
+        <button
+          type="button"
+          onClick={() => {
+            setSourceTab('dis');
+            setKategori('');
+          }}
+          className={`py-1.5 px-2 rounded-lg text-[11px] font-bold border transition flex items-center justify-center gap-1 ${
+            sourceTab === 'dis'
+              ? 'border-teal-600 bg-teal-600 text-white'
+              : 'border-slate-200 bg-white text-slate-700 hover:border-teal-300'
+          }`}
+        >
+          <Pill className="w-3.5 h-3.5" />
+          Diş İlaçları
         </button>
-        {kategoriler.map((k) => (
-          <button
-            key={k}
-            type="button"
-            onClick={() => setKategori(kategori === k ? '' : k)}
-            className={chipCls(kategori === k, 'sm')}
-          >
-            {k}
-          </button>
-        ))}
+        <button
+          type="button"
+          onClick={() => {
+            setSourceTab('titck');
+            setKategori('');
+          }}
+          className={`py-1.5 px-2 rounded-lg text-[11px] font-bold border transition flex items-center justify-center gap-1 ${
+            sourceTab === 'titck'
+              ? 'border-sky-600 bg-sky-600 text-white'
+              : 'border-slate-200 bg-white text-slate-700 hover:border-sky-300'
+          }`}
+        >
+          <Database className="w-3.5 h-3.5" />
+          TİTCK (8.000+)
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setSourceTab('sistemik');
+            setKategori('');
+          }}
+          className={`py-1.5 px-2 rounded-lg text-[11px] font-bold border transition flex items-center justify-center gap-1 ${
+            sourceTab === 'sistemik'
+              ? 'border-indigo-600 bg-indigo-600 text-white'
+              : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300'
+          }`}
+        >
+          Sistemik Liste
+        </button>
       </div>
-      <div className="flex flex-wrap gap-1.5 max-h-44 overflow-y-auto pr-1">
-        {visible.length === 0 ? (
-          <span className="text-xs text-slate-500">Eşleşen ilaç yok.</span>
-        ) : (
-          visible.map((i) => {
-            const active = selectedNames.has(normalizeIlacAdi(i.ad));
-            const risky = isRisky(i);
-            return (
+
+      {sourceTab === 'titck' ? (
+        <TitckIlacArama
+          onSelect={(item) =>
+            onToggle({
+              ad: item.ad,
+              etkenMadde: item.etkenMadde,
+              atcKodu: item.atcKodu,
+              barkod: item.barkod,
+              form: item.form,
+              kategori: item.kategori,
+              adet: 1,
+              kullanim: '2x1',
+              aciklama: '',
+            })
+          }
+          selectedNames={selectedNames}
+          placeholder="Sağlık Bakanlığı TİTCK listesinde herhangi bir ilaç veya etken madde ara..."
+          allowFreeAdd
+          compact
+        />
+      ) : groupIlaclar.length === 0 ? (
+        <p className="text-xs text-slate-500 bg-white rounded-xl p-3 border border-slate-200">
+          Bu grupta kayıtlı ilaç yok. TİTCK (8.000+) sekmesinden doğrudan ekleyebilir veya İlaçlar sekmesinden hazır listeyi yükleyebilirsiniz.
+        </p>
+      ) : (
+        <>
+          <div className="relative">
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="İlaç ya da etken madde ara..."
+              className={`${smallInputCls} pl-7`}
+            />
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2 top-2" />
+          </div>
+          <div className="flex flex-wrap gap-1">
+            <button type="button" onClick={() => setKategori('')} className={chipCls(!kategori, 'sm')}>
+              Tümü ({groupIlaclar.length})
+            </button>
+            {kategoriler.map((k) => (
               <button
-                key={i.id}
+                key={k}
                 type="button"
-                onClick={() => onToggle(i)}
-                className={
-                  risky && !active
-                    ? 'py-1.5 px-2.5 text-xs rounded-lg border font-semibold transition border-rose-400 bg-rose-50 text-rose-700 hover:border-rose-500'
-                    : chipCls(active)
-                }
+                onClick={() => setKategori(kategori === k ? '' : k)}
+                className={chipCls(kategori === k, 'sm')}
               >
-                {active ? '✓ ' : risky ? '⚠ ' : '+ '}
-                {i.ad}
+                {k}
               </button>
-            );
-          })
-        )}
-      </div>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-1.5 max-h-44 overflow-y-auto pr-1">
+            {visible.length === 0 ? (
+              <span className="text-xs text-slate-500">Eşleşen ilaç yok.</span>
+            ) : (
+              visible.slice(0, 80).map((i) => {
+                const active = selectedNames.has(normalizeIlacAdi(i.ad));
+                const risky = isRisky(i);
+                return (
+                  <button
+                    key={i.id || i.ad}
+                    type="button"
+                    onClick={() => onToggle(i)}
+                    className={
+                      risky && !active
+                        ? 'py-1.5 px-2.5 text-xs rounded-lg border font-semibold transition border-rose-400 bg-rose-50 text-rose-700 hover:border-rose-500'
+                        : chipCls(active)
+                    }
+                  >
+                    {active ? '✓ ' : risky ? '⚠ ' : '+ '}
+                    {i.ad}
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -159,9 +300,9 @@ function ItemEditor({ item, index, total, uyarilar = [], onChange, onRemove, onM
           <p className="text-sm font-bold text-slate-900">
             {index + 1}. {item.ad}
           </p>
-          {(item.etkenMadde || item.form) && (
+          {(item.etkenMadde || item.form || item.atcKodu) && (
             <p className="text-[11px] text-slate-500">
-              {[item.etkenMadde, item.form].filter(Boolean).join(' · ')}
+              {[item.etkenMadde, item.form, item.atcKodu ? `ATC: ${item.atcKodu}` : ''].filter(Boolean).join(' · ')}
             </p>
           )}
         </div>
@@ -221,8 +362,8 @@ function ItemEditor({ item, index, total, uyarilar = [], onChange, onRemove, onM
               type="text"
               value={KULLANIM_SECENEKLERI.includes(item.kullanim) ? '' : item.kullanim}
               onChange={(e) => onChange({ kullanim: e.target.value })}
-              placeholder="Diğer"
-              className={`w-20 ${smallInputBase}`}
+              placeholder="Diğer (örn: 2x5 ml)"
+              className={`w-32 ${smallInputBase}`}
             />
           </div>
         </div>
@@ -268,14 +409,20 @@ export default function ReceteFormModal({
   const [error, setError] = useState('');
   const [copyState, setCopyState] = useState('');
   const [showCocuk, setShowCocuk] = useState(false);
+  const [patientProfile, setPatientProfile] = useState(null);
+  const [dangerConfirmed, setDangerConfirmed] = useState(false);
   const saglik = useHastaSaglik(hasta, { enabled: open && !isPreset });
 
+  const doctorsRef = useRef(doctors);
+  doctorsRef.current = doctors;
+
+  // Sadece open veya initial değişince formu başlat (arka planda doctors güncellenirse form sıfırlanmaz!)
   useEffect(() => {
     if (!open) return;
     const init = initial || {};
     setTarih(init.tarih || toIsoDateLocal(new Date()));
     setHasta(init.hasta || '');
-    setDoktorId(init.doktorId || doctors.find((d) => d.aktif !== false)?.id || '');
+    setDoktorId(init.doktorId || doctorsRef.current.find((d) => d.aktif !== false)?.id || '');
     setNeden(init.neden || '');
     setAd(init.ad || '');
     setAciklama(init.aciklama || '');
@@ -284,7 +431,31 @@ export default function ReceteFormModal({
     setError('');
     setCopyState('');
     setShowCocuk(false);
-  }, [open, initial, doctors]);
+    setDangerConfirmed(false);
+  }, [open, initial]);
+
+  useEffect(() => {
+    if (!open || isPreset) {
+      setPatientProfile(null);
+      return undefined;
+    }
+    const name = String(hasta || '').trim();
+    if (!name) {
+      setPatientProfile(null);
+      return undefined;
+    }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      const profile = await getPatientProfileByName(name).catch(() => null);
+      if (!cancelled) setPatientProfile(profile);
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [open, isPreset, hasta]);
+
+  const patientAge = useMemo(() => getPatientAgeYears(patientProfile?.dogumTarihi), [patientProfile]);
 
   const selectedNames = useMemo(
     () => new Set(items.map((i) => normalizeIlacAdi(i.ad))),
@@ -300,20 +471,32 @@ export default function ReceteFormModal({
     () =>
       formatReceteText({
         hasta: hasta.trim(),
+        tcNo: patientProfile?.tcNo || '',
+        dogumTarihi: patientProfile?.dogumTarihi ? formatDateTR(patientProfile.dogumTarihi) : '',
         doktorAdi: selectedDocObj ? formatDoctorName(selectedDocObj) : '',
         tarihLabel: tarih ? formatDateTR(tarih) : '',
         neden: neden.trim(),
         items,
         not: not.trim(),
       }),
-    [hasta, selectedDocObj, tarih, neden, items, not]
+    [hasta, patientProfile, selectedDocObj, tarih, neden, items, not]
   );
 
   if (!open) return null;
 
-  const ilacUyarilari = (item) => (isPreset ? [] : getIlacUyarilari(saglik.etiketler, item));
+  const ilacUyarilari = (item) =>
+    isPreset
+      ? []
+      : getIlacUyarilari(saglik.etiketler, item, {
+          kullandigiIlaclar: saglik.kullandigiIlaclar,
+          yas: patientAge,
+        });
   const genelUyarilar = isPreset ? [] : getReceteGenelUyarilari(items);
   const isRisky = (ilac) => ilacUyarilari(ilac).some((u) => u.seviye === 'tehlike');
+  const hasDanger =
+    !isPreset &&
+    (items.some((it) => ilacUyarilari(it).some((u) => u.seviye === 'tehlike')) ||
+      genelUyarilar.some((u) => u.seviye === 'tehlike'));
 
   const addCocukDozu = (row) => {
     setItems((prev) => [
@@ -321,6 +504,7 @@ export default function ReceteFormModal({
       toReceteItem(row),
     ]);
     setError('');
+    setDangerConfirmed(false);
   };
 
   const toggleIlac = (ilac) => {
@@ -331,6 +515,7 @@ export default function ReceteFormModal({
         : [...prev, toReceteItem({ ...ilac, ilacId: ilac.id })]
     );
     setError('');
+    setDangerConfirmed(false);
   };
 
   const applyPreset = (preset) => {
@@ -339,7 +524,9 @@ export default function ReceteFormModal({
       const extra = preset.ilaclar.filter((i) => !have.has(normalizeIlacAdi(i.ad))).map(toReceteItem);
       return [...prev, ...extra];
     });
+    if (!neden.trim() && preset.aciklama) setNeden(preset.aciklama);
     setError('');
+    setDangerConfirmed(false);
   };
 
   const updateItem = (idx, patch) =>
@@ -371,6 +558,9 @@ export default function ReceteFormModal({
     if (!tarih) return setError('Reçete tarihini seçiniz.');
     if (!hasta.trim()) return setError('Hastayı seçiniz.');
     if (cleanItems.length === 0) return setError('Reçeteye en az bir ilaç ekleyin.');
+    if (hasDanger && !dangerConfirmed) {
+      return setError('Reçetede kritik sağlık/etkileşim uyarısı bulunuyor. Devam etmek için aşağıdaki onay kutusunu işaretleyin.');
+    }
     onSubmit({
       tarih,
       hasta: hasta.trim(),
@@ -457,6 +647,22 @@ export default function ReceteFormModal({
               />
             </div>
 
+            {patientAge !== null && patientAge < 16 && (
+              <div className="rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-sky-900">
+                <span className="inline-flex items-center gap-1.5 font-semibold">
+                  <Baby className="w-4 h-4 text-sky-600" />
+                  Çocuk hasta ({patientAge} yaş) — pediatrik doz hesaplayıcı kullanmanız önerilir.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowCocuk(true)}
+                  className="px-2.5 py-1 rounded-lg bg-sky-600 text-white font-semibold hover:bg-sky-700"
+                >
+                  Çocuk Dozu Aç
+                </button>
+              </div>
+            )}
+
             <SaglikKutusu saglik={saglik} />
 
             <div>
@@ -540,7 +746,7 @@ export default function ReceteFormModal({
           ) : (
             items.map((item, idx) => (
               <ItemEditor
-                key={`${item.ad}-${idx}`}
+                key={item.ad || idx}
                 item={item}
                 index={idx}
                 total={items.length}
@@ -586,6 +792,24 @@ export default function ReceteFormModal({
               </div>
             )}
           </>
+        )}
+
+        {hasDanger && (
+          <label className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2.5 text-xs text-rose-900 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={dangerConfirmed}
+              onChange={(e) => {
+                setDangerConfirmed(e.target.checked);
+                if (e.target.checked) setError('');
+              }}
+              className="mt-0.5 w-4 h-4 rounded text-rose-600 shrink-0"
+            />
+            <span className="font-semibold inline-flex items-start gap-1">
+              <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
+              Yukarıdaki kritik alerji / etkileşim uyarılarını inceledim; klinik sorumluluk dahilinde reçeteyi kaydetmeyi onaylıyorum.
+            </span>
+          </label>
         )}
 
         {error && (

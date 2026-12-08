@@ -1,21 +1,26 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import {
-  ILAC_KATEGORILERI,
+  DIS_ILAC_KATEGORILERI,
   KULLANIM_SECENEKLERI,
+  SISTEMIK_ILAC_KATEGORILERI,
   formatReceteItemLines,
   normalizeIlacAdi,
+  normalizeIlacKategori,
   toReceteItem,
 } from '../lib/receteData';
+import TitckIlacArama from './TitckIlacArama';
 
 const inputCls =
   'w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:bg-white focus:border-teal-500 outline-none';
 
-function chipCls(active) {
+function chipCls(active, tone = 'teal') {
+  const on =
+    tone === 'indigo'
+      ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm'
+      : 'border-teal-600 bg-teal-600 text-white shadow-sm';
   return `py-1.5 px-2.5 rounded-lg border text-xs font-semibold transition ${
-    active
-      ? 'border-teal-600 bg-teal-600 text-white shadow-sm'
-      : 'border-slate-300 bg-white text-slate-700 hover:border-teal-400'
+    active ? on : 'border-slate-300 bg-white text-slate-700 hover:border-teal-400'
   }`;
 }
 
@@ -33,8 +38,10 @@ const FORM_ONERILERI = [
   'Draje',
   'Ampul',
   'Flakon',
+  'Enjeksiyon / Flakon',
   'Gargara',
   'Oral süspansiyon',
+  'Şurup',
   'Jel',
   'Krem',
   'Sprey',
@@ -43,6 +50,8 @@ const FORM_ONERILERI = [
 export default function IlacFormModal({ open, initial, ilaclar = [], onClose, onSubmit }) {
   const [ad, setAd] = useState('');
   const [etkenMadde, setEtkenMadde] = useState('');
+  const [atcKodu, setAtcKodu] = useState('');
+  const [barkod, setBarkod] = useState('');
   const [kategori, setKategori] = useState('');
   const [form, setForm] = useState('');
   const [adet, setAdet] = useState(1);
@@ -55,7 +64,9 @@ export default function IlacFormModal({ open, initial, ilaclar = [], onClose, on
     const init = initial || {};
     setAd(init.ad || '');
     setEtkenMadde(init.etkenMadde || '');
-    setKategori(init.kategori || '');
+    setAtcKodu(init.atcKodu || '');
+    setBarkod(init.barkod || '');
+    setKategori(init.kategori ? normalizeIlacKategori(init.kategori) : '');
     setForm(init.form || '');
     setAdet(init.adet || 1);
     setKullanim(init.kullanim || '');
@@ -63,12 +74,17 @@ export default function IlacFormModal({ open, initial, ilaclar = [], onClose, on
     setError('');
   }, [open, initial]);
 
-  const kategoriler = useMemo(
-    () => [...new Set([...ILAC_KATEGORILERI, ...ilaclar.map((i) => i.kategori).filter(Boolean)])],
-    [ilaclar]
-  );
-
   if (!open) return null;
+
+  const fillFromTitck = (item) => {
+    setAd(item.ad || '');
+    setEtkenMadde(item.etkenMadde || '');
+    setAtcKodu(item.atcKodu || '');
+    setBarkod(item.barkod || '');
+    if (item.kategori) setKategori(normalizeIlacKategori(item.kategori));
+    if (item.form) setForm(item.form);
+    setError('');
+  };
 
   const preview = formatReceteItemLines(
     toReceteItem({ ad: ad || 'İlaç adı', form, adet, kullanim, aciklama }),
@@ -85,7 +101,9 @@ export default function IlacFormModal({ open, initial, ilaclar = [], onClose, on
     onSubmit({
       ad: cleanAd,
       etkenMadde: etkenMadde.trim(),
-      kategori: kategori.trim(),
+      atcKodu: atcKodu.trim().toUpperCase(),
+      barkod: barkod.trim(),
+      kategori: normalizeIlacKategori(kategori.trim()),
       form: form.trim(),
       adet: Math.max(1, Number.parseInt(adet, 10) || 1),
       kullanim: kullanim.trim(),
@@ -95,10 +113,10 @@ export default function IlacFormModal({ open, initial, ilaclar = [], onClose, on
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 px-4 py-6 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-xl max-w-lg w-full p-5 border border-slate-100 space-y-3 my-auto max-h-[92vh] overflow-y-auto">
+      <div className="bg-white rounded-2xl shadow-xl max-w-xl w-full p-5 border border-slate-100 space-y-3 my-auto max-h-[92vh] overflow-y-auto">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <h3 className="text-base font-bold text-slate-900">
-            {initial?.id ? 'İlacı Düzenle' : 'Yeni İlaç'}
+            {initial?.id ? 'İlacı Düzenle' : 'Yeni İlaç Ekle'}
           </h3>
           <button
             type="button"
@@ -108,6 +126,19 @@ export default function IlacFormModal({ open, initial, ilaclar = [], onClose, on
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {!initial?.id && (
+          <div className="rounded-xl border border-teal-200 bg-teal-50/40 p-3 space-y-1.5">
+            <span className="block text-xs font-bold text-teal-900">
+              TİTCK Kataloğundan Hızlı Doldur (Opsiyonel)
+            </span>
+            <TitckIlacArama
+              onSelect={fillFromTitck}
+              placeholder="İlaç veya etken madde arayıp alanları otomatik doldurun..."
+              compact
+            />
+          </div>
+        )}
 
         <label className="block">
           <span className="block text-xs font-bold text-slate-800 mb-1">İlaç Adı ve Dozu</span>
@@ -120,36 +151,72 @@ export default function IlacFormModal({ open, initial, ilaclar = [], onClose, on
           />
         </label>
 
-        <label className="block">
-          <span className="block text-xs font-bold text-slate-800 mb-1">Etken Madde</span>
-          <input
-            type="text"
-            value={etkenMadde}
-            onChange={(e) => setEtkenMadde(e.target.value)}
-            placeholder="Örn: Amoksisilin + Klavulanik asit"
-            className={inputCls}
-          />
-        </label>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <label className="block sm:col-span-2">
+            <span className="block text-xs font-bold text-slate-800 mb-1">Etken Madde</span>
+            <input
+              type="text"
+              value={etkenMadde}
+              onChange={(e) => setEtkenMadde(e.target.value)}
+              placeholder="Örn: Amoksisilin + Klavulanik asit"
+              className={inputCls}
+            />
+          </label>
+          <label className="block">
+            <span className="block text-xs font-bold text-slate-800 mb-1">ATC Kodu</span>
+            <input
+              type="text"
+              value={atcKodu}
+              onChange={(e) => setAtcKodu(e.target.value.toUpperCase())}
+              placeholder="Örn: J01CR02"
+              className={inputCls}
+            />
+          </label>
+        </div>
 
-        <div>
-          <span className="block text-xs font-bold text-slate-800 mb-1">Kategori</span>
-          <div className="flex flex-wrap gap-1.5 mb-1.5">
-            {kategoriler.map((k) => (
-              <button
-                key={k}
-                type="button"
-                onClick={() => setKategori(kategori === k ? '' : k)}
-                className={chipCls(kategori === k)}
-              >
-                {k}
-              </button>
-            ))}
+        <div className="space-y-2">
+          <span className="block text-xs font-bold text-slate-800">Kategori</span>
+          <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-2.5 space-y-2">
+            <div>
+              <span className="block text-[10px] font-bold uppercase tracking-wide text-teal-700 mb-1">
+                Diş Hekimliği Reçete İlaçları
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {DIS_ILAC_KATEGORILERI.map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setKategori(kategori === k ? '' : k)}
+                    className={chipCls(kategori === k, 'teal')}
+                  >
+                    {k}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="pt-1.5 border-t border-slate-200">
+              <span className="block text-[10px] font-bold uppercase tracking-wide text-indigo-700 mb-1">
+                Sistemik / Kronik Hasta İlaçları (Anamnez &amp; Konsültasyon)
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {SISTEMIK_ILAC_KATEGORILERI.map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setKategori(kategori === k ? '' : k)}
+                    className={chipCls(kategori === k, 'indigo')}
+                  >
+                    {k}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
           <input
             type="text"
             value={kategori}
             onChange={(e) => setKategori(e.target.value)}
-            placeholder="Listede yoksa yazın..."
+            placeholder="Listede yoksa özel kategori yazın..."
             className={inputCls}
           />
         </div>
@@ -201,7 +268,7 @@ export default function IlacFormModal({ open, initial, ilaclar = [], onClose, on
               value={KULLANIM_SECENEKLERI.includes(kullanim) ? '' : kullanim}
               onChange={(e) => setKullanim(e.target.value)}
               placeholder="Diğer"
-              className="w-24 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-teal-500"
+              className="w-28 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-teal-500"
             />
           </div>
         </div>

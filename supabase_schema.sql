@@ -313,6 +313,8 @@ create table if not exists public.ilaclar (
   user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
   ad text not null,
   etken_madde text not null default '',
+  atc_kodu text not null default '',
+  barkod text not null default '',
   kategori text not null default '',
   form text not null default '',
   adet integer not null default 1,
@@ -320,6 +322,9 @@ create table if not exists public.ilaclar (
   aciklama text not null default '',
   created_at timestamptz not null default now()
 );
+
+alter table public.ilaclar add column if not exists atc_kodu text not null default '';
+alter table public.ilaclar add column if not exists barkod text not null default '';
 
 create table if not exists public.recete_presetleri (
   id uuid primary key default gen_random_uuid(),
@@ -365,15 +370,41 @@ create table if not exists public.hasta_saglik (
   user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
   hasta text not null,
   etiketler jsonb not null default '[]'::jsonb,
+  kullandigi_ilaclar jsonb not null default '[]'::jsonb,
   not_text text not null default '',
   updated_at timestamptz not null default now()
 );
+
+alter table public.hasta_saglik add column if not exists kullandigi_ilaclar jsonb not null default '[]'::jsonb;
 
 create unique index if not exists idx_hasta_saglik_user_hasta
   on public.hasta_saglik (user_id, lower(hasta));
 alter table public.hasta_saglik enable row level security;
 drop policy if exists "hasta_saglik_own_all" on public.hasta_saglik;
 create policy "hasta_saglik_own_all" on public.hasta_saglik
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- 14a. KONSÜLTASYONLAR (Tıbbi Konsültasyon İstekleri)
+create table if not exists public.konsultasyonlar (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  hasta text not null,
+  doktor_id uuid references public.doktorlar(id) on delete set null,
+  tarih text not null default '',
+  brans text not null default '',
+  hastaliklar jsonb not null default '[]'::jsonb,
+  ilaclar jsonb not null default '[]'::jsonb,
+  islemler jsonb not null default '[]'::jsonb,
+  metin text not null default '',
+  not_text text not null default '',
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_konsultasyonlar_user_tarih on public.konsultasyonlar (user_id, tarih);
+create index if not exists idx_konsultasyonlar_user_hasta on public.konsultasyonlar (user_id, lower(hasta));
+alter table public.konsultasyonlar enable row level security;
+drop policy if exists "konsultasyonlar_own_all" on public.konsultasyonlar;
+create policy "konsultasyonlar_own_all" on public.konsultasyonlar
   for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
 -- 14b. YAPAY ZEKÂ KULLANIM KAYDI (api/analyze-xray kullanıcı başına kota)
@@ -415,7 +446,7 @@ declare
 begin
   foreach t in array array[
     'hastalar', 'kayitlar', 'odemeler', 'tedavi_planlari', 'vardiyalar',
-    'randevular', 'filmler', 'notlar', 'lab_isleri', 'receteler'
+    'randevular', 'filmler', 'notlar', 'lab_isleri', 'receteler', 'konsultasyonlar'
   ] loop
     execute format('drop policy if exists %I on public.%I', t || '_own_all', t);
     execute format(
