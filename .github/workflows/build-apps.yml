@@ -168,24 +168,48 @@ jobs:
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
           VITE_STORAGE_PROVIDER: supabase
           VITE_API_BASE_URL: https://klinik-takip-eosin.vercel.app
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npx tauri build --bundles nsis
 
-      - name: Collect Windows EXE files
+      - name: Collect Windows EXE files and updater manifest
         shell: bash
         env:
           VERSION_NAME: ${{ steps.ver.outputs.version_name }}
         run: |
           mkdir -p out-win
           SETUP_EXE=$(ls src-tauri/target/release/bundle/nsis/*-setup.exe | head -n 1)
-          cp "${SETUP_EXE}" "out-win/Klinik-Takip-Setup-v${VERSION_NAME}.exe"
+          SETUP_SIG="${SETUP_EXE}.sig"
+          if [ ! -f "${SETUP_SIG}" ]; then
+            echo "Güncelleme imzası (.sig) üretilmedi; TAURI_SIGNING_PRIVATE_KEY secret'ını kontrol edin." >&2
+            exit 1
+          fi
+          SETUP_NAME="Klinik-Takip-Setup-v${VERSION_NAME}.exe"
+          cp "${SETUP_EXE}" "out-win/${SETUP_NAME}"
           cp "src-tauri/target/release/klinik-takip.exe" "out-win/Klinik-Takip-Portable-v${VERSION_NAME}.exe"
+          SETUP_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/v${VERSION_NAME}/${SETUP_NAME}"
+          SIG_PATH="${SETUP_SIG}" SETUP_URL="${SETUP_URL}" node -e '
+            const fs = require("fs");
+            const signature = fs.readFileSync(process.env.SIG_PATH, "utf8").trim();
+            const entry = { signature, url: process.env.SETUP_URL };
+            const manifest = {
+              version: process.env.VERSION_NAME,
+              notes: `Klinik Takip v${process.env.VERSION_NAME}`,
+              pub_date: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+              platforms: { "windows-x86_64": entry, "windows-x86_64-nsis": entry },
+            };
+            fs.writeFileSync("out-win/latest.json", JSON.stringify(manifest, null, 2) + "\n");
+          '
+          cat out-win/latest.json
           ls -lh out-win
 
       - name: Upload Windows EXE artifacts
         uses: actions/upload-artifact@v4
         with:
           name: windows-app
-          path: out-win/*.exe
+          path: |
+            out-win/*.exe
+            out-win/latest.json
           if-no-files-found: error
 
   publish-release:

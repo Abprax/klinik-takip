@@ -1,7 +1,7 @@
 {
   "name": "klinik-hasta-takip",
   "private": true,
-  "version": "1.0.5",
+  "version": "1.0.6",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -18,6 +18,8 @@
     "@capacitor/android": "^9.0.0",
     "@capacitor/core": "^9.0.0",
     "@supabase/supabase-js": "^2.49.1",
+    "@tauri-apps/plugin-process": "^2.4.0",
+    "@tauri-apps/plugin-updater": "^2.14.1",
     "jszip": "^3.10.2",
     "lucide-react": "^0.475.0",
     "react": "^19.0.0",
