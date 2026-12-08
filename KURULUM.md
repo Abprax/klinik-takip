@@ -65,6 +65,16 @@ Kod tarafındaki korumalara ek olarak Supabase panelinde:
 
 ---
 
+## 3c. Windows Uygulamasının Otomatik Güncellenmesi
+
+Windows uygulaması (v1.0.6 ve sonrası) açılışta ve 6 saatte bir GitHub'daki son sürümü kontrol eder; yeni sürüm varsa sol altta **"Şimdi Güncelle"** kartı çıkar.
+
+- Yeni sürüm yayınlamak için: sürümü artırıp `git tag v1.0.7 && git push origin v1.0.7`. GitHub Actions APK, Setup/Portable EXE ve güncelleme dosyası `latest.json`'ı release'e ekler.
+- Güncellemeler `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` GitHub secret'larıyla imzalanır. Anahtarın yedeği bu bilgisayarda `%USERPROFILE%\.tauri\klinik-takip-updater.key` (+ `.password.txt`) içindedir. **Bu dosyaları güvenli bir yere yedekleyin**; kaybolursa kurulu uygulamalar yeni sürümleri kabul etmez ve herkesin bir kez elle kurulum yapması gerekir.
+- v1.0.5 ve öncesi otomatik güncelleme içermediği için v1.0.6 Setup dosyası bir kez elle kurulmalıdır. Portable EXE kendini güncellemez; Setup sürümü önerilir.
+
+---
+
 ## 4. Lokal Yedekleme & Kliniğe Özel Google Drive Bağlantısı
 
 ### Günlük Lokal Yedekleme (Tablolar + Tüm Hasta Filmleri)
