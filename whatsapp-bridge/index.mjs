@@ -42,7 +42,11 @@ function parseEnvFile(filePath) {
   return out;
 }
 
-const localEnv = parseEnvFile(path.join(__dirname, '.env'));
+// KLINIK_ENV_FILE: kurulum klasöründeki tek .env dosyasını kullanmak için (baslat.bat ayarlar).
+const ENV_FILE = process.env.KLINIK_ENV_FILE
+  ? path.resolve(process.env.KLINIK_ENV_FILE)
+  : path.join(__dirname, '.env');
+const localEnv = parseEnvFile(ENV_FILE);
 const rootEnv = parseEnvFile(path.join(__dirname, '..', '.env'));
 
 function getEnv(name, fallback = '') {
@@ -55,7 +59,8 @@ const CLINIC_EMAIL = getEnv('CLINIC_EMAIL');
 const CLINIC_PASSWORD = getEnv('CLINIC_PASSWORD');
 const TARGET_GROUP_NAME = getEnv('WHATSAPP_GROUP_NAME', 'Topçu panoramik grubu');
 // Önerilir: Grup adı herkes tarafından taklit edilebilir; JID sabitlenirse yalnızca o gruptan film alınır.
-const TARGET_GROUP_JID = getEnv('WHATSAPP_GROUP_JID');
+// Boşsa ilk bağlantıda ada göre tek eşleşen grup otomatik sabitlenir ve .env'ye yazılır.
+let TARGET_GROUP_JID = getEnv('WHATSAPP_GROUP_JID');
 const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
 const AUTO_MATCH_THRESHOLD = Number(getEnv('AUTO_MATCH_THRESHOLD', '0.86')) || 0.86;
 const REVIEW_THRESHOLD = Number(getEnv('REVIEW_THRESHOLD', '0.62')) || 0.62;
@@ -70,6 +75,23 @@ if (!CLINIC_EMAIL || !CLINIC_PASSWORD) {
 }
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+function persistGroupJid(jid) {
+  try {
+    const lineRe = /^[ \t]*WHATSAPP_GROUP_JID[ \t]*=.*$/m;
+    let content = fs.existsSync(ENV_FILE) ? fs.readFileSync(ENV_FILE, 'utf8') : '';
+    if (lineRe.test(content)) {
+      content = content.replace(lineRe, `WHATSAPP_GROUP_JID=${jid}`);
+    } else {
+      content = `${content.replace(/\s*$/, '')}\nWHATSAPP_GROUP_JID=${jid}\n`;
+    }
+    fs.writeFileSync(ENV_FILE, content, 'utf8');
+    return true;
+  } catch (err) {
+    console.warn('Grup JID .env dosyasına yazılamadı:', err?.message || err);
+    return false;
+  }
+}
 
 async function ensureSupabaseUser() {
   const { data: sessionRes } = await supabase.auth.getSession();
@@ -385,9 +407,8 @@ async function startBridge() {
   if (TARGET_GROUP_JID) {
     console.log(`Grup JID sabitlendi: ${TARGET_GROUP_JID}`);
   } else {
-    console.warn(
-      'UYARI: WHATSAPP_GROUP_JID tanımlı değil; grup yalnızca ada göre eşleşiyor. Aynı adı taşıyan başka bir grup da film gönderebilir. ' +
-        'Aşağıda listelenen hedef grubun JID değerini .env dosyasına WHATSAPP_GROUP_JID olarak ekleyin.'
+    console.log(
+      'WHATSAPP_GROUP_JID henüz tanımlı değil; bağlantı kurulunca ada göre bulunan grup otomatik sabitlenecek.'
     );
   }
 
@@ -409,17 +430,37 @@ async function startBridge() {
     try {
       const groups = await sock.groupFetchAllParticipating();
       groupCache.clear();
-      const matchedNames = [];
+      const matches = [];
       for (const [jid, meta] of Object.entries(groups || {})) {
         const subject = String(meta?.subject || '').trim();
         groupCache.set(jid, subject);
         const subjNorm = normalizeTurkishForMatch(subject);
         if (subjNorm === targetNorm || (targetNorm && subjNorm.includes(targetNorm))) {
-          matchedNames.push(`${subject} (${jid})`);
+          matches.push({ jid, subject, exact: subjNorm === targetNorm });
         }
       }
-      if (matchedNames.length > 0) {
-        console.log('Hedef grup bulundu:', matchedNames.join(', '));
+      if (matches.length > 0) {
+        console.log(
+          'Hedef grup bulundu:',
+          matches.map((m) => `${m.subject} (${m.jid})`).join(', ')
+        );
+        if (!TARGET_GROUP_JID) {
+          const exact = matches.filter((m) => m.exact);
+          const candidates = exact.length > 0 ? exact : matches;
+          if (candidates.length === 1) {
+            TARGET_GROUP_JID = candidates[0].jid;
+            const saved = persistGroupJid(TARGET_GROUP_JID);
+            console.log(
+              `Grup otomatik sabitlendi: ${candidates[0].subject} (${TARGET_GROUP_JID})` +
+                (saved ? ' — .env dosyasına kaydedildi.' : '')
+            );
+          } else {
+            console.warn(
+              'UYARI: Aynı ada sahip birden fazla grup var; otomatik sabitleme yapılmadı. ' +
+                'Doğru grubun JID değerini .env dosyasına WHATSAPP_GROUP_JID olarak yazın.'
+            );
+          }
+        }
       } else {
         console.warn(
           `UYARI: "${TARGET_GROUP_NAME}" adlı grup henüz eşleşmedi. Mevcut gruplar:`,
@@ -449,7 +490,15 @@ async function startBridge() {
       if (shouldReconnect) {
         setTimeout(() => startBridge().catch(console.error), 5000);
       } else {
-        console.error('Oturum kapatılmış (loggedOut). wa-auth klasörünü silip tekrar QR taratın.');
+        console.error(
+          'WhatsApp oturumu telefondan kapatılmış. Eski oturum siliniyor; birazdan yeni QR kodu gösterilecek.'
+        );
+        try {
+          fs.rmSync(AUTH_DIR, { recursive: true, force: true });
+        } catch (err) {
+          console.error('wa-auth klasörü silinemedi:', err?.message || err);
+        }
+        setTimeout(() => startBridge().catch(console.error), 3000);
       }
     }
   });
