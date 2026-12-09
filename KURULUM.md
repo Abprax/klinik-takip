@@ -65,13 +65,14 @@ Kod tarafındaki korumalara ek olarak Supabase panelinde:
 
 ---
 
-## 3c. Windows Uygulamasının Otomatik Güncellenmesi
+## 3c. Windows (EXE) ve Android (APK) Uygulamalarının Otomatik Güncellenmesi
 
-Windows uygulaması (v1.0.6 ve sonrası) açılışta ve 6 saatte bir GitHub'daki son sürümü kontrol eder; yeni sürüm varsa sol altta **"Şimdi Güncelle"** kartı çıkar.
+Hem **Windows Setup (EXE)** hem **Android (APK)** uygulamaları açılışta (5 saniye sonra) ve 6 saatte bir GitHub'daki son sürümü otomatik denetler; ayrıca üst menüde yer alan **"Güncelle"** butonu ile istenildiği anda elle kontrol edilebilir. Yeni sürüm bulunduğunda uygulama içi **Yeni Güncelleme Hazır** penceresi açılır ve tarayıcıya gitmeden tek tıkla indirip kurabilirsiniz:
 
-- Yeni sürüm yayınlamak için: sürümü artırıp `git tag v1.0.7 && git push origin v1.0.7`. GitHub Actions APK, Setup/Portable EXE ve güncelleme dosyası `latest.json`'ı release'e ekler.
-- Güncellemeler `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` GitHub secret'larıyla imzalanır. Anahtarın yedeği bu bilgisayarda `%USERPROFILE%\.tauri\klinik-takip-updater.key` (+ `.password.txt`) içindedir. **Bu dosyaları güvenli bir yere yedekleyin**; kaybolursa kurulu uygulamalar yeni sürümleri kabul etmez ve herkesin bir kez elle kurulum yapması gerekir.
-- v1.0.5 ve öncesi otomatik güncelleme içermediği için v1.0.6 Setup dosyası bir kez elle kurulmalıdır. Portable EXE kendini güncellemez; Setup sürümü önerilir.
+- **Windows (EXE):** Setup sürümü `latest.json` üzerinden imzalı NSIS paketini indirip kurar ve uygulamayı yeniden başlatır. (v1.0.5 ve öncesi otomatik güncelleme içermediği için Setup dosyası bir kez elle kurulmalıdır; Portable EXE kendini güncellemez.)
+- **Android (APK):** `version.json` üzerinden sürüm kontrolü ve SHA-256 doğrulaması yaparak yeni APK'yı uygulama içinden indirip kurulum ekranını açar (ilk kurulumda *"Bu kaynaktan yüklemeye izin ver"* izni istenir). **v1.0.8 ve öncesi APK sürümlerinde** uygulama içi Android güncelleyicisi yer almadığı için yeni sürüm APK'sının **bir kez elle kurulması** gerekir; sonraki tüm sürümler uygulama içinden otomatik güncellenir.
+- Yeni sürüm yayınlamak için: sürümü artırıp `git tag v1.0.9 && git push origin v1.0.9` (veya açıklamalı etiket `git tag -a v1.0.9 -m "Sürüm notu"`). GitHub Actions APK, `version.json`, Setup/Portable EXE ve `latest.json` dosyalarını release'e ekler.
+- Windows güncellemeleri `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` GitHub secret'larıyla imzalanır. Anahtarın yedeği bu bilgisayarda `%USERPROFILE%\.tauri\klinik-takip-updater.key` (+ `.password.txt`) içindedir. **Bu dosyaları güvenli bir yere yedekleyin**; kaybolursa kurulu Windows uygulamaları yeni sürümleri kabul etmez ve herkesin bir kez elle kurulum yapması gerekir.
 
 ---
 

@@ -3,6 +3,7 @@ import {
   Bell,
   Building2,
   CalendarDays,
+  DownloadCloud,
   FlaskConical,
   HardDriveDownload,
   Image as ImageIcon,
@@ -41,6 +42,9 @@ export default function HeaderNav({
   onOpenPendingFilms,
   onOpenBackup,
   onOpenChangePassword,
+  showUpdateButton = false,
+  hasUpdateAvailable = false,
+  onCheckUpdate,
   onSignOut,
 }) {
   const periodLabel = `${MONTHS_TR[month - 1]} ${year}`;
@@ -84,6 +88,24 @@ export default function HeaderNav({
                   <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold">
                     {pendingFilmsCount}
                   </span>
+                )}
+              </button>
+            )}
+            {showUpdateButton && onCheckUpdate && (
+              <button
+                type="button"
+                onClick={onCheckUpdate}
+                title="Güncellemeleri Denetle"
+                className={`relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-semibold transition ${
+                  hasUpdateAvailable
+                    ? 'border-teal-300 bg-teal-50 hover:bg-teal-100 text-teal-800'
+                    : 'border-slate-200 bg-slate-50 hover:bg-teal-50 hover:border-teal-200 hover:text-teal-700 text-slate-600'
+                }`}
+              >
+                <DownloadCloud className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Güncelle</span>
+                {hasUpdateAvailable && (
+                  <span className="w-2 h-2 rounded-full bg-teal-600 animate-pulse" />
                 )}
               </button>
             )}

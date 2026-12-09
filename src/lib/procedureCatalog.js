@@ -3,6 +3,12 @@
 
 export const TOMOGRAFI_REFERRAL_NOTE = 'Hasta tomografiye yönlendirildi.';
 
+export const KANAL_USTU_DOLGU_ISLEM = 'Kanal Üstü Dolgu';
+
+export function isKanalUstuDolguProcedure(islemName) {
+  return String(islemName || '').trim().toLocaleLowerCase('tr-TR') === 'kanal üstü dolgu';
+}
+
 export const PROCEDURE_CATEGORIES = [
   { id: 'Muayene & Teşhis', label: 'Muayene & Teşhis', color: 'sky', order: 1 },
   { id: 'Koruyucu & Pedodonti', label: 'Koruyucu & Pedodonti', color: 'emerald', order: 2 },
@@ -285,8 +291,9 @@ export const DEFAULT_TARIFE = [
   { islem_adi: 'Süt Dişi Çekimi', kategori: 'Koruyucu & Pedodonti', alt_kategori: 'Pedodonti', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
   { islem_adi: 'Paslanmaz Çelik Kron (PÇK)', kategori: 'Koruyucu & Pedodonti', alt_kategori: 'Pedodonti', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
 
-  // 3. Restoratif / Tedavi (10)
+  // 3. Restoratif / Tedavi (11)
   { islem_adi: 'Dolgu', kategori: 'Restoratif / Tedavi', alt_kategori: 'Kompozit Dolgu', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
+  { islem_adi: 'Kanal Üstü Dolgu', kategori: 'Restoratif / Tedavi', alt_kategori: 'Kompozit Dolgu', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
   { islem_adi: 'Estetik Dolgu', kategori: 'Restoratif / Tedavi', alt_kategori: 'Estetik Restorasyon', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
   { islem_adi: 'Diastema Kapatma (Kompozit Bonding)', kategori: 'Restoratif / Tedavi', alt_kategori: 'Estetik Restorasyon', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
   { islem_adi: 'Kompozit Lamine Veneer', kategori: 'Restoratif / Tedavi', alt_kategori: 'Estetik Restorasyon', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
@@ -395,32 +402,48 @@ export function buildUnifiedProcedureCatalog(tarife = []) {
   const byCategory = new Map();
   PROCEDURE_CATEGORIES.forEach((c) => byCategory.set(c.id, []));
 
+  const defaultByKey = new Map(
+    DEFAULT_TARIFE.map((d) => [String(d.islem_adi || '').trim().toLocaleLowerCase('tr-TR'), d])
+  );
+  const dolguRow = (tarife || []).find(
+    (t) => String(t.islemAdi || t.islem_adi || '').trim().toLocaleLowerCase('tr-TR') === 'dolgu'
+  );
+
   const seenNames = new Set();
 
-  const pushItem = (item) => {
+  const pushItem = (item, isFallback = false) => {
     const cleanName = String(item.islemAdi || item.islem_adi || '').trim();
     if (!cleanName) return;
     const key = cleanName.toLocaleLowerCase('tr-TR');
     if (seenNames.has(key)) return;
     seenNames.add(key);
 
-    const cat = normalizeCategoryName(item.kategori);
+    const defaultMatch = defaultByKey.get(key);
+    const cat = normalizeCategoryName(item.kategori || defaultMatch?.kategori);
     if (!byCategory.has(cat)) byCategory.set(cat, []);
+
+    let birimPrim = Number(item.birimPrim ?? item.birim_prim ?? 0) || 0;
+    let hastaUcreti = Number(item.hastaUcreti ?? item.hasta_ucreti ?? 0) || 0;
+    if (isFallback && isKanalUstuDolguProcedure(cleanName) && dolguRow) {
+      birimPrim = Number(dolguRow.birimPrim ?? dolguRow.birim_prim ?? 0) || 0;
+      hastaUcreti = Number(dolguRow.hastaUcreti ?? dolguRow.hasta_ucreti ?? 0) || 0;
+    }
+
     byCategory.get(cat).push({
       val: cleanName,
       label: cleanName,
       kategori: cat,
-      altKategori: item.altKategori || item.alt_kategori || 'Genel',
-      birimPrim: Number(item.birimPrim ?? item.birim_prim ?? 0) || 0,
-      hastaUcreti: Number(item.hastaUcreti ?? item.hasta_ucreti ?? 0) || 0,
-      seansBazli: Boolean(item.seansBazli ?? item.seans_bazli),
+      altKategori: item.altKategori || item.alt_kategori || defaultMatch?.alt_kategori || 'Genel',
+      birimPrim,
+      hastaUcreti,
+      seansBazli: Boolean(item.seansBazli ?? item.seans_bazli ?? defaultMatch?.seans_bazli),
     });
   };
 
   // Önce kullanıcının canlı tarife tablosundakiler (güncel fiyat/primlerle)
-  (tarife || []).forEach(pushItem);
+  (tarife || []).forEach((item) => pushItem(item, false));
   // Eksik kalan standart katalog kalemlerini tamamla
-  DEFAULT_TARIFE.forEach(pushItem);
+  DEFAULT_TARIFE.forEach((item) => pushItem(item, true));
 
   return byCategory;
 }
@@ -434,6 +457,7 @@ export function detectProcedureMeta(islemName, tarife = []) {
       kategori: 'Restoratif / Tedavi',
       isEndo: false,
       isEndoPaid: false,
+      isKanalUstuDolgu: false,
       isProtezStage: false,
       isDeliveryStage: false,
       isImplantPlacement: false,
@@ -444,9 +468,12 @@ export function detectProcedureMeta(islemName, tarife = []) {
     };
   }
 
+  const isKanalUstuDolgu = isKanalUstuDolguProcedure(clean);
   const endoStep = ENDO_STEPS.find((s) => s.name.toLocaleLowerCase('tr-TR') === lower);
-  const isEndo = Boolean(endoStep) || lower === 'kanal' || lower.includes('kanal') || lower.includes('retreatment');
-  const isEndoPaid = endoStep ? endoStep.paid : true;
+  const isEndo =
+    !isKanalUstuDolgu &&
+    (Boolean(endoStep) || lower === 'kanal' || lower.includes('kanal') || lower.includes('retreatment'));
+  const isEndoPaid = isEndo ? (endoStep ? endoStep.paid : true) : false;
 
   const isProtezStage = clean.includes(' — ');
   const stagePart = isProtezStage ? clean.split(' — ')[1] || '' : '';
@@ -541,6 +568,7 @@ export function detectProcedureMeta(islemName, tarife = []) {
     kategori,
     isEndo,
     isEndoPaid,
+    isKanalUstuDolgu,
     isProtezStage,
     protezStage: stagePart,
     isDeliveryStage,

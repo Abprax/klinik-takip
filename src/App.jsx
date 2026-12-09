@@ -2,16 +2,20 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, CheckCircle2, X } from 'lucide-react';
 import { MONTHS_TR } from './lib/constants';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
+import { APP_VERSION, checkForAppUpdate, isNativeUpdatable } from './lib/updater';
 import {
   addDaysIso,
   formatTL,
+  getKanalUstuDolguValidationError,
   getMondayOfWeek,
   getProcedureUnitPrim,
   hasPrimsizTag,
+  isKanalUstuDolguProcedure,
   parseIsoDateLocal,
   toIsoDateLocal,
 } from './lib/utils';
 import {
+  checkKanalUstuDolguEligibility,
   completeAppointmentWithPrim,
   deleteAppointment,
   deleteFilm,
@@ -57,6 +61,7 @@ import { ConfirmModal, LoadingOverlay, SvgDefs, ToastContainer } from './compone
 import TariffTab from './components/TariffTab';
 import TodayTab from './components/TodayTab';
 import ToothDetailModal from './components/ToothDetailModal';
+import UpdateModal from './components/UpdateModal';
 import WhatsAppZipImportModal from './components/WhatsAppZipImportModal';
 
 const FILM_URL_REFRESH_MS = Math.max(60, FILM_URL_TTL_SECONDS - 10 * 60) * 1000;
@@ -194,6 +199,9 @@ export default function App() {
   const [quickAddPrefill, setQuickAddPrefill] = useState(null);
   const [backupModalOpen, setBackupModalOpen] = useState(false);
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState(null);
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const autoPromptedVersionRef = useRef('');
   const [arrivalPrompt, setArrivalPrompt] = useState(null);
   const [confirmState, setConfirmState] = useState({
     open: false,
@@ -251,6 +259,50 @@ export default function App() {
     });
     return () => subscription.unsubscribe();
   }, []);
+
+  useEffect(() => {
+    if (!isNativeUpdatable()) return undefined;
+    let cancelled = false;
+    const runCheck = async () => {
+      try {
+        const res = await checkForAppUpdate();
+        if (!cancelled && res?.hasUpdate) {
+          setUpdateInfo(res);
+          const nextVer = String(res.latest?.version || '');
+          if (autoPromptedVersionRef.current !== nextVer) {
+            autoPromptedVersionRef.current = nextVer;
+            setUpdateModalOpen(true);
+          }
+        }
+      } catch {
+        // Arka plan sürüm kontrolü sessiz geçilir
+      }
+    };
+    const firstTimer = setTimeout(runCheck, 5000);
+    const intervalTimer = setInterval(runCheck, 6 * 60 * 60 * 1000);
+    return () => {
+      cancelled = true;
+      clearTimeout(firstTimer);
+      clearInterval(intervalTimer);
+    };
+  }, []);
+
+  const handleManualCheckUpdate = useCallback(async () => {
+    showLoading('Güncellemeler denetleniyor...');
+    try {
+      const res = await checkForAppUpdate();
+      if (res?.hasUpdate) {
+        setUpdateInfo(res);
+        setUpdateModalOpen(true);
+      } else {
+        showToast(`Uygulama güncel (v${res?.currentVersion || APP_VERSION})`, 'success');
+      }
+    } catch (err) {
+      showToast(err?.message || 'Güncelleme kontrolü başarısız oldu.', 'error');
+    } finally {
+      hideLoading();
+    }
+  }, [showLoading, hideLoading, showToast]);
 
   const refreshDoctors = useCallback(async () => {
     try {
@@ -835,9 +887,37 @@ export default function App() {
     }
   };
 
-  const handleAppointmentArrived = (appt) => {
+  const handleAppointmentArrived = async (appt) => {
     if (!appt) return;
     const rawUnit = getProcedureUnitPrim(appt.islem, tarife);
+
+    if (isKanalUstuDolguProcedure(appt.islem)) {
+      showLoading('Kanal tedavisi uygunluğu kontrol ediliyor...');
+      let evalRes = null;
+      try {
+        evalRes = await checkKanalUstuDolguEligibility(appt.hasta, appt.disNo);
+      } catch (err) {
+        hideLoading();
+        showToast(err.message || 'Kanal tedavisi kayıtları kontrol edilemedi.', 'error');
+        return;
+      }
+      hideLoading();
+
+      const toothErr = getKanalUstuDolguValidationError(evalRes, { allowMixedPrim: true });
+      if (toothErr) {
+        showToast(toothErr, 'error');
+        return;
+      }
+      if (evalRes.primBlocked) {
+        executeAppointmentArrival(appt, false);
+        return;
+      }
+      if (evalRes.isMixedPrimEligibility && !hasPrimsizTag(appt.not) && rawUnit > 0) {
+        showToast(getKanalUstuDolguValidationError(evalRes, { allowMixedPrim: false }), 'error');
+        return;
+      }
+    }
+
     if (hasPrimsizTag(appt.not) || rawUnit === 0) {
       executeAppointmentArrival(appt, false);
       return;
@@ -883,22 +963,31 @@ export default function App() {
 
   if (!session || isPasswordRecovery) {
     return (
-      <LoginScreen
-        initialMode={isPasswordRecovery ? 'update-password' : 'login'}
-        recoveryReady={Boolean(session && isPasswordRecovery)}
-        onRecoveryComplete={() => {
-          setIsPasswordRecovery(false);
-          if (window.location.pathname === '/sifre-sifirla' || window.location.hash) {
-            window.history.replaceState(null, '', '/bugun');
-          }
-        }}
-        onCancelRecovery={() => {
-          setIsPasswordRecovery(false);
-          if (window.location.pathname === '/sifre-sifirla' || window.location.hash) {
-            window.history.replaceState(null, '', '/');
-          }
-        }}
-      />
+      <>
+        <LoginScreen
+          initialMode={isPasswordRecovery ? 'update-password' : 'login'}
+          recoveryReady={Boolean(session && isPasswordRecovery)}
+          onRecoveryComplete={() => {
+            setIsPasswordRecovery(false);
+            if (window.location.pathname === '/sifre-sifirla' || window.location.hash) {
+              window.history.replaceState(null, '', '/bugun');
+            }
+          }}
+          onCancelRecovery={() => {
+            setIsPasswordRecovery(false);
+            if (window.location.pathname === '/sifre-sifirla' || window.location.hash) {
+              window.history.replaceState(null, '', '/');
+            }
+          }}
+        />
+        <UpdateModal
+          open={updateModalOpen && Boolean(updateInfo)}
+          updateInfo={updateInfo}
+          onClose={() => setUpdateModalOpen(false)}
+          showToast={showToast}
+        />
+        <ToastContainer toasts={toasts} />
+      </>
     );
   }
 
@@ -915,6 +1004,9 @@ export default function App() {
         onOpenPendingFilms={() => setPendingModalOpen(true)}
         onOpenBackup={() => setBackupModalOpen(true)}
         onOpenChangePassword={() => setChangePasswordOpen(true)}
+        showUpdateButton={isNativeUpdatable()}
+        hasUpdateAvailable={Boolean(updateInfo?.hasUpdate)}
+        onCheckUpdate={handleManualCheckUpdate}
         onSignOut={handleSignOut}
       />
 
@@ -1380,6 +1472,13 @@ export default function App() {
           </div>
         </div>
       )}
+
+      <UpdateModal
+        open={updateModalOpen && Boolean(updateInfo)}
+        updateInfo={updateInfo}
+        onClose={() => setUpdateModalOpen(false)}
+        showToast={showToast}
+      />
 
       <ConfirmModal
         open={confirmState.open}

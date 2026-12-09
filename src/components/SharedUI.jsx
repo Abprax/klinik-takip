@@ -1,4 +1,4 @@
-import { AlertCircle, CheckCircle2, Pencil, Trash2 } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Info, Pencil, Trash2 } from 'lucide-react';
 import { formatDateTR, formatTL, parseNoteMetadata } from '../lib/utils';
 import { DoctorBadge } from './DoctorSelect';
 
@@ -66,6 +66,92 @@ export function ToastContainer({ toasts }) {
           </div>
         );
       })}
+    </div>
+  );
+}
+
+export function KanalUstuDolguBanner({
+  hasPatient = true,
+  isLoading = false,
+  evalResult = null,
+  isPrimsizOrAnamnez = false,
+  isPlanMode = false,
+}) {
+  if (!hasPatient) {
+    return (
+      <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 flex items-center gap-2">
+        <Info className="w-4 h-4 text-amber-600 shrink-0" />
+        <span>Kanal Üstü Dolgu sadece kanal tedavisi yapılmış dişlere eklenebilir. Önce hasta seçiniz.</span>
+      </div>
+    );
+  }
+
+  if (isLoading) {
+    return (
+      <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600">
+        Hastanın kanal tedavisi kayıtları kontrol ediliyor...
+      </div>
+    );
+  }
+
+  if (!evalResult || evalResult.eligibleCanalTeeth.length === 0) {
+    return (
+      <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800 flex items-start gap-2">
+        <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+        <span>
+          Bu hastada tamamlanmış kanal tedavisi yapılmış diş bulunmuyor. Kanal Üstü Dolgu sadece kanal
+          tedavisi yapılmış dişlere eklenebilir.
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="rounded-xl border border-teal-200 bg-teal-50/50 px-3.5 py-2.5 space-y-2 text-xs">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="font-bold text-slate-800">Kanal tedavisi yapılmış dişler:</span>
+        {evalResult.eligibleCanalTeeth.map((t) => {
+          const isPaid = evalResult.canalMap[t]?.hasPaidCanalPrim;
+          return (
+            <span
+              key={t}
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold ${
+                isPaid
+                  ? 'border-amber-200 bg-amber-50 text-amber-900'
+                  : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+              }`}
+            >
+              <span>Diş {t}</span>
+              <span className="opacity-80">
+                ({isPaid ? 'Kanal primi işlenmiş • 0 ₺' : 'Eski işlem / Primli'})
+              </span>
+            </span>
+          );
+        })}
+      </div>
+
+      {evalResult.missingCanalTeeth.length > 0 ? (
+        <div className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 font-semibold text-rose-800">
+          Kanal tedavisi olmayan dişler seçili: {evalResult.missingCanalTeeth.join(', ')}. Sadece kanal
+          tedavisi yapılmış dişleri seçiniz.
+        </div>
+      ) : !isPlanMode && !isPrimsizOrAnamnez && evalResult.isMixedPrimEligibility ? (
+        <div className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 font-semibold text-rose-800">
+          Kanal primi işlenmiş dişler ({evalResult.paidCanalTeeth.join(', ')}) ile eski işlem / primsiz
+          kanal dişleri ({evalResult.primEligibleTeeth.join(', ')}) aynı kayıtta birleştirilemez. Lütfen
+          ayrı kayıt olarak ekleyiniz.
+        </div>
+      ) : !isPlanMode && evalResult.hasTeeth && evalResult.primBlocked ? (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 font-medium text-amber-900">
+          Seçilen diş(ler)de kanal tedavisi primi işlendiği için Kanal Üstü Dolgu primi{' '}
+          <strong>0 ₺</strong> olarak kaydedilecektir.
+        </div>
+      ) : !isPlanMode && evalResult.hasTeeth && evalResult.primAllowed && !isPrimsizOrAnamnez ? (
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 font-medium text-emerald-800">
+          Seçilen diş(ler)de kanal tedavisi eski işlem / primsiz olduğundan Kanal Üstü Dolgu primi
+          işlenebilir.
+        </div>
+      ) : null}
     </div>
   );
 }

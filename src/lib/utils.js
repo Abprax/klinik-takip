@@ -7,7 +7,9 @@ import {
   FULL_15MIN_SLOTS,
   SESSION_ONLY_STANDARD,
 } from './constants';
-import { DEFAULT_TARIFE, detectProcedureMeta } from './procedureCatalog';
+import { DEFAULT_TARIFE, detectProcedureMeta, isKanalUstuDolguProcedure } from './procedureCatalog';
+
+export { isKanalUstuDolguProcedure };
 
 export function formatTL(num) {
   return `${Number(num || 0).toLocaleString('tr-TR', { maximumFractionDigits: 2 })} ₺`;
@@ -325,6 +327,13 @@ export function getProcedureUnitPrim(islemName, tarife = []) {
     return getDisSimantasyonUnitPrim(tarife);
   }
 
+  if (isKanalUstuDolguProcedure(clean)) {
+    const explicit = findTariffItem(tarife, clean);
+    if (explicit) return Number(explicit.birimPrim) || 0;
+    const dolguPrice = findTariffPrice(tarife, 'Dolgu');
+    return dolguPrice !== null ? dolguPrice : 0;
+  }
+
   const pMeta = getSelectedProtezMeta(clean);
   if (pMeta) {
     if (!pMeta.isDeliveryStage) return 0;
@@ -356,6 +365,12 @@ export function getProcedureDefaultFee(islemName, tarife = []) {
   if (lower === 'kanal dolumu (obturasyon)') {
     const kanalFee = findTariffFee(tarife, 'Kanal');
     return kanalFee !== null ? kanalFee : 0;
+  }
+  if (isKanalUstuDolguProcedure(clean)) {
+    const explicit = findTariffItem(tarife, clean);
+    if (explicit) return Number(explicit.hastaUcreti) || 0;
+    const dolguFee = findTariffFee(tarife, 'Dolgu');
+    return dolguFee !== null ? dolguFee : 0;
   }
   const pMeta = getSelectedProtezMeta(clean);
   if (pMeta) {
@@ -749,12 +764,24 @@ export function applyBridgeAndCantileverGroup(map, groupTeeth, isDelivered = fal
   return map;
 }
 
-export function computePatientOdontogram(records) {
-  const map = {};
-  const bridgeGroups = [];
-  const sortedRecords = [...(records || [])].sort((a, b) => {
-    const aMeta = parseNoteMetadata(a.not);
-    const bMeta = parseNoteMetadata(b.not);
+export function isCompletedRootCanalProcedure(islemName) {
+  const clean = String(islemName || '').trim();
+  if (!clean || isKanalUstuDolguProcedure(clean)) return false;
+  const proc = clean.toLocaleLowerCase('tr-TR');
+  return (
+    proc.includes('kanal tedavisi') ||
+    proc.includes('kanal dolumu') ||
+    proc.includes('retreatment') ||
+    proc.includes('pulpektomi') ||
+    proc.includes('apeksifikasyon') ||
+    proc === 'kanal'
+  );
+}
+
+function sortRecordsChronologicalForOdontogram(records) {
+  return [...(records || [])].sort((a, b) => {
+    const aMeta = parseNoteMetadata(a.not ?? a.not_text);
+    const bMeta = parseNoteMetadata(b.not ?? b.not_text);
     const aBel = a.tarih === 'Belirsiz' || aMeta.isTarihBelirsiz;
     const bBel = b.tarih === 'Belirsiz' || bMeta.isTarihBelirsiz;
     const aProc = String(a.islem || '').toLocaleLowerCase('tr-TR');
@@ -786,8 +813,165 @@ export function computePatientOdontogram(records) {
     if (dateCmp !== 0) return dateCmp;
     const saatCmp = String(a.saat || '').localeCompare(String(b.saat || ''));
     if (saatCmp !== 0) return saatCmp;
-    return String(a.createdAt || a.id || '').localeCompare(String(b.createdAt || b.id || ''));
+    return String(a.olusturmaZamani || a.createdAt || a.created_at || a.id || '').localeCompare(
+      String(b.olusturmaZamani || b.createdAt || b.created_at || b.id || '')
+    );
   });
+}
+
+export function getToothRootCanalStatusMap(records = []) {
+  const map = {};
+  const ensureEntry = (num) => {
+    if (!map[num]) {
+      map[num] = {
+        hasCompletedCanal: false,
+        hasPaidCanalPrim: false,
+        hasAnamnezCanal: false,
+        hasImplantOrCrown: false,
+        canalRecords: [],
+      };
+    }
+    return map[num];
+  };
+
+  const sortedRecords = sortRecordsChronologicalForOdontogram(records);
+
+  sortedRecords.forEach((r) => {
+    const proc = String(r.islem || '').trim().toLocaleLowerCase('tr-TR');
+    if (!proc || proc.includes('muayene') || proc.includes('röntgen') || proc.includes('tomografi')) return;
+
+    const notText = r.not ?? r.not_text ?? '';
+    const disNo = r.disNo ?? r.dis_no ?? '';
+    const meta = parseNoteMetadata(notText);
+    if (meta.revisedTo) return;
+
+    const teeth =
+      isArchOrQuadrantSelection(disNo) && !proc.includes('çekim')
+        ? parseExplicitTeeth(disNo)
+        : parseRecordTeeth(disNo);
+    if (teeth.length === 0) return;
+
+    const isUnknownDate = r.tarih === 'Belirsiz' || meta.isTarihBelirsiz;
+    const isImplantPlace = isImplantPlacementProcedure(r.islem);
+    const isImplantProsthetic = proc.startsWith('implant üstü');
+    const isFixedProsthetic =
+      !isImplantProsthetic &&
+      !proc.includes('kompozit lamine') &&
+      (proc.includes('porselen') ||
+        proc.includes('zirkon') ||
+        proc.includes('kron') ||
+        proc.includes('köprü') ||
+        proc.includes('e-max') ||
+        proc.includes('emax') ||
+        proc.includes('lamine veneer'));
+
+    if (isImplantProsthetic || isFixedProsthetic) {
+      const isEarlyImplantStage =
+        (isImplantProsthetic &&
+          (proc.includes('iyileşme') || proc.includes('1. ölçü') || proc.includes('2. ölçü'))) ||
+        (isFixedProsthetic &&
+          (proc.includes('preparasyon') || proc.includes('geçici') || proc.includes('mock-up') || proc.endsWith('— ölçü')));
+      teeth.forEach((num) => {
+        const st = ensureEntry(num);
+        if (!isEarlyImplantStage || isImplantProsthetic) {
+          st.hasImplantOrCrown = true;
+        }
+      });
+      return;
+    }
+
+    teeth.forEach((num) => {
+      const st = ensureEntry(num);
+      if (proc.includes('çekim')) {
+        if (isUnknownDate && st.hasImplantOrCrown) return;
+        st.hasCompletedCanal = false;
+        st.hasPaidCanalPrim = false;
+        st.hasAnamnezCanal = false;
+        st.hasImplantOrCrown = false;
+        st.canalRecords = [];
+      } else if (isImplantPlace || proc.includes('implant')) {
+        st.hasImplantOrCrown = true;
+      } else if (isCompletedRootCanalProcedure(r.islem)) {
+        st.hasCompletedCanal = true;
+        const primAdded =
+          (Number(r.toplamPrim ?? r.toplam_prim) || 0) > 0 ||
+          (Number(r.birimPrim ?? r.birim_prim) || 0) > 0;
+        const isAnamnezCanal = meta.isAnamnez || proc.includes('(anamnez)');
+        if (primAdded) st.hasPaidCanalPrim = true;
+        if (isAnamnezCanal) st.hasAnamnezCanal = true;
+        st.canalRecords.push(r);
+      }
+    });
+  });
+
+  return map;
+}
+
+export function evaluateKanalUstuDolgu(disNoOrTeeth, records = [], { excludeRecordId = null } = {}) {
+  const hasExclude =
+    excludeRecordId !== null && excludeRecordId !== undefined && excludeRecordId !== '';
+  const filteredRecords = hasExclude
+    ? (records || []).filter((r) => String(r?.id ?? '') !== String(excludeRecordId))
+    : records || [];
+
+  const canalMap = getToothRootCanalStatusMap(filteredRecords);
+  const eligibleCanalTeeth = Object.entries(canalMap)
+    .filter(([, st]) => st.hasCompletedCanal)
+    .map(([num]) => Number(num))
+    .sort((a, b) => a - b);
+
+  const selectedTeeth = Array.isArray(disNoOrTeeth)
+    ? [...new Set(disNoOrTeeth.map((n) => Number(n)).filter((n) => !Number.isNaN(n) && isValidFdiTooth(n)))]
+    : parseRecordTeeth(disNoOrTeeth);
+
+  const missingCanalTeeth = selectedTeeth.filter((n) => !canalMap[n]?.hasCompletedCanal);
+  const paidCanalTeeth = selectedTeeth.filter(
+    (n) => canalMap[n]?.hasCompletedCanal && canalMap[n]?.hasPaidCanalPrim
+  );
+  const primEligibleTeeth = selectedTeeth.filter(
+    (n) => canalMap[n]?.hasCompletedCanal && !canalMap[n]?.hasPaidCanalPrim
+  );
+
+  const hasTeeth = selectedTeeth.length > 0;
+  const allHaveCanal = hasTeeth && missingCanalTeeth.length === 0;
+  const primBlocked = allHaveCanal && paidCanalTeeth.length === selectedTeeth.length;
+  const primAllowed = allHaveCanal && primEligibleTeeth.length === selectedTeeth.length;
+  const isMixedPrimEligibility =
+    allHaveCanal && paidCanalTeeth.length > 0 && primEligibleTeeth.length > 0;
+
+  return {
+    canalMap,
+    eligibleCanalTeeth,
+    selectedTeeth,
+    missingCanalTeeth,
+    paidCanalTeeth,
+    primEligibleTeeth,
+    hasTeeth,
+    allHaveCanal,
+    primBlocked,
+    primAllowed,
+    isMixedPrimEligibility,
+  };
+}
+
+export function getKanalUstuDolguValidationError(evalResult, { allowMixedPrim = false } = {}) {
+  if (!evalResult) return '';
+  if (!evalResult.hasTeeth) {
+    return 'Kanal Üstü Dolgu için kanal tedavisi yapılmış en az bir diş seçmelisiniz.';
+  }
+  if (!evalResult.allHaveCanal) {
+    return `Kanal Üstü Dolgu sadece kanal tedavisi yapılmış dişlere eklenebilir. Kanal tedavisi olmayan dişler: ${evalResult.missingCanalTeeth.join(', ')}`;
+  }
+  if (!allowMixedPrim && evalResult.isMixedPrimEligibility) {
+    return `Kanal primi işlenmiş dişler (${evalResult.paidCanalTeeth.join(', ')}) ile eski işlem / primsiz kanal dişleri (${evalResult.primEligibleTeeth.join(', ')}) aynı kayıtta birleştirilemez. Lütfen ayrı kayıt olarak ekleyiniz.`;
+  }
+  return '';
+}
+
+export function computePatientOdontogram(records) {
+  const map = {};
+  const bridgeGroups = [];
+  const sortedRecords = sortRecordsChronologicalForOdontogram(records);
 
   sortedRecords.forEach((r) => {
     const proc = String(r.islem || '').toLocaleLowerCase('tr-TR');
@@ -889,14 +1073,7 @@ export function computePatientOdontogram(records) {
         if (!isImplantPlace && (teslim === 'Teslim Edildi' || isAnamnez)) {
           st.crown = 'delivered';
         }
-      } else if (
-        proc.includes('kanal tedavisi') ||
-        proc.includes('kanal dolumu') ||
-        proc.includes('retreatment') ||
-        proc.includes('pulpektomi') ||
-        proc.includes('apeksifikasyon') ||
-        proc === 'kanal'
-      ) {
+      } else if (isCompletedRootCanalProcedure(r.islem)) {
         st.canal = 'done';
       } else if (proc.includes('kanal başlangıcı') || proc.includes('kanal ara seansı')) {
         if (st.canal !== 'done') {

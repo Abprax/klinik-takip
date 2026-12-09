@@ -7,9 +7,14 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Sürüm numarası (ör. 1.0.1)'
+        description: 'Sürüm numarası (ör. 1.0.9)'
         required: true
-        default: '1.0.1'
+        default: '1.0.9'
+        type: string
+      notes:
+        description: 'Sürüm notları (uygulama içi güncelleme penceresinde görünür)'
+        required: false
+        default: 'Performans iyileştirmeleri ve hata düzeltmeleri.'
         type: string
 
 permissions:
@@ -27,16 +32,25 @@ jobs:
         shell: bash
         env:
           INPUT_VERSION: ${{ github.event.inputs.version }}
+          INPUT_NOTES: ${{ github.event.inputs.notes }}
         run: |
           if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
             RAW_VER="${INPUT_VERSION}"
+            NOTES="${INPUT_NOTES}"
           else
             RAW_VER="${GITHUB_REF_NAME#v}"
+            NOTES=""
+            if [ "$(git cat-file -t "refs/tags/${GITHUB_REF_NAME}" 2>/dev/null)" = "tag" ]; then
+              NOTES="$(git for-each-ref "refs/tags/${GITHUB_REF_NAME}" --format='%(contents)')"
+            fi
           fi
           CLEAN_VER="${RAW_VER#v}"
           if ! [[ "${CLEAN_VER}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
             echo "Geçersiz sürüm: ${CLEAN_VER}" >&2
             exit 1
+          fi
+          if [ -z "${NOTES}" ]; then
+            NOTES="Klinik Takip v${CLEAN_VER} yayınlandı."
           fi
           IFS='.' read -r MAJOR MINOR PATCH <<< "${CLEAN_VER%%-*}"
           MAJOR=${MAJOR:-1}
@@ -45,6 +59,11 @@ jobs:
           VERSION_CODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
           echo "version_name=${CLEAN_VER}" >> "$GITHUB_OUTPUT"
           echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          {
+            echo "notes<<EOF_KLINIK_NOTES"
+            echo "${NOTES}"
+            echo "EOF_KLINIK_NOTES"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -88,19 +107,39 @@ jobs:
           ./gradlew assembleRelease
           rm -f "${ANDROID_KEYSTORE_PATH}"
 
-      - name: Package APK artifact
+      - name: Package APK and version.json
         env:
           VERSION_NAME: ${{ steps.ver.outputs.version_name }}
+          VERSION_CODE: ${{ steps.ver.outputs.version_code }}
+          RELEASE_NOTES: ${{ steps.ver.outputs.notes }}
         run: |
           mkdir -p out
-          cp android/app/build/outputs/apk/release/app-release.apk "out/Klinik-Takip-v${VERSION_NAME}.apk"
+          APK_NAME="Klinik-Takip-v${VERSION_NAME}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "out/${APK_NAME}"
+          APK_SHA256=$(sha256sum "out/${APK_NAME}" | awk '{print $1}')
+          APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/v${VERSION_NAME}/${APK_NAME}"
+          APK_SHA256="${APK_SHA256}" APK_URL="${APK_URL}" node -e '
+            const fs = require("fs");
+            const data = {
+              version: process.env.VERSION_NAME,
+              versionCode: Number(process.env.VERSION_CODE),
+              apkUrl: process.env.APK_URL,
+              sha256: process.env.APK_SHA256,
+              notes: process.env.RELEASE_NOTES || "",
+              publishedAt: new Date().toISOString()
+            };
+            fs.writeFileSync("out/version.json", JSON.stringify(data, null, 2) + "\n");
+          '
+          cat out/version.json
           ls -lh out
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: android-apk
-          path: out/*.apk
+          path: |
+            out/*.apk
+            out/version.json
           if-no-files-found: error
 
   build-windows:
@@ -114,18 +153,32 @@ jobs:
         shell: bash
         env:
           INPUT_VERSION: ${{ github.event.inputs.version }}
+          INPUT_NOTES: ${{ github.event.inputs.notes }}
         run: |
           if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
             RAW_VER="${INPUT_VERSION}"
+            NOTES="${INPUT_NOTES}"
           else
             RAW_VER="${GITHUB_REF_NAME#v}"
+            NOTES=""
+            if [ "$(git cat-file -t "refs/tags/${GITHUB_REF_NAME}" 2>/dev/null)" = "tag" ]; then
+              NOTES="$(git for-each-ref "refs/tags/${GITHUB_REF_NAME}" --format='%(contents)')"
+            fi
           fi
           CLEAN_VER="${RAW_VER#v}"
           if ! [[ "${CLEAN_VER}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
             echo "Geçersiz sürüm: ${CLEAN_VER}" >&2
             exit 1
           fi
+          if [ -z "${NOTES}" ]; then
+            NOTES="Klinik Takip v${CLEAN_VER} yayınlandı."
+          fi
           echo "version_name=${CLEAN_VER}" >> "$GITHUB_OUTPUT"
+          {
+            echo "notes<<EOF_KLINIK_NOTES"
+            echo "${NOTES}"
+            echo "EOF_KLINIK_NOTES"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -176,6 +229,7 @@ jobs:
         shell: bash
         env:
           VERSION_NAME: ${{ steps.ver.outputs.version_name }}
+          RELEASE_NOTES: ${{ steps.ver.outputs.notes }}
         run: |
           mkdir -p out-win
           SETUP_EXE=$(ls src-tauri/target/release/bundle/nsis/*-setup.exe | head -n 1)
@@ -194,7 +248,7 @@ jobs:
             const entry = { signature, url: process.env.SETUP_URL };
             const manifest = {
               version: process.env.VERSION_NAME,
-              notes: `Klinik Takip v${process.env.VERSION_NAME}`,
+              notes: process.env.RELEASE_NOTES || `Klinik Takip v${process.env.VERSION_NAME}`,
               pub_date: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
               platforms: { "windows-x86_64": entry, "windows-x86_64-nsis": entry },
             };
@@ -226,18 +280,32 @@ jobs:
         shell: bash
         env:
           INPUT_VERSION: ${{ github.event.inputs.version }}
+          INPUT_NOTES: ${{ github.event.inputs.notes }}
         run: |
           if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
             RAW_VER="${INPUT_VERSION}"
+            NOTES="${INPUT_NOTES}"
           else
             RAW_VER="${GITHUB_REF_NAME#v}"
+            NOTES=""
+            if [ "$(git cat-file -t "refs/tags/${GITHUB_REF_NAME}" 2>/dev/null)" = "tag" ]; then
+              NOTES="$(git for-each-ref "refs/tags/${GITHUB_REF_NAME}" --format='%(contents)')"
+            fi
           fi
           CLEAN_VER="${RAW_VER#v}"
           if ! [[ "${CLEAN_VER}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
             echo "Geçersiz sürüm: ${CLEAN_VER}" >&2
             exit 1
           fi
+          if [ -z "${NOTES}" ]; then
+            NOTES="Klinik Takip v${CLEAN_VER} — Android (APK) ve hafif Rust/Tauri Windows (Setup + Portable EXE) kurulum dosyaları."
+          fi
           echo "version_name=${CLEAN_VER}" >> "$GITHUB_OUTPUT"
+          {
+            echo "notes<<EOF_KLINIK_NOTES"
+            echo "${NOTES}"
+            echo "EOF_KLINIK_NOTES"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Download Android APK
         uses: actions/download-artifact@v4
@@ -255,6 +323,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION_NAME: ${{ steps.ver.outputs.version_name }}
+          RELEASE_NOTES: ${{ steps.ver.outputs.notes }}
         run: |
           ls -lh release_assets
           TAG="v${VERSION_NAME}"
@@ -264,5 +333,5 @@ jobs:
             gh release create "${TAG}" release_assets/* \
               --repo "${GITHUB_REPOSITORY}" \
               --title "Klinik Takip ${TAG}" \
-              --notes "Klinik Hasta & Hekim Takip ${TAG} — Android (APK) ve hafif Rust/Tauri Windows (Setup + Portable EXE) kurulum dosyaları."
+              --notes "${RELEASE_NOTES}"
           fi

@@ -15,14 +15,17 @@ import { detectProcedureMeta, TOMOGRAFI_REFERRAL_NOTE } from '../lib/procedureCa
 import {
   applyBridgeAndCantileverGroup,
   buildNoteWithTags,
+  evaluateKanalUstuDolgu,
   formatTL,
   getDefaultEndForStart,
+  getKanalUstuDolguValidationError,
   getNearest15MinSlot,
   getProcedureDefaultFee,
   getProcedureUnitPrim,
   getSelectedToothCount,
   getValidEndSlots,
   isImplantBridgeStage,
+  isKanalUstuDolguProcedure,
   isSessionOnlyProcedure,
   resolvePatientOdontogram,
   toIsoDateLocal,
@@ -32,6 +35,7 @@ import AutocompleteInput from './AutocompleteInput';
 import DoctorSelect from './DoctorSelect';
 import Odontogram from './Odontogram';
 import { IslemSaglikUyarisi } from './SaglikUyari';
+import { KanalUstuDolguBanner } from './SharedUI';
 import UnifiedProcedurePicker from './UnifiedProcedurePicker';
 
 export default function QuickAddTab({
@@ -61,6 +65,7 @@ export default function QuickAddTab({
 
   const [activePatientRecords, setActivePatientRecords] = useState([]);
   const [activeOdontogramMap, setActiveOdontogramMap] = useState({});
+  const [patientContextLoading, setPatientContextLoading] = useState(false);
 
   const [selectedIslem, setSelectedIslem] = useState('');
   const [primsiz, setPrimsiz] = useState(false);
@@ -85,6 +90,7 @@ export default function QuickAddTab({
   const [paymentMethod, setPaymentMethod] = useState('Nakit');
 
   const hastaInputRef = useRef(null);
+  const fetchRequestIdRef = useRef(0);
 
   // Varsayılan aktif doktoru seç
   useEffect(() => {
@@ -124,10 +130,12 @@ export default function QuickAddTab({
   }, [prefill]);
 
   const fetchPatientContext = async (name) => {
+    const reqId = ++fetchRequestIdRef.current;
     const trimmed = String(name || '').trim();
     if (!trimmed) {
       setActivePatientRecords([]);
       setActiveOdontogramMap({});
+      setPatientContextLoading(false);
       return;
     }
     const exact = patients.find(
@@ -136,10 +144,13 @@ export default function QuickAddTab({
     if (!exact) {
       setActivePatientRecords([]);
       setActiveOdontogramMap({});
+      setPatientContextLoading(false);
       return;
     }
+    setPatientContextLoading(true);
     try {
       const res = await getPatientDetail(exact);
+      if (fetchRequestIdRef.current !== reqId) return;
       const recs = res.records || [];
       setActivePatientRecords(recs);
       setActiveOdontogramMap(resolvePatientOdontogram(recs));
@@ -147,7 +158,12 @@ export default function QuickAddTab({
         setDoktorId(res.profile.doktorId);
       }
     } catch {
+      if (fetchRequestIdRef.current !== reqId) return;
       // ignore silent lookup failure
+    } finally {
+      if (fetchRequestIdRef.current === reqId) {
+        setPatientContextLoading(false);
+      }
     }
   };
 
@@ -158,18 +174,33 @@ export default function QuickAddTab({
       if (Array.isArray(lockedPatientRecords)) {
         setActivePatientRecords(lockedPatientRecords);
         setActiveOdontogramMap(resolvePatientOdontogram(lockedPatientRecords));
+        setPatientContextLoading(false);
       }
     }
   }, [lockedPatient, lockedDoktorId, lockedPatientRecords]);
 
   useEffect(() => {
     if (lockedPatient && Array.isArray(lockedPatientRecords)) return;
+    const trimmed = String(hasta || '').trim();
+    const exact = trimmed
+      ? patients.find((p) => p.toLocaleLowerCase('tr-TR') === trimmed.toLocaleLowerCase('tr-TR'))
+      : null;
+    if (!trimmed || !exact) {
+      fetchRequestIdRef.current += 1;
+      setActivePatientRecords([]);
+      setActiveOdontogramMap({});
+      setPatientContextLoading(false);
+      return;
+    }
+    setPatientContextLoading(true);
     const timer = setTimeout(() => {
       fetchPatientContext(hasta);
     }, 200);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasta, lockedPatient, lockedPatientRecords]);
+  }, [hasta, patients, lockedPatient, lockedPatientRecords]);
 
   const validEndSlots = useMemo(() => getValidEndSlots(startTime), [startTime]);
 
@@ -279,12 +310,27 @@ export default function QuickAddTab({
     setBirimUcret(defaultFee);
   };
 
+  const isKanalUstu = useMemo(() => isKanalUstuDolguProcedure(selectedIslem), [selectedIslem]);
+  const kanalUstuEval = useMemo(
+    () => (isKanalUstu ? evaluateKanalUstuDolgu(disNo, activePatientRecords) : null),
+    [isKanalUstu, disNo, activePatientRecords]
+  );
+
+  useEffect(() => {
+    if (isKanalUstu && !patientContextLoading && kanalUstuEval?.eligibleCanalTeeth.some((n) => n >= 51)) {
+      setShowPrimaryTeeth(true);
+    }
+  }, [isKanalUstu, patientContextLoading, kanalUstuEval]);
+
   const previewUnitPrim = useMemo(() => {
     if (!selectedIslem || primsiz || anamnez) return 0;
     if (procMeta.isDeliveryStage && teslimAnswer !== 'Teslim Edildi') return 0;
+    if (isKanalUstu && (kanalUstuEval?.primBlocked || kanalUstuEval?.isMixedPrimEligibility)) {
+      return 0;
+    }
     const u = getProcedureUnitPrim(selectedIslem, tarife);
     return u !== null ? u : 0;
-  }, [selectedIslem, primsiz, anamnez, procMeta, teslimAnswer, tarife]);
+  }, [selectedIslem, primsiz, anamnez, procMeta, teslimAnswer, tarife, isKanalUstu, kanalUstuEval]);
 
   const previewTotalPrim = useMemo(() => {
     const qty = Math.max(1, Number(adet) || 1);
@@ -321,6 +367,15 @@ export default function QuickAddTab({
     if (!doktorId && doctors.length > 0) {
       showToast('Lütfen işlemi yapan hekimi seçiniz.', 'error');
       return;
+    }
+    if (isKanalUstu && !patientContextLoading) {
+      const kanalErr = getKanalUstuDolguValidationError(kanalUstuEval, {
+        allowMixedPrim: primsiz || anamnez,
+      });
+      if (kanalErr) {
+        showToast(kanalErr, 'error');
+        return;
+      }
     }
     if (procMeta.isDeliveryStage && !teslimAnswer && !anamnez) {
       showToast('Lütfen "Protez hastaya teslim edildi mi?" sorusunu yanıtlayınız.', 'error');
@@ -697,6 +752,15 @@ export default function QuickAddTab({
             </div>
           )}
 
+          {isKanalUstu && (
+            <KanalUstuDolguBanner
+              hasPatient={Boolean(hasta.trim())}
+              isLoading={patientContextLoading}
+              evalResult={kanalUstuEval}
+              isPrimsizOrAnamnez={primsiz || anamnez}
+            />
+          )}
+
           {/* İnteraktif Odontogram */}
           <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 sm:p-4 space-y-3">
             <Odontogram
@@ -706,6 +770,18 @@ export default function QuickAddTab({
               selectedTeeth={selectedTeeth}
               selectedArch={selectedArch}
               showPrimaryTeeth={showPrimaryTeeth}
+              allowedTeeth={
+                isKanalUstu && hasta.trim() && !patientContextLoading
+                  ? kanalUstuEval?.eligibleCanalTeeth || []
+                  : null
+              }
+              disabledToothHint="Sadece kanal tedavisi yapılmış dişler seçilebilir"
+              onDisabledToothClick={(num) =>
+                showToast(
+                  `Diş ${num} için tamamlanmış kanal tedavisi kaydı yok. Kanal Üstü Dolgu sadece kanal tedavisi yapılmış dişlere eklenebilir.`,
+                  'error'
+                )
+              }
               onTogglePrimary={() => setShowPrimaryTeeth((v) => !v)}
               onToggleTooth={handleToggleTooth}
               onSelectArch={handleSelectArch}
@@ -771,6 +847,11 @@ export default function QuickAddTab({
                 <div className="text-xs text-emerald-700">
                   {adet} × {formatTL(previewUnitPrim)}
                 </div>
+                {isKanalUstu && kanalUstuEval?.primBlocked && !primsiz && !anamnez && (
+                  <div className="text-[11px] font-semibold text-amber-700">
+                    Kanal primi işlendiği için 0 ₺
+                  </div>
+                )}
               </div>
               <div className="text-lg font-extrabold text-emerald-700">
                 {formatTL(previewTotalPrim)}

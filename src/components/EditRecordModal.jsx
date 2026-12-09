@@ -11,12 +11,15 @@ import { getPatientDetail } from '../lib/api';
 import {
   buildNoteWithTags,
   computePatientOdontogram,
+  evaluateKanalUstuDolgu,
   formatTL,
   getDefaultEndForStart,
+  getKanalUstuDolguValidationError,
   getProcedureDefaultFee,
   getProcedureUnitPrim,
   getSelectedToothCount,
   getValidEndSlots,
+  isKanalUstuDolguProcedure,
   isSessionOnlyProcedure,
   parseNoteMetadata,
   parseRecordTeeth,
@@ -25,6 +28,7 @@ import {
 } from '../lib/utils';
 import DoctorSelect from './DoctorSelect';
 import Odontogram from './Odontogram';
+import { KanalUstuDolguBanner } from './SharedUI';
 import UnifiedProcedurePicker from './UnifiedProcedurePicker';
 
 function parseSimantasyon(text) {
@@ -65,6 +69,7 @@ export default function EditRecordModal({
   const [selectedArch, setSelectedArch] = useState('');
   const [showPrimaryTeeth, setShowPrimaryTeeth] = useState(false);
   const [patientRecords, setPatientRecords] = useState([]);
+  const [patientRecordsLoaded, setPatientRecordsLoaded] = useState(false);
   const [adet, setAdet] = useState(1);
   const [birimPrim, setBirimPrim] = useState(0);
   const [birimUcret, setBirimUcret] = useState(0);
@@ -146,20 +151,29 @@ export default function EditRecordModal({
     setRevEndTime('');
     setRevBirimPrim(0);
     setRevBirimUcret(0);
+    setPatientRecordsLoaded(false);
   }, [record]);
 
   useEffect(() => {
     if (!record || !hasta.trim()) {
       setPatientRecords([]);
+      setPatientRecordsLoaded(true);
       return;
     }
     let cancelled = false;
+    setPatientRecordsLoaded(false);
     const timer = setTimeout(async () => {
       try {
         const res = await getPatientDetail(hasta.trim());
-        if (!cancelled) setPatientRecords(res?.records || []);
+        if (!cancelled) {
+          setPatientRecords(res?.records || []);
+          setPatientRecordsLoaded(true);
+        }
       } catch {
-        if (!cancelled) setPatientRecords([]);
+        if (!cancelled) {
+          setPatientRecords([]);
+          setPatientRecordsLoaded(true);
+        }
       }
     }, 120);
     return () => {
@@ -171,6 +185,49 @@ export default function EditRecordModal({
   const validEnds = useMemo(() => getValidEndSlots(startTime), [startTime]);
   const revValidEnds = useMemo(() => getValidEndSlots(revStartTime), [revStartTime]);
   const procMeta = useMemo(() => detectProcedureMeta(islem, tarife), [islem, tarife]);
+
+  const isKanalUstu = useMemo(() => isKanalUstuDolguProcedure(islem), [islem]);
+  const kanalUstuEval = useMemo(
+    () =>
+      isKanalUstu
+        ? evaluateKanalUstuDolgu(disNo, patientRecords, { excludeRecordId: record?.id })
+        : null,
+    [isKanalUstu, disNo, patientRecords, record?.id]
+  );
+
+  const isRevKanalUstu = useMemo(() => isKanalUstuDolguProcedure(revNewIslem), [revNewIslem]);
+  const revKanalUstuEval = useMemo(
+    () =>
+      isRevKanalUstu
+        ? evaluateKanalUstuDolgu(record?.disNo || disNo, patientRecords, {
+            excludeRecordId: record?.id,
+          })
+        : null,
+    [isRevKanalUstu, record?.disNo, disNo, patientRecords, record?.id]
+  );
+
+  useEffect(() => {
+    if (isKanalUstu && patientRecordsLoaded && kanalUstuEval?.eligibleCanalTeeth.some((n) => n >= 51)) {
+      setShowPrimaryTeeth(true);
+    }
+  }, [isKanalUstu, patientRecordsLoaded, kanalUstuEval]);
+
+  useEffect(() => {
+    if (isKanalUstu && patientRecordsLoaded && kanalUstuEval?.primBlocked && Number(birimPrim) !== 0) {
+      setBirimPrim(0);
+    }
+  }, [isKanalUstu, patientRecordsLoaded, kanalUstuEval, birimPrim]);
+
+  useEffect(() => {
+    if (
+      isRevKanalUstu &&
+      patientRecordsLoaded &&
+      revKanalUstuEval?.primBlocked &&
+      Number(revBirimPrim) !== 0
+    ) {
+      setRevBirimPrim(0);
+    }
+  }, [isRevKanalUstu, patientRecordsLoaded, revKanalUstuEval, revBirimPrim]);
 
   const previewOdontogramMap = useMemo(() => {
     const others = (patientRecords || []).filter((r) => r.id !== record?.id);
@@ -202,10 +259,14 @@ export default function EditRecordModal({
   const revPreviewTotal =
     Math.max(1, Number(record.adet || adet) || 1) * Math.max(0, Number(revBirimPrim) || 0);
 
-  const computeUnitFor = (islemVal, teslimVal, primsizVal = noteMeta.isPrimsiz) => {
+  const computeUnitFor = (islemVal, teslimVal, primsizVal = noteMeta.isPrimsiz, disVal = disNo) => {
     if (primsizVal || noteMeta.isAnamnez) return 0;
     const m = detectProcedureMeta(islemVal, tarife);
     if (m.isDeliveryStage && teslimVal !== 'Teslim Edildi') return 0;
+    if (isKanalUstuDolguProcedure(islemVal) && patientRecordsLoaded) {
+      const ev = evaluateKanalUstuDolgu(disVal, patientRecords, { excludeRecordId: record?.id });
+      if (ev.primBlocked) return 0;
+    }
     const unit = getProcedureUnitPrim(islemVal, tarife);
     return unit !== null ? unit : 0;
   };
@@ -261,13 +322,25 @@ export default function EditRecordModal({
   };
 
   const handleRevIslemChange = (val) => {
+    setFormError('');
     setRevNewIslem(val);
+    if (isKanalUstuDolguProcedure(val) && patientRecordsLoaded) {
+      const ev = evaluateKanalUstuDolgu(record?.disNo || disNo, patientRecords, {
+        excludeRecordId: record?.id,
+      });
+      if (ev.primBlocked) {
+        setRevBirimPrim(0);
+        setRevBirimUcret(getProcedureDefaultFee(val, tarife));
+        return;
+      }
+    }
     const unit = getProcedureUnitPrim(val, tarife);
     setRevBirimPrim(unit !== null ? unit : 0);
     setRevBirimUcret(getProcedureDefaultFee(val, tarife));
   };
 
   const handleToggleTooth = (num) => {
+    setFormError('');
     setSelectedArch('');
     const next = selectedTeeth.includes(num)
       ? selectedTeeth.filter((t) => t !== num)
@@ -277,6 +350,14 @@ export default function EditRecordModal({
     setDisNo(nextDis);
     if (next.length > 0 && !isSessionOnlyProcedure(islem, tarife)) {
       setAdet(next.length);
+    }
+    if (isKanalUstu && patientRecordsLoaded) {
+      const ev = evaluateKanalUstuDolgu(nextDis, patientRecords, { excludeRecordId: record?.id });
+      if (ev.primBlocked) {
+        setBirimPrim(0);
+      } else if (ev.primAllowed && !noteMeta.isPrimsiz && !noteMeta.isAnamnez && Number(birimPrim) === 0) {
+        setBirimPrim(computeUnitFor(islem, teslimDurumu, noteMeta.isPrimsiz, nextDis));
+      }
     }
   };
 
@@ -305,6 +386,15 @@ export default function EditRecordModal({
     if (!islem.trim()) {
       setFormError('Lütfen bir işlem seçiniz.');
       return;
+    }
+    if (isKanalUstu && patientRecordsLoaded) {
+      const kanalErr = getKanalUstuDolguValidationError(kanalUstuEval, {
+        allowMixedPrim: noteMeta.isPrimsiz || noteMeta.isAnamnez || Number(birimPrim) === 0,
+      });
+      if (kanalErr) {
+        setFormError(kanalErr);
+        return;
+      }
     }
 
     let finalSim = '';
@@ -342,7 +432,10 @@ export default function EditRecordModal({
       disNo: disNo.trim(),
       islem: islem.trim(),
       adet: Math.max(1, Number(adet) || 1),
-      birimPrim: Math.max(0, Number(birimPrim) || 0),
+      birimPrim:
+        isKanalUstu && patientRecordsLoaded && kanalUstuEval?.primBlocked
+          ? 0
+          : Math.max(0, Number(birimPrim) || 0),
       birimUcret: Math.max(0, Number(birimUcret) || 0),
       teslimDurumu,
       simantasyonDurumu: finalSim,
@@ -351,9 +444,19 @@ export default function EditRecordModal({
   };
 
   const handleSubmitRevise = () => {
+    setFormError('');
     if (!revNewIslem.trim()) {
       setFormError('Lütfen dönüştürülecek yeni işlemi seçiniz.');
       return;
+    }
+    if (isRevKanalUstu && patientRecordsLoaded) {
+      const revErr = getKanalUstuDolguValidationError(revKanalUstuEval, {
+        allowMixedPrim: Number(revBirimPrim) === 0,
+      });
+      if (revErr) {
+        setFormError(revErr);
+        return;
+      }
     }
     const saatVal = revStartTime
       ? revEndTime
@@ -366,7 +469,10 @@ export default function EditRecordModal({
       newIslem: revNewIslem.trim(),
       newTarih: revTarih,
       newSaat: saatVal,
-      newBirimPrim: Math.max(0, Number(revBirimPrim) || 0),
+      newBirimPrim:
+        isRevKanalUstu && patientRecordsLoaded && revKanalUstuEval?.primBlocked
+          ? 0
+          : Math.max(0, Number(revBirimPrim) || 0),
       newBirimUcret: Math.max(0, Number(revBirimUcret) || 0),
     });
   };
@@ -486,6 +592,15 @@ export default function EditRecordModal({
               label="Dönüştürülecek Yeni İşlem *"
             />
 
+            {isRevKanalUstu && (
+              <KanalUstuDolguBanner
+                hasPatient={Boolean(hasta.trim())}
+                isLoading={!patientRecordsLoaded}
+                evalResult={revKanalUstuEval}
+                isPrimsizOrAnamnez={Number(revBirimPrim) === 0}
+              />
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">
@@ -495,13 +610,20 @@ export default function EditRecordModal({
                   type="number"
                   min={0}
                   step="any"
+                  disabled={Boolean(isRevKanalUstu && patientRecordsLoaded && revKanalUstuEval?.primBlocked)}
                   value={revBirimPrim}
                   onChange={(e) => setRevBirimPrim(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm font-bold outline-none"
+                  className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm font-bold outline-none disabled:opacity-60"
                 />
-                <div className="text-[11px] text-emerald-700 font-semibold mt-1">
-                  Toplam Prim: {formatTL(revPreviewTotal)}
-                </div>
+                {isRevKanalUstu && patientRecordsLoaded && revKanalUstuEval?.primBlocked ? (
+                  <div className="text-[11px] text-amber-700 font-semibold mt-1">
+                    Kanal primi işlendiği için 0 ₺ sabit
+                  </div>
+                ) : (
+                  <div className="text-[11px] text-emerald-700 font-semibold mt-1">
+                    Toplam Prim: {formatTL(revPreviewTotal)}
+                  </div>
+                )}
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">
@@ -792,6 +914,15 @@ export default function EditRecordModal({
               </div>
             )}
 
+            {isKanalUstu && (
+              <KanalUstuDolguBanner
+                hasPatient={Boolean(hasta.trim())}
+                isLoading={!patientRecordsLoaded}
+                evalResult={kanalUstuEval}
+                isPrimsizOrAnamnez={noteMeta.isPrimsiz || noteMeta.isAnamnez}
+              />
+            )}
+
             {/* Odontogram */}
             <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
               <Odontogram
@@ -801,6 +932,17 @@ export default function EditRecordModal({
                 selectedTeeth={selectedTeeth}
                 selectedArch={selectedArch}
                 showPrimaryTeeth={showPrimaryTeeth}
+                allowedTeeth={
+                  isKanalUstu && hasta.trim() && patientRecordsLoaded
+                    ? kanalUstuEval?.eligibleCanalTeeth || []
+                    : null
+                }
+                disabledToothHint="Sadece kanal tedavisi yapılmış dişler seçilebilir"
+                onDisabledToothClick={(num) =>
+                  setFormError(
+                    `Diş ${num} için tamamlanmış kanal tedavisi kaydı yok. Kanal Üstü Dolgu sadece kanal tedavisi yapılmış dişlere eklenebilir.`
+                  )
+                }
                 onTogglePrimary={() => setShowPrimaryTeeth((v) => !v)}
                 onToggleTooth={handleToggleTooth}
                 onSelectArch={handleSelectArch}
@@ -814,8 +956,25 @@ export default function EditRecordModal({
                   type="text"
                   value={disNo}
                   onChange={(e) => {
-                    setDisNo(e.target.value);
-                    syncSelectionFromDisNo(e.target.value);
+                    const nextDis = e.target.value;
+                    setFormError('');
+                    setDisNo(nextDis);
+                    syncSelectionFromDisNo(nextDis);
+                    if (isKanalUstu && patientRecordsLoaded) {
+                      const ev = evaluateKanalUstuDolgu(nextDis, patientRecords, {
+                        excludeRecordId: record?.id,
+                      });
+                      if (ev.primBlocked) {
+                        setBirimPrim(0);
+                      } else if (
+                        ev.primAllowed &&
+                        !noteMeta.isPrimsiz &&
+                        !noteMeta.isAnamnez &&
+                        Number(birimPrim) === 0
+                      ) {
+                        setBirimPrim(computeUnitFor(islem, teslimDurumu, noteMeta.isPrimsiz, nextDis));
+                      }
+                    }
                   }}
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none"
                 />
@@ -841,13 +1000,20 @@ export default function EditRecordModal({
                   type="number"
                   min={0}
                   step="any"
+                  disabled={Boolean(isKanalUstu && patientRecordsLoaded && kanalUstuEval?.primBlocked)}
                   value={birimPrim}
                   onChange={(e) => setBirimPrim(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm font-bold text-emerald-700 outline-none"
+                  className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm font-bold text-emerald-700 outline-none disabled:opacity-60"
                 />
-                <div className="text-[11px] text-emerald-700 font-semibold mt-0.5">
-                  Toplam Prim: {formatTL(previewTotalPrim)}
-                </div>
+                {isKanalUstu && patientRecordsLoaded && kanalUstuEval?.primBlocked ? (
+                  <div className="text-[11px] text-amber-700 font-semibold mt-0.5">
+                    Kanal primi işlendiği için 0 ₺ sabit
+                  </div>
+                ) : (
+                  <div className="text-[11px] text-emerald-700 font-semibold mt-0.5">
+                    Toplam Prim: {formatTL(previewTotalPrim)}
+                  </div>
+                )}
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">

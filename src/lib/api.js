@@ -31,8 +31,10 @@ import {
   buildNoteWithTags,
   compressImageToJpeg,
   createThumbnailJpeg,
+  evaluateKanalUstuDolgu,
   formatDateTR,
   getDisSimantasyonUnitPrim,
+  getKanalUstuDolguValidationError,
   getProcedureDefaultFee,
   getProcedureUnitPrim,
   getProtezDeliveryUnitPrim,
@@ -40,6 +42,7 @@ import {
   getSelectedToothCount,
   hasPrimsizTag,
   isImplantPlacementProcedure,
+  isKanalUstuDolguProcedure,
   isMuayeneProcedure,
   isNonClinicalRecord,
   isSessionOnlyProcedure,
@@ -503,10 +506,23 @@ export async function seedMissingDefaultTarife() {
   if (missing.length === 0) {
     return { added: 0, tarife: existing };
   }
-  const { error } = await supabase.from('tarife').insert(missing);
+  const dolguRow = existing.find(
+    (row) => String(row.islemAdi || '').trim().toLocaleLowerCase('tr-TR') === 'dolgu'
+  );
+  const rowsToInsert = missing.map((d) => {
+    if (isKanalUstuDolguProcedure(d.islem_adi) && dolguRow) {
+      return {
+        ...d,
+        birim_prim: Number(dolguRow.birimPrim) || 0,
+        hasta_ucreti: Number(dolguRow.hastaUcreti) || 0,
+      };
+    }
+    return d;
+  });
+  const { error } = await supabase.from('tarife').insert(rowsToInsert);
   if (error) throw error;
   const tarife = await ensureDefaultTarife();
-  return { added: missing.length, tarife };
+  return { added: rowsToInsert.length, tarife };
 }
 
 export async function updateTariffItem({ id, islemAdi, birimPrim, hastaUcreti, seansBazli }) {
@@ -1211,6 +1227,43 @@ async function syncRecordToAppointment(rec, durationMinutes = 30) {
   }
 }
 
+async function fetchPatientRecordsByName(hastaAdi) {
+  const target = String(hastaAdi || '').trim();
+  if (!target) return [];
+  const targetLower = target.toLocaleLowerCase('tr-TR');
+  const { data: kRows, error } = await fetchAllRows(() =>
+    supabase.from('kayitlar').select('*').ilike('hasta', escapeLikePattern(target)).order('id')
+  );
+  if (error) throw error;
+  return (kRows || [])
+    .filter((r) => String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') === targetLower)
+    .map(mapRecordRow);
+}
+
+async function validateKanalUstuDolguContext({
+  hasta,
+  disNo,
+  islem,
+  excludeRecordId = null,
+  primsiz = false,
+  anamnez = false,
+  requirePrimSplitCheck = true,
+}) {
+  if (!isKanalUstuDolguProcedure(islem)) return null;
+  const patientRecords = await fetchPatientRecordsByName(hasta);
+  const evalResult = evaluateKanalUstuDolgu(disNo, patientRecords, { excludeRecordId });
+  const errMsg = getKanalUstuDolguValidationError(evalResult, {
+    allowMixedPrim: !requirePrimSplitCheck || primsiz || anamnez,
+  });
+  if (errMsg) throw new Error(errMsg);
+  return evalResult;
+}
+
+export async function checkKanalUstuDolguEligibility(hasta, disNo, { excludeRecordId = null } = {}) {
+  const patientRecords = await fetchPatientRecordsByName(hasta);
+  return evaluateKanalUstuDolgu(disNo, patientRecords, { excludeRecordId });
+}
+
 export async function addRecord(payload) {
   const isUnknownDate = String(payload?.tarih || '').trim() === 'Belirsiz';
   const tarih = isUnknownDate ? 'Belirsiz' : String(payload?.tarih || '').trim();
@@ -1237,11 +1290,19 @@ export async function addRecord(payload) {
   if (!islem) throw new Error('Lütfen bir işlem seçiniz.');
   if (!adet || adet < 1 || !Number.isFinite(adet)) throw new Error('Adet en az 1 olmalıdır.');
 
+  const kanalUstuEval = await validateKanalUstuDolguContext({
+    hasta,
+    disNo,
+    islem,
+    primsiz,
+    anamnez,
+  });
+
   const tarifeList = await ensureDefaultTarife();
   const meta = detectProcedureMeta(islem, tarifeList);
 
   let birimPrim = 0;
-  if (primsiz || anamnez) {
+  if (primsiz || anamnez || kanalUstuEval?.primBlocked) {
     birimPrim = 0;
   } else if (meta.isProtezStage) {
     if (meta.isDeliveryStage && teslimDurumu === 'Teslim Edildi') {
@@ -1310,7 +1371,10 @@ export async function addRecord(payload) {
 
   return {
     success: true,
-    message: 'İşlem başarıyla kaydedildi.',
+    message:
+      kanalUstuEval?.primBlocked && !primsiz && !anamnez
+        ? 'Kanal Üstü Dolgu kaydedildi (kanal primi işlendiği için dolgu primi 0 ₺ uygulandı).'
+        : 'İşlem başarıyla kaydedildi.',
     record: savedRecord,
   };
 }
@@ -1383,9 +1447,20 @@ export async function updateRecord(payload) {
   if (!adet || adet < 1 || !Number.isFinite(adet)) throw new Error('Adet en az 1 olmalıdır.');
   if (Number.isNaN(birimPrim) || birimPrim < 0) throw new Error('Geçerli bir birim prim tutarı giriniz.');
 
+  const notMeta = parseNoteMetadata(not);
+  const kanalUstuEval = await validateKanalUstuDolguContext({
+    hasta,
+    disNo,
+    islem,
+    excludeRecordId: id,
+    primsiz: notMeta.isPrimsiz || birimPrim === 0,
+    anamnez: notMeta.isAnamnez,
+  });
+  const effectiveBirimPrim = kanalUstuEval?.primBlocked ? 0 : birimPrim;
+
   const { data: oldRow } = await supabase.from('kayitlar').select('saat').eq('id', id).single();
   const existingSaat = oldRow?.saat || '';
-  const toplamPrim = adet * birimPrim;
+  const toplamPrim = adet * effectiveBirimPrim;
   const toplamUcret = adet * birimUcret;
   const kategori = detectProcedureMeta(islem).kategori;
 
@@ -1400,7 +1475,7 @@ export async function updateRecord(payload) {
       islem,
       kategori,
       adet,
-      birim_prim: birimPrim,
+      birim_prim: effectiveBirimPrim,
       toplam_prim: toplamPrim,
       birim_ucret: birimUcret,
       toplam_ucret: toplamUcret,
@@ -1445,6 +1520,16 @@ export async function reviseRecord(payload) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(newTarih)) throw new Error('Lütfen geçerli bir yeni tarih seçiniz.');
   if (Number.isNaN(newBirimPrim) || newBirimPrim < 0) throw new Error('Geçerli bir yeni prim tutarı giriniz.');
 
+  const kanalUstuEval = await validateKanalUstuDolguContext({
+    hasta: oldRecord.hasta,
+    disNo: oldRecord.disNo,
+    islem: newIslem,
+    excludeRecordId: oldRecord.id,
+    primsiz: newBirimPrim === 0,
+    anamnez: false,
+  });
+  const effectiveNewBirimPrim = kanalUstuEval?.primBlocked ? 0 : newBirimPrim;
+
   const oldMeta = parseNoteMetadata(oldRecord.not);
   const oldUpdatedNot = buildNoteWithTags({
     not: oldMeta.cleanNote,
@@ -1481,8 +1566,8 @@ export async function reviseRecord(payload) {
       islem: newIslem,
       kategori: detectProcedureMeta(newIslem).kategori,
       adet,
-      birim_prim: newBirimPrim,
-      toplam_prim: adet * newBirimPrim,
+      birim_prim: effectiveNewBirimPrim,
+      toplam_prim: adet * effectiveNewBirimPrim,
       birim_ucret: newBirimUcret,
       toplam_ucret: adet * newBirimUcret,
       not_text: newNot,
@@ -1668,6 +1753,13 @@ export async function addTreatmentPlanItem(payload) {
   if (!hasta) throw new Error('Hasta adı boş bırakılamaz.');
   if (!islem) throw new Error('Lütfen planlanacak işlemi seçiniz.');
 
+  await validateKanalUstuDolguContext({
+    hasta,
+    disNo,
+    islem,
+    requirePrimSplitCheck: false,
+  });
+
   const { data, error } = await supabase
     .from('tedavi_planlari')
     .insert({
@@ -1724,6 +1816,17 @@ export async function addTreatmentPlanItemsBatch(items) {
       not_text: not,
     };
   });
+
+  for (const row of rows) {
+    if (isKanalUstuDolguProcedure(row.islem)) {
+      await validateKanalUstuDolguContext({
+        hasta: row.hasta,
+        disNo: row.dis_no,
+        islem: row.islem,
+        requirePrimSplitCheck: false,
+      });
+    }
+  }
 
   const { data, error } = await supabase
     .from('tedavi_planlari')
@@ -2493,6 +2596,17 @@ export async function saveAppointment(payload) {
   if (!hasta) throw new Error('Hasta Adı / Protokol No boş bırakılamaz.');
   if (!islem) throw new Error('Yapılacak / yapılan işlem boş bırakılamaz.');
 
+  let kanalUstuEval = null;
+  if (durum !== 'Gelmedi' && durum !== 'İptal') {
+    kanalUstuEval = await validateKanalUstuDolguContext({
+      hasta,
+      disNo,
+      islem,
+      primsiz: hasPrimsizTag(not),
+      requirePrimSplitCheck: durum === 'Tamamlandı',
+    });
+  }
+
   if (id) {
     const { data: oldAppt } = await supabase
       .from('randevular')
@@ -2541,6 +2655,18 @@ export async function saveAppointment(payload) {
         const newIslemLower = islem.toLocaleLowerCase('tr-TR');
 
         for (const r of matchingRecs) {
+          let recEval = null;
+          if (isKanalUstuDolguProcedure(islem) && durum !== 'Gelmedi' && durum !== 'İptal') {
+            recEval = await validateKanalUstuDolguContext({
+              hasta,
+              disNo,
+              islem,
+              excludeRecordId: r.id,
+              primsiz: hasPrimsizTag(r.not_text) || Number(r.birim_prim) === 0,
+              requirePrimSplitCheck: !hasPrimsizTag(r.not_text) && Number(r.birim_prim) !== 0,
+            });
+          }
+
           const patch = {
             tarih,
             saat: newSaatRange,
@@ -2572,6 +2698,11 @@ export async function saveAppointment(payload) {
             patch.toplam_prim = qty * newUnit;
           }
 
+          if (recEval?.primBlocked) {
+            patch.birim_prim = 0;
+            patch.toplam_prim = 0;
+          }
+
           const { error: recUpdErr } = await supabase.from('kayitlar').update(patch).eq('id', r.id);
           if (recUpdErr) throw recUpdErr;
         }
@@ -2597,11 +2728,15 @@ export async function saveAppointment(payload) {
   if (durum === 'Tamamlandı') {
     const tarifeList = await ensureDefaultTarife();
     const unitPrim = getProcedureUnitPrim(islem, tarifeList);
-    if (hasPrimsizTag(not) || unitPrim === 0) {
+    if (hasPrimsizTag(not) || unitPrim === 0 || kanalUstuEval?.primBlocked) {
       const saatRange = bitis ? `${baslangic} - ${bitis}` : baslangic;
       const hastaLower = hasta.toLocaleLowerCase('tr-TR');
       const islemLower = islem.toLocaleLowerCase('tr-TR');
       const unitFee = getProcedureDefaultFee(islem, tarifeList);
+      const teethCount = getSelectedToothCount(disNo);
+      const adet =
+        teethCount > 0 && !isSessionOnlyProcedure(islem, tarifeList) ? teethCount : 1;
+      const toplamUcret = adet * unitFee;
 
       const { data: existingRecs } = await supabase
         .from('kayitlar')
@@ -2624,11 +2759,11 @@ export async function saveAppointment(payload) {
           dis_no: disNo,
           islem,
           kategori: detectProcedureMeta(islem, tarifeList).kategori,
-          adet: 1,
+          adet,
           birim_prim: 0,
           toplam_prim: 0,
           birim_ucret: unitFee,
-          toplam_ucret: unitFee,
+          toplam_ucret: toplamUcret,
           not_text: stripPrimsizTag(not),
           teslim_durumu: '',
           simantasyon_durumu: '',
@@ -2646,9 +2781,18 @@ export async function saveAppointment(payload) {
 export async function completeAppointmentWithPrim(appt, { withPrim }) {
   if (!appt || !appt.id) throw new Error('Randevu bilgisi eksik.');
 
+  const kanalUstuEval = await validateKanalUstuDolguContext({
+    hasta: appt.hasta,
+    disNo: appt.disNo,
+    islem: appt.islem,
+    primsiz: !withPrim || hasPrimsizTag(appt.not),
+    requirePrimSplitCheck: Boolean(withPrim),
+  });
+  const effectiveWithPrim = Boolean(withPrim) && !kanalUstuEval?.primBlocked;
+
   const tarifeList = await ensureDefaultTarife();
   const rawUnit = getProcedureUnitPrim(appt.islem, tarifeList);
-  const unitPrim = withPrim ? Math.max(0, Number(rawUnit) || 0) : 0;
+  const unitPrim = effectiveWithPrim ? Math.max(0, Number(rawUnit) || 0) : 0;
   const unitFee = getProcedureDefaultFee(appt.islem, tarifeList);
 
   const teethCount = getSelectedToothCount(appt.disNo);
@@ -2715,7 +2859,9 @@ export async function completeAppointmentWithPrim(appt, { withPrim }) {
     success: true,
     toplamPrim,
     message:
-      withPrim && toplamPrim > 0
+      kanalUstuEval?.primBlocked
+        ? `${appt.hasta} tamamlandı — kanal primi işlendiği için Kanal Üstü Dolgu primsiz (0 ₺) kaydedildi.`
+        : effectiveWithPrim && toplamPrim > 0
         ? `${appt.hasta} tamamlandı ve ${toplamPrim} ₺ prim işlendi.`
         : `${appt.hasta} primsiz (0 ₺) olarak tamamlandı.`,
   };

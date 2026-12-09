@@ -275,6 +275,9 @@ export default function Odontogram({
   activeToothFilter = null,
   showPrimaryTeeth = false,
   showQuadrants = false,
+  allowedTeeth = null,
+  disabledToothHint = '',
+  onDisabledToothClick = null,
   onTogglePrimary,
   onToggleTooth,
   onSelectArch,
@@ -282,6 +285,12 @@ export default function Odontogram({
   onDetailToothClick,
 }) {
   const [hoveredTooth, setHoveredTooth] = useState(null);
+  const allowedSet =
+    allowedTeeth === null || allowedTeeth === undefined
+      ? null
+      : allowedTeeth instanceof Set
+      ? allowedTeeth
+      : new Set(allowedTeeth);
 
   const renderToothButton = (num, isPrimary, isUpper) => {
     const tState = odontogramMap[num] || null;
@@ -365,34 +374,65 @@ export default function Odontogram({
     }
 
     const isSel = selectedTeeth.includes(num);
-    const archHl = isToothInArchOrQuadrant(num, selectedArch, isUpper);
+    const isDisallowed = allowedSet !== null && !allowedSet.has(num);
+    const archHl = !isDisallowed && isToothInArchOrQuadrant(num, selectedArch, isUpper);
 
-    let cls = `tooth-btn relative flex flex-col items-center justify-between p-0.5 rounded-lg border cursor-pointer select-none ${
+    let cls = `tooth-btn relative flex flex-col items-center justify-between p-0.5 rounded-lg border select-none ${
       isPrimary ? 'w-9 ' : 'w-full '
     }`;
-    if (isSel) {
-      cls += 'border-emerald-500 ring-2 ring-emerald-500/30 bg-emerald-50/60';
+    if (isSel && isDisallowed) {
+      cls += 'border-rose-500 ring-2 ring-rose-500/30 bg-rose-50/70 cursor-pointer';
+    } else if (isDisallowed) {
+      cls += 'border-slate-200 bg-slate-100/70 opacity-35 cursor-not-allowed';
+    } else if (isSel) {
+      cls += 'border-emerald-500 ring-2 ring-emerald-500/30 bg-emerald-50/60 cursor-pointer';
     } else if (archHl) {
-      cls += 'border-teal-400 ring-1 ring-teal-400 bg-teal-50/60';
+      cls += 'border-teal-400 ring-1 ring-teal-400 bg-teal-50/60 cursor-pointer';
+    } else if (allowedSet !== null) {
+      cls += 'border-teal-300 bg-teal-50/35 hover:border-teal-500 cursor-pointer';
     } else {
-      cls += 'border-slate-200 bg-white hover:border-teal-400';
+      cls += 'border-slate-200 bg-white hover:border-teal-400 cursor-pointer';
     }
 
     const label = (
-      <span className={`text-[10px] font-bold leading-none ${isSel ? 'text-emerald-700' : 'text-slate-600'}`}>
+      <span
+        className={`text-[10px] font-bold leading-none ${
+          isSel && isDisallowed
+            ? 'text-rose-700'
+            : isSel
+            ? 'text-emerald-700'
+            : isDisallowed
+            ? 'text-slate-400'
+            : 'text-slate-600'
+        }`}
+      >
         {num}
       </span>
     );
     const svg = <AnatomicalToothSvg num={num} toothState={tState} isUpper={isUpper} />;
+    const toothTitle =
+      isDisallowed && disabledToothHint
+        ? history.length > 0
+          ? `${disabledToothHint} (${num}: ${history.join(', ')})`
+          : disabledToothHint
+        : history.length > 0
+        ? `${num}: ${history.join(', ')}`
+        : undefined;
 
     return (
       <button
         key={num}
         type="button"
-        onClick={() => onToggleTooth && onToggleTooth(num)}
+        onClick={() => {
+          if (isDisallowed && !isSel) {
+            onDisabledToothClick?.(num);
+            return;
+          }
+          onToggleTooth && onToggleTooth(num);
+        }}
         onMouseEnter={() => history.length > 0 && setHoveredTooth({ num, history })}
         onMouseLeave={() => setHoveredTooth(null)}
-        title={history.length > 0 ? `${num}: ${history.join(', ')}` : undefined}
+        title={toothTitle}
         className={cls}
       >
         {tState?.ponticType && (
@@ -458,9 +498,13 @@ export default function Odontogram({
               <button
                 key={lbl}
                 type="button"
+                disabled={allowedSet !== null}
+                title={allowedSet !== null ? disabledToothHint || 'Bu işlem için tekil uygun dişleri seçiniz' : undefined}
                 onClick={() => onSelectArch(lbl)}
                 className={`px-2.5 py-2 text-xs font-semibold rounded-xl border transition ${
-                  selectedArch === lbl
+                  allowedSet !== null
+                    ? 'border-slate-200 bg-slate-100 text-slate-400 opacity-50 cursor-not-allowed'
+                    : selectedArch === lbl
                     ? 'border-teal-600 bg-teal-600 text-white'
                     : 'border-slate-200 bg-white hover:bg-teal-50 hover:border-teal-300 text-slate-700'
                 }`}
@@ -488,9 +532,13 @@ export default function Odontogram({
                 <button
                   key={qLabel}
                   type="button"
+                  disabled={allowedSet !== null}
+                  title={allowedSet !== null ? disabledToothHint || 'Bu işlem için tekil uygun dişleri seçiniz' : undefined}
                   onClick={() => onSelectArch(qLabel)}
                   className={`px-2.5 py-1.5 text-[11px] font-semibold rounded-xl border transition ${
-                    selectedArch === qLabel
+                    allowedSet !== null
+                      ? 'border-slate-200 bg-slate-100 text-slate-400 opacity-50 cursor-not-allowed'
+                      : selectedArch === qLabel
                       ? 'border-teal-600 bg-teal-600 text-white'
                       : 'border-slate-200 bg-white hover:bg-teal-50 hover:border-teal-300 text-slate-700'
                   }`}

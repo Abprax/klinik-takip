@@ -10,16 +10,20 @@ import {
 } from '../lib/api';
 import {
   computePatientOdontogram,
+  evaluateKanalUstuDolgu,
   formatDateTR,
   formatTL,
+  getKanalUstuDolguValidationError,
   getProcedureDefaultFee,
   getSelectedToothCount,
+  isKanalUstuDolguProcedure,
   isSessionOnlyProcedure,
   parseRecordTeeth,
   toIsoDateLocal,
 } from '../lib/utils';
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
 import Odontogram from './Odontogram';
+import { KanalUstuDolguBanner } from './SharedUI';
 import TreatmentPlanBrushModal from './TreatmentPlanBrushModal';
 import UnifiedProcedurePicker from './UnifiedProcedurePicker';
 
@@ -54,6 +58,12 @@ export default function TreatmentPlanPanel({
   const [durum, setDurum] = useState('Planlandı');
   const [not, setNot] = useState('');
 
+  const isKanalUstu = useMemo(() => isKanalUstuDolguProcedure(islem), [islem]);
+  const kanalUstuEval = useMemo(
+    () => (isKanalUstu ? evaluateKanalUstuDolgu(disNo, patientRecords) : null),
+    [isKanalUstu, disNo, patientRecords]
+  );
+
   const handleIslemChange = (val) => {
     setIslem(val);
     if (!val) {
@@ -80,6 +90,15 @@ export default function TreatmentPlanPanel({
     if (!islem) {
       showToast('Lütfen planlanacak işlemi seçiniz.', 'error');
       return;
+    }
+    if (isKanalUstu) {
+      const kanalErr = getKanalUstuDolguValidationError(kanalUstuEval, {
+        allowMixedPrim: true,
+      });
+      if (kanalErr) {
+        showToast(kanalErr, 'error');
+        return;
+      }
     }
     showLoading('Tedavi planına ekleniyor...');
     try {
@@ -112,8 +131,13 @@ export default function TreatmentPlanPanel({
   const handleComplete = async (item) => {
     showLoading('İşlem tamamlanıyor ve kayda alınıyor...');
     try {
-      await completeTreatmentPlanItem(item, { doktorId: item.doktorId || defaultDoktorId });
-      showToast(`"${item.islem}" yapılan işlemlere aktarıldı.`, 'success');
+      const res = await completeTreatmentPlanItem(item, { doktorId: item.doktorId || defaultDoktorId });
+      showToast(
+        res?.message && res.message !== 'İşlem başarıyla kaydedildi.'
+          ? res.message
+          : `"${item.islem}" yapılan işlemlere aktarıldı.`,
+        'success'
+      );
       await onChanged?.();
     } catch (err) {
       showToast(err.message || 'İşlem tamamlanamadı.', 'error');
@@ -280,6 +304,15 @@ export default function TreatmentPlanPanel({
             compact
             label="Planlanacak İşlem (Detaylı Liste) *"
           />
+
+          {isKanalUstu && (
+            <KanalUstuDolguBanner
+              hasPatient
+              isLoading={false}
+              evalResult={kanalUstuEval}
+              isPlanMode
+            />
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
             <div>

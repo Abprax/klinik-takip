@@ -7,8 +7,11 @@ import {
   addMinutesToTime,
   applyBridgeAndCantileverGroup,
   buildNoteWithTags,
+  evaluateKanalUstuDolgu,
+  getKanalUstuDolguValidationError,
   isImplantBridgeStage,
   isImplantPlacementProcedure,
+  isKanalUstuDolguProcedure,
   parseNoteMetadata,
   parseRecordTeeth,
   resolvePatientOdontogram,
@@ -16,6 +19,7 @@ import {
 import AutocompleteInput from './AutocompleteInput';
 import DoctorSelect from './DoctorSelect';
 import Odontogram from './Odontogram';
+import { KanalUstuDolguBanner } from './SharedUI';
 import UnifiedProcedurePicker from './UnifiedProcedurePicker';
 
 export default function AppointmentModal({
@@ -47,6 +51,9 @@ export default function AppointmentModal({
   const [durum, setDurum] = useState('Planlandı');
   const [not, setNot] = useState('');
   const [patientOdontogramMap, setPatientOdontogramMap] = useState({});
+  const [patientRecords, setPatientRecords] = useState([]);
+  const [patientRecordsLoading, setPatientRecordsLoading] = useState(false);
+  const [formError, setFormError] = useState('');
 
   const syncFromDisNo = (val) => {
     const trimmed = String(val || '').trim();
@@ -61,6 +68,7 @@ export default function AppointmentModal({
 
   useEffect(() => {
     if (!open) return;
+    setFormError('');
     if (editingAppt) {
       setTarih(editingAppt.tarih || defaultDate);
       const st = editingAppt.baslangicSaati || '09:00';
@@ -98,6 +106,8 @@ export default function AppointmentModal({
       setDurum('Planlandı');
       setNot('');
       setPatientOdontogramMap({});
+      setPatientRecords([]);
+      setPatientRecordsLoading(false);
     }
   }, [open, editingAppt, defaultDate, defaultStart, defaultDoktorId, doctors]);
 
@@ -107,6 +117,8 @@ export default function AppointmentModal({
     const trimmed = String(hasta || '').trim();
     if (!trimmed) {
       setPatientOdontogramMap({});
+      setPatientRecords([]);
+      setPatientRecordsLoading(false);
       return;
     }
     const exact = (patients || []).find(
@@ -114,19 +126,29 @@ export default function AppointmentModal({
     );
     if (!exact) {
       setPatientOdontogramMap({});
+      setPatientRecords([]);
+      setPatientRecordsLoading(false);
       return;
     }
+    setPatientRecordsLoading(true);
     const timer = setTimeout(async () => {
       try {
         const res = await getPatientDetail(exact);
         if (!cancelled) {
-          setPatientOdontogramMap(resolvePatientOdontogram(res?.records || []));
+          const recs = res?.records || [];
+          setPatientRecords(recs);
+          setPatientOdontogramMap(resolvePatientOdontogram(recs));
           if (!editingAppt && res?.profile?.doktorId && !defaultDoktorId) {
             setDoktorId(res.profile.doktorId);
           }
         }
       } catch {
-        if (!cancelled) setPatientOdontogramMap({});
+        if (!cancelled) {
+          setPatientRecords([]);
+          setPatientOdontogramMap({});
+        }
+      } finally {
+        if (!cancelled) setPatientRecordsLoading(false);
       }
     }, 150);
     return () => {
@@ -134,6 +156,18 @@ export default function AppointmentModal({
       clearTimeout(timer);
     };
   }, [open, hasta, patients, editingAppt, defaultDoktorId]);
+
+  const isKanalUstu = useMemo(() => isKanalUstuDolguProcedure(islem), [islem]);
+  const kanalUstuEval = useMemo(
+    () => (isKanalUstu ? evaluateKanalUstuDolgu(disNo, patientRecords) : null),
+    [isKanalUstu, disNo, patientRecords]
+  );
+
+  useEffect(() => {
+    if (isKanalUstu && !patientRecordsLoading && kanalUstuEval?.eligibleCanalTeeth.some((n) => n >= 51)) {
+      setShowPrimaryTeeth(true);
+    }
+  }, [isKanalUstu, patientRecordsLoading, kanalUstuEval]);
 
   const previewOdontogramMap = useMemo(() => {
     const cloned = {};
@@ -159,6 +193,7 @@ export default function AppointmentModal({
   };
 
   const handleToggleTooth = (num) => {
+    setFormError('');
     setSelectedArch('');
     const next = selectedTeeth.includes(num)
       ? selectedTeeth.filter((t) => t !== num)
@@ -168,18 +203,21 @@ export default function AppointmentModal({
   };
 
   const handleSelectArch = (label) => {
+    setFormError('');
     setSelectedTeeth([]);
     setSelectedArch(label);
     setDisNo(label);
   };
 
   const handleClearTeeth = () => {
+    setFormError('');
     setSelectedTeeth([]);
     setSelectedArch('');
     setDisNo('');
   };
 
   const handleIslemChange = (val) => {
+    setFormError('');
     setIslem(val);
     if (!val) {
       setImplantBrand('');
@@ -204,6 +242,16 @@ export default function AppointmentModal({
   const isImplantPlace = isImplantPlacementProcedure(islem);
 
   const handleSubmit = () => {
+    setFormError('');
+    if (isKanalUstu && durum !== 'Gelmedi' && durum !== 'İptal' && !patientRecordsLoading) {
+      const kanalErr = getKanalUstuDolguValidationError(kanalUstuEval, {
+        allowMixedPrim: durum !== 'Tamamlandı' || primsiz,
+      });
+      if (kanalErr) {
+        setFormError(kanalErr);
+        return;
+      }
+    }
     const finalNot = buildNoteWithTags({
       not,
       isPrimsiz: primsiz,
@@ -239,6 +287,12 @@ export default function AppointmentModal({
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {formError && (
+          <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-800">
+            {formError}
+          </div>
+        )}
 
         <div className="space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
@@ -314,7 +368,10 @@ export default function AppointmentModal({
               </label>
               <AutocompleteInput
                 value={hasta}
-                onChange={setHasta}
+                onChange={(val) => {
+                  setFormError('');
+                  setHasta(val);
+                }}
                 options={patients}
                 placeholder="Örn: Ahmet Yılmaz"
                 className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm focus:bg-white focus:border-teal-500 outline-none"
@@ -324,7 +381,10 @@ export default function AppointmentModal({
               <label className="block text-xs font-semibold text-slate-600 mb-1">Durum</label>
               <select
                 value={durum}
-                onChange={(e) => setDurum(e.target.value)}
+                onChange={(e) => {
+                  setFormError('');
+                  setDurum(e.target.value);
+                }}
                 className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm focus:bg-white focus:border-teal-500 outline-none"
               >
                 <option value="Planlandı">Planlandı</option>
@@ -386,13 +446,26 @@ export default function AppointmentModal({
             <input
               type="checkbox"
               checked={primsiz}
-              onChange={(e) => setPrimsiz(e.target.checked)}
+              onChange={(e) => {
+                setFormError('');
+                setPrimsiz(e.target.checked);
+              }}
               className="w-4 h-4 rounded text-teal-600 border-slate-300"
             />
             <span className="text-xs sm:text-sm font-medium text-slate-700">
               Primsiz İşlem (0 ₺ olarak kaydet)
             </span>
           </label>
+
+          {isKanalUstu && (
+            <KanalUstuDolguBanner
+              hasPatient={Boolean(hasta.trim())}
+              isLoading={patientRecordsLoading}
+              evalResult={kanalUstuEval}
+              isPrimsizOrAnamnez={primsiz}
+              isPlanMode={durum !== 'Tamamlandı'}
+            />
+          )}
 
           <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-3 space-y-2.5">
             <Odontogram
@@ -402,6 +475,17 @@ export default function AppointmentModal({
               selectedTeeth={selectedTeeth}
               selectedArch={selectedArch}
               showPrimaryTeeth={showPrimaryTeeth}
+              allowedTeeth={
+                isKanalUstu && hasta.trim() && !patientRecordsLoading
+                  ? kanalUstuEval?.eligibleCanalTeeth || []
+                  : null
+              }
+              disabledToothHint="Sadece kanal tedavisi yapılmış dişler seçilebilir"
+              onDisabledToothClick={(num) =>
+                setFormError(
+                  `Diş ${num} için tamamlanmış kanal tedavisi kaydı yok. Kanal Üstü Dolgu sadece kanal tedavisi yapılmış dişlere eklenebilir.`
+                )
+              }
               onTogglePrimary={() => setShowPrimaryTeeth((v) => !v)}
               onToggleTooth={handleToggleTooth}
               onSelectArch={handleSelectArch}
@@ -415,6 +499,7 @@ export default function AppointmentModal({
                 type="text"
                 value={disNo}
                 onChange={(e) => {
+                  setFormError('');
                   setDisNo(e.target.value);
                   syncFromDisNo(e.target.value);
                 }}

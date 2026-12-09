@@ -62,6 +62,7 @@ function getClinicalStageRank(islemName) {
   if (lower.includes('kanal ara seansı')) return 22;
   if (lower.includes('pansuman')) return 32;
   if (lower.includes('kanal dolumu') || lower.includes('kanal tedavisi') || lower === 'kanal') return 42;
+  if (lower === 'kanal üstü dolgu') return 46;
   if (lower.includes('iyileşme başlığı') || lower.includes('preparasyon')) return 20;
   if (lower.includes('1. ölçü')) return 30;
   if (lower.includes('2. ölçü') || lower.endsWith('— ölçü')) return 40;
