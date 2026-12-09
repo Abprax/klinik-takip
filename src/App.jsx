@@ -1050,6 +1050,18 @@ export default function App() {
               if (currentPatientDetail) await handleOpenPatientDetail(currentPatientDetail.hastaAdi);
               loadTodayDashboard({ silent: true });
             }}
+            onPatientPaymentsChanged={async () => {
+              await Promise.all([
+                loadPatientsOverview(),
+                currentPatientDetail
+                  ? handleOpenPatientDetail(currentPatientDetail.hastaAdi, { pushUrl: false })
+                  : Promise.resolve(),
+              ]);
+              getAppData(year, month)
+                .then((res) => setPayments(res.payments || []))
+                .catch(() => {});
+              loadTodayDashboard({ silent: true });
+            }}
             onDeletePatient={handleAskDeletePatient}
             showLoading={showLoading}
             hideLoading={hideLoading}

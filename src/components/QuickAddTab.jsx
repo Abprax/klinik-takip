@@ -80,6 +80,7 @@ export default function QuickAddTab({
 
   // Hızlı ödeme al kutusu
   const [takePayment, setTakePayment] = useState(false);
+  const [paymentTotalAmount, setPaymentTotalAmount] = useState('');
   const [paymentAmount, setPaymentAmount] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('Nakit');
 
@@ -370,12 +371,15 @@ export default function QuickAddTab({
         simantasyonDurumu: simText,
       });
 
-      if (takePayment && Number(paymentAmount) > 0 && !anamnez) {
+      const payVal = Number(paymentAmount) || 0;
+      const totalCardVal = Number(paymentTotalAmount) || 0;
+      if (takePayment && (payVal > 0 || totalCardVal > 0) && !anamnez) {
         await addPayment({
           hasta: hasta.trim(),
           doktorId,
           tarih: tarihBelirsiz ? toIsoDateLocal(new Date()) : tarih,
-          tutar: Number(paymentAmount),
+          toplamTutar: totalCardVal,
+          tutar: payVal,
           odemeYontemi: paymentMethod,
           aciklama: `${selectedIslem} işlemi ile birlikte alınan ödeme`,
         });
@@ -402,6 +406,7 @@ export default function QuickAddTab({
       setSimMaterial('');
       setCustomSiman('');
       setTakePayment(false);
+      setPaymentTotalAmount('');
       setPaymentAmount('');
 
       if (!lockedPatient) hastaInputRef.current?.focus();
@@ -807,10 +812,25 @@ export default function QuickAddTab({
               </label>
 
               {takePayment && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Alınan Tutar (₺)
+                      Kart Toplamı (₺){' '}
+                      <span className="font-normal text-slate-400">(opsiyonel)</span>
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="any"
+                      value={paymentTotalAmount}
+                      onChange={(e) => setPaymentTotalAmount(e.target.value)}
+                      placeholder="Örn: 49000"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-900 focus:border-teal-500 outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Alınan Ödeme (₺)
                     </label>
                     <input
                       type="number"

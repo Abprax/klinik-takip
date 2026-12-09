@@ -19,6 +19,13 @@ import {
 } from './storageAdapter';
 import { supabase } from './supabase';
 import {
+  computePaymentCardLedger,
+  packAciklamaWithFallbackToplam,
+  roundCurrency,
+  sortPaymentsChronologicalAsc,
+  unpackPaymentRowFields,
+} from './paymentCard';
+import {
   addDaysIso,
   addMinutesToTime,
   buildNoteWithTags,
@@ -141,14 +148,16 @@ function mapRecordRow(row) {
 }
 
 function mapPaymentRow(row) {
+  const { toplamTutar, aciklama } = unpackPaymentRowFields(row);
   return {
     id: row.id,
     hasta: row.hasta || '',
     doktorId: row.doktor_id || '',
     tarih: row.tarih || '',
+    toplamTutar,
     tutar: Number(row.tutar) || 0,
     odemeYontemi: row.odeme_yontemi || 'Nakit',
-    aciklama: row.aciklama || '',
+    aciklama,
     createdAt: row.created_at || '',
   };
 }
@@ -668,7 +677,7 @@ export async function getPatientsOverview() {
         .order('id')
     ),
     fetchAllRows(() => supabase.from('filmler').select('hasta, film_tarihi, film_saati, created_at').order('id')),
-    fetchAllRows(() => supabase.from('odemeler').select('hasta, tutar').order('id')),
+    fetchAllRows(() => supabase.from('odemeler').select('*').order('id')),
   ]);
 
   if (hErr) throw hErr;
@@ -691,6 +700,9 @@ export async function getPatientsOverview() {
         not: '',
         islemSayisi: 0,
         toplamPrim: 0,
+        islemToplam: 0,
+        kartToplam: 0,
+        toplamTutar: 0,
         toplamUcret: 0,
         toplamOdenen: 0,
         bakiye: 0,
@@ -752,7 +764,7 @@ export async function getPatientsOverview() {
     };
     entry.islemSayisi += 1;
     entry.toplamPrim += Number(r.toplam_prim) || 0;
-    entry.toplamUcret += Number(r.toplam_ucret) || 0;
+    entry.islemToplam += Number(r.toplam_ucret) || 0;
     considerActivityDate(entry, candidate, isBel);
   });
 
@@ -760,6 +772,8 @@ export async function getPatientsOverview() {
     const hasta = String(r.hasta || '').trim();
     if (!hasta) return;
     const entry = getOrCreate(hasta);
+    const { toplamTutar } = unpackPaymentRowFields(r);
+    entry.kartToplam += toplamTutar;
     entry.toplamOdenen += Number(r.tutar) || 0;
   });
 
@@ -782,10 +796,19 @@ export async function getPatientsOverview() {
   });
 
   const list = Array.from(map.values())
-    .map((item) => ({
-      ...item,
-      bakiye: Math.round((item.toplamUcret - item.toplamOdenen) * 100) / 100,
-    }))
+    .map((item) => {
+      const effectiveTotal = roundCurrency(item.kartToplam > 0 ? item.kartToplam : item.islemToplam);
+      const totalOdenen = roundCurrency(item.toplamOdenen);
+      return {
+        ...item,
+        kartToplam: roundCurrency(item.kartToplam),
+        islemToplam: roundCurrency(item.islemToplam),
+        toplamTutar: effectiveTotal,
+        toplamUcret: effectiveTotal,
+        toplamOdenen: totalOdenen,
+        bakiye: roundCurrency(effectiveTotal - totalOdenen),
+      };
+    })
     .sort((a, b) => {
       const cmp = sortRecordsByDateDesc(
         { tarih: a.lastDate, saat: a.lastSaat, olusturmaZamani: a.lastCreatedAt },
@@ -860,10 +883,11 @@ export async function getPatientDetail(hastaAdi) {
     .map(mapRecordRow)
     .sort(sortRecordsByDateDesc);
 
-  const payments = (oRows || [])
-    .filter((r) => String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') === targetLower)
-    .map(mapPaymentRow)
-    .sort((a, b) => b.tarih.localeCompare(a.tarih) || b.createdAt.localeCompare(a.createdAt));
+  const payments = sortPaymentsChronologicalAsc(
+    (oRows || [])
+      .filter((r) => String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') === targetLower)
+      .map(mapPaymentRow)
+  );
 
   const treatmentPlans = (tpRows || [])
     .filter((r) => String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') === targetLower)
@@ -871,9 +895,8 @@ export async function getPatientDetail(hastaAdi) {
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
   const totalPrim = records.reduce((sum, r) => sum + r.toplamPrim, 0);
-  const totalUcret = records.reduce((sum, r) => sum + r.toplamUcret, 0);
-  const totalOdenen = payments.reduce((sum, p) => sum + p.tutar, 0);
-  const bakiye = Math.round((totalUcret - totalOdenen) * 100) / 100;
+  const recordsTotalUcret = records.reduce((sum, r) => sum + r.toplamUcret, 0);
+  const ledger = computePaymentCardLedger({ payments, recordsTotalUcret });
 
   const films = (fRows || [])
     .filter((r) => String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') === targetLower)
@@ -888,11 +911,13 @@ export async function getPatientDetail(hastaAdi) {
     hastaAdi: profile.hastaAdi || target,
     profile,
     totalPrim,
-    totalUcret,
-    totalOdenen,
-    bakiye,
+    totalUcret: ledger.effectiveTotal,
+    recordsTotalUcret: ledger.recordsTotalUcret,
+    cardTotal: ledger.cardTotal,
+    totalOdenen: ledger.totalOdenen,
+    bakiye: ledger.bakiye,
     records,
-    payments,
+    payments: ledger.rows,
     treatmentPlans,
     films,
   };
@@ -1486,39 +1511,134 @@ export async function deleteRecord(id) {
 }
 
 // ---------------------------------------------------------------------------
-// ÖDEMELER (HASTA CARİ / TAHSİLAT)
+// ÖDEMELER (HASTA ÖDEME KARTI / CARİ & TAHSİLAT)
 // ---------------------------------------------------------------------------
+
+function parsePaymentFields(payload, defaultTarih = '') {
+  const doktorId = String(payload?.doktorId || '').trim() || null;
+  const tarih = String(payload?.tarih || '').trim() || defaultTarih;
+  const rawToplam =
+    payload?.toplamTutar === '' || payload?.toplamTutar === undefined || payload?.toplamTutar === null
+      ? 0
+      : Number(payload.toplamTutar);
+  const rawTutar =
+    payload?.tutar === '' || payload?.tutar === undefined || payload?.tutar === null
+      ? 0
+      : Number(payload.tutar);
+  const toplamTutar = roundCurrency(rawToplam);
+  const tutar = roundCurrency(rawTutar);
+  const odemeYontemi = String(payload?.odemeYontemi || 'Nakit').trim() || 'Nakit';
+  const aciklama = packAciklamaWithFallbackToplam(payload?.aciklama || '', 0);
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(tarih)) {
+    throw new Error('Geçerli bir ödeme tarihi seçiniz.');
+  }
+  if (Number.isNaN(rawToplam) || toplamTutar < 0) {
+    throw new Error('Toplam tutar 0 veya daha büyük olmalıdır.');
+  }
+  if (Number.isNaN(rawTutar) || tutar < 0) {
+    throw new Error('Ödenen tutar 0 veya daha büyük olmalıdır.');
+  }
+  if (toplamTutar <= 0 && tutar <= 0) {
+    throw new Error('Lütfen en az bir tutar (Toplam veya Ödenen) giriniz.');
+  }
+
+  return { doktorId, tarih, toplamTutar, tutar, odemeYontemi, aciklama };
+}
 
 export async function addPayment(payload) {
   const hasta = String(payload?.hasta || '').trim();
-  const doktorId = String(payload?.doktorId || '').trim() || null;
-  const tarih = String(payload?.tarih || '').trim() || toIsoDateLocal(new Date());
-  const tutar = Number(payload?.tutar);
-  const odemeYontemi = String(payload?.odemeYontemi || 'Nakit').trim() || 'Nakit';
-  const aciklama = String(payload?.aciklama || '').trim();
-
   if (!hasta) throw new Error('Hasta adı boş bırakılamaz.');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(tarih)) throw new Error('Geçerli bir ödeme tarihi seçiniz.');
-  if (Number.isNaN(tutar) || tutar <= 0) throw new Error('Ödeme tutarı 0’dan büyük olmalıdır.');
+  const { doktorId, tarih, toplamTutar, tutar, odemeYontemi, aciklama } = parsePaymentFields(
+    payload,
+    toIsoDateLocal(new Date())
+  );
 
-  const { data, error } = await supabase
+  const basePayload = {
+    hasta,
+    doktor_id: doktorId,
+    tarih,
+    tutar,
+    odeme_yontemi: odemeYontemi,
+    aciklama,
+  };
+
+  let { data, error } = await supabase
     .from('odemeler')
-    .insert({
-      hasta,
-      doktor_id: doktorId,
-      tarih,
-      tutar,
-      odeme_yontemi: odemeYontemi,
-      aciklama,
-    })
+    .insert({ ...basePayload, toplam_tutar: toplamTutar })
     .select('*')
     .single();
+
+  if (error && isMissingColumnOrTableError(error, 'toplam_tutar')) {
+    const fallbackRes = await supabase
+      .from('odemeler')
+      .insert({
+        ...basePayload,
+        aciklama: packAciklamaWithFallbackToplam(aciklama, toplamTutar),
+      })
+      .select('*')
+      .single();
+    data = fallbackRes.data;
+    error = fallbackRes.error;
+  }
+
   if (error) throw error;
 
   await ensurePatientExists(hasta, { doktorId: doktorId || '' }).catch(() => {});
+
+  let message;
+  if (toplamTutar > 0 && tutar > 0) {
+    message = `Toplam ${toplamTutar} ₺ ve ${tutar} ₺ ödeme kartı satırı kaydedildi.`;
+  } else if (toplamTutar > 0) {
+    message = `Toplam tutar (${toplamTutar} ₺) ödeme kartına eklendi.`;
+  } else {
+    message = `${tutar} ₺ ödeme kaydedildi.`;
+  }
+
   return {
     success: true,
-    message: `${tutar} ₺ ödeme kaydedildi.`,
+    message,
+    payment: mapPaymentRow(data),
+  };
+}
+
+export async function updatePayment(id, payload) {
+  if (!id) throw new Error('Güncellenecek ödeme kartı satırı ID eksik.');
+  const { doktorId, tarih, toplamTutar, tutar, odemeYontemi, aciklama } = parsePaymentFields(payload);
+
+  const basePayload = {
+    doktor_id: doktorId,
+    tarih,
+    tutar,
+    odeme_yontemi: odemeYontemi,
+    aciklama,
+  };
+
+  let { data, error } = await supabase
+    .from('odemeler')
+    .update({ ...basePayload, toplam_tutar: toplamTutar })
+    .eq('id', id)
+    .select('*')
+    .single();
+
+  if (error && isMissingColumnOrTableError(error, 'toplam_tutar')) {
+    const fallbackRes = await supabase
+      .from('odemeler')
+      .update({
+        ...basePayload,
+        aciklama: packAciklamaWithFallbackToplam(aciklama, toplamTutar),
+      })
+      .eq('id', id)
+      .select('*')
+      .single();
+    data = fallbackRes.data;
+    error = fallbackRes.error;
+  }
+
+  if (error) throw error;
+  return {
+    success: true,
+    message: 'Ödeme kartı satırı güncellendi.',
     payment: mapPaymentRow(data),
   };
 }

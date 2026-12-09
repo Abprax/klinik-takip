@@ -122,8 +122,9 @@ export default function ReportTab({
         Tarih: formatDateTR(p.tarih),
         Hasta: p.hasta,
         Hekim: getDocName(p.doktorId),
-        'Tutar (₺)': p.tutar,
-        Yöntem: p.odemeYontemi,
+        'Kart Toplamı (₺)': p.toplamTutar || '',
+        'Ödenen (₺)': p.tutar,
+        Yöntem: p.tutar > 0 ? p.odemeYontemi : '-',
         Açıklama: p.aciklama || '',
       }));
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(payRows), 'Tahsilatlar');

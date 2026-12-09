@@ -113,18 +113,21 @@ drop policy if exists "kayitlar_own_all" on public.kayitlar;
 create policy "kayitlar_own_all" on public.kayitlar
   for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
--- 5. ÖDEMELER (Hasta Cari / Tahsilat Takibi)
+-- 5. ÖDEMELER (Hasta Ödeme Kartı / Cari & Tahsilat Takibi)
 create table if not exists public.odemeler (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
   hasta text not null,
   doktor_id uuid references public.doktorlar(id) on delete set null,
   tarih text not null,
+  toplam_tutar numeric not null default 0,
   tutar numeric not null default 0,
   odeme_yontemi text not null default 'Nakit',
   aciklama text not null default '',
   created_at timestamptz not null default now()
 );
+
+alter table public.odemeler add column if not exists toplam_tutar numeric not null default 0;
 
 create index if not exists idx_odemeler_user_hasta on public.odemeler (user_id, lower(hasta));
 create index if not exists idx_odemeler_user_tarih on public.odemeler (user_id, tarih);

@@ -125,6 +125,7 @@ export default function PatientsTab({
   onOpenToothModal,
   onPatientFilmUploaded,
   onPatientRecordAdded,
+  onPatientPaymentsChanged,
   onDeletePatient,
   showLoading,
   hideLoading,
@@ -315,6 +316,10 @@ export default function PatientsTab({
       return found ? formatDoctorName(found) : 'Bilinmeyen Hekim';
     };
 
+    const activePlanTotal = (d.treatmentPlans || [])
+      .filter((p) => p.durum !== 'İptal')
+      .reduce((s, p) => s + (Number(p.toplamUcret) || 0), 0);
+
     return (
       <section className="space-y-4">
         {/* Üst Hasta Kartı */}
@@ -459,18 +464,26 @@ export default function PatientsTab({
           )}
         </div>
 
-        {/* Cari / Ödeme Paneli */}
+        {/* Cari / Ödeme Kartı Paneli */}
         <PatientPaymentsPanel
           hastaAdi={d.hastaAdi}
+          protokolNo={profile.protokolNo || ''}
           defaultDoktorId={profile.doktorId || ''}
           doctors={doctors}
           totalUcret={d.totalUcret || 0}
+          cardTotal={d.cardTotal || 0}
+          recordsTotalUcret={d.recordsTotalUcret || 0}
+          treatmentPlanTotal={activePlanTotal}
           totalOdenen={d.totalOdenen || 0}
           bakiye={d.bakiye || 0}
           payments={d.payments || []}
           onChanged={async () => {
-            await onRefreshOverview?.();
-            await onOpenPatientDetail(d.hastaAdi);
+            if (onPatientPaymentsChanged) {
+              await onPatientPaymentsChanged();
+            } else {
+              await onRefreshOverview?.();
+              await onOpenPatientDetail(d.hastaAdi);
+            }
           }}
           showLoading={showLoading}
           hideLoading={hideLoading}
@@ -944,11 +957,15 @@ export default function PatientsTab({
                 <div className="flex items-center gap-2 shrink-0">
                   {p.bakiye > 0 ? (
                     <span className="px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
-                      Borç: {formatTL(p.bakiye)}
+                      Kalan: {formatTL(p.bakiye)}
                     </span>
-                  ) : p.toplamUcret > 0 ? (
+                  ) : p.bakiye < 0 ? (
+                    <span className="px-2.5 py-1 rounded-lg bg-sky-50 border border-sky-200 text-sky-700 text-xs font-semibold">
+                      Avans: {formatTL(Math.abs(p.bakiye))}
+                    </span>
+                  ) : (p.toplamTutar > 0 || p.toplamUcret > 0) ? (
                     <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
-                      Dengede
+                      Ödendi
                     </span>
                   ) : null}
                   <button
