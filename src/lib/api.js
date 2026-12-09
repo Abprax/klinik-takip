@@ -54,6 +54,11 @@ import {
   stripPrimsizTag,
   toIsoDateLocal,
 } from './utils';
+import {
+  buildLabNoteWithMeta,
+  parseLabNoteMetadata,
+  resolvePendingExpectsForLabItem,
+} from './labFlows';
 
 export { FILM_URL_TTL_SECONDS };
 
@@ -3015,11 +3020,57 @@ export async function getLabIsleri() {
   return { items: (data || []).map(mapLabRow), tableMissing: false };
 }
 
+function buildPendingChildRows(parentRow, expects = []) {
+  const uniqueExpects = [
+    ...new Set((expects || []).map((b) => String(b || '').trim()).filter(Boolean)),
+  ];
+  return uniqueExpects.map((isAdi) => ({
+    hasta: parentRow.hasta,
+    doktor_id: parentRow.doktor_id || null,
+    protez_turu: parentRow.protez_turu || '',
+    lab: parentRow.lab || '',
+    dis_no: parentRow.dis_no || '',
+    renk: parentRow.renk || '',
+    is_adi: isAdi,
+    yon: 'gelen',
+    durum: 'bekleniyor',
+    tarih: '',
+    not_text: '',
+    kaynak_id: parentRow.id,
+  }));
+}
+
+export async function addLabGidecek({ beklenenler = null, ...fields }) {
+  const base = cleanLabFields(fields);
+  if (!base.hasta) throw new Error('Hasta adı boş bırakılamaz.');
+  if (!base.is_adi) throw new Error('Gönderilecek işi seçiniz.');
+  if (!base.tarih) base.tarih = toIsoDateLocal(new Date());
+
+  const existingMeta = parseLabNoteMetadata(base.not_text || '');
+  const pendingExpects = Array.isArray(beklenenler) ? beklenenler : existingMeta.pendingExpects;
+  base.not_text = buildLabNoteWithMeta({
+    not: base.not_text || '',
+    pendingExpects,
+  });
+
+  const { data: row, error } = await supabase
+    .from('lab_isleri')
+    .insert({ ...base, yon: 'giden', durum: 'bekleniyor' })
+    .select('*')
+    .single();
+  if (error) throw error;
+  await ensurePatientExists(base.hasta, { doktorId: base.doktor_id || '' }).catch(() => {});
+  return mapLabRow(row);
+}
+
 export async function addLabGiden({ beklenenler = [], ...fields }) {
   const base = cleanLabFields(fields);
   if (!base.hasta) throw new Error('Hasta adı boş bırakılamaz.');
   if (!base.is_adi) throw new Error('Gönderilen işi seçiniz.');
   if (!base.tarih) throw new Error('Gönderim tarihini seçiniz.');
+  if (base.not_text !== undefined) {
+    base.not_text = parseLabNoteMetadata(base.not_text).cleanNote;
+  }
 
   const { data: giden, error: gErr } = await supabase
     .from('lab_isleri')
@@ -3028,23 +3079,9 @@ export async function addLabGiden({ beklenenler = [], ...fields }) {
     .single();
   if (gErr) throw gErr;
 
-  const expects = [...new Set((beklenenler || []).map((b) => String(b || '').trim()).filter(Boolean))];
+  const rows = buildPendingChildRows(giden, beklenenler);
   let beklenen = [];
-  if (expects.length > 0) {
-    const rows = expects.map((isAdi) => ({
-      hasta: base.hasta,
-      doktor_id: base.doktor_id || null,
-      protez_turu: base.protez_turu || '',
-      lab: base.lab || '',
-      dis_no: base.dis_no || '',
-      renk: base.renk || '',
-      is_adi: isAdi,
-      yon: 'gelen',
-      durum: 'bekleniyor',
-      tarih: '',
-      not_text: '',
-      kaynak_id: giden.id,
-    }));
+  if (rows.length > 0) {
     const { data, error } = await supabase.from('lab_isleri').insert(rows).select('*');
     if (error) {
       await supabase.from('lab_isleri').delete().eq('id', giden.id);
@@ -3055,6 +3092,115 @@ export async function addLabGiden({ beklenenler = [], ...fields }) {
 
   await ensurePatientExists(base.hasta, { doktorId: base.doktor_id || '' }).catch(() => {});
   return { giden: mapLabRow(giden), beklenen: beklenen.map(mapLabRow) };
+}
+
+export async function markLabGitti(id, { tarih, beklenenler, not } = {}) {
+  const cleanId = String(id || '').trim();
+  const cleanTarih = String(tarih || '').trim();
+  if (!cleanId) throw new Error('Kayıt ID eksik.');
+  if (!cleanTarih) throw new Error('Laba veriliş tarihini seçiniz.');
+
+  const { data: existing, error: fetchErr } = await supabase
+    .from('lab_isleri')
+    .select('*')
+    .eq('id', cleanId)
+    .eq('yon', 'giden')
+    .single();
+  if (fetchErr) throw fetchErr;
+  if (!existing) throw new Error('Kayıt bulunamadı.');
+  if (existing.durum !== 'bekleniyor') {
+    throw new Error('Bu iş zaten laboratuvara verilmiş.');
+  }
+
+  const rawNot = not !== undefined ? String(not || '') : existing.not_text || '';
+  const expects = Array.isArray(beklenenler)
+    ? beklenenler
+    : resolvePendingExpectsForLabItem({ ...mapLabRow(existing), not: rawNot });
+  const cleanedNote = parseLabNoteMetadata(rawNot).cleanNote;
+
+  const { data: updated, error: upErr } = await supabase
+    .from('lab_isleri')
+    .update({ durum: 'gitti', tarih: cleanTarih, not_text: cleanedNote })
+    .eq('id', cleanId)
+    .eq('yon', 'giden')
+    .eq('durum', 'bekleniyor')
+    .select('*')
+    .single();
+  if (upErr) throw upErr;
+
+  const childRows = buildPendingChildRows(updated, expects);
+  let beklenen = [];
+  if (childRows.length > 0) {
+    const { data: inserted, error: cErr } = await supabase
+      .from('lab_isleri')
+      .insert(childRows)
+      .select('*');
+    if (cErr) {
+      await supabase
+        .from('lab_isleri')
+        .update({
+          durum: 'bekleniyor',
+          tarih: existing.tarih || '',
+          not_text: existing.not_text || '',
+        })
+        .eq('id', cleanId);
+      throw cErr;
+    }
+    beklenen = inserted || [];
+  }
+
+  return { giden: mapLabRow(updated), beklenen: beklenen.map(mapLabRow) };
+}
+
+export async function revertLabGitti(id) {
+  const cleanId = String(id || '').trim();
+  if (!cleanId) throw new Error('Kayıt ID eksik.');
+
+  const { data: existing, error: fetchErr } = await supabase
+    .from('lab_isleri')
+    .select('*')
+    .eq('id', cleanId)
+    .eq('yon', 'giden')
+    .single();
+  if (fetchErr) throw fetchErr;
+  if (!existing) throw new Error('Kayıt bulunamadı.');
+
+  const { data: children, error: cErr } = await supabase
+    .from('lab_isleri')
+    .select('*')
+    .eq('kaynak_id', cleanId);
+  if (cErr) throw cErr;
+
+  const arrivedChild = (children || []).find((c) => c.durum === 'geldi');
+  if (arrivedChild) {
+    throw new Error('Bu gönderime ait iş laboratuvardan geldiği için geri alınamaz.');
+  }
+
+  const childExpects = (children || []).map((c) => c.is_adi).filter(Boolean);
+  const restoredNote = buildLabNoteWithMeta({
+    not: existing.not_text || '',
+    pendingExpects: childExpects,
+  });
+
+  const { data: updated, error: upErr } = await supabase
+    .from('lab_isleri')
+    .update({ durum: 'bekleniyor', not_text: restoredNote })
+    .eq('id', cleanId)
+    .eq('yon', 'giden')
+    .select('*')
+    .single();
+  if (upErr) throw upErr;
+
+  if ((children || []).length > 0) {
+    const { error: delErr } = await supabase
+      .from('lab_isleri')
+      .delete()
+      .eq('kaynak_id', cleanId)
+      .eq('durum', 'bekleniyor');
+    if (delErr) throw delErr;
+  }
+
+  return mapLabRow(updated);
 }
 
 export async function addLabGelen({ durum = 'geldi', ...fields }) {
@@ -3100,9 +3246,114 @@ export async function markLabGeldi(id, { tarih, not } = {}) {
 export async function revertLabGeldi(id) {
   const cleanId = String(id || '').trim();
   if (!cleanId) throw new Error('Kayıt ID eksik.');
+  const { data: existing, error: fetchErr } = await supabase
+    .from('lab_isleri')
+    .select('not_text')
+    .eq('id', cleanId)
+    .eq('yon', 'gelen')
+    .single();
+  if (fetchErr) throw fetchErr;
+  const cleanNote = parseLabNoteMetadata(existing?.not_text || '').cleanNote;
+
   const { data: row, error } = await supabase
     .from('lab_isleri')
-    .update({ durum: 'bekleniyor', tarih: '' })
+    .update({ durum: 'bekleniyor', tarih: '', not_text: cleanNote })
+    .eq('id', cleanId)
+    .eq('yon', 'gelen')
+    .select('*')
+    .single();
+  if (error) throw error;
+  return mapLabRow(row);
+}
+
+export async function toggleLabPatientNotified(id, notified, tarih = toIsoDateLocal(new Date())) {
+  const cleanId = String(id || '').trim();
+  if (!cleanId) throw new Error('Kayıt ID eksik.');
+  const { data: existing, error: fetchErr } = await supabase
+    .from('lab_isleri')
+    .select('*')
+    .eq('id', cleanId)
+    .eq('yon', 'gelen')
+    .single();
+  if (fetchErr) throw fetchErr;
+
+  const meta = parseLabNoteMetadata(existing?.not_text || '');
+  const nextNot = buildLabNoteWithMeta({
+    ...meta,
+    not: existing?.not_text || '',
+    patientNotified: Boolean(notified),
+    patientNotifiedDate: notified ? String(tarih || toIsoDateLocal(new Date())).trim() : '',
+  });
+
+  const { data: row, error } = await supabase
+    .from('lab_isleri')
+    .update({ not_text: nextNot })
+    .eq('id', cleanId)
+    .eq('yon', 'gelen')
+    .select('*')
+    .single();
+  if (error) throw error;
+  return mapLabRow(row);
+}
+
+export async function closeLabGelen(id, { nextStageName = '', tarih = toIsoDateLocal(new Date()) } = {}) {
+  const cleanId = String(id || '').trim();
+  if (!cleanId) throw new Error('Kayıt ID eksik.');
+  const { data: existing, error: fetchErr } = await supabase
+    .from('lab_isleri')
+    .select('*')
+    .eq('id', cleanId)
+    .eq('yon', 'gelen')
+    .single();
+  if (fetchErr) throw fetchErr;
+
+  const meta = parseLabNoteMetadata(existing?.not_text || '');
+  const cleanTarih = String(tarih || toIsoDateLocal(new Date())).trim();
+  const cleanStage = String(nextStageName || '').trim();
+  const nextNot = buildLabNoteWithMeta({
+    ...meta,
+    not: existing?.not_text || '',
+    nextStageName: cleanStage || '',
+    nextStageDate: cleanStage ? cleanTarih : '',
+    delivered: !cleanStage,
+    deliveredDate: cleanStage ? '' : cleanTarih,
+  });
+
+  const { data: row, error } = await supabase
+    .from('lab_isleri')
+    .update({ not_text: nextNot })
+    .eq('id', cleanId)
+    .eq('yon', 'gelen')
+    .select('*')
+    .single();
+  if (error) throw error;
+  return mapLabRow(row);
+}
+
+export async function reopenLabGelen(id) {
+  const cleanId = String(id || '').trim();
+  if (!cleanId) throw new Error('Kayıt ID eksik.');
+  const { data: existing, error: fetchErr } = await supabase
+    .from('lab_isleri')
+    .select('*')
+    .eq('id', cleanId)
+    .eq('yon', 'gelen')
+    .single();
+  if (fetchErr) throw fetchErr;
+
+  const meta = parseLabNoteMetadata(existing?.not_text || '');
+  const nextNot = buildLabNoteWithMeta({
+    ...meta,
+    not: existing?.not_text || '',
+    nextStageName: '',
+    nextStageDate: '',
+    delivered: false,
+    deliveredDate: '',
+  });
+
+  const { data: row, error } = await supabase
+    .from('lab_isleri')
+    .update({ not_text: nextNot })
     .eq('id', cleanId)
     .eq('yon', 'gelen')
     .select('*')
@@ -3117,6 +3368,34 @@ export async function updateLabIs(id, fields) {
   const patch = cleanLabFields(fields);
   if (patch.hasta === '') throw new Error('Hasta adı boş bırakılamaz.');
   if (patch.is_adi === '') throw new Error('İş adı boş bırakılamaz.');
+
+  if (patch.not_text !== undefined || fields.beklenenler !== undefined) {
+    const { data: existing, error: fetchErr } = await supabase
+      .from('lab_isleri')
+      .select('yon, durum, not_text')
+      .eq('id', cleanId)
+      .single();
+    if (fetchErr) throw fetchErr;
+
+    const existingMeta = parseLabNoteMetadata(existing?.not_text || '');
+    const isWaitingPickup = existing?.yon === 'giden' && existing?.durum === 'bekleniyor';
+    const nextPendingExpects = isWaitingPickup
+      ? fields.beklenenler !== undefined
+        ? fields.beklenenler
+        : existingMeta.pendingExpects
+      : null;
+    const cleanNote =
+      patch.not_text !== undefined
+        ? parseLabNoteMetadata(patch.not_text).cleanNote
+        : existingMeta.cleanNote;
+
+    patch.not_text = buildLabNoteWithMeta({
+      ...existingMeta,
+      pendingExpects: nextPendingExpects,
+      not: cleanNote,
+    });
+  }
+
   const { data: row, error } = await supabase
     .from('lab_isleri')
     .update(patch)
@@ -3724,6 +4003,12 @@ export async function getTodayDashboardData({ implantWaitDays = 90, labWarnDays 
   const arrivedTodayLabs = labItems.filter(
     (i) => i.yon === 'gelen' && i.durum === 'geldi' && i.tarih === todayIso
   );
+  const waitingPickupLabs = labItems
+    .filter((i) => i.yon === 'giden' && i.durum === 'bekleniyor')
+    .sort((a, b) => (a.tarih || '9999-99-99').localeCompare(b.tarih || '9999-99-99'));
+  const readyInClinicLabs = labItems
+    .filter((i) => i.yon === 'gelen' && i.durum === 'geldi' && !parseLabNoteMetadata(i.not).isClosed)
+    .sort((a, b) => (a.tarih || '9999-99-99').localeCompare(b.tarih || '9999-99-99'));
 
   const rawRecords = (recordsRes?.data || []).map((row) => ({
     id: row.id,
@@ -3836,6 +4121,8 @@ export async function getTodayDashboardData({ implantWaitDays = 90, labWarnDays 
     pendingLabs,
     delayedLabs,
     arrivedTodayLabs,
+    waitingPickupLabs,
+    readyInClinicLabs,
     implantFollowups: allWaitingImplants.filter((item) => item.daysUntilDue <= 14),
     todayStats: {
       recordsCount: todayRecordsCount,

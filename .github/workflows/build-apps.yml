@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Sürüm numarası (ör. 1.0.9)'
+        description: 'Sürüm numarası (ör. 1.0.10)'
         required: true
-        default: '1.0.9'
+        default: '1.0.10'
         type: string
       notes:
         description: 'Sürüm notları (uygulama içi güncelleme penceresinde görünür)'

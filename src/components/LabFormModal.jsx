@@ -6,9 +6,12 @@ import {
   LABS,
   VITA_SHADES,
   isLabTarihBelirsiz,
+  getDefaultExpectsForStep,
   getDefaultLab,
   getLabType,
   getStepExpects,
+  parseLabNoteMetadata,
+  resolvePendingExpectsForLabItem,
 } from '../lib/labFlows';
 import { ARCH_AND_QUADRANT_LABELS } from '../lib/constants';
 import { getPatientDetail } from '../lib/api';
@@ -67,6 +70,7 @@ export default function LabFormModal({
   const [beklenenler, setBeklenenler] = useState([]);
   const [not, setNot] = useState('');
   const [gelenDurum, setGelenDurum] = useState('geldi');
+  const [sendTiming, setSendTiming] = useState('waiting');
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -95,11 +99,20 @@ export default function LabFormModal({
       setRenk(r);
       setCustomRenk('');
     }
-    setBeklenenler([]);
-    setNot(init.not || '');
+    setBeklenenler(
+      mode === 'edit' && init.yon === 'giden' && init.durum === 'bekleniyor'
+        ? resolvePendingExpectsForLabItem(init)
+        : (mode === 'send' || mode === 'advance') && tur && init.isAdi
+        ? Array.isArray(init.beklenenler)
+          ? init.beklenenler
+          : getDefaultExpectsForStep(tur, init.isAdi, 0)
+        : []
+    );
+    setNot(parseLabNoteMetadata(init.not || '').cleanNote);
     setGelenDurum(init.durum === 'bekleniyor' ? 'bekleniyor' : 'geldi');
+    setSendTiming(init.sendTiming === 'now' ? 'now' : 'waiting');
     setError('');
-  }, [open, initial, doctors]);
+  }, [open, initial, mode, doctors]);
 
   useEffect(() => {
     const name = hasta.trim();
@@ -131,7 +144,11 @@ export default function LabFormModal({
 
   const typeDef = getLabType(protezTuru);
   const flow = typeDef?.flow || null;
-  const isGidenRow = mode === 'send' || (mode === 'edit' && initial?.yon === 'giden');
+  const isOutgoingMode = mode === 'send' || mode === 'advance';
+  const isEditingGidecek =
+    mode === 'edit' && initial?.yon === 'giden' && initial?.durum === 'bekleniyor';
+  const canEditExpects = isOutgoingMode || isEditingGidecek;
+  const isGidenRow = isOutgoingMode || (mode === 'edit' && initial?.yon === 'giden');
   const steps = flow?.steps || [];
   const step = isGidenRow ? steps.find((s) => s.name === isAdi) || null : null;
 
@@ -146,10 +163,14 @@ export default function LabFormModal({
   if (!open) return null;
 
   const title =
-    mode === 'send'
-      ? 'Laba İş Gönder'
+    mode === 'advance'
+      ? 'Sonraki Aşamaya Geç'
+      : mode === 'send'
+      ? 'Yeni Lab İşi Oluştur'
       : mode === 'gelen'
       ? 'Labdan Gelen / Beklenen İş Ekle'
+      : initial?.yon === 'giden' && initial?.durum === 'bekleniyor'
+      ? 'Gönderim Bekleyen İşi Düzenle'
       : initial?.yon === 'giden'
       ? 'Giden İşi Düzenle'
       : initial?.durum === 'bekleniyor'
@@ -157,10 +178,19 @@ export default function LabFormModal({
       : 'Gelen İşi Düzenle';
 
   const showTarih =
-    mode === 'send' ||
+    isOutgoingMode ||
     (mode === 'gelen' && gelenDurum === 'geldi') ||
-    (mode === 'edit' && initial?.durum !== 'bekleniyor');
+    (mode === 'edit' && (initial?.yon === 'giden' || initial?.durum !== 'bekleniyor'));
   const canBeBelirsiz = showTarih && !isGidenRow;
+  const tarihLabel = isOutgoingMode
+    ? sendTiming === 'waiting'
+      ? 'Alınma / Hazırlık Tarihi *'
+      : 'Laba Veriliş Tarihi *'
+    : isEditingGidecek
+    ? 'Alınma / Hazırlık Tarihi *'
+    : isGidenRow
+    ? 'Laba Veriliş Tarihi *'
+    : 'Geliş Tarihi *';
 
   const handleTypeChange = (name) => {
     setError('');
@@ -175,7 +205,7 @@ export default function LabFormModal({
     setError('');
     setIsAdi(name);
     setVariantIdx(0);
-    if (mode === 'send') {
+    if (canEditExpects) {
       const s = steps.find((x) => x.name === name);
       setBeklenenler(getStepExpects(s, 0));
     }
@@ -221,7 +251,9 @@ export default function LabFormModal({
     if (!isAdi) return setError(isGidenRow ? 'Lütfen gönderilen işi seçiniz.' : 'Lütfen işi seçiniz.');
     const useBelirsiz = canBeBelirsiz && tarihBelirsiz;
     if (showTarih && !useBelirsiz && !tarih) return setError('Lütfen tarihi seçiniz.');
-    if (mode === 'send' && step?.renk && !finalRenk) return setError('Bu gönderimde renk seçimi gerekli.');
+    if (isOutgoingMode && sendTiming === 'now' && step?.renk && !finalRenk) {
+      return setError('Laba teslim ederken renk seçimi gerekli.');
+    }
     if (renk === 'Diğer' && !finalRenk) return setError('Lütfen rengi yazınız.');
     setError('');
 
@@ -237,8 +269,9 @@ export default function LabFormModal({
     };
     if (showTarih) fields.tarih = useBelirsiz ? LAB_TARIH_BELIRSIZ : tarih;
 
-    if (mode === 'send') onSubmit({ ...fields, beklenenler });
+    if (isOutgoingMode) onSubmit({ ...fields, beklenenler, sendTiming });
     else if (mode === 'gelen') onSubmit({ ...fields, durum: gelenDurum });
+    else if (isEditingGidecek) onSubmit({ ...fields, beklenenler });
     else onSubmit(fields);
   };
 
@@ -255,6 +288,34 @@ export default function LabFormModal({
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {mode === 'advance' && initial?.previousGelenLabel && (
+          <div className="rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-xs text-teal-800">
+            <strong>{initial.previousGelenLabel}</strong> aşaması sonrası yeni iş oluşturuluyor. Kaydettiğinizde önceki gelen kayıt tamamlanmış olarak kapatılır.
+          </div>
+        )}
+
+        {isOutgoingMode && (
+          <div>
+            <SectionLabel>Gönderim Durumu</SectionLabel>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setSendTiming('waiting')}
+                className={chipCls(sendTiming === 'waiting')}
+              >
+                Gönderim Bekliyor (Lab Alacak)
+              </button>
+              <button
+                type="button"
+                onClick={() => setSendTiming('now')}
+                className={chipCls(sendTiming === 'now', 'slate')}
+              >
+                Hemen Laba Verildi (Gitti)
+              </button>
+            </div>
+          </div>
+        )}
 
         {mode === 'gelen' && (
           <div>
@@ -278,7 +339,7 @@ export default function LabFormModal({
           {showTarih && (
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">
-                {isGidenRow ? 'Gönderim Tarihi *' : 'Geliş Tarihi *'}
+                {tarihLabel}
               </label>
               <input
                 type="date"
@@ -369,7 +430,7 @@ export default function LabFormModal({
           </div>
         )}
 
-        {mode === 'send' && step?.variants?.length > 0 && (
+        {canEditExpects && step?.variants?.length > 0 && (
           <div>
             <SectionLabel>Dentin Nasıl Gelsin?</SectionLabel>
             <div className="grid grid-cols-2 gap-2">
@@ -388,7 +449,9 @@ export default function LabFormModal({
         )}
 
         <div>
-          <SectionLabel>Renk {mode === 'send' && step?.renk ? '*' : '(opsiyonel)'}</SectionLabel>
+          <SectionLabel>
+            Renk {isOutgoingMode && sendTiming === 'now' && step?.renk ? '*' : step?.renk ? '(önerilen)' : '(opsiyonel)'}
+          </SectionLabel>
           <div className="grid grid-cols-6 sm:grid-cols-9 gap-1.5">
             {[...VITA_SHADES, 'Diğer'].map((s) => (
               <button
@@ -443,9 +506,14 @@ export default function LabFormModal({
           />
         </div>
 
-        {mode === 'send' && isAdi && (
+        {canEditExpects && isAdi && (
           <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-3.5 space-y-2">
-            <SectionLabel>Labdan Beklenecek İşler</SectionLabel>
+            <div>
+              <SectionLabel>Labdan Beklenecek İşler</SectionLabel>
+              <p className="text-[11px] text-amber-800 -mt-1">
+                Laba teslim edildiğinde otomatik olarak &quot;Labdan Beklenen&quot; listesine işlenecek aşamalar:
+              </p>
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
               {(flow?.gelenItems || []).map((item) => (
                 <label
@@ -495,7 +563,11 @@ export default function LabFormModal({
             onClick={handleSubmit}
             className="px-5 py-2 text-sm font-semibold text-white bg-teal-600 hover:bg-teal-700 rounded-xl transition"
           >
-            {mode === 'send' ? 'Gönderildi Olarak Kaydet' : 'Kaydet'}
+            {isOutgoingMode
+              ? sendTiming === 'waiting'
+                ? 'Gönderim Bekleyenlere Ekle'
+                : 'Laba Verildi Olarak Kaydet'
+              : 'Kaydet'}
           </button>
         </div>
       </div>

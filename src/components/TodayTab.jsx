@@ -25,6 +25,7 @@ export default function TodayTab({
   onAppointmentArrived,
   onMarkNoShow,
   onCompleteNote,
+  onMarkLabSent,
   onMarkLabArrived,
 }) {
   const now = new Date();
@@ -37,7 +38,9 @@ export default function TodayTab({
   const doctors = dashboardData?.doctors || [];
   const todayShifts = dashboardData?.todayShiftsByDoctor || {};
   const todayAppts = dashboardData?.todayAppointments || [];
+  const waitingPickupLabs = dashboardData?.waitingPickupLabs || [];
   const pendingLabs = dashboardData?.pendingLabs || [];
+  const readyInClinicLabs = dashboardData?.readyInClinicLabs || [];
   const implantFollowups = dashboardData?.implantFollowups || [];
   const overdueNotes = dashboardData?.overdueNotes || [];
   const todayNotes = dashboardData?.todayNotes || [];
@@ -251,36 +254,79 @@ export default function TodayTab({
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
               <FlaskConical className="w-4 h-4 text-amber-600" />
-              Bekleyen Lab İşleri ({pendingLabs.length})
+              Laboratuvar ({waitingPickupLabs.length + pendingLabs.length})
             </h3>
             <button type="button" onClick={() => onSwitchTab('lab')} className="text-xs font-semibold text-teal-700">
               Tümü →
             </button>
           </div>
-          {pendingLabs.length === 0 ? (
-            <p className="text-xs text-slate-400">Beklenen lab işi yok.</p>
+          {waitingPickupLabs.length === 0 && pendingLabs.length === 0 && readyInClinicLabs.length === 0 ? (
+            <p className="text-xs text-slate-400">Aktif lab hareketi yok.</p>
           ) : (
-            <div className="space-y-2 max-h-56 overflow-y-auto">
-              {pendingLabs.slice(0, 6).map((lab) => (
-                <div
-                  key={lab.id}
-                  className={`p-2.5 rounded-xl border text-xs flex items-center justify-between gap-2 ${
-                    lab.isDelayed ? 'border-rose-200 bg-rose-50/50' : 'border-slate-200 bg-slate-50/50'
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <div className="font-bold text-slate-800 truncate">{lab.hasta}</div>
-                    <div className="text-slate-600 truncate">{lab.isAdi} ({lab.lab})</div>
+            <div className="space-y-2.5 max-h-64 overflow-y-auto">
+              {waitingPickupLabs.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-bold text-amber-800 uppercase tracking-wide">
+                    Gönderim Bekleyen ({waitingPickupLabs.length})
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onMarkLabArrived?.(lab)}
-                    className="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold shrink-0"
-                  >
-                    Geldi
-                  </button>
+                  {waitingPickupLabs.slice(0, 4).map((lab) => (
+                    <div
+                      key={lab.id}
+                      className="p-2.5 rounded-xl border border-amber-200 bg-amber-50/50 text-xs flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-800 truncate">{lab.hasta}</div>
+                        <div className="text-slate-600 truncate">{lab.isAdi} ({lab.lab})</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onMarkLabSent?.(lab)}
+                        className="px-2 py-1 rounded-lg bg-teal-600 text-white text-[11px] font-semibold shrink-0"
+                      >
+                        Laba Verildi
+                      </button>
+                    </div>
+                  ))}
                 </div>
-              ))}
+              )}
+
+              {pendingLabs.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">
+                    Labdan Beklenen ({pendingLabs.length})
+                  </div>
+                  {pendingLabs.slice(0, 5).map((lab) => (
+                    <div
+                      key={lab.id}
+                      className={`p-2.5 rounded-xl border text-xs flex items-center justify-between gap-2 ${
+                        lab.isDelayed ? 'border-rose-200 bg-rose-50/50' : 'border-slate-200 bg-slate-50/50'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-800 truncate">{lab.hasta}</div>
+                        <div className="text-slate-600 truncate">{lab.isAdi} ({lab.lab})</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onMarkLabArrived?.(lab)}
+                        className="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold shrink-0"
+                      >
+                        Geldi
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {readyInClinicLabs.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onSwitchTab('lab')}
+                  className="w-full text-left px-2.5 py-2 rounded-xl border border-teal-200 bg-teal-50/70 text-xs font-semibold text-teal-800 hover:bg-teal-100/70 transition"
+                >
+                  Klinikte Hazır (Haber / Sonraki Aşama Bekleyen): {readyInClinicLabs.length} iş →
+                </button>
+              )}
             </div>
           )}
         </div>

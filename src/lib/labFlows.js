@@ -37,6 +37,10 @@ function sabitFlow(altyapi) {
       REVIZYON_STEP,
     ],
     gelenItems: ['Geçici Protez', altyapi, DENTIN_GLAZELI, DENTIN_GLAZESIZ, GLAZELI_PROTEZ],
+    nextStepByGelen: {
+      [altyapi]: `${altyapi} (Prova Sonrası)`,
+      [DENTIN_GLAZESIZ]: GLAZE_STEP.name,
+    },
   };
 }
 
@@ -51,6 +55,11 @@ function implantFlow(altyapi) {
       REVIZYON_STEP,
     ],
     gelenItems: ['Abutment', altyapi, DENTIN_GLAZELI, DENTIN_GLAZESIZ, GLAZELI_PROTEZ],
+    nextStepByGelen: {
+      Abutment: '2. Ölçü (Abutment Ölçüsü)',
+      [altyapi]: `${altyapi} (Prova Sonrası)`,
+      [DENTIN_GLAZESIZ]: GLAZE_STEP.name,
+    },
   };
 }
 
@@ -78,6 +87,10 @@ export const LAB_GROUPS = [
             REVIZYON_STEP,
           ],
           gelenItems: ['Abutment', DENTIN_GLAZELI, DENTIN_GLAZESIZ, GLAZELI_PROTEZ],
+          nextStepByGelen: {
+            Abutment: '2. Ölçü (Abutment Ölçüsü)',
+            [DENTIN_GLAZESIZ]: GLAZE_STEP.name,
+          },
         },
       },
     ],
@@ -97,6 +110,9 @@ export const LAB_GROUPS = [
             REVIZYON_STEP,
           ],
           gelenItems: ['Geçici Protez', DENTIN_GLAZELI, DENTIN_GLAZESIZ, GLAZELI_PROTEZ],
+          nextStepByGelen: {
+            [DENTIN_GLAZESIZ]: GLAZE_STEP.name,
+          },
         },
       },
     ],
@@ -116,6 +132,10 @@ export const LAB_GROUPS = [
             REVIZYON_STEP,
           ],
           gelenItems: ['Kişisel Kaşık', 'Mum Duvar / Dişli Prova', 'Bitmiş Protez', 'Tamir Edilmiş Protez'],
+          nextStepByGelen: {
+            'Kişisel Kaşık': '2. Ölçü (Kişisel Kaşık)',
+            'Mum Duvar / Dişli Prova': 'Dişli Prova Sonrası',
+          },
         },
       },
       {
@@ -137,6 +157,11 @@ export const LAB_GROUPS = [
             'Bitmiş Protez',
             'Tamir Edilmiş Protez',
           ],
+          nextStepByGelen: {
+            'Kişisel Kaşık': '2. Ölçü (Kişisel Kaşık)',
+            'İskelet (Metal)': 'İskelet Prova Sonrası',
+            'Mum Duvar / Dişli Prova': 'Dişli Prova Sonrası',
+          },
         },
       },
       {
@@ -145,6 +170,7 @@ export const LAB_GROUPS = [
           lab: 'Hacı Abi',
           steps: [{ name: 'Ölçü', expects: ['Gece Plağı'] }, REVIZYON_STEP],
           gelenItems: ['Gece Plağı'],
+          nextStepByGelen: {},
         },
       },
     ],
@@ -165,4 +191,114 @@ export function getStepExpects(step, variantIdx = 0) {
   if (!step) return [];
   if (step.variants?.length) return step.variants[variantIdx]?.expects || step.variants[0].expects;
   return step.expects || [];
+}
+
+export function getDefaultExpectsForStep(protezTuru, stepName, variantIdx = 0) {
+  const flow = getLabType(protezTuru)?.flow;
+  const step = flow?.steps?.find((s) => s.name === stepName) || null;
+  return getStepExpects(step, variantIdx);
+}
+
+export function getNextOutgoingStepForGelen(protezTuru, gelenIsAdi) {
+  const flow = getLabType(protezTuru)?.flow;
+  return flow?.nextStepByGelen?.[gelenIsAdi] || null;
+}
+
+const LAB_NOTE_TAG_RE = /\s*\[(?:LabBeklenen|HastaBilgilendirildi|SonrakiAsama|TeslimEdildi)(?::[^\]]*)?\]/gi;
+
+export function parseLabNoteMetadata(rawNot) {
+  const text = String(rawNot || '');
+  const beklMatch = text.match(/\[LabBeklenen:\s*([^\]]*)\]/i);
+  let pendingExpects = null;
+  if (beklMatch) {
+    const raw = beklMatch[1].trim();
+    pendingExpects =
+      !raw || raw.toUpperCase() === 'YOK'
+        ? []
+        : raw
+            .split('|')
+            .map((s) => s.trim())
+            .filter(Boolean);
+  }
+
+  const notifiedMatch = text.match(/\[HastaBilgilendirildi(?::([^\]]*))?\]/i);
+  const patientNotified = Boolean(notifiedMatch);
+  const patientNotifiedDate = notifiedMatch ? (notifiedMatch[1] || '').trim() : '';
+
+  const stageMatch = text.match(/\[SonrakiAsama:([^\]]*)\]/i);
+  let nextStageName = '';
+  let nextStageDate = '';
+  if (stageMatch) {
+    const parts = stageMatch[1].split('|');
+    nextStageName = (parts[0] || '').trim();
+    nextStageDate = (parts[1] || '').trim();
+  }
+
+  const deliveredMatch = text.match(/\[TeslimEdildi(?::([^\]]*))?\]/i);
+  const delivered = Boolean(deliveredMatch);
+  const deliveredDate = deliveredMatch ? (deliveredMatch[1] || '').trim() : '';
+
+  const cleanNote = text
+    .replace(LAB_NOTE_TAG_RE, '')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+  return {
+    pendingExpects,
+    patientNotified,
+    patientNotifiedDate,
+    nextStageName,
+    nextStageDate,
+    delivered,
+    deliveredDate,
+    isClosed: Boolean(stageMatch || deliveredMatch),
+    cleanNote,
+  };
+}
+
+export function buildLabNoteWithMeta({
+  not = '',
+  pendingExpects = null,
+  patientNotified = false,
+  patientNotifiedDate = '',
+  nextStageName = '',
+  nextStageDate = '',
+  delivered = false,
+  deliveredDate = '',
+} = {}) {
+  const clean = parseLabNoteMetadata(not).cleanNote;
+  const tags = [];
+
+  if (Array.isArray(pendingExpects)) {
+    const items = pendingExpects
+      .map((x) => String(x || '').replace(/[\]|]/g, ' ').trim())
+      .filter(Boolean);
+    tags.push(`[LabBeklenen: ${items.length > 0 ? items.join(' | ') : 'YOK'}]`);
+  }
+
+  if (patientNotified) {
+    const d = String(patientNotifiedDate || '').replace(/[\]]/g, '').trim();
+    tags.push(d ? `[HastaBilgilendirildi:${d}]` : '[HastaBilgilendirildi]');
+  }
+
+  if (nextStageName || nextStageDate) {
+    const s = String(nextStageName || '').replace(/[\]|]/g, ' ').trim();
+    const d = String(nextStageDate || '').replace(/[\]|]/g, '').trim();
+    tags.push(`[SonrakiAsama:${s}|${d}]`);
+  }
+
+  if (delivered || deliveredDate) {
+    const d = String(deliveredDate || '').replace(/[\]]/g, '').trim();
+    tags.push(d ? `[TeslimEdildi:${d}]` : '[TeslimEdildi]');
+  }
+
+  return [clean, ...tags].filter(Boolean).join('\n');
+}
+
+export function resolvePendingExpectsForLabItem(item) {
+  if (!item) return [];
+  const meta = parseLabNoteMetadata(item.not);
+  if (meta.pendingExpects !== null) return meta.pendingExpects;
+  return getDefaultExpectsForStep(item.protezTuru, item.isAdi);
 }

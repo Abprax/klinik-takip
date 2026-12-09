@@ -2,28 +2,47 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
   ArrowDownToLine,
+  ArrowRight,
   ArrowUpFromLine,
+  Bell,
+  Check,
   CheckCircle2,
   Clock,
   FileSpreadsheet,
+  Package,
   Pencil,
   Plus,
+  RotateCcw,
   Search,
-  Send,
   Trash2,
   Undo2,
   X,
 } from 'lucide-react';
 import {
   addLabGelen,
+  addLabGidecek,
   addLabGiden,
+  closeLabGelen,
   deleteLabIs,
   getLabIsleri,
   markLabGeldi,
+  markLabGitti,
+  reopenLabGelen,
   revertLabGeldi,
+  revertLabGitti,
+  toggleLabPatientNotified,
   updateLabIs,
 } from '../lib/api';
-import { LAB_TARIH_BELIRSIZ, LABS, isLabTarihBelirsiz } from '../lib/labFlows';
+import {
+  LABS,
+  LAB_TARIH_BELIRSIZ,
+  REVIZYON_STEP_NAME,
+  getLabType,
+  getNextOutgoingStepForGelen,
+  isLabTarihBelirsiz,
+  parseLabNoteMetadata,
+  resolvePendingExpectsForLabItem,
+} from '../lib/labFlows';
 import { MONTHS_TR } from '../lib/constants';
 import { formatDateTR, formatDoctorName, parseIsoDateLocal, toIsoDateLocal } from '../lib/utils';
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
@@ -31,9 +50,10 @@ import LabFormModal from './LabFormModal';
 import { ConfirmModal } from './SharedUI';
 
 const SECTIONS = [
-  { id: 'beklenen', label: 'Beklenen', Icon: Clock },
-  { id: 'giden', label: 'Giden', Icon: ArrowUpFromLine },
-  { id: 'gelen', label: 'Gelen', Icon: ArrowDownToLine },
+  { id: 'gidecek', label: 'Gönderim Bekleyen', Icon: Package },
+  { id: 'giden', label: 'Giden İşler', Icon: ArrowUpFromLine },
+  { id: 'beklenen', label: 'Labdan Beklenen', Icon: Clock },
+  { id: 'gelen', label: 'Gelen İşler', Icon: ArrowDownToLine },
 ];
 
 const ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -57,12 +77,14 @@ export default function LabTab({
   showLoading,
   hideLoading,
   showToast,
+  onChanged,
 }) {
   const now = new Date();
   const todayIso = toIsoDateLocal(now);
   const [items, setItems] = useState([]);
   const [loaded, setLoaded] = useState(false);
-  const [section, setSection] = useState('beklenen');
+  const [section, setSection] = useState('gidecek');
+  const [gelenView, setGelenView] = useState('active');
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [labFilter, setLabFilter] = useState('');
@@ -70,6 +92,11 @@ export default function LabTab({
   const [query, setQuery] = useState('');
 
   const [form, setForm] = useState({ open: false, mode: 'send', initial: null });
+  const [gittiTarget, setGittiTarget] = useState(null);
+  const [gittiTarih, setGittiTarih] = useState(todayIso);
+  const [gittiExpects, setGittiExpects] = useState([]);
+  const [gittiExpectOptions, setGittiExpectOptions] = useState([]);
+  const [gittiNot, setGittiNot] = useState('');
   const [geldiTarget, setGeldiTarget] = useState(null);
   const [geldiTarih, setGeldiTarih] = useState(todayIso);
   const [geldiNot, setGeldiNot] = useState('');
@@ -92,6 +119,20 @@ export default function LabTab({
   }, [load]);
 
   const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
+  const metaById = useMemo(
+    () => new Map(items.map((i) => [i.id, parseLabNoteMetadata(i.not)])),
+    [items]
+  );
+  const childrenBySource = useMemo(() => {
+    const map = new Map();
+    items.forEach((i) => {
+      if (!i.kaynakId) return;
+      const arr = map.get(i.kaynakId) || [];
+      arr.push(i);
+      map.set(i.kaynakId, arr);
+    });
+    return map;
+  }, [items]);
   const sentDateOf = useCallback((item) => byId.get(item.kaynakId)?.tarih || '', [byId]);
 
   const matchesFilters = useCallback(
@@ -100,14 +141,26 @@ export default function LabTab({
       if (doctorFilter !== 'ALL' && i.doktorId !== doctorFilter) return false;
       const q = query.trim().toLocaleLowerCase('tr-TR');
       if (q) {
-        const hay = `${i.hasta} ${i.isAdi} ${i.protezTuru} ${i.not}`.toLocaleLowerCase('tr-TR');
+        const cleanNote = metaById.get(i.id)?.cleanNote || '';
+        const hay = `${i.hasta} ${i.isAdi} ${i.protezTuru} ${i.disNo} ${cleanNote}`.toLocaleLowerCase('tr-TR');
         if (!hay.includes(q)) return false;
       }
       return true;
     },
-    [labFilter, doctorFilter, query]
+    [labFilter, doctorFilter, query, metaById]
   );
 
+  const gidecek = useMemo(
+    () =>
+      items
+        .filter((i) => i.yon === 'giden' && i.durum === 'bekleniyor' && matchesFilters(i))
+        .sort(
+          (a, b) =>
+            (a.tarih || '9999-99-99').localeCompare(b.tarih || '9999-99-99') ||
+            a.createdAt.localeCompare(b.createdAt)
+        ),
+    [items, matchesFilters]
+  );
   const beklenen = useMemo(
     () =>
       items
@@ -118,16 +171,25 @@ export default function LabTab({
   const giden = useMemo(
     () =>
       items
-        .filter((i) => i.yon === 'giden' && inPeriod(i.tarih, year, month) && matchesFilters(i))
+        .filter(
+          (i) =>
+            i.yon === 'giden' &&
+            i.durum === 'gitti' &&
+            inPeriod(i.tarih, year, month) &&
+            matchesFilters(i)
+        )
         .sort((a, b) => b.tarih.localeCompare(a.tarih) || b.createdAt.localeCompare(a.createdAt)),
     [items, year, month, matchesFilters]
   );
-  const gelen = useMemo(
+  const gelenActive = useMemo(
     () =>
       items
         .filter(
           (i) =>
-            i.yon === 'gelen' && i.durum === 'geldi' && inPeriod(i.tarih, year, month) && matchesFilters(i)
+            i.yon === 'gelen' &&
+            i.durum === 'geldi' &&
+            !metaById.get(i.id)?.isClosed &&
+            matchesFilters(i)
         )
         .sort(
           (a, b) =>
@@ -135,16 +197,41 @@ export default function LabTab({
             b.tarih.localeCompare(a.tarih) ||
             b.createdAt.localeCompare(a.createdAt)
         ),
-    [items, year, month, matchesFilters]
+    [items, metaById, matchesFilters]
+  );
+  const gelenClosed = useMemo(
+    () =>
+      items
+        .filter(
+          (i) =>
+            i.yon === 'gelen' &&
+            i.durum === 'geldi' &&
+            metaById.get(i.id)?.isClosed &&
+            inPeriod(i.tarih, year, month) &&
+            matchesFilters(i)
+        )
+        .sort(
+          (a, b) =>
+            Number(isLabTarihBelirsiz(a.tarih)) - Number(isLabTarihBelirsiz(b.tarih)) ||
+            b.tarih.localeCompare(a.tarih) ||
+            b.createdAt.localeCompare(a.createdAt)
+        ),
+    [items, metaById, year, month, matchesFilters]
   );
 
-  const counts = { beklenen: beklenen.length, giden: giden.length, gelen: gelen.length };
+  const counts = {
+    gidecek: gidecek.length,
+    giden: giden.length,
+    beklenen: beklenen.length,
+    gelen: gelenActive.length,
+  };
 
   const runAction = async (message, fn, success) => {
     showLoading?.(message);
     try {
       await fn();
       await load();
+      await onChanged?.();
       if (success) showToast?.(success, 'success');
       return true;
     } catch (err) {
@@ -158,16 +245,66 @@ export default function LabTab({
   const handleFormSubmit = async (data) => {
     const { mode, initial } = form;
     let ok = false;
-    if (mode === 'send') {
-      ok = await runAction('Gönderim kaydediliyor...', () => addLabGiden(data), 'Gönderim kaydedildi.');
-      if (ok) setSection('beklenen');
+    if (mode === 'send' || mode === 'advance') {
+      const { sendTiming, ...payload } = data;
+      const isNow = sendTiming === 'now';
+      const expectsCount = (payload.beklenenler || []).length;
+      ok = await runAction(
+        isNow ? 'Gönderim kaydediliyor...' : 'Gönderim bekleyenlere ekleniyor...',
+        async () => {
+          if (isNow) await addLabGiden(payload);
+          else await addLabGidecek(payload);
+          if (mode === 'advance' && initial?.sourceGelenId) {
+            await closeLabGelen(initial.sourceGelenId, {
+              nextStageName: payload.isAdi,
+              tarih: payload.tarih || todayIso,
+            });
+          }
+        },
+        mode === 'advance'
+          ? isNow
+            ? 'Sonraki aşama laba gönderildi, önceki aşama kapatıldı.'
+            : 'Sonraki aşama Gönderim Bekleyenlere eklendi.'
+          : isNow
+          ? 'İş laba verildi ve beklenecek aşama oluşturuldu.'
+          : 'İş Gönderim Bekleyenlere eklendi.'
+      );
+      if (ok) {
+        if (!isNow) setSection('gidecek');
+        else setSection(expectsCount > 0 ? 'beklenen' : 'giden');
+      }
     } else if (mode === 'gelen') {
       ok = await runAction('Kaydediliyor...', () => addLabGelen(data), 'Lab kaydı eklendi.');
-      if (ok) setSection(data.durum === 'bekleniyor' ? 'beklenen' : 'gelen');
+      if (ok) {
+        if (data.durum === 'bekleniyor') {
+          setSection('beklenen');
+        } else {
+          setSection('gelen');
+          setGelenView('active');
+        }
+      }
     } else {
       ok = await runAction('Güncelleniyor...', () => updateLabIs(initial.id, data), 'Kayıt güncellendi.');
     }
     if (ok) setForm((f) => ({ ...f, open: false }));
+  };
+
+  const confirmGitti = async () => {
+    if (!gittiTarget) return;
+    if (!gittiTarih) {
+      showToast?.('Lütfen laba veriliş tarihini seçiniz.', 'error');
+      return;
+    }
+    const target = gittiTarget;
+    const expects = gittiExpects;
+    const ok = await runAction(
+      'Laba veriliyor...',
+      () => markLabGitti(target.id, { tarih: gittiTarih, beklenenler: expects, not: gittiNot }),
+      expects.length > 0
+        ? `${target.hasta} işi laba verildi, beklenen aşamalar Labdan Beklenen'e eklendi.`
+        : `${target.hasta} — ${target.isAdi} laba verildi.`
+    );
+    if (ok) setGittiTarget(null);
   };
 
   const confirmGeldi = async () => {
@@ -181,14 +318,57 @@ export default function LabTab({
     const ok = await runAction(
       'Kaydediliyor...',
       () => markLabGeldi(target.id, { tarih: finalTarih, not: geldiNot }),
-      `${target.hasta} — ${target.isAdi} geldi olarak işaretlendi.`
+      `${target.hasta} — ${target.isAdi} Gelen İşlere alındı.`
     );
     if (ok) setGeldiTarget(null);
   };
 
+  const openNextStageModal = (item, { forceRevision = false } = {}) => {
+    const nextStep = forceRevision
+      ? REVIZYON_STEP_NAME
+      : getNextOutgoingStepForGelen(item.protezTuru, item.isAdi);
+    const meta = metaById.get(item.id) || parseLabNoteMetadata(item.not);
+    setForm({
+      open: true,
+      mode: 'advance',
+      initial: {
+        sourceGelenId: item.id,
+        previousGelenLabel: `${item.hasta} — ${item.isAdi}`,
+        hasta: item.hasta,
+        doktorId: item.doktorId,
+        protezTuru: item.protezTuru,
+        lab: item.lab,
+        disNo: item.disNo,
+        renk: item.renk,
+        isAdi: nextStep || '',
+        not: meta.cleanNote,
+        tarih: todayIso,
+        sendTiming: 'waiting',
+      },
+    });
+  };
+
+  const activeList =
+    section === 'gidecek'
+      ? gidecek
+      : section === 'giden'
+      ? giden
+      : section === 'beklenen'
+      ? beklenen
+      : gelenView === 'active'
+      ? gelenActive
+      : gelenClosed;
+
+  const getStatusLabel = (item) => {
+    if (item.yon === 'giden' && item.durum === 'bekleniyor') return 'Gönderim Bekliyor';
+    if (item.yon === 'giden') return 'Laba Verildi';
+    if (item.durum === 'bekleniyor') return 'Labdan Bekleniyor';
+    const meta = metaById.get(item.id) || parseLabNoteMetadata(item.not);
+    return meta.isClosed ? 'Tamamlandı' : 'Klinikte Hazır';
+  };
+
   const handleExportExcel = () => {
-    const list = section === 'beklenen' ? beklenen : section === 'giden' ? giden : gelen;
-    if (list.length === 0) {
+    if (activeList.length === 0) {
       showToast?.('Dışa aktarılacak kayıt yok.', 'error');
       return;
     }
@@ -196,7 +376,7 @@ export default function LabTab({
       const f = doctors.find((d) => d.id === id);
       return f ? formatDoctorName(f) : '-';
     };
-    const rows = list.map((i) => ({
+    const rows = activeList.map((i) => ({
       Tarih: i.tarih ? (isLabTarihBelirsiz(i.tarih) ? 'Belirsiz' : formatDateTR(i.tarih)) : '-',
       Hasta: i.hasta,
       Hekim: getDocName(i.doktorId),
@@ -205,8 +385,8 @@ export default function LabTab({
       Laboratuvar: i.lab,
       'Diş No': i.disNo || '-',
       Renk: i.renk || '-',
-      Durum: i.durum,
-      Not: i.not || '',
+      Durum: getStatusLabel(i),
+      Not: metaById.get(i.id)?.cleanNote || '',
     }));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Lab İşleri');
@@ -219,7 +399,7 @@ export default function LabTab({
     return arr;
   }, [now]);
 
-  const activeList = section === 'beklenen' ? beklenen : section === 'giden' ? giden : gelen;
+  const showPeriodFilter = section === 'giden' || (section === 'gelen' && gelenView === 'closed');
 
   return (
     <section className="space-y-4">
@@ -227,7 +407,9 @@ export default function LabTab({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 className="text-base sm:text-lg font-bold text-slate-900">Laboratuvar Takibi</h2>
-            <p className="text-xs text-slate-500">Hekim bazlı giden, beklenen ve gelen protez/lab işleri.</p>
+            <p className="text-xs text-slate-500">
+              Klinik hazırlık (gidecek), laboratuvar takibi ve hasta bilgilendirme akışı.
+            </p>
           </div>
           <div className="flex flex-wrap gap-2">
             <button
@@ -251,8 +433,8 @@ export default function LabTab({
               onClick={() => setForm({ open: true, mode: 'send', initial: null })}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold"
             >
-              <Send className="w-4 h-4" />
-              Laba Gönder
+              <Plus className="w-4 h-4" />
+              Yeni Lab İşi
             </button>
           </div>
         </div>
@@ -294,7 +476,7 @@ export default function LabTab({
               ))}
             </select>
           </div>
-          {section !== 'beklenen' && (
+          {showPeriodFilter && (
             <div className="sm:col-span-3 flex gap-2">
               <select
                 value={month}
@@ -323,7 +505,7 @@ export default function LabTab({
           )}
         </div>
 
-        <div className="grid grid-cols-3 gap-2 pt-1">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 pt-1">
           {SECTIONS.map(({ id, label, Icon }) => {
             const active = section === id;
             return (
@@ -337,8 +519,8 @@ export default function LabTab({
                     : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
                 }`}
               >
-                <Icon className="w-4 h-4" />
-                <span>{label}</span>
+                <Icon className="w-4 h-4 shrink-0" />
+                <span className="truncate">{label}</span>
                 <span className={`px-1.5 py-0.5 rounded-full text-[10px] ${active ? 'bg-white/20' : 'bg-white text-slate-600'}`}>
                   {counts[id]}
                 </span>
@@ -346,6 +528,40 @@ export default function LabTab({
             );
           })}
         </div>
+
+        {section === 'gelen' && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
+            <div className="inline-flex rounded-xl bg-slate-100 p-1 gap-1">
+              <button
+                type="button"
+                onClick={() => setGelenView('active')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                  gelenView === 'active'
+                    ? 'bg-white text-teal-700 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Klinikte Hazır ({gelenActive.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setGelenView('closed')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                  gelenView === 'closed'
+                    ? 'bg-white text-teal-700 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Tamamlananlar ({gelenClosed.length})
+              </button>
+            </div>
+            <span className="text-[11px] text-slate-500">
+              {gelenView === 'active'
+                ? 'Hastaya haber verilip sonraki aşamaya geçilene veya teslim edilene kadar burada kalır.'
+                : 'Sonraki aşamaya geçilen veya hastaya teslim edilerek kapatılan işler.'}
+            </span>
+          </div>
+        )}
       </div>
 
       <div className="bg-white border border-slate-200 rounded-2xl shadow-sm divide-y divide-slate-100 overflow-hidden">
@@ -355,10 +571,27 @@ export default function LabTab({
           <div className="p-8 text-center text-sm text-slate-400">Kayıt bulunmuyor.</div>
         ) : (
           activeList.map((item) => {
+            const meta = metaById.get(item.id) || parseLabNoteMetadata(item.not);
             const sentDate = sentDateOf(item);
             const waitDays = sentDate ? daysBetween(sentDate, todayIso) : null;
+            const isGidecek = item.yon === 'giden' && item.durum === 'bekleniyor';
+            const isGiden = item.yon === 'giden' && item.durum === 'gitti';
+            const isBeklenen = item.yon === 'gelen' && item.durum === 'bekleniyor';
+            const isGelenActive = item.yon === 'gelen' && item.durum === 'geldi' && !meta.isClosed;
+            const isGelenClosed = item.yon === 'gelen' && item.durum === 'geldi' && meta.isClosed;
+            const plannedExpects = isGidecek ? resolvePendingExpectsForLabItem(item) : [];
+            const linkedChildren = isGiden ? childrenBySource.get(item.id) || [] : [];
+            const canRevertGitti =
+              isGiden && linkedChildren.every((c) => c.durum !== 'geldi');
+            const nextStepName = isGelenActive
+              ? getNextOutgoingStepForGelen(item.protezTuru, item.isAdi)
+              : null;
+
             return (
-              <div key={item.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-slate-50/70">
+              <div
+                key={item.id}
+                className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/70"
+              >
                 <div className="space-y-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-sm font-bold text-slate-900">{item.hasta}</span>
@@ -374,28 +607,128 @@ export default function LabTab({
                         {item.renk}
                       </span>
                     )}
+                    {isGidecek && (
+                      <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[11px] font-semibold">
+                        Laba Verilecek
+                      </span>
+                    )}
+                    {isGelenActive && (
+                      <span
+                        className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
+                          meta.patientNotified
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : 'bg-amber-50 text-amber-800 border border-amber-200'
+                        }`}
+                      >
+                        {meta.patientNotified
+                          ? `✓ Hasta Bilgilendirildi${meta.patientNotifiedDate ? ` (${formatDateTR(meta.patientNotifiedDate)})` : ''}`
+                          : 'Hastaya Haber Bekliyor'}
+                      </span>
+                    )}
+                    {isGelenClosed && (
+                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-semibold">
+                        {meta.nextStageName
+                          ? `→ ${meta.nextStageName}${meta.nextStageDate ? ` (${formatDateTR(meta.nextStageDate)})` : ''}`
+                          : `✓ Teslim Edildi${meta.deliveredDate ? ` (${formatDateTR(meta.deliveredDate)})` : ''}`}
+                      </span>
+                    )}
                   </div>
                   <div className="text-xs text-slate-500 flex flex-wrap gap-x-3">
                     <span>{item.protezTuru}</span>
                     {item.disNo && <span>Diş: {item.disNo}</span>}
-                    {item.tarih && <span>Tarih: {isLabTarihBelirsiz(item.tarih) ? 'Belirsiz' : formatDateTR(item.tarih)}</span>}
-                    {waitDays !== null && item.durum === 'bekleniyor' && (
+                    {item.tarih && (
+                      <span>
+                        {isGidecek
+                          ? 'Hazırlık'
+                          : isGiden
+                          ? 'Laba Veriliş'
+                          : 'Geliş'}:{' '}
+                        {isLabTarihBelirsiz(item.tarih) ? 'Belirsiz' : formatDateTR(item.tarih)}
+                      </span>
+                    )}
+                    {isBeklenen && sentDate && (
+                      <span>Veriliş: {formatDateTR(sentDate)}</span>
+                    )}
+                    {isBeklenen && waitDays !== null && (
                       <span className={waitDays >= 5 ? 'text-rose-700 font-bold' : ''}>
-                        {waitDays} gündür bekleniyor
+                        {waitDays} gündür labda
                       </span>
                     )}
                   </div>
-                  {item.not && <p className="text-xs text-slate-600">{item.not}</p>}
+                  {isGidecek && plannedExpects.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      <span className="text-[11px] text-slate-500">Laba verilince beklenecek:</span>
+                      {plannedExpects.map((ex) => (
+                        <span
+                          key={ex}
+                          className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-medium"
+                        >
+                          {ex}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {isGiden && linkedChildren.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      {linkedChildren.map((ch) => (
+                        <span
+                          key={ch.id}
+                          className={`px-1.5 py-0.5 rounded text-[11px] font-medium ${
+                            ch.durum === 'geldi'
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : 'bg-amber-50 text-amber-800 border border-amber-200'
+                          }`}
+                        >
+                          {ch.durum === 'geldi' ? '✓' : '⏳'} {ch.isAdi} (
+                          {ch.durum === 'geldi' ? 'Geldi' : 'Bekleniyor'})
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {meta.cleanNote && <p className="text-xs text-slate-600">{meta.cleanNote}</p>}
                 </div>
 
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {item.yon === 'gelen' && item.durum === 'bekleniyor' && (
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  {isGidecek && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const flowItems = getLabType(item.protezTuru)?.flow?.gelenItems || [];
+                        setGittiTarget(item);
+                        setGittiTarih(todayIso);
+                        setGittiExpects(plannedExpects);
+                        setGittiExpectOptions([...new Set([...flowItems, ...plannedExpects])]);
+                        setGittiNot(meta.cleanNote);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      Laba Verildi
+                    </button>
+                  )}
+                  {canRevertGitti && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        runAction(
+                          'Geri alınıyor...',
+                          () => revertLabGitti(item.id),
+                          'Gönderim Bekleyenlere geri alındı.'
+                        )
+                      }
+                      title="Gönderim Bekleyen'e Geri Al"
+                      className="p-1.5 text-slate-400 hover:text-amber-700 rounded-lg"
+                    >
+                      <Undo2 className="w-4 h-4" />
+                    </button>
+                  )}
+                  {isBeklenen && (
                     <button
                       type="button"
                       onClick={() => {
                         setGeldiTarget(item);
                         setGeldiTarih(todayIso);
-                        setGeldiNot(item.not || '');
+                        setGeldiNot(meta.cleanNote);
                         setGeldiBelirsiz(false);
                       }}
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
@@ -404,15 +737,101 @@ export default function LabTab({
                       Geldi
                     </button>
                   )}
-                  {item.yon === 'gelen' && item.durum === 'geldi' && (
-                    <button
-                      type="button"
-                      onClick={() => runAction('Geri alınıyor...', () => revertLabGeldi(item.id), 'Beklenenlere taşındı.')}
-                      title="Beklenene Geri Al"
-                      className="p-1.5 text-slate-400 hover:text-amber-700 rounded-lg"
-                    >
-                      <Undo2 className="w-4 h-4" />
-                    </button>
+                  {isGelenActive && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          runAction(
+                            'Güncelleniyor...',
+                            () => toggleLabPatientNotified(item.id, !meta.patientNotified, todayIso),
+                            meta.patientNotified
+                              ? 'Hasta bilgilendirme işareti kaldırıldı.'
+                              : 'Hastaya haber verildi olarak işaretlendi.'
+                          )
+                        }
+                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition ${
+                          meta.patientNotified
+                            ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                            : 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                        }`}
+                      >
+                        {meta.patientNotified ? <Check className="w-3.5 h-3.5" /> : <Bell className="w-3.5 h-3.5" />}
+                        {meta.patientNotified ? 'Haber Verildi' : 'Hastaya Haber Verildi'}
+                      </button>
+                      {nextStepName ? (
+                        <button
+                          type="button"
+                          onClick={() => openNextStageModal(item)}
+                          title={nextStepName}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold"
+                        >
+                          <span>Sonraki Aşamaya Geç</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => openNextStageModal(item, { forceRevision: true })}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          Revizyon
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          runAction(
+                            'Kapatılıyor...',
+                            () => closeLabGelen(item.id, { tarih: todayIso }),
+                            'İş teslim edildi / tamamlandı olarak kapatıldı.'
+                          )
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Teslim Edildi
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          runAction('Geri alınıyor...', () => revertLabGeldi(item.id), 'Labdan Beklenenlere taşındı.')
+                        }
+                        title="Labdan Beklenen'e Geri Al"
+                        className="p-1.5 text-slate-400 hover:text-amber-700 rounded-lg"
+                      >
+                        <Undo2 className="w-4 h-4" />
+                      </button>
+                    </>
+                  )}
+                  {isGelenClosed && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          runAction(
+                            'Tekrar açılıyor...',
+                            () => reopenLabGelen(item.id),
+                            'Klinikte Hazır listesine geri alındı.'
+                          )
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        Tekrar Aç
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          runAction('Geri alınıyor...', () => revertLabGeldi(item.id), 'Labdan Beklenenlere taşındı.')
+                        }
+                        title="Labdan Beklenen'e Geri Al"
+                        className="p-1.5 text-slate-400 hover:text-amber-700 rounded-lg"
+                      >
+                        <Undo2 className="w-4 h-4" />
+                      </button>
+                    </>
                   )}
                   <button
                     type="button"
@@ -434,6 +853,71 @@ export default function LabTab({
           })
         )}
       </div>
+
+      {/* Laba Verildi Onay Modalı */}
+      {gittiTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 px-4">
+          <div className="bg-white rounded-2xl shadow-xl max-w-md w-full p-5 space-y-3">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+              <h3 className="text-sm font-bold text-slate-900">Laba Verildi İşaretle</h3>
+              <button type="button" onClick={() => setGittiTarget(null)} className="text-slate-400">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-600">
+              <strong>{gittiTarget.hasta}</strong> — {gittiTarget.isAdi} ({gittiTarget.protezTuru})
+            </p>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Laba Veriliş Tarihi</label>
+              <input
+                type="date"
+                value={gittiTarih}
+                onChange={(e) => setGittiTarih(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            {gittiExpectOptions.length > 0 && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 space-y-1.5">
+                <span className="block text-xs font-bold text-amber-900">
+                  Otomatik Labdan Beklenenlere Eklenecek Aşama
+                </span>
+                <div className="space-y-1">
+                  {gittiExpectOptions.map((ex) => (
+                    <label key={ex} className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={gittiExpects.includes(ex)}
+                        onChange={() =>
+                          setGittiExpects((prev) =>
+                            prev.includes(ex) ? prev.filter((x) => x !== ex) : [...prev, ex]
+                          )
+                        }
+                        className="w-4 h-4 rounded text-teal-600"
+                      />
+                      <span>{ex}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+            <input
+              type="text"
+              value={gittiNot}
+              onChange={(e) => setGittiNot(e.target.value)}
+              placeholder="Not (opsiyonel)..."
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setGittiTarget(null)} className="px-3 py-1.5 text-xs bg-slate-100 rounded-xl">
+                Vazgeç
+              </button>
+              <button type="button" onClick={confirmGitti} className="px-4 py-1.5 text-xs font-semibold bg-teal-600 text-white rounded-xl">
+                Laba Verildi Olarak Onayla
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Geldi Onay Modalı */}
       {geldiTarget && (

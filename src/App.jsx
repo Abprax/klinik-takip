@@ -35,6 +35,7 @@ import {
   getScheduleData,
   getTodayDashboardData,
   markLabGeldi,
+  markLabGitti,
   reviseRecord,
   saveAppointment,
   saveShift,
@@ -1062,10 +1063,27 @@ export default function App() {
               loadNotes();
               loadTodayDashboard({ silent: true });
             }}
+            onMarkLabSent={async (lab) => {
+              try {
+                const res = await markLabGitti(lab.id, { tarih: toIsoDateLocal(new Date()) });
+                loadTodayDashboard({ silent: true });
+                const msg =
+                  res?.beklenen?.length > 0
+                    ? `${lab.hasta} işi laba verildi, beklenen aşama Labdan Beklenen'e eklendi.`
+                    : `${lab.hasta} işi laba verildi.`;
+                showToast(msg, 'success');
+              } catch (err) {
+                showToast(err?.message || 'İşlem başarısız oldu.', 'error');
+              }
+            }}
             onMarkLabArrived={async (lab) => {
-              await markLabGeldi(lab.id, { tarih: toIsoDateLocal(new Date()) });
-              loadTodayDashboard({ silent: true });
-              showToast(`${lab.hasta} lab işi geldi olarak işaretlendi.`, 'success');
+              try {
+                await markLabGeldi(lab.id, { tarih: toIsoDateLocal(new Date()) });
+                loadTodayDashboard({ silent: true });
+                showToast(`${lab.hasta} lab işi geldi olarak işaretlendi.`, 'success');
+              } catch (err) {
+                showToast(err?.message || 'İşlem başarısız oldu.', 'error');
+              }
             }}
           />
         )}
@@ -1258,6 +1276,7 @@ export default function App() {
             showLoading={showLoading}
             hideLoading={hideLoading}
             showToast={showToast}
+            onChanged={() => loadTodayDashboard({ silent: true })}
           />
         )}
 
