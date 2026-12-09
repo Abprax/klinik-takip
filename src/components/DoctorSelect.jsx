@@ -33,17 +33,26 @@ export default function DoctorSelect({
   onlyActive = true,
   className = '',
   disabled = false,
+  size = 'md',
 }) {
   const list = onlyActive
     ? (doctors || []).filter((d) => d.aktif !== false || d.id === value)
     : doctors || [];
+  const isLg = size === 'lg';
 
   return (
     <div>
       {label && (
-        <label htmlFor={id} className="block text-xs font-semibold text-slate-600 mb-1">
-          <span className="inline-flex items-center gap-1">
-            <Stethoscope className="w-3.5 h-3.5 text-teal-600" />
+        <label
+          htmlFor={id}
+          className={
+            isLg
+              ? 'block text-sm font-semibold text-slate-700 mb-1.5'
+              : 'block text-xs font-semibold text-slate-600 mb-1'
+          }
+        >
+          <span className={`inline-flex items-center ${isLg ? 'gap-1.5' : 'gap-1'}`}>
+            <Stethoscope className={isLg ? 'w-4 h-4 text-teal-600' : 'w-3.5 h-3.5 text-teal-600'} />
             {label}
           </span>
         </label>
@@ -55,7 +64,9 @@ export default function DoctorSelect({
         onChange={(e) => onChange?.(e.target.value)}
         className={
           className ||
-          'w-full rounded-xl border border-slate-300 bg-slate-50/70 px-3 py-2 text-sm text-slate-900 focus:bg-white focus:border-teal-500 outline-none'
+          (isLg
+            ? 'w-full rounded-xl border border-slate-300 bg-slate-50/70 px-3.5 py-2.5 text-base text-slate-900 focus:bg-white focus:border-teal-500 outline-none'
+            : 'w-full rounded-xl border border-slate-300 bg-slate-50/70 px-3 py-2 text-sm text-slate-900 focus:bg-white focus:border-teal-500 outline-none')
         }
       >
         {includeAllOption && <option value="ALL">{allLabel}</option>}

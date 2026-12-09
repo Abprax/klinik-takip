@@ -7,7 +7,7 @@ import {
 } from '../lib/constants';
 import { getToothRootCount } from '../lib/utils';
 
-export function AnatomicalToothSvg({ num, toothState, isUpper }) {
+export function AnatomicalToothSvg({ num, toothState, isUpper, size = 'default' }) {
   const st = toothState || {};
   const unit = num % 10;
   const roots = getToothRootCount(num);
@@ -95,7 +95,14 @@ export function AnatomicalToothSvg({ num, toothState, isUpper }) {
   const isDeliveredCrown = st.crown === 'delivered';
 
   return (
-    <svg viewBox="0 0 36 62" className="w-full h-12 sm:h-14 overflow-visible">
+    <svg
+      viewBox="0 0 36 62"
+      className={
+        size === 'lg'
+          ? 'w-full h-16 sm:h-[72px] xl:h-[82px] 2xl:h-[96px] overflow-visible'
+          : 'w-full h-12 sm:h-14 overflow-visible'
+      }
+    >
       <g
         transform={isUpper ? undefined : 'translate(0, 62) scale(1, -1)'}
         opacity={st.extracted ? 0.2 : st.impacted ? 0.75 : 1}
@@ -104,7 +111,7 @@ export function AnatomicalToothSvg({ num, toothState, isUpper }) {
           <g
             fill="url(#gradRoot)"
             stroke={st.radix ? '#B45309' : st.impacted ? '#7C3AED' : '#78716C'}
-            strokeWidth={st.radix ? '1.5' : '1'}
+            strokeWidth={st.radix ? '1.6' : '1.15'}
             strokeDasharray={st.impacted ? '2.5,2' : undefined}
             strokeLinejoin="round"
           >
@@ -132,7 +139,7 @@ export function AnatomicalToothSvg({ num, toothState, isUpper }) {
         {st.canal && (
           <g
             stroke={st.canal === 'in_progress' ? '#F97316' : '#EF4444'}
-            strokeWidth="1.8"
+            strokeWidth="2.1"
             strokeLinecap="round"
             strokeDasharray={st.canal === 'in_progress' ? '2.5,2' : undefined}
           >
@@ -144,7 +151,7 @@ export function AnatomicalToothSvg({ num, toothState, isUpper }) {
           <g
             fill="url(#gradCrown)"
             stroke={st.impacted ? '#7C3AED' : '#64748B'}
-            strokeWidth="1.05"
+            strokeWidth="1.2"
             strokeDasharray={st.impacted ? '2.5,2' : undefined}
             opacity={st.radix ? 0.16 : 1}
             strokeLinejoin="round"
@@ -207,7 +214,7 @@ export function AnatomicalToothSvg({ num, toothState, isUpper }) {
       </g>
 
       {st.extracted && (
-        <g stroke="#DC2626" strokeWidth="2.2" strokeLinecap="round">
+        <g stroke="#DC2626" strokeWidth="2.5" strokeLinecap="round">
           <line x1="7" y1="12" x2="29" y2="50" />
           <line x1="29" y1="12" x2="7" y2="50" />
         </g>
@@ -216,38 +223,70 @@ export function AnatomicalToothSvg({ num, toothState, isUpper }) {
   );
 }
 
-export function OdontogramLegend() {
+function renderToothOverlayBadge(tState, isUpper, size) {
+  if (!tState) return null;
+  const posCls = isUpper ? 'bottom-0 -left-0.5' : 'top-0 -left-0.5';
+  const textCls =
+    size === 'lg' ? 'text-[11px] sm:text-xs px-1.5 py-0.5 rounded-md' : 'text-[9.5px] px-1 py-0.5 rounded';
+  const baseCls = `absolute ${posCls} ${textCls} font-extrabold leading-none ring-1 ring-white shadow-xs`;
+  if (tState.ponticType) {
+    return (
+      <span
+        className={`${baseCls} ${
+          tState.ponticType === 'G' ? 'bg-indigo-600 text-white' : 'bg-amber-600 text-white'
+        }`}
+      >
+        {tState.ponticType}
+      </span>
+    );
+  }
+  if (tState.impacted) {
+    return <span className={`${baseCls} bg-purple-600 text-white`}>Göm</span>;
+  }
+  if (tState.radix) {
+    return <span className={`${baseCls} bg-amber-700 text-white`}>Kök</span>;
+  }
+  return null;
+}
+
+export function OdontogramLegend({ size = 'default' }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600 pt-1 border-t border-slate-200/70">
-      <span className="inline-flex items-center gap-1">
-        <span className="w-2.5 h-2.5 rounded-sm bg-[#2563EB] inline-block" /> Mavi Kuron: Kron/Protez
+    <div
+      className={
+        size === 'lg'
+          ? 'flex flex-wrap items-center gap-x-5 gap-y-2 text-xs sm:text-sm font-medium text-slate-700 pt-3 border-t border-slate-200/80'
+          : 'flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs sm:text-[13px] font-medium text-slate-700 pt-2 border-t border-slate-200/80'
+      }
+    >
+      <span className="inline-flex items-center gap-1.5">
+        <span className="w-3 h-3 rounded-sm bg-[#2563EB] inline-block" /> Mavi Kuron: Kron/Protez
       </span>
-      <span className="inline-flex items-center gap-1">
-        <span className="w-2.5 h-2.5 rounded-sm bg-[#EF4444] inline-block" /> Kırmızı Kök: Kanal
+      <span className="inline-flex items-center gap-1.5">
+        <span className="w-3 h-3 rounded-sm bg-[#EF4444] inline-block" /> Kırmızı Kök: Kanal
       </span>
-      <span className="inline-flex items-center gap-1">
-        <span className="w-2.5 h-2.5 rounded-sm bg-[#6D28D9] inline-block" /> Mor: Post
+      <span className="inline-flex items-center gap-1.5">
+        <span className="w-3 h-3 rounded-sm bg-[#6D28D9] inline-block" /> Mor: Post
       </span>
-      <span className="inline-flex items-center gap-1">
-        <span className="w-2.5 h-2.5 rounded-sm bg-[#0284C7] inline-block" /> Mavi Orta: Dolgu
+      <span className="inline-flex items-center gap-1.5">
+        <span className="w-3 h-3 rounded-sm bg-[#0284C7] inline-block" /> Mavi Orta: Dolgu
       </span>
-      <span className="inline-flex items-center gap-1">
-        <span className="w-2.5 h-2.5 rounded-sm bg-slate-500 inline-block" /> Vida: İmplant
+      <span className="inline-flex items-center gap-1.5">
+        <span className="w-3 h-3 rounded-sm bg-slate-500 inline-block" /> Vida: İmplant
       </span>
-      <span className="inline-flex items-center gap-1">
-        <span className="px-1 rounded bg-indigo-600 text-white text-[9px] font-bold leading-tight">G</span> Gövde
+      <span className="inline-flex items-center gap-1.5">
+        <span className="px-1.5 py-0.5 rounded bg-indigo-600 text-white text-[11px] font-bold leading-none">G</span> Gövde
       </span>
-      <span className="inline-flex items-center gap-1">
-        <span className="px-1 rounded bg-amber-600 text-white text-[9px] font-bold leading-tight">K</span> Kanat
+      <span className="inline-flex items-center gap-1.5">
+        <span className="px-1.5 py-0.5 rounded bg-amber-600 text-white text-[11px] font-bold leading-none">K</span> Kanat
       </span>
-      <span className="inline-flex items-center gap-1">
-        <span className="px-1 rounded bg-purple-600 text-white text-[9px] font-bold leading-tight">Göm</span> Gömülü
+      <span className="inline-flex items-center gap-1.5">
+        <span className="px-1.5 py-0.5 rounded bg-purple-600 text-white text-[11px] font-bold leading-none">Göm</span> Gömülü
       </span>
-      <span className="inline-flex items-center gap-1">
-        <span className="px-1 rounded bg-amber-700 text-white text-[9px] font-bold leading-tight">Kök</span> Kök Artığı
+      <span className="inline-flex items-center gap-1.5">
+        <span className="px-1.5 py-0.5 rounded bg-amber-700 text-white text-[11px] font-bold leading-none">Kök</span> Kök Artığı
       </span>
-      <span className="inline-flex items-center gap-1">
-        <span className="font-bold text-rose-600">X</span> Çekim
+      <span className="inline-flex items-center gap-1.5">
+        <span className="text-sm font-extrabold text-rose-600">X</span> Çekim
       </span>
     </div>
   );
@@ -268,6 +307,7 @@ function isToothInArchOrQuadrant(num, selectedArch, isUpper) {
 
 export default function Odontogram({
   mode = 'interactive',
+  size = 'default',
   odontogramMap = {},
   filmToothCounts = {},
   selectedTeeth = [],
@@ -285,6 +325,7 @@ export default function Odontogram({
   onDetailToothClick,
 }) {
   const [hoveredTooth, setHoveredTooth] = useState(null);
+  const isLg = size === 'lg';
   const allowedSet =
     allowedTeeth === null || allowedTeeth === undefined
       ? null
@@ -296,12 +337,25 @@ export default function Odontogram({
     const tState = odontogramMap[num] || null;
     const history = tState?.history || [];
     const filmCount = filmToothCounts[num] || 0;
+    const padCls = isLg ? 'p-1 xl:p-1.5 2xl:p-2 rounded-xl' : 'p-0.5 rounded-lg';
+    const primaryWidthCls = isLg ? 'w-11 xl:w-13 2xl:w-15 ' : 'w-9 ';
+    const labelTextCls = isLg
+      ? 'text-xs xl:text-sm 2xl:text-[15px] font-extrabold leading-none'
+      : 'text-[11px] font-bold leading-none';
+    const labelGapCls = isUpper
+      ? isLg
+        ? 'mb-1 xl:mb-1.5'
+        : 'mb-0.5'
+      : isLg
+      ? 'mt-1 xl:mt-1.5'
+      : 'mt-0.5';
+    const badgeEl = renderToothOverlayBadge(tState, isUpper, size);
 
     if (mode === 'detail') {
       const count = history.length + filmCount;
       const isActive = activeToothFilter === num;
-      let cls = `tooth-btn relative flex flex-col items-center justify-between p-0.5 rounded-lg border select-none ${
-        isPrimary ? 'w-9 ' : 'w-full '
+      let cls = `tooth-btn relative flex flex-col items-center justify-between ${padCls} border select-none ${
+        isPrimary ? primaryWidthCls : 'w-full '
       }`;
       if (isActive) {
         cls += 'border-emerald-600 ring-2 ring-emerald-500 bg-emerald-50 cursor-pointer';
@@ -312,14 +366,19 @@ export default function Odontogram({
       }
       const label = (
         <span
-          className={`text-[10px] font-bold leading-none ${
+          className={`${labelTextCls} ${labelGapCls} ${
             isActive ? 'text-emerald-700' : count > 0 ? 'text-slate-700' : 'text-slate-400'
           }`}
         >
           {num}
         </span>
       );
-      const svg = <AnatomicalToothSvg num={num} toothState={tState} isUpper={isUpper} />;
+      const svg = (
+        <div className="relative w-full">
+          <AnatomicalToothSvg num={num} toothState={tState} isUpper={isUpper} size={size} />
+          {badgeEl}
+        </div>
+      );
       const combinedHistory =
         filmCount > 0 ? [...history, `📷 ${filmCount} Radyografi Filmi`] : history;
 
@@ -335,28 +394,9 @@ export default function Odontogram({
         >
           {filmCount > 0 && (
             <span
-              className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-sky-500 ring-1 ring-white"
+              className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-sky-500 ring-1 ring-white z-10"
               title={`${filmCount} film`}
             />
-          )}
-          {tState?.ponticType && (
-            <span
-              className={`absolute -top-1 -left-1 px-1 rounded text-[9px] font-extrabold leading-tight ring-1 ring-white shadow-xs ${
-                tState.ponticType === 'G' ? 'bg-indigo-600 text-white' : 'bg-amber-600 text-white'
-              }`}
-            >
-              {tState.ponticType}
-            </span>
-          )}
-          {!tState?.ponticType && tState?.impacted && (
-            <span className="absolute -top-1 -left-1 px-1 rounded text-[9px] font-extrabold leading-tight ring-1 ring-white shadow-xs bg-purple-600 text-white">
-              Göm
-            </span>
-          )}
-          {!tState?.ponticType && !tState?.impacted && tState?.radix && (
-            <span className="absolute -top-1 -left-1 px-1 rounded text-[9px] font-extrabold leading-tight ring-1 ring-white shadow-xs bg-amber-700 text-white">
-              Kök
-            </span>
           )}
           {isUpper ? (
             <>
@@ -377,8 +417,8 @@ export default function Odontogram({
     const isDisallowed = allowedSet !== null && !allowedSet.has(num);
     const archHl = !isDisallowed && isToothInArchOrQuadrant(num, selectedArch, isUpper);
 
-    let cls = `tooth-btn relative flex flex-col items-center justify-between p-0.5 rounded-lg border select-none ${
-      isPrimary ? 'w-9 ' : 'w-full '
+    let cls = `tooth-btn relative flex flex-col items-center justify-between ${padCls} border select-none ${
+      isPrimary ? primaryWidthCls : 'w-full '
     }`;
     if (isSel && isDisallowed) {
       cls += 'border-rose-500 ring-2 ring-rose-500/30 bg-rose-50/70 cursor-pointer';
@@ -396,20 +436,25 @@ export default function Odontogram({
 
     const label = (
       <span
-        className={`text-[10px] font-bold leading-none ${
+        className={`${labelTextCls} ${labelGapCls} ${
           isSel && isDisallowed
             ? 'text-rose-700'
             : isSel
             ? 'text-emerald-700'
             : isDisallowed
             ? 'text-slate-400'
-            : 'text-slate-600'
+            : 'text-slate-700'
         }`}
       >
         {num}
       </span>
     );
-    const svg = <AnatomicalToothSvg num={num} toothState={tState} isUpper={isUpper} />;
+    const svg = (
+      <div className="relative w-full">
+        <AnatomicalToothSvg num={num} toothState={tState} isUpper={isUpper} size={size} />
+        {badgeEl}
+      </div>
+    );
     const toothTitle =
       isDisallowed && disabledToothHint
         ? history.length > 0
@@ -435,25 +480,6 @@ export default function Odontogram({
         title={toothTitle}
         className={cls}
       >
-        {tState?.ponticType && (
-          <span
-            className={`absolute -top-1 -left-1 px-1 rounded text-[9px] font-extrabold leading-tight ring-1 ring-white shadow-xs ${
-              tState.ponticType === 'G' ? 'bg-indigo-600 text-white' : 'bg-amber-600 text-white'
-            }`}
-          >
-            {tState.ponticType}
-          </span>
-        )}
-        {!tState?.ponticType && tState?.impacted && (
-          <span className="absolute -top-1 -left-1 px-1 rounded text-[9px] font-extrabold leading-tight ring-1 ring-white shadow-xs bg-purple-600 text-white">
-            Göm
-          </span>
-        )}
-        {!tState?.ponticType && !tState?.impacted && tState?.radix && (
-          <span className="absolute -top-1 -left-1 px-1 rounded text-[9px] font-extrabold leading-tight ring-1 ring-white shadow-xs bg-amber-700 text-white">
-            Kök
-          </span>
-        )}
         {isUpper ? (
           <>
             {label}
@@ -470,16 +496,16 @@ export default function Odontogram({
   };
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3.5">
       {mode === 'interactive' && (
         <>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
+              <span className="text-xs sm:text-sm font-extrabold uppercase tracking-wide text-slate-700">
                 FDI Diş Şeması &amp; Çene Kısayolları
               </span>
               {Object.keys(odontogramMap || {}).length > 0 && (
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-teal-50 text-teal-700 border border-teal-200">
+                <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-teal-50 text-teal-700 border border-teal-200">
                   Kayıtlı ağız durumu yüklendi
                 </span>
               )}
@@ -487,7 +513,7 @@ export default function Odontogram({
             <button
               type="button"
               onClick={onTogglePrimary}
-              className="text-xs font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 border border-teal-200 px-2.5 py-1 rounded-lg transition"
+              className="text-xs sm:text-sm font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 border border-teal-200 px-3 py-1.5 rounded-xl transition"
             >
               {showPrimaryTeeth ? '− Süt Dişlerini Gizle' : '+ Süt Dişlerini Göster'}
             </button>
@@ -501,7 +527,7 @@ export default function Odontogram({
                 disabled={allowedSet !== null}
                 title={allowedSet !== null ? disabledToothHint || 'Bu işlem için tekil uygun dişleri seçiniz' : undefined}
                 onClick={() => onSelectArch(lbl)}
-                className={`px-2.5 py-2 text-xs font-semibold rounded-xl border transition ${
+                className={`px-3 py-2.5 text-xs sm:text-sm font-semibold rounded-xl border transition ${
                   allowedSet !== null
                     ? 'border-slate-200 bg-slate-100 text-slate-400 opacity-50 cursor-not-allowed'
                     : selectedArch === lbl
@@ -515,7 +541,7 @@ export default function Odontogram({
             <button
               type="button"
               onClick={onClearTeeth}
-              className="px-2.5 py-2 text-xs font-semibold rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-700 transition"
+              className="px-3 py-2.5 text-xs sm:text-sm font-semibold rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-700 transition"
             >
               Temizle
             </button>
@@ -535,7 +561,7 @@ export default function Odontogram({
                   disabled={allowedSet !== null}
                   title={allowedSet !== null ? disabledToothHint || 'Bu işlem için tekil uygun dişleri seçiniz' : undefined}
                   onClick={() => onSelectArch(qLabel)}
-                  className={`px-2.5 py-1.5 text-[11px] font-semibold rounded-xl border transition ${
+                  className={`px-3 py-2 text-xs sm:text-sm font-semibold rounded-xl border transition ${
                     allowedSet !== null
                       ? 'border-slate-200 bg-slate-100 text-slate-400 opacity-50 cursor-not-allowed'
                       : selectedArch === qLabel
@@ -552,37 +578,43 @@ export default function Odontogram({
       )}
 
       <div className="overflow-x-auto pb-1">
-        <div className="min-w-[600px] flex items-center gap-2">
-          <div className="text-xs font-extrabold text-slate-400 select-none w-4 text-center">R</div>
-          <div className="flex-1 space-y-1.5">
-            <div className="grid grid-cols-16 gap-1">
+        <div
+          className={
+            isLg
+              ? 'min-w-[680px] flex items-center gap-2 2xl:gap-3'
+              : 'min-w-[600px] flex items-center gap-2'
+          }
+        >
+          <div className={isLg ? 'text-sm xl:text-base font-extrabold text-slate-600 select-none w-5 xl:w-6 text-center' : 'text-xs font-extrabold text-slate-400 select-none w-4 text-center'}>R</div>
+          <div className={isLg ? 'flex-1 min-w-0 space-y-2 2xl:space-y-2.5' : 'flex-1 space-y-2'}>
+            <div className={isLg ? 'grid grid-cols-16 gap-1 xl:gap-1.5 2xl:gap-2' : 'grid grid-cols-16 gap-1'}>
               {FDI_UPPER.map((n) => renderToothButton(n, false, true))}
             </div>
             {showPrimaryTeeth && (
               <div className="flex justify-center gap-1 pt-0.5">
-                <div className="flex gap-1">
+                <div className={isLg ? 'flex gap-1 xl:gap-1.5 2xl:gap-2' : 'flex gap-1'}>
                   {FDI_PRIMARY_UPPER.map((n) => renderToothButton(n, true, true))}
                 </div>
               </div>
             )}
-            <div className="border-t-2 border-slate-300 my-1" />
+            <div className={isLg ? 'border-t-2 border-slate-300 my-1.5 2xl:my-2' : 'border-t-2 border-slate-300 my-1.5'} />
             {showPrimaryTeeth && (
               <div className="flex justify-center gap-1 pb-0.5">
-                <div className="flex gap-1">
+                <div className={isLg ? 'flex gap-1 xl:gap-1.5 2xl:gap-2' : 'flex gap-1'}>
                   {FDI_PRIMARY_LOWER.map((n) => renderToothButton(n, true, false))}
                 </div>
               </div>
             )}
-            <div className="grid grid-cols-16 gap-1">
+            <div className={isLg ? 'grid grid-cols-16 gap-1 xl:gap-1.5 2xl:gap-2' : 'grid grid-cols-16 gap-1'}>
               {FDI_LOWER.map((n) => renderToothButton(n, false, false))}
             </div>
           </div>
-          <div className="text-xs font-extrabold text-slate-400 select-none w-4 text-center">L</div>
+          <div className={isLg ? 'text-sm xl:text-base font-extrabold text-slate-600 select-none w-5 xl:w-6 text-center' : 'text-xs font-extrabold text-slate-400 select-none w-4 text-center'}>L</div>
         </div>
       </div>
 
       {hoveredTooth && (
-        <div className="rounded-xl bg-slate-800 text-white px-3 py-2 text-xs shadow-sm">
+        <div className="rounded-xl bg-slate-800 text-white px-3.5 py-2.5 text-xs sm:text-sm shadow-sm">
           <div className="font-bold text-teal-300 mb-0.5">Diş {hoveredTooth.num} Geçmişi:</div>
           {hoveredTooth.history.map((h, i) => (
             <div key={i}>• {h}</div>
@@ -590,7 +622,7 @@ export default function Odontogram({
         </div>
       )}
 
-      <OdontogramLegend />
+      <OdontogramLegend size={size} />
     </div>
   );
 }

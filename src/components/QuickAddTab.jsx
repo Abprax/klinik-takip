@@ -322,6 +322,13 @@ export default function QuickAddTab({
     }
   }, [isKanalUstu, patientContextLoading, kanalUstuEval]);
 
+  // Tam genişlik koşullu soru satırı için kaç bölüm görünür (yan yana dengeli yerleşim)
+  const conditionalQuestionCount =
+    (procMeta.isImplantPlacement ? 1 : 0) +
+    (procMeta.isDeliveryStage && !anamnez ? 1 : 0) +
+    (procMeta.needsSimanQuestion && !anamnez ? 1 : 0);
+  const conditionalCount = conditionalQuestionCount + (isKanalUstu ? 1 : 0);
+
   const previewUnitPrim = useMemo(() => {
     if (!selectedIslem || primsiz || anamnez) return 0;
     if (procMeta.isDeliveryStage && teslimAnswer !== 'Teslim Edildi') return 0;
@@ -473,298 +480,196 @@ export default function QuickAddTab({
     }
   };
 
-  return (
-    <section className="space-y-4">
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 shadow-sm">
-        {!compactHeader && (
-          <div className="border-b border-slate-100 pb-4 mb-5 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-base sm:text-lg font-bold text-slate-900">
-                Hızlı Klinik İşlem Ekle
-              </h2>
-              <p className="text-xs text-slate-500">
-                Hekim, hasta, kapsamlı kategorili işlem ve isteğe bağlı tahsilat tek ekranda.
-              </p>
-            </div>
+  const innerForm = (
+    <>
+      {!compactHeader && (
+        <div className="border-b border-slate-100 pb-4 mb-5 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">
+              Hızlı Klinik İşlem Ekle
+            </h2>
+            <p className="text-sm text-slate-600 mt-0.5">
+              Hekim, hasta, kapsamlı kategorili işlem ve isteğe bağlı tahsilat tek ekranda.
+            </p>
           </div>
-        )}
+        </div>
+      )}
 
-        <form onSubmit={handleSubmit} className="space-y-5">
-          {/* Tarih, Saat, Hasta, Doktor */}
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
-            <div className="sm:col-span-3">
-              <label htmlFor="tarihInput" className="block text-xs font-semibold text-slate-600 mb-1">
-                Tarih *
-              </label>
-              <input
-                type="date"
-                id="tarihInput"
-                required={!tarihBelirsiz}
-                disabled={tarihBelirsiz}
-                value={tarih}
-                onChange={(e) => setTarih(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-slate-50/70 px-3 py-2 text-sm text-slate-900 focus:bg-white focus:border-teal-500 outline-none disabled:opacity-50"
-              />
-            </div>
+      <form
+        onSubmit={handleSubmit}
+        className={
+          compactHeader
+            ? 'flex flex-col gap-3.5 xl:h-full xl:min-h-0'
+            : 'flex flex-col gap-5'
+        }
+      >
+        {/* ÜST BİLGİ ŞERİDİ — Tarih, Saat, Hekim, Hasta, Seçenekler (kompakt) */}
+        <div className="shrink-0 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 flex flex-col 2xl:flex-row 2xl:items-end gap-2.5 2xl:gap-4">
+        <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-12 gap-3">
+          <div className="sm:col-span-4 xl:col-span-2">
+            <label htmlFor="tarihInput" className="block text-sm font-semibold text-slate-700 mb-1.5">
+              Tarih *
+            </label>
+            <input
+              type="date"
+              id="tarihInput"
+              required={!tarihBelirsiz}
+              disabled={tarihBelirsiz}
+              value={tarih}
+              onChange={(e) => setTarih(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base text-slate-900 focus:border-teal-500 outline-none disabled:opacity-50"
+            />
+          </div>
 
-            <div className="sm:col-span-2">
-              <label htmlFor="saatBaslangic" className="block text-xs font-semibold text-slate-600 mb-1">
-                Başlangıç
-              </label>
-              <select
-                id="saatBaslangic"
-                disabled={tarihBelirsiz}
-                value={startTime}
-                onChange={(e) => handleStartTimeChange(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-slate-50/70 px-2.5 py-2 text-sm text-slate-900 focus:bg-white focus:border-teal-500 outline-none disabled:opacity-50"
-              >
-                <option value="">Saat Yok</option>
-                {FULL_15MIN_SLOTS.map((t) => (
+          <div className="sm:col-span-4 xl:col-span-2">
+            <label htmlFor="saatBaslangic" className="block text-sm font-semibold text-slate-700 mb-1.5">
+              Başlangıç
+            </label>
+            <select
+              id="saatBaslangic"
+              disabled={tarihBelirsiz}
+              value={startTime}
+              onChange={(e) => handleStartTimeChange(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-base text-slate-900 focus:border-teal-500 outline-none disabled:opacity-50"
+            >
+              <option value="">Saat Yok</option>
+              {FULL_15MIN_SLOTS.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="sm:col-span-4 xl:col-span-2">
+            <label htmlFor="saatBitis" className="block text-sm font-semibold text-slate-700 mb-1.5">
+              Bitiş
+            </label>
+            <select
+              id="saatBitis"
+              disabled={!startTime || tarihBelirsiz}
+              value={endTime}
+              onChange={(e) => setEndTime(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-base text-slate-900 focus:border-teal-500 outline-none disabled:opacity-50"
+            >
+              {!startTime ? (
+                <option value="">—</option>
+              ) : (
+                validEndSlots.map((t) => (
                   <option key={t} value={t}>
                     {t}
                   </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="sm:col-span-2">
-              <label htmlFor="saatBitis" className="block text-xs font-semibold text-slate-600 mb-1">
-                Bitiş
-              </label>
-              <select
-                id="saatBitis"
-                disabled={!startTime || tarihBelirsiz}
-                value={endTime}
-                onChange={(e) => setEndTime(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-slate-50/70 px-2.5 py-2 text-sm text-slate-900 focus:bg-white focus:border-teal-500 outline-none disabled:opacity-50"
-              >
-                {!startTime ? (
-                  <option value="">—</option>
-                ) : (
-                  validEndSlots.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))
-                )}
-              </select>
-            </div>
-
-            <div className="sm:col-span-5">
-              <DoctorSelect
-                id="quickAddDoctor"
-                label="İşlemi Yapan Hekim *"
-                value={doktorId}
-                onChange={setDoktorId}
-                doctors={doctors}
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 items-end">
-            <div className="sm:col-span-7">
-              <label htmlFor="hastaInput" className="block text-xs font-semibold text-slate-600 mb-1">
-                Hasta Adı / Protokol No *
-              </label>
-              <AutocompleteInput
-                inputRef={hastaInputRef}
-                id="hastaInput"
-                value={hasta}
-                onChange={setHasta}
-                options={patients}
-                disabled={Boolean(lockedPatient)}
-                placeholder="Örn: Ahmet Yılmaz"
-                className="w-full rounded-xl border border-slate-300 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-teal-500 outline-none disabled:bg-slate-100 disabled:text-slate-600"
-              />
-            </div>
-
-            <div className="sm:col-span-5 flex flex-wrap items-center gap-3 pb-1">
-              <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={tarihBelirsiz}
-                  onChange={(e) => setTarihBelirsiz(e.target.checked)}
-                  className="w-4 h-4 rounded text-amber-600 focus:ring-amber-500 border-slate-300"
-                />
-                <span className="text-xs font-medium text-slate-700">Tarih Belirsiz</span>
-              </label>
-              <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={anamnez}
-                  onChange={(e) => setAnamnez(e.target.checked)}
-                  className="w-4 h-4 rounded text-teal-600 focus:ring-teal-500 border-slate-300"
-                />
-                <span className="text-xs font-medium text-slate-700">
-                  Anamnez (Eski İşlem, 0 ₺)
-                </span>
-              </label>
-              <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={primsiz}
-                  onChange={(e) => setPrimsiz(e.target.checked)}
-                  className="w-4 h-4 rounded text-teal-600 focus:ring-teal-500 border-slate-300"
-                />
-                <span className="text-xs font-medium text-slate-700">Primsiz (0 ₺)</span>
-              </label>
-            </div>
-          </div>
-
-          <IslemSaglikUyarisi hasta={hasta} islem={selectedIslem} />
-
-          {/* TEK TİP DETAYLI İŞLEM SEÇİCİ */}
-          <UnifiedProcedurePicker
-            value={selectedIslem}
-            onChange={(val) => handleProcedureChange(val)}
-            tarife={tarife}
-            label="Yapılan İşlem (Detaylı Kategorili Liste) *"
-          />
-
-          {/* Koşullu Alanlar */}
-          {procMeta.isImplantPlacement && (
-            <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3.5 space-y-2">
-              <label className="block text-xs font-bold text-indigo-950">İmplant Markası</label>
-              <div className="flex flex-wrap gap-1.5">
-                {IMPLANT_BRANDS.map((brand) => {
-                  const active = implantBrand === brand;
-                  return (
-                    <button
-                      key={brand}
-                      type="button"
-                      onClick={() => setImplantBrand(active ? '' : brand)}
-                      className={`py-1.5 px-3 rounded-lg border text-xs font-semibold transition ${
-                        active
-                          ? 'border-indigo-600 bg-indigo-600 text-white'
-                          : 'border-indigo-200 bg-white text-slate-700 hover:border-indigo-400'
-                      }`}
-                    >
-                      {brand}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {procMeta.isDeliveryStage && !anamnez && (
-            <div className="rounded-xl border border-teal-200 bg-teal-50/60 p-3.5 space-y-2">
-              <span className="block text-xs font-bold text-teal-950">
-                Protez hastaya teslim edildi mi? *
-              </span>
-              <div className="grid grid-cols-2 gap-2">
-                {['Teslim Edildi', 'Teslim Edilmedi (Beklemede)'].map((opt) => (
-                  <button
-                    key={opt}
-                    type="button"
-                    onClick={() => setTeslimAnswer(opt)}
-                    className={`py-2 px-3 rounded-xl border text-xs font-semibold transition ${
-                      teslimAnswer === opt
-                        ? 'border-teal-600 bg-teal-600 text-white shadow-xs'
-                        : 'border-teal-200 bg-white text-slate-700 hover:border-teal-400'
-                    }`}
-                  >
-                    {opt}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {procMeta.needsSimanQuestion && !anamnez && (
-            <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-3.5 space-y-2.5">
-              <span className="block text-xs font-bold text-sky-950">Simante edildi mi? *</span>
-              <div className="grid grid-cols-2 gap-2">
-                {['Evet', 'Hayır'].map((ans) => (
-                  <button
-                    key={ans}
-                    type="button"
-                    onClick={() => {
-                      setSimantasyonAnswer(ans);
-                      if (ans === 'Hayır') {
-                        setSimScope('');
-                        setSimMaterial('');
-                        setCustomSiman('');
-                      }
-                    }}
-                    className={`py-2 px-3 rounded-xl border text-xs font-semibold transition ${
-                      simantasyonAnswer === ans
-                        ? 'border-sky-600 bg-sky-600 text-white'
-                        : 'border-sky-200 bg-white text-slate-700 hover:border-sky-400'
-                    }`}
-                  >
-                    {ans}
-                  </button>
-                ))}
-              </div>
-
-              {simantasyonAnswer === 'Evet' && (
-                <div className="space-y-2 pt-1">
-                  <div className="grid grid-cols-2 gap-2">
-                    {['Geçici', 'Daimi'].map((sc) => (
-                      <button
-                        key={sc}
-                        type="button"
-                        onClick={() => {
-                          setSimScope(sc);
-                          setSimMaterial('');
-                          setCustomSiman('');
-                        }}
-                        className={`py-1.5 px-3 rounded-lg border text-xs font-semibold transition ${
-                          simScope === sc
-                            ? 'border-sky-600 bg-sky-600 text-white'
-                            : 'border-sky-200 bg-white text-slate-700'
-                        }`}
-                      >
-                        {sc} Siman
-                      </button>
-                    ))}
-                  </div>
-                  {simScope && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {(SIMAN_OPTIONS[simScope] || []).map((mat) => (
-                        <button
-                          key={mat}
-                          type="button"
-                          onClick={() => setSimMaterial(mat)}
-                          className={`py-1.5 px-2.5 rounded-lg border text-xs font-semibold transition ${
-                            simMaterial === mat
-                              ? 'border-sky-700 bg-sky-700 text-white'
-                              : 'border-sky-200 bg-white text-slate-700'
-                          }`}
-                        >
-                          {mat}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  {simMaterial === 'Diğer' && (
-                    <input
-                      type="text"
-                      value={customSiman}
-                      onChange={(e) => setCustomSiman(e.target.value)}
-                      placeholder="Siman adını yazınız..."
-                      className="w-full rounded-xl border border-sky-300 bg-white px-3 py-2 text-xs outline-none"
-                    />
-                  )}
-                </div>
+                ))
               )}
-            </div>
-          )}
+            </select>
+          </div>
 
-          {isKanalUstu && (
-            <KanalUstuDolguBanner
-              hasPatient={Boolean(hasta.trim())}
-              isLoading={patientContextLoading}
-              evalResult={kanalUstuEval}
-              isPrimsizOrAnamnez={primsiz || anamnez}
+          <div className="sm:col-span-6 xl:col-span-3">
+            <DoctorSelect
+              id="quickAddDoctor"
+              label="İşlemi Yapan Hekim *"
+              value={doktorId}
+              onChange={setDoktorId}
+              doctors={doctors}
+              size="lg"
+              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base text-slate-900 focus:border-teal-500 outline-none"
             />
-          )}
+          </div>
 
-          {/* İnteraktif Odontogram */}
-          <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 sm:p-4 space-y-3">
+          <div className="sm:col-span-6 xl:col-span-3">
+            <label htmlFor="hastaInput" className="block text-sm font-semibold text-slate-700 mb-1.5">
+              Hasta Adı / Protokol No *
+            </label>
+            <AutocompleteInput
+              inputRef={hastaInputRef}
+              id="hastaInput"
+              value={hasta}
+              onChange={setHasta}
+              options={patients}
+              disabled={Boolean(lockedPatient)}
+              placeholder="Örn: Ahmet Yılmaz"
+              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base text-slate-900 focus:border-teal-500 outline-none disabled:bg-slate-100 disabled:text-slate-700 disabled:font-semibold"
+            />
+          </div>
+        </div>
+
+          <div className="shrink-0 flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white hover:border-teal-300 hover:bg-teal-50/40 cursor-pointer select-none transition">
+              <input
+                type="checkbox"
+                checked={tarihBelirsiz}
+                onChange={(e) => setTarihBelirsiz(e.target.checked)}
+                className="w-5 h-5 rounded text-amber-600 focus:ring-amber-500 border-slate-300"
+              />
+              <span className="text-sm font-semibold text-slate-800">Tarih Belirsiz</span>
+            </label>
+            <label className="inline-flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white hover:border-teal-300 hover:bg-teal-50/40 cursor-pointer select-none transition">
+              <input
+                type="checkbox"
+                checked={anamnez}
+                onChange={(e) => setAnamnez(e.target.checked)}
+                className="w-5 h-5 rounded text-teal-600 focus:ring-teal-500 border-slate-300"
+              />
+              <span className="text-sm font-semibold text-slate-800">
+                Anamnez (Eski İşlem, 0 ₺)
+              </span>
+            </label>
+            <label className="inline-flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white hover:border-teal-300 hover:bg-teal-50/40 cursor-pointer select-none transition">
+              <input
+                type="checkbox"
+                checked={primsiz}
+                onChange={(e) => setPrimsiz(e.target.checked)}
+                className="w-5 h-5 rounded text-teal-600 focus:ring-teal-500 border-slate-300"
+              />
+              <span className="text-sm font-semibold text-slate-800">Primsiz (0 ₺)</span>
+            </label>
+          </div>
+        </div>
+
+        <div className="shrink-0 empty:hidden">
+          <IslemSaglikUyarisi hasta={hasta} islem={selectedIslem} />
+        </div>
+
+        {/* ÇALIŞMA ALANI — xl+: SOL detaylı işlem listesi (5/12) | SAĞ büyük odontogram + ücret/kayıt (7/12) */}
+        <div
+          className={
+            compactHeader
+              ? 'grid grid-cols-1 xl:grid-cols-12 xl:grid-rows-1 gap-4 2xl:gap-5 xl:flex-1 xl:min-h-0'
+              : 'grid grid-cols-1 xl:grid-cols-12 gap-4 2xl:gap-5'
+          }
+        >
+          {/* SOL — TEK TİP DETAYLI İŞLEM SEÇİCİ (modal yüksekliğini doldurur) */}
+          <div
+            className={
+              compactHeader
+                ? 'xl:col-span-5 flex flex-col min-w-0 xl:min-h-0 xl:h-full'
+                : 'xl:col-span-5 flex flex-col min-w-0'
+            }
+          >
+            <UnifiedProcedurePicker
+              variant="workspace"
+              fillHeight={compactHeader}
+              value={selectedIslem}
+              onChange={(val) => handleProcedureChange(val)}
+              tarife={tarife}
+              label="Yapılan İşlem (Detaylı Kategorili Liste) *"
+              listHeightClass={compactHeader ? '' : 'h-[460px] xl:h-[640px]'}
+            />
+          </div>
+
+          {/* SAĞ — Odontogram + diş/ücret, koşullu sorular, tahsilat/not, kaydet */}
+          <div
+            className={
+              compactHeader
+                ? 'xl:col-span-7 flex flex-col gap-3.5 min-w-0 xl:min-h-0 xl:h-full xl:overflow-y-auto xl:pr-1'
+                : 'xl:col-span-7 flex flex-col gap-3.5 min-w-0'
+            }
+          >
+          {/* 1) İnteraktif Odontogram — büyük, ezilmeden */}
+          <div className="w-full rounded-2xl border border-slate-200 bg-slate-50/70 p-3 sm:p-4 2xl:p-5 space-y-4">
             <Odontogram
               mode="interactive"
+              size="lg"
               showQuadrants
               odontogramMap={previewOdontogramMap}
               selectedTeeth={selectedTeeth}
@@ -788,9 +693,9 @@ export default function QuickAddTab({
               onClearTeeth={handleClearTeeth}
             />
 
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 pt-1">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 pt-3.5 border-t border-slate-200/80">
               <div className="sm:col-span-6">
-                <label htmlFor="disNoInput" className="block text-xs font-semibold text-slate-600 mb-1">
+                <label htmlFor="disNoInput" className="block text-sm font-semibold text-slate-700 mb-1.5">
                   Seçilen Diş No / Bölge
                 </label>
                 <input
@@ -802,12 +707,12 @@ export default function QuickAddTab({
                     parseManualDisNo(e.target.value);
                   }}
                   placeholder="Şemadan seçin veya yazın (örn: 16, 26)"
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-500 outline-none"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base text-slate-900 focus:border-teal-500 outline-none"
                 />
               </div>
 
               <div className="sm:col-span-2">
-                <label htmlFor="adetInput" className="block text-xs font-semibold text-slate-600 mb-1">
+                <label htmlFor="adetInput" className="block text-sm font-semibold text-slate-700 mb-1.5">
                   Adet *
                 </label>
                 <input
@@ -817,12 +722,12 @@ export default function QuickAddTab({
                   required
                   value={adet}
                   onChange={(e) => setAdet(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-900 focus:border-teal-500 outline-none"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base font-bold text-slate-900 focus:border-teal-500 outline-none"
                 />
               </div>
 
               <div className="sm:col-span-4">
-                <label htmlFor="birimUcretInput" className="block text-xs font-semibold text-slate-600 mb-1">
+                <label htmlFor="birimUcretInput" className="block text-sm font-semibold text-slate-700 mb-1.5">
                   Hasta Birim Ücreti (₺)
                 </label>
                 <input
@@ -833,47 +738,169 @@ export default function QuickAddTab({
                   disabled={anamnez}
                   value={anamnez ? 0 : birimUcret}
                   onChange={(e) => setBirimUcret(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-sky-800 focus:border-teal-500 outline-none disabled:opacity-50"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base font-bold text-sky-800 focus:border-teal-500 outline-none disabled:opacity-50"
                 />
               </div>
             </div>
           </div>
 
-          {/* Özet Kutusu (Prim + Hasta Ücreti) + Hızlı Tahsilat */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 flex items-center justify-between">
-              <div>
-                <div className="text-[11px] font-semibold text-emerald-800">Hekim Sabit Primi</div>
-                <div className="text-xs text-emerald-700">
-                  {adet} × {formatTL(previewUnitPrim)}
-                </div>
-                {isKanalUstu && kanalUstuEval?.primBlocked && !primsiz && !anamnez && (
-                  <div className="text-[11px] font-semibold text-amber-700">
-                    Kanal primi işlendiği için 0 ₺
+          {/* 2) Koşullu Alanlar — işleme göre yan yana dengeli satır */}
+          {conditionalCount > 0 && (
+          <div
+            className={
+              conditionalQuestionCount > 1
+                ? 'grid grid-cols-1 xl:grid-cols-2 gap-4 items-start'
+                : 'grid grid-cols-1 gap-4'
+            }
+          >
+          {procMeta.isImplantPlacement && (
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-4 space-y-2.5">
+              <label className="block text-sm font-bold text-indigo-950">İmplant Markası</label>
+              <div className="flex flex-wrap gap-2">
+                {IMPLANT_BRANDS.map((brand) => {
+                  const active = implantBrand === brand;
+                  return (
+                    <button
+                      key={brand}
+                      type="button"
+                      onClick={() => setImplantBrand(active ? '' : brand)}
+                      className={`py-2.5 px-3.5 rounded-xl border text-sm font-semibold transition ${
+                        active
+                          ? 'border-indigo-600 bg-indigo-600 text-white'
+                          : 'border-indigo-200 bg-white text-slate-700 hover:border-indigo-400'
+                      }`}
+                    >
+                      {brand}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {procMeta.isDeliveryStage && !anamnez && (
+            <div className="rounded-xl border border-teal-200 bg-teal-50/60 p-4 space-y-2.5">
+              <span className="block text-sm font-bold text-teal-950">
+                Protez hastaya teslim edildi mi? *
+              </span>
+              <div className="grid grid-cols-2 gap-2.5">
+                {['Teslim Edildi', 'Teslim Edilmedi (Beklemede)'].map((opt) => (
+                  <button
+                    key={opt}
+                    type="button"
+                    onClick={() => setTeslimAnswer(opt)}
+                    className={`py-2.5 px-3.5 rounded-xl border text-sm font-semibold transition ${
+                      teslimAnswer === opt
+                        ? 'border-teal-600 bg-teal-600 text-white shadow-xs'
+                        : 'border-teal-200 bg-white text-slate-700 hover:border-teal-400'
+                    }`}
+                  >
+                    {opt}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {procMeta.needsSimanQuestion && !anamnez && (
+            <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-4 space-y-3">
+              <span className="block text-sm font-bold text-sky-950">Simante edildi mi? *</span>
+              <div className="grid grid-cols-2 gap-2.5">
+                {['Evet', 'Hayır'].map((ans) => (
+                  <button
+                    key={ans}
+                    type="button"
+                    onClick={() => {
+                      setSimantasyonAnswer(ans);
+                      if (ans === 'Hayır') {
+                        setSimScope('');
+                        setSimMaterial('');
+                        setCustomSiman('');
+                      }
+                    }}
+                    className={`py-2.5 px-3.5 rounded-xl border text-sm font-semibold transition ${
+                      simantasyonAnswer === ans
+                        ? 'border-sky-600 bg-sky-600 text-white'
+                        : 'border-sky-200 bg-white text-slate-700 hover:border-sky-400'
+                    }`}
+                  >
+                    {ans}
+                  </button>
+                ))}
+              </div>
+
+              {simantasyonAnswer === 'Evet' && (
+                <div className="space-y-2.5 pt-1">
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {['Geçici', 'Daimi'].map((sc) => (
+                      <button
+                        key={sc}
+                        type="button"
+                        onClick={() => {
+                          setSimScope(sc);
+                          setSimMaterial('');
+                          setCustomSiman('');
+                        }}
+                        className={`py-2.5 px-3.5 rounded-xl border text-sm font-semibold transition ${
+                          simScope === sc
+                            ? 'border-sky-600 bg-sky-600 text-white'
+                            : 'border-sky-200 bg-white text-slate-700'
+                        }`}
+                      >
+                        {sc} Siman
+                      </button>
+                    ))}
                   </div>
-                )}
-              </div>
-              <div className="text-lg font-extrabold text-emerald-700">
-                {formatTL(previewTotalPrim)}
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-sky-200 bg-sky-50/70 px-4 py-3 flex items-center justify-between">
-              <div>
-                <div className="text-[11px] font-semibold text-sky-800">Toplam Hasta Ücreti</div>
-                <div className="text-xs text-sky-700">
-                  {adet} × {formatTL(anamnez ? 0 : birimUcret)}
+                  {simScope && (
+                    <div className="flex flex-wrap gap-2">
+                      {(SIMAN_OPTIONS[simScope] || []).map((mat) => (
+                        <button
+                          key={mat}
+                          type="button"
+                          onClick={() => setSimMaterial(mat)}
+                          className={`py-2.5 px-3.5 rounded-xl border text-sm font-semibold transition ${
+                            simMaterial === mat
+                              ? 'border-sky-700 bg-sky-700 text-white'
+                              : 'border-sky-200 bg-white text-slate-700'
+                          }`}
+                        >
+                          {mat}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {simMaterial === 'Diğer' && (
+                    <input
+                      type="text"
+                      value={customSiman}
+                      onChange={(e) => setCustomSiman(e.target.value)}
+                      placeholder="Siman adını yazınız..."
+                      className="w-full rounded-xl border border-sky-300 bg-white px-3.5 py-2.5 text-sm outline-none"
+                    />
+                  )}
                 </div>
-              </div>
-              <div className="text-lg font-extrabold text-sky-800">
-                {formatTL(previewTotalFee)}
-              </div>
+              )}
             </div>
-          </div>
+          )}
 
+          {isKanalUstu && (
+            <div className="xl:col-span-full min-w-0">
+              <KanalUstuDolguBanner
+                hasPatient={Boolean(hasta.trim())}
+                isLoading={patientContextLoading}
+                evalResult={kanalUstuEval}
+                isPrimsizOrAnamnez={primsiz || anamnez}
+              />
+            </div>
+          )}
+          </div>
+          )}
+
+          {/* 3) Hızlı Tahsilat + Klinik Not — geniş ekranda yan yana */}
+          <div className="grid grid-cols-1 2xl:grid-cols-12 gap-3.5 items-start">
           {!anamnez && (
-            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
-              <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+            <div className="2xl:col-span-7 min-w-0 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
+              <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
                 <input
                   type="checkbox"
                   checked={takePayment}
@@ -884,18 +911,18 @@ export default function QuickAddTab({
                       setPaymentAmount(String(previewTotalFee));
                     }
                   }}
-                  className="w-4 h-4 rounded text-teal-600 focus:ring-teal-500 border-slate-300"
+                  className="w-5 h-5 rounded text-teal-600 focus:ring-teal-500 border-slate-300"
                 />
-                <Banknote className="w-4 h-4 text-teal-600" />
-                <span className="text-xs sm:text-sm font-semibold text-slate-800">
+                <Banknote className="w-5 h-5 text-teal-600" />
+                <span className="text-sm sm:text-base font-semibold text-slate-800">
                   Hasta ile birlikte şimdi ödeme / tahsilat al
                 </span>
               </label>
 
               {takePayment && (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 pt-1">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    <label className="block text-sm font-semibold text-slate-700 mb-1.5">
                       Kart Toplamı (₺){' '}
                       <span className="font-normal text-slate-400">(opsiyonel)</span>
                     </label>
@@ -906,11 +933,11 @@ export default function QuickAddTab({
                       value={paymentTotalAmount}
                       onChange={(e) => setPaymentTotalAmount(e.target.value)}
                       placeholder="Örn: 49000"
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-900 focus:border-teal-500 outline-none"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base font-bold text-slate-900 focus:border-teal-500 outline-none"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    <label className="block text-sm font-semibold text-slate-700 mb-1.5">
                       Alınan Ödeme (₺)
                     </label>
                     <input
@@ -920,17 +947,17 @@ export default function QuickAddTab({
                       value={paymentAmount}
                       onChange={(e) => setPaymentAmount(e.target.value)}
                       placeholder="Örn: 2500"
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-900 focus:border-teal-500 outline-none"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base font-bold text-slate-900 focus:border-teal-500 outline-none"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    <label className="block text-sm font-semibold text-slate-700 mb-1.5">
                       Ödeme Yöntemi
                     </label>
                     <select
                       value={paymentMethod}
                       onChange={(e) => setPaymentMethod(e.target.value)}
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-500 outline-none"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base text-slate-900 focus:border-teal-500 outline-none"
                     >
                       {PAYMENT_METHODS.map((m) => (
                         <option key={m} value={m}>
@@ -944,8 +971,14 @@ export default function QuickAddTab({
             </div>
           )}
 
-          <div>
-            <label htmlFor="notInput" className="block text-xs font-semibold text-slate-600 mb-1">
+          <div
+            className={
+              anamnez
+                ? '2xl:col-span-12 min-w-0 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5'
+                : '2xl:col-span-5 min-w-0 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5'
+            }
+          >
+            <label htmlFor="notInput" className="block text-sm font-semibold text-slate-700 mb-1.5">
               Klinik Not <span className="font-normal text-slate-400">(opsiyonel)</span>
             </label>
             <input
@@ -954,20 +987,70 @@ export default function QuickAddTab({
               value={not}
               onChange={(e) => setNot(e.target.value)}
               placeholder="Örn: Kompozit dolgu rengi A2, kontrol randevusu 1 hafta sonra..."
-              className="w-full rounded-xl border border-slate-300 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-teal-500 outline-none"
+              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base text-slate-900 focus:border-teal-500 outline-none"
             />
           </div>
+          </div>
 
-          <div className="flex justify-end">
+          {/* 4) Özet Kutusu (Prim + Hasta Ücreti) + Kaydet — sağ panelin altına sabit */}
+          <div
+            className={
+              compactHeader
+                ? 'grid grid-cols-1 sm:grid-cols-3 gap-3 items-stretch xl:mt-auto xl:sticky xl:bottom-0 xl:z-10 xl:bg-white xl:pt-2'
+                : 'grid grid-cols-1 sm:grid-cols-3 gap-3 items-stretch'
+            }
+          >
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 flex items-center justify-between gap-3">
+              <div>
+                <div className="text-sm font-bold text-emerald-800">Hekim Sabit Primi</div>
+                <div className="text-sm text-emerald-700">
+                  {adet} × {formatTL(previewUnitPrim)}
+                </div>
+                {isKanalUstu && kanalUstuEval?.primBlocked && !primsiz && !anamnez && (
+                  <div className="text-xs font-semibold text-amber-700">
+                    Kanal primi işlendiği için 0 ₺
+                  </div>
+                )}
+              </div>
+              <div className="text-xl 2xl:text-2xl font-extrabold text-emerald-700 whitespace-nowrap">
+                {formatTL(previewTotalPrim)}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-sky-200 bg-sky-50/70 px-4 py-3 flex items-center justify-between gap-3">
+              <div>
+                <div className="text-sm font-bold text-sky-800">Toplam Hasta Ücreti</div>
+                <div className="text-sm text-sky-700">
+                  {adet} × {formatTL(anamnez ? 0 : birimUcret)}
+                </div>
+              </div>
+              <div className="text-xl 2xl:text-2xl font-extrabold text-sky-800 whitespace-nowrap">
+                {formatTL(previewTotalFee)}
+              </div>
+            </div>
+
             <button
               type="submit"
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-teal-600 hover:bg-teal-700 text-white font-semibold text-sm px-6 py-3 rounded-xl shadow-sm transition"
+              className="w-full min-h-[60px] inline-flex items-center justify-center gap-2 bg-teal-600 hover:bg-teal-700 text-white font-bold text-base sm:text-lg px-6 py-3.5 rounded-xl shadow-sm transition"
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="w-5 h-5" />
               İşlemi Kaydet
             </button>
           </div>
+          </div>
+        </div>
         </form>
+    </>
+  );
+
+  if (compactHeader) {
+    return <div className="xl:h-full xl:flex xl:flex-col xl:min-h-0">{innerForm}</div>;
+  }
+
+  return (
+    <section className="space-y-4">
+      <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-7 shadow-sm">
+        {innerForm}
       </div>
     </section>
   );

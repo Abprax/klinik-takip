@@ -478,14 +478,14 @@ export default function EditRecordModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 px-4 py-6 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-xl max-w-3xl w-full p-5 sm:p-6 border border-slate-100 space-y-4 my-auto max-h-[93vh] overflow-y-auto">
-        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 px-3 sm:px-6 py-4 sm:py-6 overflow-y-auto">
+      <div className="bg-white rounded-2xl shadow-xl w-[96vw] max-w-6xl p-5 sm:p-7 border border-slate-100 space-y-5 my-auto max-h-[95vh] overflow-y-auto">
+        <div className="flex items-center justify-between border-b border-slate-100 pb-3.5">
           <div>
-            <h3 className="text-base sm:text-lg font-bold text-slate-900">
+            <h3 className="text-lg sm:text-xl font-extrabold text-slate-900">
               {reviseMode ? 'İşlemi Revize Et / Dönüştür' : 'Kayıt Düzenle'}
             </h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-sm text-slate-600 mt-0.5">
               {record.hasta} — {record.islem}
             </p>
           </div>
@@ -507,9 +507,9 @@ export default function EditRecordModal({
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition"
+              className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition"
             >
-              <X className="w-5 h-5" />
+              <X className="w-6 h-6" />
             </button>
           </div>
         </div>
@@ -585,10 +585,12 @@ export default function EditRecordModal({
             />
 
             <UnifiedProcedurePicker
+              variant="workspace"
               value={revNewIslem}
               onChange={(val) => handleRevIslemChange(val)}
               tarife={tarife}
               compact
+              listHeightClass="h-[420px] sm:h-[480px]"
               label="Dönüştürülecek Yeni İşlem *"
             />
 
@@ -773,11 +775,13 @@ export default function EditRecordModal({
 
             {/* TEK TİP DETAYLI İŞLEM SEÇİCİ */}
             <UnifiedProcedurePicker
+              variant="workspace"
               value={islem}
               onChange={(val) => handleIslemChange(val)}
               tarife={tarife}
               compact
               collapsible
+              listHeightClass="h-[420px] sm:h-[480px]"
               label="İşlem (Detaylı Kategorili Liste) *"
             />
 
@@ -924,9 +928,10 @@ export default function EditRecordModal({
             )}
 
             {/* Odontogram */}
-            <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
+            <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
               <Odontogram
                 mode="interactive"
+                size="lg"
                 showQuadrants
                 odontogramMap={previewOdontogramMap}
                 selectedTeeth={selectedTeeth}

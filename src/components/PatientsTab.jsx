@@ -7,6 +7,7 @@ import {
   ImagePlus,
   Pencil,
   Phone,
+  Plus,
   Search,
   Sparkles,
   Trash2,
@@ -520,25 +521,32 @@ export default function PatientsTab({
 
         {/* İşlem Ekleme Modalı */}
         {showRecordModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 px-4 py-6 overflow-y-auto">
-            <div className="bg-white rounded-2xl shadow-xl max-w-3xl w-full p-5 border border-slate-100 space-y-4 my-auto max-h-[92vh] overflow-y-auto">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">
-                    {d.hastaAdi} — Yeni İşlem Ekle
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    Detaylı listeden işlemi seçin ve hastanın kartına kaydedin.
-                  </p>
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-1.5 sm:p-2.5">
+            <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-[98vw] max-w-[2200px] h-[95vh] flex flex-col overflow-hidden">
+              <div className="shrink-0 flex items-center justify-between gap-4 px-4 sm:px-6 py-2.5 sm:py-3 border-b border-slate-200 bg-gradient-to-r from-teal-50/80 via-white to-white">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="hidden sm:flex w-9 h-9 rounded-xl bg-teal-600 text-white items-center justify-center shrink-0 shadow-sm">
+                    <Plus className="w-5 h-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 truncate">
+                      {d.hastaAdi} — Yeni İşlem Ekle
+                    </h3>
+                    <p className="hidden sm:block text-sm text-slate-600 truncate">
+                      Soldaki detaylı listeden işlemi seçin, sağdaki diş şemasından dişleri işaretleyip ücreti girerek kaydedin.
+                    </p>
+                  </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setShowRecordModal(false)}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition"
+                  title="Kapat"
+                  className="shrink-0 p-2 rounded-xl border border-slate-200 bg-white text-slate-500 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition"
                 >
-                  <X className="w-5 h-5" />
+                  <X className="w-6 h-6" />
                 </button>
               </div>
+              <div className="flex-1 min-h-0 flex flex-col overflow-y-auto xl:overflow-hidden px-3 sm:px-5 py-3 sm:py-4">
               <QuickAddTab
                 tarife={tarife}
                 doctors={doctors}
@@ -555,6 +563,7 @@ export default function PatientsTab({
                 hideLoading={hideLoading}
                 showToast={showToast}
               />
+              </div>
             </div>
           </div>
         )}
