@@ -3,9 +3,9 @@
 // Saf ESM modülüdür: harici bağımlılık yoktur.
 
 export const DEFAULT_REMINDER_TEMPLATES = [
-  'Merhaba {hasta}, {klinik} olarak {tarih} günü saat {saat} için randevunuzu ({doktor}) hatırlatmak isteriz. Değişiklik veya iptal isterseniz bu mesaja yanıt verebilirsiniz. Sağlıklı günler dileriz.',
-  'Sayın {hasta}, {tarih} günü saat {saat} için {doktor} ile planlanmış randevunuzu hatırlatmak isteriz. Randevunuzda bir değişiklik veya iptal olursa lütfen bu mesajı yanıtlayınız. {klinik}',
-  'İyi günler {hasta}! {klinik} randevunuz {tarih} günü saat {saat} olarak görünüyor ({doktor}). Gelemeyecekseniz ya da saati değiştirmek isterseniz bu mesajdan haber verebilirsiniz. Görüşmek üzere.',
+  'Merhaba {hasta}, {klinik} olarak {tarih} günü saat {saat} için planlanan randevunuzu ({doktor}) hatırlatmak isteriz. Değişiklik veya iptal isterseniz bu mesaja yanıt verebilirsiniz. Sağlıklı günler dileriz.',
+  'Sayın {hasta}, {klinik} tarafından {tarih} günü saat {saat} için {doktor} ile planlanmış randevunuzu hatırlatmak isteriz. Randevunuzda bir değişiklik veya iptal olursa lütfen bu mesajı yanıtlayınız. Sağlıklı günler dileriz.',
+  'İyi günler {hasta}, {klinik} randevunuz {tarih} günü saat {saat} olarak görünüyor ({doktor}). Gelemeyecekseniz ya da saati değiştirmek isterseniz bu mesajdan haber verebilirsiniz. Görüşmek üzere.',
   'Merhaba {hasta},\n{klinik} randevu hatırlatması:\nTarih: {tarih}\nSaat: {saat}\nHekim: {doktor}\nDeğişiklik veya iptal için bu mesajı yanıtlayabilirsiniz. Sağlıklı günler dileriz.',
 ];
 
