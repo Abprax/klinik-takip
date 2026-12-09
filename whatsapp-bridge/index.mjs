@@ -210,11 +210,12 @@ async function processIncomingFilm({ sock, msg, rawCaption, groupName }) {
     return;
   }
 
-  const senderLabel =
-    msg?.pushName ||
-    String(msg?.key?.participant || msg?.participant || '')
-      .replace(/@.*/, '')
-      .trim();
+  // v7: grup gönderenleri LID olabilir; participantAlt (telefon JID'si) varsa tercih edilir.
+  const senderLabel = String(
+    msg?.pushName || msg?.key?.participantAlt || msg?.key?.participant || msg?.participant || ''
+  )
+    .replace(/@.*/, '')
+    .trim();
 
   const preParsed = parseWhatsAppFilmCaption(rawCaption);
   let activeDedupKey = '';
@@ -433,7 +434,6 @@ async function startBridge() {
     version,
     auth: state,
     logger: pino({ level: 'silent' }),
-    printQRInTerminal: false,
     browser: ['Klinik Takip PC', 'Chrome', '124.0'],
   });
 
@@ -548,7 +548,9 @@ async function startBridge() {
         }
 
         const { hasImage, text } = extractImageAndText(msg);
-        const senderKey = `${remoteJid}::${msg?.key?.participant || msg?.participant || 'self'}`;
+        const senderKey = `${remoteJid}::${
+          msg?.key?.participant || msg?.key?.participantAlt || msg?.participant || 'self'
+        }`;
 
         if (hasImage && text) {
           clearExpiredEntry(pendingTextBySender, senderKey);

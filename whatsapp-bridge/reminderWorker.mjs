@@ -37,6 +37,28 @@ function errText(err) {
   return String(err?.message || err || 'Bilinmeyen hata');
 }
 
+// Baileys hata ayrıntısı: statusCode (Boom output) ve/veya err.data, kısa biçimde.
+function baileysErrDetail(err) {
+  const parts = [];
+  const code = err?.output?.statusCode ?? err?.data?.attrs?.code ?? err?.statusCode;
+  if (code !== undefined && code !== null && code !== '') parts.push(`kod=${code}`);
+  if (err?.data !== undefined && err?.data !== null) {
+    let d;
+    try {
+      d = typeof err.data === 'string' ? err.data : JSON.stringify(err.data);
+    } catch {
+      d = String(err.data);
+    }
+    if (d) parts.push(`data=${d.slice(0, 120)}`);
+  }
+  return parts.join(' ');
+}
+
+function stageErrText(stage, err) {
+  const detail = baileysErrDetail(err);
+  return `[${stage}] ${errText(err)}${detail ? ` (${detail})` : ''}`.slice(0, 400);
+}
+
 function isMissingTableError(err) {
   if (!err) return false;
   const code = String(err.code || '');
@@ -101,7 +123,11 @@ export function createReminderWorker({ supabase, ensureSupabaseUser, pollInterva
   function isSocketUsable(s = sock) {
     if (!s || s !== sock) return false;
     const ws = s.ws;
-    if (ws && typeof ws.isOpen === 'boolean' && !ws.isOpen) return false;
+    if (!ws) return true;
+    // Baileys 7.x: ws.isOpen getter (readyState === OPEN). Eski/alternatif yapılar için readyState yedeği.
+    if (typeof ws.isOpen === 'boolean') return ws.isOpen;
+    const rs = ws.readyState ?? ws.socket?.readyState;
+    if (typeof rs === 'number') return rs === 1;
     return true;
   }
 
@@ -227,17 +253,38 @@ export function createReminderWorker({ supabase, ensureSupabaseUser, pollInterva
 
   async function deliver(logId, normalizedPhone, text, settings) {
     const s = sock;
+    let stage = 'baglanti';
     try {
       if (!isSocketUsable(s)) throw new Error('WhatsApp bağlantısı hazır değil.');
 
-      const lookup = await s.onWhatsApp(normalizedPhone);
-      const hit = Array.isArray(lookup) ? lookup.find((r) => r?.exists) : null;
-      if (!hit) {
-        const notOnWa = new Error(NOT_ON_WA_MESSAGE);
-        notOnWa.permanent = true;
-        throw notOnWa;
+      const defaultJid = `${normalizedPhone}@s.whatsapp.net`;
+      let jid = defaultJid;
+
+      // onWhatsApp (USync) protokol hatası verirse numara doğrulaması atlanıp varsayılan JID ile gönderilir.
+      stage = 'onWhatsApp';
+      let lookup = null;
+      let lookupFailed = false;
+      try {
+        lookup = await s.onWhatsApp(defaultJid);
+      } catch (lookupErr) {
+        lookupFailed = true;
+        console.warn(
+          `[Hatırlatma] UYARI: onWhatsApp başarısız, varsayılan JID ile gönderim denenecek: ${stageErrText(
+            'onWhatsApp',
+            lookupErr
+          )}`
+        );
       }
-      const jid = hit.jid || `${normalizedPhone}@s.whatsapp.net`;
+      if (!lookupFailed) {
+        const hit = Array.isArray(lookup) ? lookup.find((r) => r?.exists) : null;
+        if (!hit) {
+          const notOnWa = new Error(NOT_ON_WA_MESSAGE);
+          notOnWa.permanent = true;
+          throw notOnWa;
+        }
+        jid = hit.jid || defaultJid;
+      }
+      stage = 'sendMessage';
 
       try {
         await s.sendPresenceUpdate('composing', jid);
@@ -273,12 +320,15 @@ export function createReminderWorker({ supabase, ensureSupabaseUser, pollInterva
       }
       console.log(`[Hatırlatma] Gönderildi -> ${normalizedPhone.slice(0, 5)}*****`);
     } catch (err) {
+      // Kalıcı "WhatsApp'ta yok" mesajı birebir korunur (otomatik planlayıcı bu metne göre tekrar denemeyi keser).
+      const message =
+        err?.permanent || stage === 'baglanti' ? errText(err).slice(0, 400) : stageErrText(stage, err);
       const { error } = await supabase
         .from(LOGS_TABLE)
-        .update({ durum: 'hata', hata_mesaji: errText(err).slice(0, 400) })
+        .update({ durum: 'hata', hata_mesaji: message })
         .eq('id', logId);
       if (error) console.warn(`[Hatırlatma] Hata logu yazılamadı: ${errText(error)}`);
-      console.warn(`[Hatırlatma] Gönderilemedi: ${errText(err)}`);
+      console.warn(`[Hatırlatma] Gönderilemedi: ${message}`);
     } finally {
       lastSentAtMs = Date.now();
       nextDelayMs = computeDelayMs(settings);
