@@ -17,6 +17,7 @@ import { normalizeTurkishForMatch } from '../lib/patientNameMatcher';
 import { formatDateTimeTR, toIsoDateLocal } from '../lib/utils';
 import AutocompleteInput from './AutocompleteInput';
 import DoctorSelect from './DoctorSelect';
+import PhoneInput from './PhoneInput';
 
 export default function PendingFilmsModal({
   open,
@@ -457,11 +458,9 @@ export default function PendingFilmsModal({
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
                       <label className="block text-xs font-semibold text-slate-600 mb-1">Telefon</label>
-                      <input
-                        type="tel"
+                      <PhoneInput
                         value={telefon}
-                        onChange={(e) => setTelefon(e.target.value)}
-                        placeholder="05XX XXX XX XX"
+                        onChange={setTelefon}
                         className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none"
                       />
                     </div>

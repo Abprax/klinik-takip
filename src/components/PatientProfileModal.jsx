@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { UserRound, X } from 'lucide-react';
 import DoctorSelect from './DoctorSelect';
+import PhoneInput from './PhoneInput';
+import { formatTurkishPhoneInput } from '../lib/whatsappReminderUtils';
 
 export default function PatientProfileModal({
   open,
@@ -22,7 +24,7 @@ export default function PatientProfileModal({
     if (!open) return;
     setHastaAdi(initialProfile?.hastaAdi || '');
     setProtokolNo(initialProfile?.protokolNo || '');
-    setTelefon(initialProfile?.telefon || '');
+    setTelefon(formatTurkishPhoneInput(initialProfile?.telefon || ''));
     setTcNo(initialProfile?.tcNo || '');
     setDogumTarihi(initialProfile?.dogumTarihi || '');
     setDoktorId(initialProfile?.doktorId || '');
@@ -101,13 +103,7 @@ export default function PatientProfileModal({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">Telefon</label>
-              <input
-                type="text"
-                value={telefon}
-                onChange={(e) => setTelefon(e.target.value)}
-                placeholder="05XX XXX XX XX"
-                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm outline-none focus:bg-white focus:border-teal-500"
-              />
+              <PhoneInput value={telefon} onChange={setTelefon} />
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">TC Kimlik No</label>

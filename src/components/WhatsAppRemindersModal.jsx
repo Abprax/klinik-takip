@@ -37,6 +37,7 @@ import {
   renderReminderMessage,
 } from '../lib/whatsappReminderUtils';
 import { addDaysIso, toIsoDateLocal } from '../lib/utils';
+import PhoneInput from './PhoneInput';
 
 const TABS = [
   { id: 'yaklasan', label: 'Yaklaşan Randevular' },
@@ -864,13 +865,7 @@ export default function WhatsAppRemindersModal({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className={labelCls}>Telefon</label>
-                  <input
-                    type="tel"
-                    value={testPhone}
-                    onChange={(e) => setTestPhone(e.target.value)}
-                    placeholder="05XX XXX XX XX"
-                    className={inputCls}
-                  />
+                  <PhoneInput value={testPhone} onChange={setTestPhone} className={inputCls} />
                 </div>
                 <div className="sm:col-span-2">
                   <label className={labelCls}>Mesaj (boşsa örnek metin kullanılır)</label>

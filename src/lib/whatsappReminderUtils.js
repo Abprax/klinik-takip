@@ -104,6 +104,58 @@ export function normalizeTurkishPhoneToE164(raw) {
   return invalidPhone(raw, 'Telefon numarası biçimi tanınmadı (ör. 05XX XXX XX XX).');
 }
 
+// Ulusal biçim: 0XXX XXX XX XX (4-3-2-2). Sonda asla fazladan boşluk bırakmaz.
+function groupTurkishNational(digits) {
+  const d = digits.slice(0, 11);
+  return [d.slice(0, 4), d.slice(4, 7), d.slice(7, 9), d.slice(9, 11)].filter(Boolean).join(' ');
+}
+
+// "90" sonrası kalan rakamlardan ulusal biçim üretir (varsa fazladan baştaki 0 atılır).
+function nationalFromTrRest(rest) {
+  const clean = rest.startsWith('0') ? rest.slice(1) : rest;
+  return groupTurkishNational(`0${clean}`);
+}
+
+// Kullanıcı yazarken/yapıştırırken telefon girişini düzenli gösterir.
+export function formatTurkishPhoneInput(raw) {
+  const text = String(raw ?? '').trim();
+  if (!text) return '';
+
+  const digits = text.replace(/\D/g, '');
+
+  if (text.startsWith('+')) {
+    if (!digits) return '+';
+    if (digits.startsWith('90')) {
+      const rest = digits.slice(2);
+      if (!rest) return `+${digits}`; // "+9", "+90": kullanıcıyı bölme
+      return nationalFromTrRest(rest);
+    }
+    return `+${digits.slice(0, 15)}`;
+  }
+
+  if (!digits) return '';
+
+  if (digits.startsWith('00')) {
+    const rest = digits.slice(2);
+    if (!rest) return '00'; // henüz sadece "00"
+    if (rest.startsWith('90')) {
+      const trRest = rest.slice(2);
+      if (!trRest) return '+90';
+      return nationalFromTrRest(trRest);
+    }
+    return `+${rest.slice(0, 15)}`;
+  }
+
+  if (digits.length === 12 && digits.startsWith('905')) {
+    return groupTurkishNational(`0${digits.slice(2)}`);
+  }
+  if (digits.startsWith('5')) return groupTurkishNational(`0${digits}`);
+  if (digits.startsWith('0')) return groupTurkishNational(digits);
+
+  // Tanınmayan başlangıç: gruplamadan olduğu gibi (en fazla 11 rakam) bırak.
+  return digits.slice(0, 11);
+}
+
 function parseIsoDateParts(isoDate) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(isoDate ?? '').trim());
   if (!m) return null;

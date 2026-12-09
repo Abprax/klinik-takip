@@ -31,6 +31,7 @@ import {
   toIsoDateLocal,
 } from '../lib/utils';
 import { DoctorBadge } from './DoctorSelect';
+import PhoneInput from './PhoneInput';
 import { RecordItemCard } from './SharedUI';
 
 function DoctorFormModal({ open, editingDoctor, onClose, onSave }) {
@@ -147,13 +148,7 @@ function DoctorFormModal({ open, editingDoctor, onClose, onSave }) {
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">Telefon</label>
-              <input
-                type="text"
-                value={telefon}
-                onChange={(e) => setTelefon(e.target.value)}
-                placeholder="05XX XXX XX XX"
-                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm outline-none focus:bg-white focus:border-teal-500"
-              />
+              <PhoneInput value={telefon} onChange={setTelefon} showValidation={false} />
             </div>
           </div>
 
