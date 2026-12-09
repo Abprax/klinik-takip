@@ -33,6 +33,7 @@ import {
   getPatientsOverview,
   getPendingFilmInbox,
   getScheduleData,
+  getScheduleReminderMeta,
   getTodayDashboardData,
   markLabGeldi,
   markLabGitti,
@@ -63,6 +64,7 @@ import TariffTab from './components/TariffTab';
 import TodayTab from './components/TodayTab';
 import ToothDetailModal from './components/ToothDetailModal';
 import UpdateModal from './components/UpdateModal';
+import WhatsAppRemindersModal from './components/WhatsAppRemindersModal';
 import WhatsAppZipImportModal from './components/WhatsAppZipImportModal';
 
 const FILM_URL_REFRESH_MS = Math.max(60, FILM_URL_TTL_SECONDS - 10 * 60) * 1000;
@@ -187,6 +189,10 @@ export default function App() {
   const [scheduleLoaded, setScheduleLoaded] = useState(false);
   const [scheduleShifts, setScheduleShifts] = useState({});
   const [scheduleAppointments, setScheduleAppointments] = useState([]);
+  const [waRemindersOpen, setWaRemindersOpen] = useState(false);
+  const [waReminderSummary, setWaReminderSummary] = useState(null);
+  const [waReminderStatusByAppt, setWaReminderStatusByAppt] = useState({});
+  const scheduleAppointmentsRef = useRef([]);
   const [apptModalState, setApptModalState] = useState({
     open: false,
     editingAppt: null,
@@ -494,6 +500,16 @@ export default function App() {
     return { start: toIsoDateLocal(first), end: toIsoDateLocal(last) };
   }, []);
 
+  const loadWaReminderMeta = useCallback(async (appointments) => {
+    try {
+      const meta = await getScheduleReminderMeta((appointments || []).map((a) => a.id));
+      setWaReminderSummary(meta.summary);
+      setWaReminderStatusByAppt(meta.statusByAppt || {});
+    } catch {
+      // WhatsApp hatırlatma bilgisi çizelgeyi asla bozmamalı.
+    }
+  }, []);
+
   const loadSchedule = useCallback(
     async (view = scheduleView, dateIso = scheduleDate) => {
       const range = getScheduleRangeFor(view, dateIso);
@@ -503,13 +519,15 @@ export default function App() {
         setScheduleLoaded(true);
         setScheduleShifts(res.shifts || {});
         setScheduleAppointments(res.appointments || []);
+        scheduleAppointmentsRef.current = res.appointments || [];
+        loadWaReminderMeta(res.appointments || []);
       } catch (err) {
         showToast(err.message || 'Çizelge yüklenemedi.', 'error');
       } finally {
         hideLoading();
       }
     },
-    [scheduleView, scheduleDate, getScheduleRangeFor, showLoading, hideLoading, showToast]
+    [scheduleView, scheduleDate, getScheduleRangeFor, loadWaReminderMeta, showLoading, hideLoading, showToast]
   );
 
   const handleOpenPatientDetail = useCallback(
@@ -1221,6 +1239,9 @@ export default function App() {
               handleSwitchTab('hastalar');
               handleOpenPatientDetail(hastaAdi);
             }}
+            waReminderSummary={waReminderSummary}
+            waReminderStatusByAppt={waReminderStatusByAppt}
+            onOpenWaReminders={() => setWaRemindersOpen(true)}
           />
         )}
 
@@ -1427,6 +1448,18 @@ export default function App() {
         }}
         showLoading={showLoading}
         hideLoading={hideLoading}
+        showToast={showToast}
+      />
+
+      <WhatsAppRemindersModal
+        open={waRemindersOpen}
+        onClose={() => setWaRemindersOpen(false)}
+        onOpenPatient={(hastaAdi) => {
+          setWaRemindersOpen(false);
+          handleSwitchTab('hastalar');
+          handleOpenPatientDetail(hastaAdi);
+        }}
+        onChanged={() => loadWaReminderMeta(scheduleAppointmentsRef.current)}
         showToast={showToast}
       />
 

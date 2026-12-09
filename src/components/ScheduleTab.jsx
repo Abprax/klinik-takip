@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Ban, ChevronLeft, ChevronRight, Columns3, List, Plus } from 'lucide-react';
+import { Ban, ChevronLeft, ChevronRight, Columns3, List, MessageCircle, Plus } from 'lucide-react';
 import { DAYS_TR, HOUR_SLOTS, MONTHS_TR, SHIFT_TYPES } from '../lib/constants';
 
 const SHIFT_SELECT_LABELS = {
@@ -63,6 +63,42 @@ function StatusBadge({ durum }) {
   return <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-100 text-sky-800">Planlandı</span>;
 }
 
+function WaReminderTag({ status }) {
+  if (status === 'gonderildi') {
+    return (
+      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
+        WA Hatırlatıldı
+      </span>
+    );
+  }
+  if (status === 'bekliyor') {
+    return (
+      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">
+        WA Kuyrukta
+      </span>
+    );
+  }
+  if (status === 'gonderiliyor') {
+    return (
+      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-100 text-sky-800">
+        WA Kuyrukta
+      </span>
+    );
+  }
+  if (status === 'hata') {
+    return (
+      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800">
+        WA Hata
+      </span>
+    );
+  }
+  return null;
+}
+
+function waStatusKey(appt) {
+  return `${appt.id}|${appt.tarih}|${appt.baslangicSaati}`;
+}
+
 export default function ScheduleTab({
   scheduleView,
   scheduleDate,
@@ -79,8 +115,24 @@ export default function ScheduleTab({
   onAppointmentArrived,
   onDeleteAppt,
   onOpenPatient,
+  waReminderSummary = null,
+  waReminderStatusByAppt = {},
+  onOpenWaReminders,
 }) {
   const [doctorFilter, setDoctorFilter] = useState('ALL');
+
+  const waDotClass =
+    waReminderSummary?.bridgeOnline && waReminderSummary?.active
+      ? 'bg-emerald-500'
+      : waReminderSummary?.bridgeOnline
+      ? 'bg-amber-400'
+      : 'bg-slate-400';
+  const waDotTitle =
+    waReminderSummary?.bridgeOnline && waReminderSummary?.active
+      ? 'Köprü bağlı, otomatik hatırlatma açık'
+      : waReminderSummary?.bridgeOnline
+      ? 'Köprü bağlı, otomatik hatırlatma kapalı'
+      : 'Köprü çevrimdışı';
   const [dailyLayout, setDailyLayout] = useState('columns'); // 'columns' | 'list'
 
   const activeDoctors = useMemo(
@@ -188,6 +240,19 @@ export default function ScheduleTab({
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>
+
+            {onOpenWaReminders && (
+              <button
+                type="button"
+                onClick={onOpenWaReminders}
+                title={waDotTitle}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 shadow-xs transition"
+              >
+                <MessageCircle className="w-4 h-4 text-emerald-600" />
+                WhatsApp Hatırlatma
+                <span className={`w-2 h-2 rounded-full ${waDotClass}`} />
+              </button>
+            )}
 
             <button
               type="button"
@@ -351,6 +416,11 @@ export default function ScheduleTab({
                                 </span>
                                 <StatusBadge durum={appt.durum} />
                               </div>
+                              {waReminderStatusByAppt[waStatusKey(appt)] && (
+                                <div>
+                                  <WaReminderTag status={waReminderStatusByAppt[waStatusKey(appt)]} />
+                                </div>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => onOpenPatient?.(appt.hasta)}
@@ -492,6 +562,7 @@ export default function ScheduleTab({
                         </button>
                         <DoctorBadge doktorId={appt.doktorId} doctors={doctors} size="xs" />
                         <StatusBadge durum={appt.durum} />
+                        <WaReminderTag status={waReminderStatusByAppt[waStatusKey(appt)]} />
                       </div>
                       <div className="text-xs text-slate-600">
                         {appt.islem}

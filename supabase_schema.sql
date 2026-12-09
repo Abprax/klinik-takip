@@ -548,3 +548,93 @@ begin
     alter publication supabase_realtime add table public.filmler;
   end if;
 end $$;
+
+-- 17. WHATSAPP RANDEVU HATIRLATMA AYARLARI VE LOGLARI
+-- Varsayılan KAPALI (aktif = false). Kullanıcı arayüzden açmadıkça otomatik hatırlatma gönderilmez.
+create table if not exists public.wa_hatirlatma_ayarlari (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  aktif boolean not null default false,
+  kanal text not null default 'baileys' check (kanal in ('baileys', 'cloud_api', 'manuel')),
+  klinik_adi text not null default 'Kliniğimiz',
+  onceki_saat integer not null default 24 check (onceki_saat >= 1 and onceki_saat <= 168),
+  gonderim_baslangic_saati text not null default '09:00',
+  gonderim_bitis_saati text not null default '20:30',
+  gunluk_limit integer not null default 20 check (gunluk_limit >= 1 and gunluk_limit <= 200),
+  min_aralik_sn integer not null default 60 check (min_aralik_sn >= 15 and min_aralik_sn <= 600),
+  max_aralik_sn integer not null default 180 check (max_aralik_sn >= 15 and max_aralik_sn <= 900),
+  sablonlar jsonb not null default '[]'::jsonb,
+  kopru_durumu text not null default 'bagli_degil' check (kopru_durumu in ('bagli', 'bagli_degil', 'qr_bekliyor', 'hata')),
+  kopru_son_gorulme timestamptz,
+  updated_at timestamptz not null default now(),
+  unique (user_id)
+);
+
+alter table public.wa_hatirlatma_ayarlari enable row level security;
+drop policy if exists "wa_hatirlatma_ayarlari_own_all" on public.wa_hatirlatma_ayarlari;
+create policy "wa_hatirlatma_ayarlari_own_all" on public.wa_hatirlatma_ayarlari
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+grant select, insert, update, delete on public.wa_hatirlatma_ayarlari to authenticated, service_role;
+
+create table if not exists public.wa_hatirlatma_loglari (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  randevu_id uuid references public.randevular(id) on delete set null,
+  hasta text not null,
+  telefon text not null default '',
+  randevu_tarihi text not null default '',
+  randevu_saati text not null default '',
+  doktor_adi text not null default '',
+  mesaj_metni text not null default '',
+  kanal text not null default 'baileys' check (kanal in ('baileys', 'cloud_api', 'manuel')),
+  durum text not null default 'bekliyor' check (durum in ('bekliyor', 'gonderiliyor', 'gonderildi', 'hata', 'atlandi', 'iptal')),
+  hata_mesaji text not null default '',
+  wa_message_id text not null default '',
+  planlanan_zaman timestamptz,
+  gonderim_zamani timestamptz,
+  created_at timestamptz not null default now()
+);
+
+-- Çifte gönderim önleyici: aynı randevu (tarih + saat) için tek aktif/gönderilmiş kayıt.
+create unique index if not exists idx_wa_hatirlatma_unique_appt
+  on public.wa_hatirlatma_loglari (user_id, randevu_id, randevu_tarihi, randevu_saati)
+  where randevu_id is not null and durum in ('bekliyor', 'gonderiliyor', 'gonderildi');
+create index if not exists idx_wa_hatirlatma_loglari_user_created
+  on public.wa_hatirlatma_loglari (user_id, created_at desc);
+create index if not exists idx_wa_hatirlatma_loglari_user_durum
+  on public.wa_hatirlatma_loglari (user_id, durum, created_at desc);
+
+alter table public.wa_hatirlatma_loglari enable row level security;
+drop policy if exists "wa_hatirlatma_loglari_own_all" on public.wa_hatirlatma_loglari;
+create policy "wa_hatirlatma_loglari_own_all" on public.wa_hatirlatma_loglari
+  for all using (auth.uid() = user_id)
+  with check (
+    auth.uid() = user_id
+    and (
+      randevu_id is null
+      or exists (select 1 from public.randevular r where r.id = randevu_id and r.user_id = auth.uid())
+    )
+  );
+
+grant select, insert, update, delete on public.wa_hatirlatma_loglari to authenticated, service_role;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'wa_hatirlatma_ayarlari'
+  ) then
+    alter publication supabase_realtime add table public.wa_hatirlatma_ayarlari;
+  end if;
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'wa_hatirlatma_loglari'
+  ) then
+    alter publication supabase_realtime add table public.wa_hatirlatma_loglari;
+  end if;
+end $$;

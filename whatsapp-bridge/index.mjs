@@ -11,6 +11,7 @@ import {
   normalizeTurkishForMatch,
   parseWhatsAppFilmCaption,
 } from '../src/lib/patientNameMatcher.js';
+import { createReminderWorker } from './reminderWorker.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const AUTH_DIR = path.join(__dirname, 'wa-auth');
@@ -64,6 +65,12 @@ let TARGET_GROUP_JID = getEnv('WHATSAPP_GROUP_JID');
 const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
 const AUTO_MATCH_THRESHOLD = Number(getEnv('AUTO_MATCH_THRESHOLD', '0.86')) || 0.86;
 const REVIEW_THRESHOLD = Number(getEnv('REVIEW_THRESHOLD', '0.62')) || 0.62;
+// Panoramik film grubu dinleyicisi (varsayılan açık). Yalnızca hatırlatma botu için "false" yapılabilir.
+const FILM_BRIDGE_ENABLED = !['false', '0', 'no', 'hayir', 'kapali'].includes(
+  getEnv('WHATSAPP_FILM_BRIDGE_ENABLED', 'true').toLowerCase()
+);
+// Randevu hatırlatma worker'ının kontrol aralığı (ms). 15 sn - 120 sn arasına sabitlenir.
+const REMINDER_POLL_MS = Number(getEnv('REMINDER_POLL_MS', '60000')) || 60000;
 
 if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
   console.error('HATA: SUPABASE_URL ve SUPABASE_ANON_KEY eksik. whatsapp-bridge/.env dosyasını doldurun.');
@@ -107,6 +114,13 @@ async function ensureSupabaseUser() {
   }
   return data.user;
 }
+
+// Singleton: yeniden bağlanmalarda yeni worker/interval oluşmaz; her bağlantıda yalnızca socket güncellenir.
+const reminderWorker = createReminderWorker({
+  supabase,
+  ensureSupabaseUser,
+  pollIntervalMs: REMINDER_POLL_MS,
+});
 
 function toLocalIsoDateFromTimestamp(tsSeconds) {
   const ms = tsSeconds ? Number(tsSeconds) * 1000 : Date.now();
@@ -479,11 +493,18 @@ async function startBridge() {
     if (qr) {
       console.log('\n=== WHATSAPP BAĞLANTISI İÇİN QR KODUNU TELEFONDAN TARATIN ===');
       qrcode.generate(qr, { small: true });
+      reminderWorker.detachSocket('qr_bekliyor');
     }
     if (connection === 'open') {
-      console.log('WhatsApp bağlantısı başarılı! Grup dinleniyor...');
-      await refreshGroups();
+      reminderWorker.attachSocket(sock);
+      if (FILM_BRIDGE_ENABLED) {
+        console.log('WhatsApp bağlantısı başarılı! Grup dinleniyor...');
+        await refreshGroups();
+      } else {
+        console.log('WhatsApp bağlantısı başarılı! (Film grubu dinleme kapalı; yalnızca randevu hatırlatma çalışıyor.)');
+      }
     } else if (connection === 'close') {
+      reminderWorker.detachSocket('bagli_degil');
       const statusCode = lastDisconnect?.error?.output?.statusCode;
       const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
       console.warn(`WhatsApp bağlantısı kapandı (kod: ${statusCode}). Yeniden bağlanılıyor: ${shouldReconnect}`);
@@ -504,6 +525,7 @@ async function startBridge() {
   });
 
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
+    if (!FILM_BRIDGE_ENABLED) return;
     if (type !== 'notify') return;
 
     for (const msg of messages || []) {

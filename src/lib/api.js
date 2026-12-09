@@ -59,6 +59,15 @@ import {
   parseLabNoteMetadata,
   resolvePendingExpectsForLabItem,
 } from './labFlows';
+import {
+  buildWaMeUrl,
+  DEFAULT_REMINDER_SETTINGS,
+  DEFAULT_REMINDER_TEMPLATES,
+  isBridgeOnline,
+  normalizeTurkishPhoneToE164,
+  pickTemplateForAppointment,
+  renderReminderMessage,
+} from './whatsappReminderUtils';
 
 export { FILM_URL_TTL_SECONDS };
 
@@ -4313,4 +4322,559 @@ export async function restoreBackupData(backupJson) {
   if (saglikRows.length > 0) stats.hasta_saglik = saglikRows.length;
 
   return { success: true, stats };
+}
+
+// ---------------------------------------------------------------------------
+// WHATSAPP RANDEVU HATIRLATMA
+// ---------------------------------------------------------------------------
+
+const WA_TABLE_MISSING_MESSAGE =
+  'WhatsApp hatırlatma tabloları bulunamadı. supabase_schema.sql dosyasındaki Bölüm 17\'yi Supabase SQL Editor\'de çalıştırın.';
+
+const WA_STATUS_PRIORITY = ['gonderildi', 'gonderiliyor', 'bekliyor', 'iptal', 'hata', 'atlandi'];
+
+function isWaTableMissingError(err) {
+  return Boolean(err) && isMissingColumnOrTableError(err);
+}
+
+function isDuplicateKeyError(err) {
+  return String(err?.code || '') === '23505';
+}
+
+function waClamp(value, min, max, fallback) {
+  const n = Math.round(Number(value));
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+function waCleanTime(value, fallback) {
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(value ?? '').trim());
+  if (!m) return fallback;
+  const h = Number(m[1]);
+  const mi = Number(m[2]);
+  if (h > 23 || mi > 59) return fallback;
+  return `${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}`;
+}
+
+function waApptKey(randevuId, tarih, saat) {
+  return `${randevuId}|${tarih}|${saat}`;
+}
+
+function waDoctorFullName(row) {
+  if (!row) return '';
+  return [String(row.unvan || '').trim(), String(row.ad_soyad || '').trim()].filter(Boolean).join(' ');
+}
+
+function waDefaultSettingsResult(tableReady) {
+  return {
+    ...DEFAULT_REMINDER_SETTINGS,
+    sablonlar: [...DEFAULT_REMINDER_TEMPLATES],
+    kopruDurumu: 'bagli_degil',
+    kopruSonGorulme: null,
+    tableReady,
+  };
+}
+
+function mapWaSettingsRow(row) {
+  const templates = Array.isArray(row.sablonlar)
+    ? row.sablonlar.filter((t) => typeof t === 'string' && t.trim())
+    : [];
+  return {
+    id: row.id,
+    aktif: row.aktif === true,
+    kanal: row.kanal || 'baileys',
+    klinikAdi: row.klinik_adi || DEFAULT_REMINDER_SETTINGS.klinikAdi,
+    oncekiSaat: Number(row.onceki_saat) || DEFAULT_REMINDER_SETTINGS.oncekiSaat,
+    gonderimBaslangicSaati: row.gonderim_baslangic_saati || DEFAULT_REMINDER_SETTINGS.gonderimBaslangicSaati,
+    gonderimBitisSaati: row.gonderim_bitis_saati || DEFAULT_REMINDER_SETTINGS.gonderimBitisSaati,
+    gunlukLimit: Number(row.gunluk_limit) || DEFAULT_REMINDER_SETTINGS.gunlukLimit,
+    minAralikSn: Number(row.min_aralik_sn) || DEFAULT_REMINDER_SETTINGS.minAralikSn,
+    maxAralikSn: Number(row.max_aralik_sn) || DEFAULT_REMINDER_SETTINGS.maxAralikSn,
+    sablonlar: templates.length > 0 ? templates : [...DEFAULT_REMINDER_TEMPLATES],
+    kopruDurumu: row.kopru_durumu || 'bagli_degil',
+    kopruSonGorulme: row.kopru_son_gorulme || null,
+    updatedAt: row.updated_at || '',
+    tableReady: true,
+  };
+}
+
+function mapWaLogRow(row) {
+  return {
+    id: row.id,
+    randevuId: row.randevu_id || null,
+    hasta: row.hasta || '',
+    telefon: row.telefon || '',
+    randevuTarihi: row.randevu_tarihi || '',
+    randevuSaati: row.randevu_saati || '',
+    doktorAdi: row.doktor_adi || '',
+    mesajMetni: row.mesaj_metni || '',
+    kanal: row.kanal || 'baileys',
+    durum: row.durum || 'bekliyor',
+    hataMesaji: row.hata_mesaji || '',
+    waMessageId: row.wa_message_id || '',
+    planlananZaman: row.planlanan_zaman || null,
+    gonderimZamani: row.gonderim_zamani || null,
+    createdAt: row.created_at || '',
+  };
+}
+
+function waRequireValidPhone(phoneRaw) {
+  const info = normalizeTurkishPhoneToE164(phoneRaw);
+  if (!info.valid) {
+    throw new Error(`Geçerli bir telefon numarası gerekli: ${info.reason}`);
+  }
+  return info;
+}
+
+function waRenderForAppointment(appointment, { settings, doctorName = '', customText = '' } = {}) {
+  const custom = String(customText || '').trim();
+  if (custom) return custom;
+  const template = pickTemplateForAppointment(
+    settings?.sablonlar,
+    `${appointment.id}|${appointment.tarih}|${appointment.baslangicSaati}`
+  );
+  return renderReminderMessage(template, {
+    hasta: appointment.hasta,
+    tarih: appointment.tarih,
+    saat: appointment.baslangicSaati,
+    doktor: doctorName,
+    klinik: settings?.klinikAdi || DEFAULT_REMINDER_SETTINGS.klinikAdi,
+  });
+}
+
+function waThrowIfFailed(error, duplicateMessage = '') {
+  if (!error) return;
+  if (isWaTableMissingError(error)) throw new Error(WA_TABLE_MISSING_MESSAGE);
+  if (duplicateMessage && isDuplicateKeyError(error)) throw new Error(duplicateMessage);
+  throw error;
+}
+
+const WA_DUPLICATE_MESSAGE = 'Bu randevu için zaten aktif veya gönderilmiş bir hatırlatma kaydı var.';
+
+export async function getWaReminderSettings() {
+  const { data, error } = await supabase
+    .from('wa_hatirlatma_ayarlari')
+    .select('*')
+    .limit(1)
+    .maybeSingle();
+
+  if (error) {
+    if (isWaTableMissingError(error)) return waDefaultSettingsResult(false);
+    throw error;
+  }
+  if (!data) return waDefaultSettingsResult(true);
+  return mapWaSettingsRow(data);
+}
+
+export async function saveWaReminderSettings(payload = {}) {
+  const user = await getCurrentUser();
+
+  const minAralikSn = waClamp(payload.minAralikSn, 15, 600, DEFAULT_REMINDER_SETTINGS.minAralikSn);
+  const maxAralikSn = Math.min(
+    900,
+    Math.max(minAralikSn, waClamp(payload.maxAralikSn, 15, 900, DEFAULT_REMINDER_SETTINGS.maxAralikSn))
+  );
+
+  let sablonlar = Array.isArray(payload.sablonlar)
+    ? payload.sablonlar.map((t) => String(t ?? '').trim()).filter(Boolean)
+    : [];
+  if (sablonlar.length === 0) sablonlar = [...DEFAULT_REMINDER_TEMPLATES];
+
+  const row = {
+    user_id: user.id,
+    aktif: payload.aktif === true,
+    kanal: ['baileys', 'cloud_api', 'manuel'].includes(payload.kanal) ? payload.kanal : 'baileys',
+    klinik_adi: String(payload.klinikAdi ?? '').trim() || DEFAULT_REMINDER_SETTINGS.klinikAdi,
+    onceki_saat: waClamp(payload.oncekiSaat, 1, 168, DEFAULT_REMINDER_SETTINGS.oncekiSaat),
+    gonderim_baslangic_saati: waCleanTime(
+      payload.gonderimBaslangicSaati,
+      DEFAULT_REMINDER_SETTINGS.gonderimBaslangicSaati
+    ),
+    gonderim_bitis_saati: waCleanTime(
+      payload.gonderimBitisSaati,
+      DEFAULT_REMINDER_SETTINGS.gonderimBitisSaati
+    ),
+    gunluk_limit: waClamp(payload.gunlukLimit, 1, 200, DEFAULT_REMINDER_SETTINGS.gunlukLimit),
+    min_aralik_sn: minAralikSn,
+    max_aralik_sn: maxAralikSn,
+    sablonlar,
+    updated_at: new Date().toISOString(),
+  };
+
+  // kopru_durumu ve kopru_son_gorulme bilinçli olarak gönderilmez (köprü yönetir).
+  const { data, error } = await supabase
+    .from('wa_hatirlatma_ayarlari')
+    .upsert(row, { onConflict: 'user_id' })
+    .select('*')
+    .single();
+  waThrowIfFailed(error);
+
+  return {
+    success: true,
+    message: 'WhatsApp hatırlatma ayarları kaydedildi.',
+    settings: mapWaSettingsRow(data),
+  };
+}
+
+export async function getWaReminderLogs({ limit = 60 } = {}) {
+  const { data, error } = await supabase
+    .from('wa_hatirlatma_loglari')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .limit(Math.max(1, Math.min(500, Number(limit) || 60)));
+
+  if (error) {
+    if (isWaTableMissingError(error)) return { logs: [], tableReady: false };
+    throw error;
+  }
+  return { logs: (data || []).map(mapWaLogRow), tableReady: true };
+}
+
+export async function getUpcomingAppointmentReminders({ daysAhead = 3 } = {}) {
+  const today = toIsoDateLocal(new Date());
+  const endDate = addDaysIso(today, Math.max(0, Number(daysAhead) || 0));
+
+  const [apptRes, patientRes, doctorRes, settings] = await Promise.all([
+    fetchAllRows(() =>
+      supabase
+        .from('randevular')
+        .select('*')
+        .eq('durum', 'Planlandı')
+        .gte('tarih', today)
+        .lte('tarih', endDate)
+        .order('tarih')
+        .order('baslangic_saati')
+        .order('id')
+    ),
+    fetchAllRows(() => supabase.from('hastalar').select('id, hasta_adi, telefon').order('id')),
+    supabase.from('doktorlar').select('id, ad_soyad, unvan'),
+    getWaReminderSettings(),
+  ]);
+
+  if (apptRes.error) throw apptRes.error;
+  if (patientRes.error) throw patientRes.error;
+  if (doctorRes.error) throw doctorRes.error;
+
+  const appointments = (apptRes.data || []).map(mapAppointmentRow);
+
+  const phoneByName = new Map();
+  (patientRes.data || []).forEach((p) => {
+    const key = String(p.hasta_adi || '').trim().toLocaleLowerCase('tr-TR');
+    if (key && !phoneByName.has(key)) phoneByName.set(key, String(p.telefon || '').trim());
+  });
+
+  const doctorById = new Map((doctorRes.data || []).map((d) => [d.id, waDoctorFullName(d)]));
+
+  let sentTodayCount = 0;
+  const logsByKey = new Map();
+
+  if (settings.tableReady) {
+    const startOfDay = new Date();
+    startOfDay.setHours(0, 0, 0, 0);
+
+    const { count, error: countErr } = await supabase
+      .from('wa_hatirlatma_loglari')
+      .select('id', { count: 'exact', head: true })
+      .eq('durum', 'gonderildi')
+      .gte('gonderim_zamani', startOfDay.toISOString());
+    if (countErr && !isWaTableMissingError(countErr)) throw countErr;
+    sentTodayCount = count || 0;
+
+    const apptIds = appointments.map((a) => a.id);
+    for (let i = 0; i < apptIds.length; i += 200) {
+      const chunk = apptIds.slice(i, i + 200);
+      const { data: logRows, error: logErr } = await supabase
+        .from('wa_hatirlatma_loglari')
+        .select('*')
+        .in('randevu_id', chunk)
+        .order('created_at', { ascending: false });
+      if (logErr) {
+        if (isWaTableMissingError(logErr)) break;
+        throw logErr;
+      }
+      (logRows || []).forEach((row) => {
+        const log = mapWaLogRow(row);
+        const key = waApptKey(log.randevuId, log.randevuTarihi, log.randevuSaati);
+        if (!logsByKey.has(key)) logsByKey.set(key, []);
+        logsByKey.get(key).push(log);
+      });
+    }
+  }
+
+  const items = appointments.map((appointment) => {
+    const doctorName = doctorById.get(appointment.doktorId) || '';
+    const phoneRaw = phoneByName.get(String(appointment.hasta || '').trim().toLocaleLowerCase('tr-TR')) || '';
+    const phoneInfo = normalizeTurkishPhoneToE164(phoneRaw);
+
+    const logs = logsByKey.get(waApptKey(appointment.id, appointment.tarih, appointment.baslangicSaati)) || [];
+    let latestLog = null;
+    for (const status of WA_STATUS_PRIORITY) {
+      const found = logs.find((l) => l.durum === status);
+      if (found) {
+        latestLog = found;
+        break;
+      }
+    }
+
+    const previewText = waRenderForAppointment(appointment, { settings, doctorName });
+    return {
+      appointment,
+      doctorName,
+      phoneRaw,
+      phoneInfo,
+      status: latestLog?.durum || '',
+      latestLog,
+      previewText,
+      waMeUrl: phoneInfo.valid ? buildWaMeUrl(phoneInfo.normalized, previewText) : '',
+    };
+  });
+
+  return { items, settings, sentTodayCount, tableReady: settings.tableReady };
+}
+
+export async function queueWaReminderForAppointment(
+  appointment,
+  { settings, doctorName = '', phoneRaw = '', customText = '' } = {}
+) {
+  if (!appointment?.id) throw new Error('Randevu bilgisi eksik.');
+  const phone = waRequireValidPhone(phoneRaw);
+  const effectiveSettings = settings || (await getWaReminderSettings());
+  const text = waRenderForAppointment(appointment, { settings: effectiveSettings, doctorName, customText });
+
+  const { data, error } = await supabase
+    .from('wa_hatirlatma_loglari')
+    .insert({
+      randevu_id: appointment.id,
+      hasta: appointment.hasta,
+      telefon: phone.normalized,
+      randevu_tarihi: appointment.tarih,
+      randevu_saati: appointment.baslangicSaati,
+      doktor_adi: doctorName,
+      mesaj_metni: text,
+      kanal: 'baileys',
+      durum: 'bekliyor',
+    })
+    .select('*')
+    .single();
+  waThrowIfFailed(error, WA_DUPLICATE_MESSAGE);
+
+  return {
+    success: true,
+    message: `${appointment.hasta} için hatırlatma kuyruğa alındı.`,
+    log: mapWaLogRow(data),
+  };
+}
+
+export async function sendTestWaReminder({ telefon, mesajMetni = '', klinikAdi = '' } = {}) {
+  const phone = waRequireValidPhone(telefon);
+  const text =
+    String(mesajMetni || '').trim() ||
+    renderReminderMessage(DEFAULT_REMINDER_TEMPLATES[0], {
+      hasta: 'Test Hasta',
+      tarih: addDaysIso(toIsoDateLocal(new Date()), 1),
+      saat: '10:30',
+      doktor: 'Dt. Örnek Hekim',
+      klinik: String(klinikAdi || '').trim() || DEFAULT_REMINDER_SETTINGS.klinikAdi,
+    });
+
+  const { data, error } = await supabase
+    .from('wa_hatirlatma_loglari')
+    .insert({
+      randevu_id: null,
+      hasta: 'Test Mesajı',
+      telefon: phone.normalized,
+      randevu_tarihi: '',
+      randevu_saati: '',
+      doktor_adi: '',
+      mesaj_metni: text,
+      kanal: 'baileys',
+      durum: 'bekliyor',
+    })
+    .select('*')
+    .single();
+  waThrowIfFailed(error);
+
+  return {
+    success: true,
+    message: 'Test mesajı kuyruğa alındı. Köprü çalışıyorsa kısa süre içinde gönderilecek.',
+    log: mapWaLogRow(data),
+  };
+}
+
+export async function markWaReminderManualSent(
+  appointment,
+  { phoneRaw = '', doctorName = '', mesajMetni = '' } = {}
+) {
+  if (!appointment?.id) throw new Error('Randevu bilgisi eksik.');
+  const phone = normalizeTurkishPhoneToE164(phoneRaw);
+
+  const { error } = await supabase.from('wa_hatirlatma_loglari').insert({
+    randevu_id: appointment.id,
+    hasta: appointment.hasta,
+    telefon: phone.valid ? phone.normalized : String(phoneRaw || '').trim(),
+    randevu_tarihi: appointment.tarih,
+    randevu_saati: appointment.baslangicSaati,
+    doktor_adi: doctorName,
+    mesaj_metni: mesajMetni,
+    kanal: 'manuel',
+    durum: 'gonderildi',
+    gonderim_zamani: new Date().toISOString(),
+  });
+
+  if (error && !isDuplicateKeyError(error)) waThrowIfFailed(error);
+  return {
+    success: true,
+    message: `${appointment.hasta} için hatırlatma gönderildi olarak işaretlendi.`,
+  };
+}
+
+export async function skipWaReminderForAppointment(appointment, { doctorName = '', phoneRaw = '' } = {}) {
+  if (!appointment?.id) throw new Error('Randevu bilgisi eksik.');
+
+  const { data: queued, error: findErr } = await supabase
+    .from('wa_hatirlatma_loglari')
+    .select('id')
+    .eq('randevu_id', appointment.id)
+    .eq('randevu_tarihi', appointment.tarih)
+    .eq('randevu_saati', appointment.baslangicSaati)
+    .eq('durum', 'bekliyor')
+    .limit(1);
+  waThrowIfFailed(findErr);
+
+  if (queued && queued.length > 0) {
+    const { error } = await supabase
+      .from('wa_hatirlatma_loglari')
+      .update({ durum: 'iptal', hata_mesaji: 'Kullanıcı tarafından atlandı' })
+      .eq('id', queued[0].id)
+      .eq('durum', 'bekliyor');
+    waThrowIfFailed(error);
+  } else {
+    const phone = normalizeTurkishPhoneToE164(phoneRaw);
+    const { error } = await supabase.from('wa_hatirlatma_loglari').insert({
+      randevu_id: appointment.id,
+      hasta: appointment.hasta,
+      telefon: phone.valid ? phone.normalized : String(phoneRaw || '').trim(),
+      randevu_tarihi: appointment.tarih,
+      randevu_saati: appointment.baslangicSaati,
+      doktor_adi: doctorName,
+      kanal: 'baileys',
+      durum: 'iptal',
+      hata_mesaji: 'Kullanıcı tarafından atlandı',
+    });
+    waThrowIfFailed(error);
+  }
+
+  return { success: true, message: `${appointment.hasta} için hatırlatma atlandı.` };
+}
+
+export async function cancelQueuedWaReminder(logId) {
+  if (!logId) throw new Error('Kayıt ID eksik.');
+  const { data, error } = await supabase
+    .from('wa_hatirlatma_loglari')
+    .update({ durum: 'iptal', hata_mesaji: 'Kuyruktan çıkarıldı' })
+    .eq('id', logId)
+    .eq('durum', 'bekliyor')
+    .select('id');
+  waThrowIfFailed(error);
+
+  if (!data || data.length === 0) {
+    throw new Error('Kayıt artık kuyrukta değil (gönderilmeye başlanmış olabilir).');
+  }
+  return { success: true, message: 'Hatırlatma kuyruktan çıkarıldı.' };
+}
+
+export async function retryWaReminderLog(logItem) {
+  if (!logItem?.id) throw new Error('Kayıt bilgisi eksik.');
+  if (!['hata', 'atlandi', 'iptal'].includes(logItem.durum)) {
+    throw new Error('Yalnızca hatalı, atlanan veya iptal edilen kayıtlar tekrar denenebilir.');
+  }
+  let rawPhone = logItem.telefon;
+  if (!normalizeTurkishPhoneToE164(rawPhone).valid && logItem.hasta) {
+    try {
+      const profile = await getPatientProfileByName(logItem.hasta);
+      if (profile?.telefon) rawPhone = profile.telefon;
+    } catch {
+      // Profil okunamazsa mevcut telefonla devam edilir
+    }
+  }
+  const phone = waRequireValidPhone(rawPhone);
+
+  const { data, error } = await supabase
+    .from('wa_hatirlatma_loglari')
+    .insert({
+      randevu_id: logItem.randevuId || null,
+      hasta: logItem.hasta,
+      telefon: phone.normalized,
+      randevu_tarihi: logItem.randevuTarihi || '',
+      randevu_saati: logItem.randevuSaati || '',
+      doktor_adi: logItem.doktorAdi || '',
+      mesaj_metni: logItem.mesajMetni || '',
+      kanal: 'baileys',
+      durum: 'bekliyor',
+    })
+    .select('*')
+    .single();
+  waThrowIfFailed(error, WA_DUPLICATE_MESSAGE);
+
+  return {
+    success: true,
+    message: `${logItem.hasta} için hatırlatma yeniden kuyruğa alındı.`,
+    log: mapWaLogRow(data),
+  };
+}
+
+export async function getScheduleReminderMeta(appointmentIds = []) {
+  const emptyMeta = (tableReady, extra = {}) => ({
+    summary: {
+      active: false,
+      bridgeOnline: false,
+      kopruDurumu: 'bagli_degil',
+      kopruSonGorulme: null,
+      tableReady,
+      ...extra,
+    },
+    statusByAppt: {},
+  });
+
+  let settings;
+  try {
+    settings = await getWaReminderSettings();
+  } catch {
+    return emptyMeta(false);
+  }
+  if (!settings.tableReady) return emptyMeta(false);
+
+  const summary = {
+    active: settings.aktif === true,
+    bridgeOnline: isBridgeOnline(settings.kopruDurumu, settings.kopruSonGorulme),
+    kopruDurumu: settings.kopruDurumu,
+    kopruSonGorulme: settings.kopruSonGorulme,
+    tableReady: true,
+  };
+
+  const ids = [...new Set((appointmentIds || []).filter(Boolean))];
+  const statusByAppt = {};
+
+  for (let i = 0; i < ids.length; i += 200) {
+    const chunk = ids.slice(i, i + 200);
+    const { data, error } = await supabase
+      .from('wa_hatirlatma_loglari')
+      .select('randevu_id, randevu_tarihi, randevu_saati, durum')
+      .in('randevu_id', chunk);
+    if (error) {
+      if (isWaTableMissingError(error)) return emptyMeta(false);
+      throw error;
+    }
+    (data || []).forEach((row) => {
+      const key = waApptKey(row.randevu_id, row.randevu_tarihi, row.randevu_saati);
+      const current = statusByAppt[key];
+      const rank = (s) => {
+        const idx = WA_STATUS_PRIORITY.indexOf(s);
+        return idx === -1 ? WA_STATUS_PRIORITY.length : idx;
+      };
+      if (!current || rank(row.durum) < rank(current)) statusByAppt[key] = row.durum;
+    });
+  }
+
+  return { summary, statusByAppt };
 }
