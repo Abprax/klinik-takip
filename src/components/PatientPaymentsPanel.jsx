@@ -161,6 +161,35 @@ export default function PatientPaymentsPanel({
     }
   };
 
+  const planTotal = Math.round((Number(treatmentPlanTotal) || 0) * 100) / 100;
+  const planDiff =
+    ledger.cardTotal > 0 && planTotal > 0 && Math.abs(planTotal - ledger.cardTotal) >= 1
+      ? Math.round((planTotal - ledger.cardTotal) * 100) / 100
+      : 0;
+
+  const handleAddPlanDiff = async () => {
+    if (planDiff <= 0) return;
+    if (!window.confirm(`Tedavi planındaki ${formatTL(planDiff)} fark kart toplamına eklensin mi?`)) return;
+    showLoading('Kart toplamı güncelleniyor...');
+    try {
+      await addPayment({
+        hasta: hastaAdi,
+        doktorId: defaultDoktorId || '',
+        tarih: toIsoDateLocal(new Date()),
+        toplamTutar: planDiff,
+        tutar: 0,
+        odemeYontemi: 'Nakit',
+        aciklama: 'Tedavi planına eklenen işlemler',
+      });
+      showToast(`Kart toplamına ${formatTL(planDiff)} eklendi.`, 'success');
+      await onChanged?.();
+    } catch (err) {
+      showToast(err.message || 'Kart toplamı güncellenemedi.', 'error');
+    } finally {
+      hideLoading();
+    }
+  };
+
   const handleSubmitRow = async (e) => {
     e.preventDefault();
     const topVal = toplamTutar === '' ? 0 : Number(toplamTutar);
@@ -434,18 +463,73 @@ export default function PatientPaymentsPanel({
             <Info className="w-4 h-4 text-sky-600 shrink-0" />
             <span>
               Kartta sabit toplam yok; yapılan işlemlerin toplamı ({formatTL(recordsTotalUcret)}) baz alınıyor.
+              {planTotal > 0 && ` Hastayla anlaşılan tutar tedavi planındaysa (${formatTL(planTotal)}) onu sabitleyin.`}
             </span>
           </div>
           <button
             type="button"
             onClick={() => {
-              setQuickTotalInput(String(recordsTotalUcret));
+              setQuickTotalInput(String(planTotal > 0 ? planTotal : recordsTotalUcret));
               setShowQuickTotal(true);
             }}
             className="px-3 py-1 rounded-lg bg-white hover:bg-sky-100 text-sky-800 border border-sky-300 text-xs font-semibold transition shrink-0"
           >
-            Kart Toplamı Olarak Sabitle
+            {planTotal > 0 ? 'Plan Toplamını Karta Yaz' : 'Kart Toplamı Olarak Sabitle'}
           </button>
+        </div>
+      )}
+
+      {ledger.cardTotal === 0 &&
+        !ledger.usesRecordsFallback &&
+        !ledger.missingTotalWarning &&
+        planTotal > 0 &&
+        !showQuickTotal && (
+          <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm text-indigo-900">
+              <Info className="w-4 h-4 text-indigo-600 shrink-0" />
+              <span>
+                Tedavi planı hazır ({formatTL(planTotal)}). Hastayla anlaşılan toplamı karta yazın; kalan borç buna göre hesaplanır.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setQuickTotalInput(String(planTotal));
+                setShowQuickTotal(true);
+              }}
+              className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition shrink-0"
+            >
+              Plan Toplamını Karta Yaz
+            </button>
+          </div>
+        )}
+
+      {planDiff > 0 && !showQuickTotal && !isFormOpen && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-sm text-amber-900">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+            <span>
+              Tedavi planı toplamı ({formatTL(planTotal)}) kart toplamından ({formatTL(ledger.cardTotal)}){' '}
+              <b>{formatTL(planDiff)}</b> fazla. Plana yeni işlem eklendiyse farkı karta ekleyin.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleAddPlanDiff}
+            className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition shrink-0"
+          >
+            Farkı Karta Ekle (+{formatTL(planDiff)})
+          </button>
+        </div>
+      )}
+
+      {planDiff < 0 && !showQuickTotal && !isFormOpen && (
+        <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 flex items-center gap-2 text-sm text-slate-700">
+          <Info className="w-4 h-4 text-slate-500 shrink-0" />
+          <span>
+            Kart toplamı ({formatTL(ledger.cardTotal)}) tedavi planı toplamından ({formatTL(planTotal)}){' '}
+            {formatTL(-planDiff)} fazla. Plandan işlem çıkarıldıysa veya fiyat düşürüldüyse aşağıdaki toplam satırını düzenleyin.
+          </span>
         </div>
       )}
 
