@@ -8,6 +8,7 @@ import {
   SESSION_ONLY_STANDARD,
 } from './constants';
 import {
+  CEKIM_ANTERIOR_TARIFF,
   DEFAULT_TARIFE,
   detectProcedureMeta,
   getProtezMaterialLegacyKey,
@@ -403,6 +404,34 @@ export function getProcedureUnitPrim(islemName, tarife = []) {
   if (pKey) return getProtezDeliveryUnitPrim(clean, tarife, '');
 
   return null;
+}
+
+// Ön diş (anterior): 1, 2, 3 (kesiciler + kanin), süt dişleri dahil
+export function isAnteriorTooth(num) {
+  const unit = Number(num) % 10;
+  return unit >= 1 && unit <= 3;
+}
+
+export function isToothBasedPrimProcedure(islemName) {
+  return String(islemName || '').trim().toLocaleLowerCase('tr-TR') === 'çekim';
+}
+
+/**
+ * Dişe göre birim prim. "Çekim": ön dişler "Çekim — Ön Diş (Anterior)" satırından, arka dişler
+ * "Çekim" satırından; karışık seçimde birim prim ortalamadır (toplam = dişlerin primleri toplamı).
+ * Diğer işlemler getProcedureUnitPrim ile aynıdır.
+ */
+export function getToothBasedUnitPrim(islemName, disNo, adet, tarife = []) {
+  const base = getProcedureUnitPrim(islemName, tarife);
+  if (base === null || !isToothBasedPrimProcedure(islemName)) return base;
+  const antRow = findTariffItem(tarife, CEKIM_ANTERIOR_TARIFF);
+  if (!antRow) return base;
+  const teeth = parseRecordTeeth(disNo);
+  const qty = Math.max(1, Number(adet) || 1);
+  if (teeth.length === 0 || teeth.length !== qty) return base;
+  const antPrim = Number(antRow.birimPrim) || 0;
+  const total = teeth.reduce((sum, n) => sum + (isAnteriorTooth(n) ? antPrim : base), 0);
+  return Math.round((total / qty) * 10000) / 10000;
 }
 
 export function getProcedureDefaultFee(islemName, tarife = []) {

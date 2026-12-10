@@ -17,6 +17,8 @@ import {
   getKanalUstuDolguValidationError,
   getProcedureDefaultFee,
   getProcedureUnitPrim,
+  getToothBasedUnitPrim,
+  isToothBasedPrimProcedure,
   getSelectedToothCount,
   getValidEndSlots,
   isKanalUstuDolguProcedure,
@@ -267,8 +269,14 @@ export default function EditRecordModal({
       const ev = evaluateKanalUstuDolgu(disVal, patientRecords, { excludeRecordId: record?.id });
       if (ev.primBlocked) return 0;
     }
-    const unit = getProcedureUnitPrim(islemVal, tarife);
+    const unit = getToothBasedUnitPrim(islemVal, disVal, getSelectedToothCount(disVal) || 1, tarife);
     return unit !== null ? unit : 0;
+  };
+
+  // Çekim: diş seçimi değişince ön/arka diş primine göre birim prim yeniden hesaplanır
+  const refreshToothPrim = (nextDis) => {
+    if (!isToothBasedPrimProcedure(islem)) return;
+    setBirimPrim(computeUnitFor(islem, teslimDurumu, noteMeta.isPrimsiz, nextDis));
   };
 
   const handleIslemChange = (val) => {
@@ -348,6 +356,7 @@ export default function EditRecordModal({
     setSelectedTeeth(next);
     const nextDis = next.join(', ');
     setDisNo(nextDis);
+    refreshToothPrim(nextDis);
     if (next.length > 0 && !isSessionOnlyProcedure(islem, tarife)) {
       setAdet(next.length);
     }
@@ -365,6 +374,7 @@ export default function EditRecordModal({
     setSelectedTeeth([]);
     setSelectedArch(label);
     setDisNo(label);
+    refreshToothPrim(label);
     const cnt = getSelectedToothCount(label);
     if (cnt > 0 && !isSessionOnlyProcedure(islem, tarife)) {
       setAdet(cnt);
@@ -375,6 +385,7 @@ export default function EditRecordModal({
     setSelectedTeeth([]);
     setSelectedArch('');
     setDisNo('');
+    refreshToothPrim('');
   };
 
   const handleSubmitEdit = () => {
@@ -978,6 +989,7 @@ export default function EditRecordModal({
                     const nextDis = e.target.value;
                     setFormError('');
                     setDisNo(nextDis);
+                    refreshToothPrim(nextDis);
                     syncSelectionFromDisNo(nextDis);
                     if (isKanalUstu && patientRecordsLoaded) {
                       const ev = evaluateKanalUstuDolgu(nextDis, patientRecords, {

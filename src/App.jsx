@@ -9,7 +9,8 @@ import {
   formatTL,
   getKanalUstuDolguValidationError,
   getMondayOfWeek,
-  getProcedureUnitPrim,
+  getSelectedToothCount,
+  getToothBasedUnitPrim,
   hasPrimsizTag,
   isKanalUstuDolguProcedure,
   parseIsoDateLocal,
@@ -970,7 +971,7 @@ export default function App() {
 
   const handleAppointmentArrived = async (appt) => {
     if (!appt) return;
-    const rawUnit = getProcedureUnitPrim(appt.islem, tarife);
+    const rawUnit = getToothBasedUnitPrim(appt.islem, appt.disNo, getSelectedToothCount(appt.disNo) || 1, tarife);
     const needsLabQuestion = hasLabAutomation(appt.islem);
 
     if (isKanalUstuDolguProcedure(appt.islem)) {

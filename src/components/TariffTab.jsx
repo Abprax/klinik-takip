@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Info, Plus, RefreshCw, RotateCcw, Search, Trash2, X } from 'lucide-react';
-import { buildCurrentTariffList, PROCEDURE_CATEGORIES, TARIFF_CATEGORIES } from '../lib/procedureCatalog';
+import {
+  buildCurrentTariffList,
+  CEKIM_ANTERIOR_TARIFF,
+  PROCEDURE_CATEGORIES,
+  TARIFF_CATEGORIES,
+} from '../lib/procedureCatalog';
 import {
   addTariffItem,
   deleteTariffItem,
@@ -362,15 +367,29 @@ export default function TariffTab({
               <div className="divide-y divide-slate-100">
                 {items.map((item) => {
                   const d = drafts[item.id] || { birimPrim: '0', hastaUcreti: '0' };
+                  const isAnteriorRow = item.islemAdi === CEKIM_ANTERIOR_TARIFF;
+                  const isCekimRow = item.islemAdi === 'Çekim';
                   return (
                     <div
                       key={item.id}
                       className="px-4 sm:px-5 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 lg:grid lg:grid-cols-[minmax(0,2.5fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-center lg:gap-4 bg-white hover:bg-slate-50/70 transition"
                     >
                       <div className="min-w-0 flex flex-wrap items-center gap-2">
-                        <span className="text-sm sm:text-[0.9375rem] font-bold text-slate-900">
-                          {item.islemAdi}
-                        </span>
+                        {isAnteriorRow ? (
+                          <span className="pl-4 text-sm font-semibold text-slate-700">
+                            ↳ Ön Diş (Anterior) Çekim Primi
+                            <span className="block text-xs font-normal text-slate-500">
+                              11-13, 21-23, 31-33, 41-43 ve süt ön dişler · ayrı işlem değildir, sadece prim
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="text-sm sm:text-[0.9375rem] font-bold text-slate-900">
+                            {item.islemAdi}
+                            {isCekimRow && (
+                              <span className="ml-1.5 text-xs font-semibold text-slate-500">(prim: arka diş)</span>
+                            )}
+                          </span>
+                        )}
                         {item.altKategori && (
                           <span className="px-2 py-0.5 rounded-md bg-slate-100 text-xs text-slate-600 font-medium">
                             {item.altKategori}
@@ -396,7 +415,11 @@ export default function TariffTab({
                           />
                         </label>
 
-                        <label className="text-xs sm:text-sm text-slate-600 flex items-center gap-1.5">
+                        <label
+                          className={`text-xs sm:text-sm text-slate-600 flex items-center gap-1.5 ${
+                            isAnteriorRow ? 'invisible' : ''
+                          }`}
+                        >
                           <span className="lg:hidden font-medium">Ücret:</span>
                           <input
                             type="number"

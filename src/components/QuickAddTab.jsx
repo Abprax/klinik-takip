@@ -21,7 +21,7 @@ import {
   getKanalUstuDolguValidationError,
   getNearest15MinSlot,
   getProcedureDefaultFee,
-  getProcedureUnitPrim,
+  getToothBasedUnitPrim,
   getSelectedToothCount,
   getValidEndSlots,
   isImplantBridgeStage,
@@ -341,13 +341,13 @@ export default function QuickAddTab({
     if (isKanalUstu && (kanalUstuEval?.primBlocked || kanalUstuEval?.isMixedPrimEligibility)) {
       return 0;
     }
-    const u = getProcedureUnitPrim(selectedIslem, tarife);
+    const u = getToothBasedUnitPrim(selectedIslem, disNo, adet, tarife);
     return u !== null ? u : 0;
-  }, [selectedIslem, primsiz, anamnez, procMeta, teslimAnswer, tarife, isKanalUstu, kanalUstuEval]);
+  }, [selectedIslem, primsiz, anamnez, procMeta, teslimAnswer, tarife, isKanalUstu, kanalUstuEval, disNo, adet]);
 
   const previewTotalPrim = useMemo(() => {
     const qty = Math.max(1, Number(adet) || 1);
-    return qty * previewUnitPrim;
+    return Math.round(qty * previewUnitPrim * 100) / 100;
   }, [adet, previewUnitPrim]);
 
   const previewTotalFee = useMemo(() => {

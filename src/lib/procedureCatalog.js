@@ -844,6 +844,11 @@ export function getProtezMaterialLegacyKey(materialName) {
   return PROTEZ_MATERIAL_LEGACY_KEY[String(materialName || '').trim()] || '';
 }
 
+// Çekim primi dişe göre: "Çekim" satırı arka (posterior) diş primi, bu gizli satır ön (anterior: 1-2-3)
+// diş primidir. İşlem listesinde ayrı kalem değildir; yalnızca Tarife sayfasında Çekim'in altında görünür.
+export const CEKIM_ANTERIOR_TARIFF = 'Çekim — Ön Diş (Anterior)';
+export const TOOTH_PRIM_VARIANT_ROWS = { [trKey(CEKIM_ANTERIOR_TARIFF)]: 'Çekim' };
+
 export function buildCurrentTariffList() {
   const defaultByKey = new Map(RAW_DEFAULT_TARIFE.map((d) => [trKey(d.islem_adi), d]));
   const out = [];
@@ -878,6 +883,16 @@ export function buildCurrentTariffList() {
           seans_bazli: def ? Boolean(def.seans_bazli) : false,
           sources: TARIFF_LEGACY_SOURCES[name] || [],
         });
+        if (name === 'Çekim') {
+          push({
+            islem_adi: CEKIM_ANTERIOR_TARIFF,
+            kategori: c.category,
+            alt_kategori: s.name,
+            seans_bazli: false,
+            sources: ['Çekim'],
+            primOnly: true,
+          });
+        }
       })
     );
   });

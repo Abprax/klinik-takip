@@ -44,6 +44,7 @@ import {
   getProcedureDefaultFee,
   getProcedureUnitPrim,
   getProtezDeliveryUnitPrim,
+  getToothBasedUnitPrim,
   getSelectedProtezMeta,
   getSelectedToothCount,
   hasPrimsizTag,
@@ -1471,7 +1472,7 @@ export async function addRecord(payload) {
       birimPrim = 0;
     }
   } else {
-    const unit = getProcedureUnitPrim(islem, tarifeList);
+    const unit = getToothBasedUnitPrim(islem, disNo, adet, tarifeList);
     birimPrim = unit !== null ? unit : 0;
   }
 
@@ -1485,7 +1486,7 @@ export async function addRecord(payload) {
     }
   }
 
-  const toplamPrim = adet * birimPrim;
+  const toplamPrim = roundCurrency(adet * birimPrim);
   const toplamUcret = adet * birimUcret;
 
   const { data: inserted, error } = await supabase
@@ -1617,7 +1618,7 @@ export async function updateRecord(payload) {
 
   const { data: oldRow } = await supabase.from('kayitlar').select('saat').eq('id', id).single();
   const existingSaat = oldRow?.saat || '';
-  const toplamPrim = adet * effectiveBirimPrim;
+  const toplamPrim = roundCurrency(adet * effectiveBirimPrim);
   const toplamUcret = adet * birimUcret;
   const kategori = detectProcedureMeta(islem).kategori;
 
@@ -2847,13 +2848,13 @@ export async function saveAppointment(payload) {
               if (pMeta?.isDeliveryStage && r.teslim_durumu !== 'Teslim Edildi') {
                 newUnit = 0;
               } else {
-                const unit = getProcedureUnitPrim(islem, tarifeList);
+                const unit = getToothBasedUnitPrim(islem, disNo, Math.max(1, Number(r.adet) || 1), tarifeList);
                 if (unit !== null) newUnit = unit;
               }
             }
             const qty = Math.max(1, Number(r.adet) || 1);
             patch.birim_prim = newUnit;
-            patch.toplam_prim = qty * newUnit;
+            patch.toplam_prim = roundCurrency(qty * newUnit);
           }
 
           if (recEval?.primBlocked) {
@@ -2957,14 +2958,14 @@ export async function completeAppointmentWithPrim(appt, { withPrim, labAction = 
   // RPT: teslim aşaması tamamlanmadı → teslim primi işlenmez
   const rptBlocksPrim = isRpt && Boolean(pMetaForRpt?.isDeliveryStage);
   const effectiveWithPrim = Boolean(withPrim) && !kanalUstuEval?.primBlocked && !rptBlocksPrim;
-  const rawUnit = getProcedureUnitPrim(appt.islem, tarifeList);
-  const unitPrim = effectiveWithPrim ? Math.max(0, Number(rawUnit) || 0) : 0;
   const unitFee = getProcedureDefaultFee(appt.islem, tarifeList);
 
   const teethCount = getSelectedToothCount(appt.disNo);
   const adet =
     teethCount > 0 && !isSessionOnlyProcedure(appt.islem, tarifeList) ? teethCount : 1;
-  const toplamPrim = adet * unitPrim;
+  const rawUnit = getToothBasedUnitPrim(appt.islem, appt.disNo, adet, tarifeList);
+  const unitPrim = effectiveWithPrim ? Math.max(0, Number(rawUnit) || 0) : 0;
+  const toplamPrim = roundCurrency(adet * unitPrim);
   const toplamUcret = adet * unitFee;
 
   let teslimDurumu = '';
