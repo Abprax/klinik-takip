@@ -1449,6 +1449,15 @@ export async function addRecord(payload) {
   const tarifeList = await ensureDefaultTarife();
   const meta = detectProcedureMeta(islem, tarifeList);
 
+  // Dentin provasında "Teslim Edildi": dentin kaydı primsiz/ücretsiz, teslim aşaması ayrı kayıt olarak hemen ardından eklenir
+  const followUpIslem =
+    !anamnez && meta.deliveryFollowUp && teslimDurumu === 'Teslim Edildi' ? meta.deliveryFollowUp : '';
+  let followUpSiman = '';
+  if (meta.deliveryFollowUp) {
+    followUpSiman = simantasyonDurumu;
+    teslimDurumu = '';
+  }
+
   let birimPrim = 0;
   if (primsiz || anamnez || kanalUstuEval?.primBlocked) {
     birimPrim = 0;
@@ -1478,8 +1487,10 @@ export async function addRecord(payload) {
 
   // Hasta ücreti (tarifeden veya kullanıcının girdiği değerden)
   let birimUcret = 0;
-  if (!anamnez) {
-    if (payload?.birimUcret !== undefined && payload?.birimUcret !== '' && !Number.isNaN(Number(payload.birimUcret))) {
+  const hasPayloadFee =
+    payload?.birimUcret !== undefined && payload?.birimUcret !== '' && !Number.isNaN(Number(payload.birimUcret));
+  if (!anamnez && !followUpIslem) {
+    if (hasPayloadFee) {
       birimUcret = Math.max(0, Number(payload.birimUcret));
     } else {
       birimUcret = getProcedureDefaultFee(islem, tarifeList);
@@ -1506,7 +1517,7 @@ export async function addRecord(payload) {
       toplam_ucret: toplamUcret,
       not_text: not,
       teslim_durumu: teslimDurumu,
-      simantasyon_durumu: simantasyonDurumu,
+      simantasyon_durumu: meta.deliveryFollowUp ? '' : simantasyonDurumu,
     })
     .select('*')
     .single();
@@ -1516,6 +1527,22 @@ export async function addRecord(payload) {
   await ensurePatientExists(hasta, { doktorId: doktorId || '' });
   const savedRecord = mapRecordRow(inserted);
   await syncRecordToAppointment(savedRecord, 30);
+  let followUpRecord = null;
+  if (followUpIslem) {
+    followUpRecord = await insertDeliveryFollowUpRecord({
+      islem: followUpIslem,
+      tarih,
+      saat,
+      hasta,
+      doktorId,
+      disNo,
+      adet,
+      withPrim: !primsiz && !kanalUstuEval?.primBlocked,
+      birimUcret: hasPayloadFee ? Math.max(0, Number(payload.birimUcret)) : null,
+      simantasyonDurumu: followUpSiman,
+      tarifeList,
+    });
+  }
   const labResult = await applyLabAutomationSafe({
     hasta,
     doktorId,
@@ -1528,13 +1555,67 @@ export async function addRecord(payload) {
   const baseMsg =
     kanalUstuEval?.primBlocked && !primsiz && !anamnez
       ? 'Kanal Üstü Dolgu kaydedildi (kanal primi işlendiği için dolgu primi 0 ₺ uygulandı).'
+      : followUpRecord
+      ? `Dentin provası ve teslim kaydı (${followUpRecord.islem.split(' — ')[1] || 'Teslim'}) kaydedildi.`
       : 'İşlem başarıyla kaydedildi.';
   return {
     success: true,
     message: labResult?.message ? `${baseMsg} ${labResult.message}` : baseMsg,
     record: savedRecord,
+    followUpRecord,
     lab: labResult,
   };
+}
+
+/**
+ * Dentin provasında "Teslim Edildi" yanıtıyla teslim aşamasını ayrı kayıt olarak ekler.
+ * Teslim primi ve hasta ücreti bu kayıtta görünür; aynı saatte, dentin kaydından sonra oluşturulur.
+ */
+async function insertDeliveryFollowUpRecord({
+  islem,
+  tarih,
+  saat,
+  hasta,
+  doktorId,
+  disNo,
+  adet,
+  withPrim,
+  birimUcret = null,
+  simantasyonDurumu = '',
+  tarifeList,
+}) {
+  const qty = Math.max(1, Number(adet) || 1);
+  const rawUnit = withPrim ? getProcedureUnitPrim(islem, tarifeList) : 0;
+  const unitPrim = Math.max(0, Number(rawUnit) || 0);
+  const unitFee =
+    birimUcret !== null && birimUcret !== undefined
+      ? Math.max(0, Number(birimUcret) || 0)
+      : getProcedureDefaultFee(islem, tarifeList);
+  const { data, error } = await supabase
+    .from('kayitlar')
+    .insert({
+      tarih,
+      saat,
+      hasta,
+      doktor_id: doktorId || null,
+      dis_no: disNo || '',
+      islem,
+      kategori: detectProcedureMeta(islem, tarifeList).kategori,
+      adet: qty,
+      birim_prim: unitPrim,
+      toplam_prim: roundCurrency(qty * unitPrim),
+      birim_ucret: unitFee,
+      toplam_ucret: qty * unitFee,
+      not_text: buildNoteWithTags({ not: 'Dentin provası sonrası teslim edildi', isPrimsiz: !withPrim }),
+      teslim_durumu: 'Teslim Edildi',
+      simantasyon_durumu: simantasyonDurumu || '',
+    })
+    .select('*')
+    .single();
+  if (error) throw error;
+  const rec = mapRecordRow(data);
+  await syncRecordToAppointment(rec, 30);
+  return rec;
 }
 
 export async function addAnamnezRecords(hastaAdi, items = [], doktorId = '') {
@@ -2958,13 +3039,16 @@ export async function completeAppointmentWithPrim(appt, { withPrim, labAction = 
   // RPT: teslim aşaması tamamlanmadı → teslim primi işlenmez
   const rptBlocksPrim = isRpt && Boolean(pMetaForRpt?.isDeliveryStage);
   const effectiveWithPrim = Boolean(withPrim) && !kanalUstuEval?.primBlocked && !rptBlocksPrim;
-  const unitFee = getProcedureDefaultFee(appt.islem, tarifeList);
+  // Dentin provası teslim edildiyse (RPT / glaze değil) teslim aşaması ayrı kayıt olarak eklenir
+  const deliveryFollowUp = detectProcedureMeta(appt.islem, tarifeList).deliveryFollowUp;
+  const followUpIslem = deliveryFollowUp && !isRpt ? deliveryFollowUp : '';
+  const unitFee = deliveryFollowUp ? 0 : getProcedureDefaultFee(appt.islem, tarifeList);
 
   const teethCount = getSelectedToothCount(appt.disNo);
   const adet =
     teethCount > 0 && !isSessionOnlyProcedure(appt.islem, tarifeList) ? teethCount : 1;
   const rawUnit = getToothBasedUnitPrim(appt.islem, appt.disNo, adet, tarifeList);
-  const unitPrim = effectiveWithPrim ? Math.max(0, Number(rawUnit) || 0) : 0;
+  const unitPrim = effectiveWithPrim && !deliveryFollowUp ? Math.max(0, Number(rawUnit) || 0) : 0;
   const toplamPrim = roundCurrency(adet * unitPrim);
   const toplamUcret = adet * unitFee;
 
@@ -3021,6 +3105,22 @@ export async function completeAppointmentWithPrim(appt, { withPrim, labAction = 
     if (insErr) throw insErr;
   }
 
+  let followUpRecord = null;
+  if (!alreadyExists && followUpIslem) {
+    followUpRecord = await insertDeliveryFollowUpRecord({
+      islem: followUpIslem,
+      tarih: appt.tarih,
+      saat: saatRange,
+      hasta: appt.hasta,
+      doktorId: appt.doktorId || '',
+      disNo: appt.disNo || '',
+      adet,
+      withPrim: effectiveWithPrim,
+      tarifeList,
+    });
+  }
+  const followUpPrim = Number(followUpRecord?.toplamPrim) || 0;
+
   await ensurePatientExists(appt.hasta, { doktorId: appt.doktorId || '' });
   const labResult = alreadyExists
     ? null
@@ -3034,12 +3134,14 @@ export async function completeAppointmentWithPrim(appt, { withPrim, labAction = 
       });
   const baseMsg = kanalUstuEval?.primBlocked
     ? `${appt.hasta} tamamlandı — kanal primi işlendiği için Kanal Üstü Dolgu primsiz (0 ₺) kaydedildi.`
+    : followUpRecord
+    ? `${appt.hasta}: dentin provası ve teslim kaydı eklendi${followUpPrim > 0 ? ` (teslim primi ${followUpPrim} ₺)` : ' (primsiz)'}.`
     : effectiveWithPrim && toplamPrim > 0
     ? `${appt.hasta} tamamlandı ve ${toplamPrim} ₺ prim işlendi.`
     : `${appt.hasta} primsiz (0 ₺) olarak tamamlandı.`;
   return {
     success: true,
-    toplamPrim,
+    toplamPrim: toplamPrim + followUpPrim,
     message: labResult?.message ? `${baseMsg} ${labResult.message}` : baseMsg,
     lab: labResult,
   };

@@ -4,6 +4,7 @@ import { MONTHS_TR } from './lib/constants';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { APP_VERSION, checkForAppUpdate, isNativeUpdatable } from './lib/updater';
 import { DEFAULT_UI_ZOOM, applyUiZoom, readUiZoom, saveUiZoom, stepUiZoom } from './lib/uiZoom';
+import { getDeliveryFollowUpIslem } from './lib/procedureCatalog';
 import {
   addDaysIso,
   formatTL,
@@ -971,7 +972,14 @@ export default function App() {
 
   const handleAppointmentArrived = async (appt) => {
     if (!appt) return;
-    const rawUnit = getToothBasedUnitPrim(appt.islem, appt.disNo, getSelectedToothCount(appt.disNo) || 1, tarife);
+    // Dentin provasında prim, teslim edildiyse otomatik eklenen teslim kaydına işlenir
+    const followUpIslem = getDeliveryFollowUpIslem(appt.islem);
+    const rawUnit = getToothBasedUnitPrim(
+      followUpIslem || appt.islem,
+      appt.disNo,
+      getSelectedToothCount(appt.disNo) || 1,
+      tarife
+    );
     const needsLabQuestion = hasLabAutomation(appt.islem);
 
     if (isKanalUstuDolguProcedure(appt.islem)) {
@@ -1006,7 +1014,13 @@ export default function App() {
       executeAppointmentArrival(appt, false);
       return;
     }
-    setArrivalPrompt({ appt, unitPrim: primless ? 0 : rawUnit, primless, labAction: needsLabQuestion ? 'done' : '' });
+    setArrivalPrompt({
+      appt,
+      unitPrim: primless ? 0 : rawUnit,
+      primless,
+      labAction: needsLabQuestion ? 'done' : '',
+      followUpIslem,
+    });
   };
 
   const handleAskDeleteAppt = (appt) => {
@@ -1574,7 +1588,17 @@ export default function App() {
                 </p>
                 {arrivalPrompt.unitPrim > 0 && (
                   <p className="text-xs text-teal-700 font-semibold mt-1">
-                    Tarife Birim Primi: {formatTL(arrivalPrompt.unitPrim)}
+                    {arrivalPrompt.followUpIslem ? 'Teslim Birim Primi' : 'Tarife Birim Primi'}:{' '}
+                    {formatTL(arrivalPrompt.unitPrim)}
+                  </p>
+                )}
+                {arrivalPrompt.followUpIslem && (
+                  <p className="text-xs text-slate-600 mt-1 leading-snug">
+                    {arrivalPrompt.labAction === 'rpt' || arrivalPrompt.labAction === 'glaze'
+                      ? 'Teslim edilmedi: yalnızca dentin provası primsiz kaydedilir.'
+                      : `Teslim edildi: dentin provasından hemen sonra "${
+                          arrivalPrompt.followUpIslem.split(' — ')[1] || 'Teslim'
+                        }" kaydı eklenir; prim o kayıtta görünür.`}
                   </p>
                 )}
               </div>
@@ -1617,7 +1641,11 @@ export default function App() {
                     onClick={() => executeAppointmentArrival(arrivalPrompt.appt, true, arrivalPrompt.labAction)}
                     className="px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl"
                   >
-                    {arrivalPrompt.labAction === 'rpt' ? 'Tamamla (RPT)' : 'Primli Tamamla'}
+                    {arrivalPrompt.labAction === 'rpt'
+                      ? 'Tamamla (RPT)'
+                      : arrivalPrompt.followUpIslem && arrivalPrompt.labAction === 'glaze'
+                      ? "Tamamla (Glaze'e)"
+                      : 'Primli Tamamla'}
                   </button>
                 </>
               )}

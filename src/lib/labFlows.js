@@ -351,9 +351,9 @@ export function getLabAutomationForProcedure(islem) {
 
   const stage = stageRaw.replace(/^\d+\.\s*/, '').trim();
   const s = stage.toLocaleLowerCase('tr-TR');
-  // Dentin provası teslim değildir: "Tamamlandı" (glaze'li geldi) ya da "Glaze'e gönder" seçilir
+  // Dentin provasında "Teslim edildi" (teslim kaydı otomatik eklenir) ya da "Glaze'e gönder" seçilir
   const isDentin = s.includes('dentin prova') && !s.includes('teslim');
-  const isDelivery = s.includes('teslim');
+  const isDelivery = s.includes('teslim') || isDentin;
 
   let nextStep = '';
   let glazeStep = '';

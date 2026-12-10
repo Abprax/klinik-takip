@@ -292,7 +292,7 @@ export default function QuickAddTab({
       setImplantBrand('');
       setTarihBelirsiz(false);
     }
-    if (!meta.isDeliveryStage) {
+    if (!meta.asksDelivery) {
       setTeslimAnswer('');
     }
     if (!meta.needsSimanQuestion) {
@@ -326,18 +326,41 @@ export default function QuickAddTab({
   }, [isKanalUstu, patientContextLoading, kanalUstuEval]);
 
   const showLabQuestion = !anamnez && hasLabAutomation(selectedIslem);
+  // Dentin provası teslim edilmediyse siman sorusu sorulmaz (teslim kaydı eklenmez)
+  const showSimanQuestion =
+    procMeta.needsSimanQuestion && !(procMeta.deliveryFollowUp && teslimAnswer !== 'Teslim Edildi');
+
+  // Dentin provasında teslim yanıtı, ücreti otomatik eklenecek teslim kaydının ücretine çevirir
+  const applyTeslimAnswer = (ans) => {
+    setTeslimAnswer(ans);
+    if (procMeta.deliveryFollowUp) {
+      setBirimUcret(
+        ans === 'Teslim Edildi'
+          ? getProcedureDefaultFee(procMeta.deliveryFollowUp, tarife)
+          : getProcedureDefaultFee(selectedIslem, tarife)
+      );
+    }
+  };
+  const followUpStageLabel = procMeta.deliveryFollowUp
+    ? procMeta.deliveryFollowUp.split(' — ')[1] || 'Teslim'
+    : '';
 
   // Tam genişlik koşullu soru satırı için kaç bölüm görünür (yan yana dengeli yerleşim)
   const conditionalQuestionCount =
     (procMeta.isImplantPlacement ? 1 : 0) +
-    (procMeta.isDeliveryStage && !anamnez ? 1 : 0) +
-    (procMeta.needsSimanQuestion && !anamnez ? 1 : 0) +
+    (procMeta.asksDelivery && !anamnez ? 1 : 0) +
+    (showSimanQuestion && !anamnez ? 1 : 0) +
     (showLabQuestion ? 1 : 0);
   const conditionalCount = conditionalQuestionCount + (isKanalUstu ? 1 : 0);
 
   const previewUnitPrim = useMemo(() => {
     if (!selectedIslem || primsiz || anamnez) return 0;
-    if (procMeta.isDeliveryStage && teslimAnswer !== 'Teslim Edildi') return 0;
+    if (procMeta.asksDelivery && teslimAnswer !== 'Teslim Edildi') return 0;
+    // Dentin provası teslim edildiyse prim otomatik eklenen teslim kaydında görünür
+    if (procMeta.deliveryFollowUp) {
+      const fu = getToothBasedUnitPrim(procMeta.deliveryFollowUp, disNo, adet, tarife);
+      return fu !== null ? fu : 0;
+    }
     if (isKanalUstu && (kanalUstuEval?.primBlocked || kanalUstuEval?.isMixedPrimEligibility)) {
       return 0;
     }
@@ -390,17 +413,17 @@ export default function QuickAddTab({
         return;
       }
     }
-    if (procMeta.isDeliveryStage && !teslimAnswer && !anamnez) {
+    if (procMeta.asksDelivery && !teslimAnswer && !anamnez) {
       showToast('Lütfen "Protez hastaya teslim edildi mi?" sorusunu yanıtlayınız.', 'error');
       return;
     }
-    if (procMeta.needsSimanQuestion && !simantasyonAnswer && !anamnez) {
+    if (showSimanQuestion && !simantasyonAnswer && !anamnez) {
       showToast('Lütfen "Simante edildi mi?" sorusunu yanıtlayınız.', 'error');
       return;
     }
 
     let simText = '';
-    if (procMeta.needsSimanQuestion && simantasyonAnswer === 'Evet') {
+    if (showSimanQuestion && simantasyonAnswer === 'Evet') {
       const scopeVal = simScope || 'Belirsiz';
       const matVal =
         simMaterial === 'Diğer'
@@ -435,7 +458,7 @@ export default function QuickAddTab({
         not: finalNot,
         primsiz,
         anamnez,
-        teslimDurumu: procMeta.isDeliveryStage ? teslimAnswer : '',
+        teslimDurumu: procMeta.asksDelivery ? teslimAnswer : '',
         simantasyonDurumu: simText,
         labAction: showLabQuestion ? labAction : '',
       });
@@ -794,15 +817,15 @@ export default function QuickAddTab({
               onChange={(v) => {
                 setLabAction(v);
                 // Teslim aşamasında lab yanıtı teslim sorusunu da doldurur
-                if (procMeta.isDeliveryStage) {
-                  if (v === 'done') setTeslimAnswer('Teslim Edildi');
-                  else if (v === 'rpt' || v === 'glaze') setTeslimAnswer('Teslim Edilmedi (Beklemede)');
+                if (procMeta.asksDelivery) {
+                  if (v === 'done') applyTeslimAnswer('Teslim Edildi');
+                  else if (v === 'rpt' || v === 'glaze') applyTeslimAnswer('Teslim Edilmedi (Beklemede)');
                 }
               }}
             />
           )}
 
-          {procMeta.isDeliveryStage && !anamnez && (
+          {procMeta.asksDelivery && !anamnez && (
             <div className="rounded-xl border border-teal-200 bg-teal-50/60 p-4 space-y-2.5">
               <span className="block text-sm font-bold text-teal-950">
                 Protez hastaya teslim edildi mi? *
@@ -812,7 +835,7 @@ export default function QuickAddTab({
                   <button
                     key={opt}
                     type="button"
-                    onClick={() => setTeslimAnswer(opt)}
+                    onClick={() => applyTeslimAnswer(opt)}
                     className={`py-2.5 px-3.5 rounded-xl border text-sm font-semibold transition ${
                       teslimAnswer === opt
                         ? 'border-teal-600 bg-teal-600 text-white shadow-xs'
@@ -823,10 +846,17 @@ export default function QuickAddTab({
                   </button>
                 ))}
               </div>
+              {procMeta.deliveryFollowUp && (
+                <p className="text-xs text-teal-800 leading-snug">
+                  {teslimAnswer === 'Teslim Edildi'
+                    ? `Dentin provasından hemen sonra "${followUpStageLabel}" kaydı otomatik eklenir; prim ve ücret o kayıtta görünür.`
+                    : 'Teslim edilmediyse yalnızca dentin provası (primsiz) kaydedilir.'}
+                </p>
+              )}
             </div>
           )}
 
-          {procMeta.needsSimanQuestion && !anamnez && (
+          {showSimanQuestion && !anamnez && (
             <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-4 space-y-3">
               <span className="block text-sm font-bold text-sky-950">Simante edildi mi? *</span>
               <div className="grid grid-cols-2 gap-2.5">
@@ -1030,6 +1060,9 @@ export default function QuickAddTab({
                 <div className="text-sm text-emerald-700">
                   {adet} × {formatTL(previewUnitPrim)}
                 </div>
+                {procMeta.deliveryFollowUp && teslimAnswer === 'Teslim Edildi' && !anamnez && (
+                  <div className="text-xs font-semibold text-emerald-700">Teslim kaydına işlenir</div>
+                )}
                 {isKanalUstu && kanalUstuEval?.primBlocked && !primsiz && !anamnez && (
                   <div className="text-xs font-semibold text-amber-700">
                     Kanal primi işlendiği için 0 ₺

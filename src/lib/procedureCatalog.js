@@ -617,6 +617,32 @@ export function buildUnifiedProcedureCatalog(tarife = []) {
   return byCategory;
 }
 
+const stripStageNumber = (stage) => String(stage || '').replace(/^\d+\.\s*/, '').trim();
+
+/**
+ * Dentin provası aşaması için aynı malzemenin teslim aşaması işlem adını döner
+ * (ör. "Zirkon Kron / Köprü — Dentin Provası" → "Zirkon Kron / Köprü — Glaze / Bitim ve Simantasyon (Teslim)").
+ * Dentin provasında "Teslim edildi" denirse teslim kaydı bu adla otomatik eklenir ve prim onda görünür.
+ * Dentin provası değilse ya da malzemenin ayrı teslim aşaması yoksa '' döner.
+ */
+export function getDeliveryFollowUpIslem(islemName) {
+  const clean = String(islemName || '').trim();
+  if (!clean.includes(' — ')) return '';
+  const [materialRaw, stageRaw = ''] = clean.split(' — ');
+  const stageLower = stripStageNumber(stageRaw).toLocaleLowerCase('tr-TR');
+  if (!stageLower.includes('dentin prova') || stageLower.includes('teslim')) return '';
+  const material = materialRaw.trim();
+  for (const group of PROTEZ_3LEVEL) {
+    const mat = (group.materials || []).find((m) => m.name === material);
+    if (!mat) continue;
+    const teslim = (mat.stages || [])
+      .map(stripStageNumber)
+      .find((st) => st.toLocaleLowerCase('tr-TR').includes('teslim'));
+    return teslim ? `${material} — ${teslim}` : '';
+  }
+  return '';
+}
+
 export function detectProcedureMeta(islemName, tarife = []) {
   const clean = String(islemName || '').trim();
   const lower = clean.toLocaleLowerCase('tr-TR');
@@ -629,6 +655,8 @@ export function detectProcedureMeta(islemName, tarife = []) {
       isKanalUstuDolgu: false,
       isProtezStage: false,
       isDeliveryStage: false,
+      deliveryFollowUp: '',
+      asksDelivery: false,
       isImplantPlacement: false,
       isMuayene: false,
       isTomografiReferral: false,
@@ -649,6 +677,9 @@ export function detectProcedureMeta(islemName, tarife = []) {
   const stageLower = stagePart.toLocaleLowerCase('tr-TR');
   // Teslim primi yalnızca teslim / simantasyon aşamasında işlenir (dentin provası teslim sayılmaz)
   const isDeliveryStage = stageLower.includes('teslim');
+  // Dentin provasında da "Teslim edildi mi?" sorulur; teslim edildiyse teslim kaydı ayrıca eklenir
+  const deliveryFollowUp = getDeliveryFollowUpIslem(clean);
+  const asksDelivery = isDeliveryStage || Boolean(deliveryFollowUp);
 
   const isImplantPlacement =
     lower === 'implant yerleştirme' || lower === 'immediat implant yerleştirme';
@@ -724,7 +755,7 @@ export function detectProcedureMeta(islemName, tarife = []) {
     !clean.startsWith('Geçici / İmmediat');
 
   const needsSimanQuestion =
-    (isDeliveryStage && isSabitOrImplantStage) ||
+    (asksDelivery && isSabitOrImplantStage) ||
     (isSabitOrImplantStage && stageLower.includes('simantasyon') && !stageLower.includes('geçici')) ||
     lower === 'dış hasta simantasyonu' ||
     lower === 'simantasyon';
@@ -738,6 +769,8 @@ export function detectProcedureMeta(islemName, tarife = []) {
     isProtezStage,
     protezStage: stagePart,
     isDeliveryStage,
+    deliveryFollowUp,
+    asksDelivery,
     isImplantPlacement,
     isMuayene,
     isTomografiReferral,

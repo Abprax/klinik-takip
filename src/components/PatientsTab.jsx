@@ -70,7 +70,8 @@ function getClinicalStageRank(islemName) {
   if (lower.includes('geçici protez')) return 45;
   if (lower.includes('metal prova') || lower.includes('zirkonya prova') || lower.includes('altyapı prova') || lower.includes('iskelet prova')) return 50;
   if (lower.includes('dişli prova')) return 55;
-  if (lower.includes('dentin prova')) return 60;
+  if (lower.includes('dentin prova') && !lower.includes('teslim')) return 60;
+  if (lower.includes('teslim')) return 70;
   if (lower.includes('protez uyumlama ve teslim') || lower.startsWith('implant üstü') || lower.includes('kron') || lower.includes('köprü')) return 70;
   if (lower.includes('vuruk')) return 80;
   return 50;
