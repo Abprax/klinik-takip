@@ -65,7 +65,9 @@ import {
   buildLabNoteWithMeta,
   getDefaultExpectsForStep,
   getLabAutomationForProcedure,
+  getRptStage,
   isLabActionNotDelivered,
+  isRptAction,
   parseLabNoteMetadata,
   REVIZYON_STEP_NAME,
   resolveLabStepForAction,
@@ -3858,9 +3860,12 @@ export async function applyLabAutomation({ hasta, doktorId = '', islem, disNo = 
     return { step, closedCount: openArrived.length, created: null, message: `Lab: "${step}" zaten gönderim bekliyor.` };
   }
 
+  const rptStage = getRptStage(action);
   const beklenenler =
     step === REVIZYON_STEP_NAME
-      ? [...new Set(openArrived.map((it) => it.isAdi).filter(Boolean))]
+      ? rptStage
+        ? [rptStage]
+        : [...new Set(openArrived.map((it) => it.isAdi).filter(Boolean))]
       : getDefaultExpectsForStep(info.protezTuru, step, 0);
   const lastRenk = [...items].reverse().find((it) => it.renk)?.renk || '';
   const created = await addLabGidecek({
@@ -3872,7 +3877,9 @@ export async function applyLabAutomation({ hasta, doktorId = '', islem, disNo = 
     disNo,
     renk: lastRenk,
     tarih: isoTarih,
-    not: `Otomatik: ${islem}${action === 'rpt' ? ' (RPT)' : action === 'glaze' ? ' (Glaze)' : ''}`,
+    not: `Otomatik: ${islem}${
+      isRptAction(action) ? ` (RPT${rptStage ? `: ${rptStage}` : ''})` : action === 'glaze' ? ' (Glaze)' : ''
+    }`,
     beklenenler,
   });
   return {

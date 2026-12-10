@@ -1,10 +1,54 @@
-import { FlaskConical } from 'lucide-react';
-import { getLabAutomationForProcedure, REVIZYON_STEP_NAME } from '../lib/labFlows';
+import { FlaskConical, RotateCcw } from 'lucide-react';
+import {
+  buildRptAction,
+  getLabAutomationForProcedure,
+  getRptStage,
+  getRptStageOptions,
+  isRptAction,
+  REVIZYON_STEP_NAME,
+} from '../lib/labFlows';
+
+/**
+ * RPT seçildiğinde "hangi aşama labdan tekrar gelecek?" sorusu.
+ * value: 'rpt' | 'rpt:<aşama>' — seçim yapılınca 'rpt:<aşama>' döner.
+ */
+export function RptStagePicker({ islem, value, onChange }) {
+  const options = getRptStageOptions(islem);
+  if (!isRptAction(value) || options.length === 0) return null;
+  const selected = getRptStage(value);
+  return (
+    <div className="rounded-lg border border-amber-300 bg-amber-50 p-2.5 space-y-1.5">
+      <div className="flex items-center gap-1.5 text-sm font-bold text-amber-900">
+        <RotateCcw className="w-4 h-4 shrink-0" />
+        <span>RPT — hangi aşama labdan tekrar gelecek? *</span>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+        {options.map((st) => {
+          const on = selected === st;
+          return (
+            <button
+              key={st}
+              type="button"
+              onClick={() => onChange(buildRptAction(st))}
+              className={`text-left rounded-lg border px-2.5 py-1.5 text-sm font-semibold transition ${
+                on
+                  ? 'border-amber-500 bg-amber-500 text-white'
+                  : 'border-amber-200 bg-white text-slate-700 hover:border-amber-400'
+              }`}
+            >
+              {st}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 /**
  * Protez aşaması tamamlanırken "İş tamamlandı mı, RPT mi?" sorusu.
  * Yanıta göre laba gidecek iş otomatik oluşturulur (api.applyLabAutomation).
- * value: 'done' | 'rpt' | 'none'
+ * value: 'done' | 'glaze' | 'rpt' | 'rpt:<aşama>' | 'none'
  */
 export default function LabActionChoice({ islem, value, onChange, compact = false }) {
   const info = getLabAutomationForProcedure(islem);
@@ -37,12 +81,16 @@ export default function LabActionChoice({ islem, value, onChange, compact = fals
       </div>
       <div className={`grid grid-cols-1 gap-1.5 ${options.length > 3 ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
         {options.map((o) => {
-          const on = value === o.id;
+          const on = o.id === 'rpt' ? isRptAction(value) : value === o.id;
           return (
             <button
               key={o.id}
               type="button"
-              onClick={() => onChange(o.id)}
+              onClick={() => {
+                // RPT'ye tekrar basmak seçilmiş aşamayı silmesin
+                if (o.id === 'rpt' && isRptAction(value)) return;
+                onChange(o.id);
+              }}
               className={`text-left rounded-lg border px-2.5 py-2 transition ${
                 on
                   ? o.id === 'rpt' || o.id === 'glaze'
@@ -55,12 +103,13 @@ export default function LabActionChoice({ islem, value, onChange, compact = fals
             >
               <span className="block text-sm font-bold leading-tight">{o.label}</span>
               <span className={`block text-[11px] leading-snug mt-0.5 ${on ? 'text-white/90' : 'text-slate-500'}`}>
-                {o.hint}
+                {o.id === 'rpt' && getRptStage(value) ? `Tekrar gelecek: ${getRptStage(value)}` : o.hint}
               </span>
             </button>
           );
         })}
       </div>
+      <RptStagePicker islem={islem} value={value} onChange={onChange} />
     </div>
   );
 }

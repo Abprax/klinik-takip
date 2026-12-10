@@ -38,6 +38,7 @@ import { IslemSaglikUyarisi } from './SaglikUyari';
 import { KanalUstuDolguBanner } from './SharedUI';
 import UnifiedProcedurePicker from './UnifiedProcedurePicker';
 import LabActionChoice, { hasLabAutomation } from './LabActionChoice';
+import { getRptStageError, isRptAction } from '../lib/labFlows';
 import DentinDeliveryChoice, { getDentinDeliveryError, resolveDentinLabAction } from './DentinDeliveryChoice';
 
 export default function QuickAddTab({
@@ -414,9 +415,18 @@ export default function QuickAddTab({
       }
     }
     if (isDentinFlow) {
-      const dentinErr = getDentinDeliveryError({ teslim: teslimAnswer, labAction });
+      const dentinErr = getDentinDeliveryError(
+        { teslim: teslimAnswer, labAction },
+        procMeta.deliveryFollowUp
+      );
       if (dentinErr) {
         showToast(dentinErr, 'error');
+        return;
+      }
+    } else if (showLabQuestion) {
+      const rptErr = getRptStageError(selectedIslem, labAction);
+      if (rptErr) {
+        showToast(rptErr, 'error');
         return;
       }
     }
@@ -830,7 +840,7 @@ export default function QuickAddTab({
                 // Teslim aşamasında lab yanıtı teslim sorusunu da doldurur
                 if (procMeta.asksDelivery) {
                   if (v === 'done') applyTeslimAnswer('Teslim Edildi');
-                  else if (v === 'rpt' || v === 'glaze') applyTeslimAnswer('Teslim Edilmedi (Beklemede)');
+                  else if (isRptAction(v) || v === 'glaze') applyTeslimAnswer('Teslim Edilmedi (Beklemede)');
                 }
               }}
             />

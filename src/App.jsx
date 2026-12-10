@@ -69,6 +69,7 @@ import TodayTab from './components/TodayTab';
 import ToothDetailModal from './components/ToothDetailModal';
 import UpdateModal from './components/UpdateModal';
 import LabActionChoice, { hasLabAutomation } from './components/LabActionChoice';
+import { getRptStageError, isRptAction } from './lib/labFlows';
 import DentinDeliveryChoice, {
   getDentinDeliveryError,
   resolveDentinLabAction,
@@ -957,10 +958,17 @@ export default function App() {
   };
 
   // Dentin provası randevusu: teslim / laba gidecek mi soruları tamamlanmadan tamamlanamaz
-  const arrivalDentinError = arrivalPrompt?.dentin ? getDentinDeliveryError(arrivalPrompt.dentin) : '';
   const arrivalLabAction = arrivalPrompt?.dentin
     ? resolveDentinLabAction(arrivalPrompt.dentin)
     : arrivalPrompt?.labAction || '';
+  // RPT seçildiyse hangi aşamanın labdan tekrar geleceği seçilmeden tamamlanamaz
+  const arrivalRptError = arrivalPrompt
+    ? arrivalPrompt.dentin
+      ? getRptStageError(arrivalPrompt.followUpIslem, arrivalPrompt.dentin.labAction)
+      : getRptStageError(arrivalPrompt.appt.islem, arrivalPrompt.labAction)
+    : '';
+  const arrivalDentinError =
+    (arrivalPrompt?.dentin ? getDentinDeliveryError(arrivalPrompt.dentin) : '') || arrivalRptError;
   const arrivalPrimless = arrivalPrompt
     ? arrivalPrompt.primless || Boolean(arrivalPrompt.dentin && arrivalPrompt.dentin.teslim !== TESLIM_EDILDI)
     : true;
@@ -1626,6 +1634,9 @@ export default function App() {
                 />
               )
             )}
+            {arrivalRptError && (
+              <p className="text-xs font-semibold text-amber-800">{arrivalRptError}</p>
+            )}
             <div className="flex flex-col sm:flex-row justify-end gap-2">
               <button
                 type="button"
@@ -1643,7 +1654,7 @@ export default function App() {
                 >
                   {arrivalPrompt.dentin && arrivalLabAction === 'glaze'
                     ? "Tamamla (Glaze'e)"
-                    : arrivalPrompt.dentin && arrivalLabAction === 'rpt'
+                    : arrivalPrompt.dentin && isRptAction(arrivalLabAction)
                     ? 'Tamamla (RPT)'
                     : arrivalPrompt.dentin && arrivalLabAction === 'none'
                     ? 'Tamamla (Teslim Edilmedi)'
@@ -1665,7 +1676,7 @@ export default function App() {
                     onClick={() => executeAppointmentArrival(arrivalPrompt.appt, true, arrivalLabAction)}
                     className="px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    {arrivalLabAction === 'rpt' ? 'Tamamla (RPT)' : 'Primli Tamamla'}
+                    {isRptAction(arrivalLabAction) ? 'Tamamla (RPT)' : 'Primli Tamamla'}
                   </button>
                 </>
               )}

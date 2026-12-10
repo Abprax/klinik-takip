@@ -23,6 +23,7 @@ import Odontogram from './Odontogram';
 import { KanalUstuDolguBanner } from './SharedUI';
 import UnifiedProcedurePicker from './UnifiedProcedurePicker';
 import LabActionChoice, { hasLabAutomation } from './LabActionChoice';
+import { getRptStageError } from '../lib/labFlows';
 
 export default function AppointmentModal({
   open,
@@ -256,6 +257,13 @@ export default function AppointmentModal({
       });
       if (kanalErr) {
         setFormError(kanalErr);
+        return;
+      }
+    }
+    if (askLab) {
+      const rptErr = getRptStageError(islem, labAction);
+      if (rptErr) {
+        setFormError(rptErr);
         return;
       }
     }

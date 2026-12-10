@@ -432,7 +432,7 @@ export default function EditRecordModal({
     }
 
     if (isDentinFlow && dentinTouched) {
-      const dentinErr = getDentinDeliveryError(dentinValue);
+      const dentinErr = getDentinDeliveryError(dentinValue, procMeta.deliveryFollowUp);
       if (dentinErr) {
         setFormError(dentinErr);
         return;

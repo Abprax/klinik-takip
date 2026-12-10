@@ -231,7 +231,9 @@ export default function TreatmentPlanPanel({
     };
   }, [activeToothPlans, includeExistingOnChart, patientRecords, hastaAdi]);
 
-  const dentinPromptError = dentinPrompt ? getDentinDeliveryError(dentinPrompt.value) : '';
+  const dentinPromptError = dentinPrompt
+    ? getDentinDeliveryError(dentinPrompt.value, dentinPrompt.followUpIslem)
+    : '';
 
   return (
     <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">

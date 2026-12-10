@@ -1,5 +1,6 @@
 import { FlaskConical, PackageCheck } from 'lucide-react';
-import { REVIZYON_STEP_NAME } from '../lib/labFlows';
+import { getRptStage, getRptStageError, isRptAction, REVIZYON_STEP_NAME } from '../lib/labFlows';
+import { RptStagePicker } from './LabActionChoice';
 
 export const TESLIM_EDILDI = 'Teslim Edildi';
 export const TESLIM_EDILMEDI = 'Teslim Edilmedi (Beklemede)';
@@ -19,7 +20,8 @@ export default function DentinDeliveryChoice({ value, onChange, followUpIslem = 
   const teslim = value?.teslim || '';
   const labAction = value?.labAction || '';
   const followUpLabel = String(followUpIslem || '').split(' — ')[1] || 'Teslim';
-  const goesToLab = labAction === 'lab' || labAction === 'glaze' || labAction === 'rpt';
+  const isRpt = isRptAction(labAction);
+  const goesToLab = labAction === 'lab' || labAction === 'glaze' || isRpt;
 
   const set = (next) => onChange?.({ teslim, labAction, ...next });
   const pad = compact ? 'p-2.5' : 'p-3.5';
@@ -106,15 +108,20 @@ export default function DentinDeliveryChoice({ value, onChange, followUpIslem = 
                 </button>
                 <button
                   type="button"
-                  onClick={() => set({ labAction: 'rpt' })}
-                  className={optBtn(labAction === 'rpt', 'amber')}
+                  onClick={() => set({ labAction: isRpt ? labAction : 'rpt' })}
+                  className={optBtn(isRpt, 'amber')}
                 >
                   <span className="block">RPT (Tekrar)</span>
-                  <span className={`block text-[11px] font-normal ${labAction === 'rpt' ? 'text-white/90' : 'text-slate-500'}`}>
-                    Laba: {REVIZYON_STEP_NAME}
+                  <span className={`block text-[11px] font-normal ${isRpt ? 'text-white/90' : 'text-slate-500'}`}>
+                    {getRptStage(labAction) ? `Tekrar gelecek: ${getRptStage(labAction)}` : `Laba: ${REVIZYON_STEP_NAME}`}
                   </span>
                 </button>
               </div>
+              <RptStagePicker
+                islem={followUpIslem}
+                value={labAction}
+                onChange={(v) => set({ labAction: v })}
+              />
             </>
           )}
 
@@ -130,13 +137,14 @@ export default function DentinDeliveryChoice({ value, onChange, followUpIslem = 
 }
 
 /** Seçim tamamlanmadıysa kullanıcıya gösterilecek hata mesajı; tamamsa '' */
-export function getDentinDeliveryError(value) {
+export function getDentinDeliveryError(value, followUpIslem = '') {
   const teslim = value?.teslim || '';
   const labAction = value?.labAction || '';
   if (!teslim) return 'Lütfen "Protez hastaya teslim edildi mi?" sorusunu yanıtlayınız.';
   if (teslim === TESLIM_EDILMEDI) {
     if (!labAction) return 'Lütfen "İş laba gidecek mi?" sorusunu yanıtlayınız.';
     if (labAction === 'lab') return "Lütfen işin laba Glaze'e mi yoksa RPT için mi gideceğini seçiniz.";
+    if (followUpIslem) return getRptStageError(followUpIslem, labAction);
   }
   return '';
 }
@@ -146,6 +154,6 @@ export function resolveDentinLabAction(value) {
   const teslim = value?.teslim || '';
   const labAction = value?.labAction || '';
   if (teslim === TESLIM_EDILDI) return 'done';
-  if (labAction === 'glaze' || labAction === 'rpt' || labAction === 'none') return labAction;
+  if (labAction === 'glaze' || isRptAction(labAction) || labAction === 'none') return labAction;
   return '';
 }

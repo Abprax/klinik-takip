@@ -397,15 +397,45 @@ export function getLabAutomationForProcedure(islem) {
   };
 }
 
+// RPT yanıtı, labdan tekrar beklenecek aşamayla birlikte taşınır: 'rpt' veya 'rpt:<aşama>'
+export function isRptAction(action) {
+  const a = String(action || '');
+  return a === 'rpt' || a.startsWith('rpt:');
+}
+
+export function getRptStage(action) {
+  const a = String(action || '');
+  return a.startsWith('rpt:') ? a.slice(4).trim() : '';
+}
+
+export function buildRptAction(stage) {
+  const s = String(stage || '').trim();
+  return s ? `rpt:${s}` : 'rpt';
+}
+
+/** İşlem için RPT sonrası labdan tekrar beklenebilecek aşamalar */
+export function getRptStageOptions(islem) {
+  const info = getLabAutomationForProcedure(islem);
+  return getLabType(info?.protezTuru)?.flow?.gelenItems || [];
+}
+
+/** RPT seçilmiş ama aşaması seçilmemişse hata mesajı; değilse '' */
+export function getRptStageError(islem, action) {
+  if (!isRptAction(action) || getRptStage(action)) return '';
+  return getRptStageOptions(islem).length > 0
+    ? 'Lütfen RPT için hangi aşamanın labdan tekrar geleceğini seçiniz.'
+    : '';
+}
+
 /** "Tamamlandı" / "RPT" yanıtına göre laba gidecek iş adı ('' = laba iş yok) */
 export function resolveLabStepForAction(info, action) {
   if (!info || !action || action === 'none') return '';
-  if (action === 'rpt') return REVIZYON_STEP_NAME;
+  if (isRptAction(action)) return REVIZYON_STEP_NAME;
   if (action === 'glaze') return info.glazeStep || GLAZE_STEP.name;
   return info.nextStep || '';
 }
 
 /** Bu yanıtla protez hastaya teslim edilmemiş sayılır mı (teslim primi işlenmez) */
 export function isLabActionNotDelivered(action) {
-  return action === 'rpt' || action === 'glaze';
+  return isRptAction(action) || action === 'glaze';
 }
