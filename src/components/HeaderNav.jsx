@@ -107,8 +107,8 @@ export default function HeaderNav({
   return (
     <>
       <header className="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm no-print">
-        <div className="max-w-[2200px] mx-auto px-3 sm:px-5 xl:px-6 py-2.5 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="max-w-[2200px] mx-auto px-3 sm:px-5 xl:px-6 py-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <div className="flex items-center gap-2.5 min-w-0 max-w-full">
             <div className="w-9 h-9 rounded-xl bg-teal-600 text-white flex items-center justify-center shadow-sm shrink-0">
               <Building2 className="w-5 h-5" />
             </div>
@@ -122,7 +122,7 @@ export default function HeaderNav({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2 min-w-0 ml-auto">
             <ZoomControl
               uiZoom={uiZoom}
               onZoomIn={onZoomIn}
