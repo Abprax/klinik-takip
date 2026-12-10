@@ -88,6 +88,11 @@ export const PROTEZ_TYPES = {
   ],
 };
 
+// İmplant üstü protez abutment ile birlikte desimante olursa: laba gider, lab fırında
+// ayırır, geri gelince klinikte yeniden simante / vidalanır. Her iki işlem de primsizdir.
+export const IMPLANT_DESIMANTASYON_ISLEM = 'İmplant Üstü Protez Desimantasyonu (Abutment ile Çıktı)';
+export const IMPLANT_RESIMANTASYON_ISLEM = 'İmplant Üstü Protez Resimantasyonu / Vidalama';
+
 export const PROTEZ_3LEVEL = [
   {
     title: 'a) Diş Destekli Sabit Protez (Kron / Köprü)',
@@ -347,7 +352,15 @@ export const PROCEDURE_TREE = [
   {
     category: 'Protez',
     subs: [
-      { name: 'Tamir & Bakım', items: ['Protez Tamiri / Kırık Onarımı', 'Protez Besleme (Reline)'] },
+      {
+        name: 'Tamir & Bakım',
+        items: [
+          'Protez Tamiri / Kırık Onarımı',
+          'Protez Besleme (Reline)',
+          IMPLANT_DESIMANTASYON_ISLEM,
+          IMPLANT_RESIMANTASYON_ISLEM,
+        ],
+      },
       { name: 'Kontrol & Bakım', items: ['Protez Yükseklik Kontrolü / Oklüzal Uyumlama'] },
     ],
   },
@@ -478,6 +491,8 @@ const RAW_DEFAULT_TARIFE = [
   { islem_adi: 'Simantasyon', kategori: 'Protez', alt_kategori: 'Simantasyon', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
   { islem_adi: 'Protez Tamiri / Kırık Onarımı', kategori: 'Protez', alt_kategori: 'Tamir & Bakım', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
   { islem_adi: 'Protez Besleme (Reline)', kategori: 'Protez', alt_kategori: 'Tamir & Bakım', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
+  { islem_adi: IMPLANT_DESIMANTASYON_ISLEM, kategori: 'Protez', alt_kategori: 'Tamir & Bakım', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
+  { islem_adi: IMPLANT_RESIMANTASYON_ISLEM, kategori: 'Protez', alt_kategori: 'Tamir & Bakım', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
   { islem_adi: 'Protez Yükseklik Kontrolü / Oklüzal Uyumlama', kategori: 'Protez', alt_kategori: 'Kontrol & Bakım', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
 
   // 8. Ortodonti (8)

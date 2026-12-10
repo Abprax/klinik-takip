@@ -40,6 +40,7 @@ import {
   LAB_TARIH_BELIRSIZ,
   REVIZYON_STEP_NAME,
   getLabType,
+  isAbutmentAyirmaItem,
   getNextOutgoingStepForGelen,
   isLabTarihBelirsiz,
   parseLabNoteMetadata,
@@ -661,6 +662,7 @@ export default function LabTab({
                 : null;
               const isRevisionChild =
                 item.yon === 'gelen' && byId.get(item.kaynakId)?.isAdi === REVIZYON_STEP_NAME;
+              const isDesimante = isAbutmentAyirmaItem(item.isAdi);
               const datePrefix = isGidecek ? 'Hazırlık' : isGiden ? 'Veriliş' : 'Geliş';
               const formattedItemDate = item.tarih
                 ? isLabTarihBelirsiz(item.tarih)
@@ -836,6 +838,14 @@ export default function LabTab({
                         RPT
                       </span>
                     )}
+                    {isDesimante && (
+                      <span
+                        className="px-2 py-0.5 rounded-md bg-sky-50 text-sky-700 border border-sky-200 text-xs font-bold"
+                        title="Protez abutment ile birlikte çıktı; labda ayrılıyor (primsiz)"
+                      >
+                        Desimante
+                      </span>
+                    )}
                     {isBeklenen && (
                       <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold">
                         ⏳ Labda
@@ -995,6 +1005,7 @@ export default function LabTab({
                             <ArrowRight className="w-4 h-4" />
                           </button>
                         )}
+                        {!isDesimante && (
                         <button
                           type="button"
                           onClick={() => openNextStageModal(item, { forceRevision: true })}
@@ -1004,6 +1015,7 @@ export default function LabTab({
                           <RotateCcw className="w-4 h-4" />
                           RPT
                         </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => {

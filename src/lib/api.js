@@ -3787,6 +3787,7 @@ export async function recordClinicStageForLabClose(item, { delivered = false, ne
       islem: step.islem,
       adet,
       not: 'Lab sayfasından otomatik işlendi',
+      primsiz: Boolean(step.primsiz),
       teslimDurumu: step.teslimEdildi
         ? 'Teslim Edildi'
         : detectProcedureMeta(step.islem, tarifeList).asksDelivery
@@ -3956,6 +3957,32 @@ export async function updateLabIs(id, fields) {
  *   (sonraki aşamaya geçildi / teslim edildi olarak).
  * - Laba gidecek iş "Gönderim Bekliyor (Lab Alacak)" olarak eklenir; aynısı zaten bekliyorsa tekrar eklenmez.
  */
+const IMPLANT_LAB_TYPES = ['İmplant Üstü Porselen', 'İmplant Üstü Zirkon', 'İmplant Üstü Monolitik Zirkon'];
+
+/** Desimante protez için hastanın implant üstü protez türü: son lab işi > son klinik kaydı > Porselen */
+async function resolvePatientImplantLabType(hasta) {
+  const hastaLower = String(hasta || '').trim().toLocaleLowerCase('tr-TR');
+  const same = (r) => String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') === hastaLower;
+  const { data: labRows } = await supabase
+    .from('lab_isleri')
+    .select('hasta, protez_turu, created_at')
+    .ilike('hasta', escapeLikePattern(hasta))
+    .order('created_at', { ascending: false });
+  const fromLab = (labRows || []).find((r) => same(r) && IMPLANT_LAB_TYPES.includes(r.protez_turu));
+  if (fromLab) return fromLab.protez_turu;
+
+  const { data: recRows } = await supabase
+    .from('kayitlar')
+    .select('hasta, islem, tarih')
+    .ilike('hasta', escapeLikePattern(hasta))
+    .order('tarih', { ascending: false });
+  const fromRec = (recRows || []).find(
+    (r) => same(r) && IMPLANT_LAB_TYPES.some((t) => String(r.islem || '').startsWith(`${t} — `))
+  );
+  if (fromRec) return IMPLANT_LAB_TYPES.find((t) => String(fromRec.islem).startsWith(`${t} — `));
+  return IMPLANT_LAB_TYPES[0];
+}
+
 export async function applyLabAutomation({ hasta, doktorId = '', islem, disNo = '', tarih = '', action = '' }) {
   const info = getLabAutomationForProcedure(islem);
   if (!info || !action || action === 'none') return null;
@@ -3964,21 +3991,27 @@ export async function applyLabAutomation({ hasta, doktorId = '', islem, disNo = 
   const hastaLower = cleanHasta.toLocaleLowerCase('tr-TR');
   const isoTarih = /^\d{4}-\d{2}-\d{2}$/.test(String(tarih || '')) ? tarih : toIsoDateLocal(new Date());
   const step = resolveLabStepForAction(info, action);
+  const protezTuru = info.isDesimante
+    ? await resolvePatientImplantLabType(cleanHasta)
+    : info.protezTuru;
 
   const { data: rows, error } = await supabase
     .from('lab_isleri')
     .select('*')
     .ilike('hasta', escapeLikePattern(cleanHasta))
-    .eq('protez_turu', info.protezTuru);
+    .eq('protez_turu', protezTuru);
   if (error) throw error;
   const items = (rows || [])
     .filter((r) => String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') === hastaLower)
     .map(mapLabRow);
 
-  // Labdan gelmiş, henüz kapatılmamış işler (bu seansta kullanıldı)
-  const openArrived = items.filter(
-    (it) => it.yon === 'gelen' && it.durum === 'geldi' && !parseLabNoteMetadata(it.not).isClosed
-  );
+  // Labdan gelmiş, henüz kapatılmamış işler (bu seansta kullanıldı).
+  // Desimante protez teslim edilmiş eski bir iştir; açık lab işlerine dokunulmaz.
+  const openArrived = info.isDesimante
+    ? []
+    : items.filter(
+        (it) => it.yon === 'gelen' && it.durum === 'geldi' && !parseLabNoteMetadata(it.not).isClosed
+      );
   for (const it of openArrived) {
     await closeLabGelen(it.id, { nextStageName: step, tarih: isoTarih });
   }
@@ -4004,12 +4037,12 @@ export async function applyLabAutomation({ hasta, doktorId = '', islem, disNo = 
       ? rptStage
         ? [rptStage]
         : [...new Set(openArrived.map((it) => it.isAdi).filter(Boolean))]
-      : getDefaultExpectsForStep(info.protezTuru, step, 0);
+      : getDefaultExpectsForStep(protezTuru, step, 0);
   const lastRenk = [...items].reverse().find((it) => it.renk)?.renk || '';
   const created = await addLabGidecek({
     hasta: cleanHasta,
     doktorId,
-    protezTuru: info.protezTuru,
+    protezTuru,
     lab: [...items].reverse().find((it) => it.lab)?.lab || info.lab,
     isAdi: step,
     disNo,
@@ -4024,7 +4057,7 @@ export async function applyLabAutomation({ hasta, doktorId = '', islem, disNo = 
     step,
     closedCount: openArrived.length,
     created,
-    message: `Lab: "${info.protezTuru} — ${step}" gönderim bekleyenlere eklendi.`,
+    message: `Lab: "${protezTuru} — ${step}" gönderim bekleyenlere eklendi.`,
   };
 }
 

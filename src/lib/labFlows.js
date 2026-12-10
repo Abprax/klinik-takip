@@ -1,4 +1,8 @@
-import { PROTEZ_3LEVEL } from './procedureCatalog';
+import {
+  IMPLANT_DESIMANTASYON_ISLEM,
+  IMPLANT_RESIMANTASYON_ISLEM,
+  PROTEZ_3LEVEL,
+} from './procedureCatalog';
 
 export const LABS = ['Osman Abi', 'Hacı Abi', 'Diğer Lab'];
 
@@ -27,6 +31,15 @@ const DENTIN_VARIANTS = [
 const GLAZE_STEP = { name: "Glaze'e Gönderim", expects: [GLAZELI_PROTEZ] };
 
 export const REVIZYON_STEP_NAME = 'Revizyon / Tekrar Gönderim';
+
+// İmplant üstü protez abutment ile çıktıysa: lab fırında ayırır, düzeltme yapmadan geri yollar
+export const ABUTMENT_AYIRMA_STEP_NAME = 'Abutment Ayırma (Desimante Protez)';
+export const AYRILMIS_PROTEZ_ITEM = 'Ayrılmış Protez + Abutment';
+const ABUTMENT_AYIRMA_STEP = { name: ABUTMENT_AYIRMA_STEP_NAME, expects: [AYRILMIS_PROTEZ_ITEM] };
+
+export function isAbutmentAyirmaItem(isAdi) {
+  return isAdi === ABUTMENT_AYIRMA_STEP_NAME || isAdi === AYRILMIS_PROTEZ_ITEM;
+}
 const REVIZYON_STEP = { name: REVIZYON_STEP_NAME, expects: [], free: true };
 
 function sabitFlow(altyapi) {
@@ -55,8 +68,9 @@ function implantFlow(altyapi) {
       { name: `${altyapi} (Prova Sonrası)`, renk: true, variants: DENTIN_VARIANTS },
       GLAZE_STEP,
       REVIZYON_STEP,
+      ABUTMENT_AYIRMA_STEP,
     ],
-    gelenItems: ['Abutment', altyapi, DENTIN_GLAZELI, DENTIN_GLAZESIZ, GLAZELI_PROTEZ],
+    gelenItems: ['Abutment', altyapi, DENTIN_GLAZELI, DENTIN_GLAZESIZ, GLAZELI_PROTEZ, AYRILMIS_PROTEZ_ITEM],
     nextStepByGelen: {
       Abutment: '2. Ölçü (Abutment Ölçüsü)',
       [altyapi]: `${altyapi} (Prova Sonrası)`,
@@ -89,8 +103,9 @@ const IMPLANT_GROUP = {
           { name: '2. Ölçü (Abutment Ölçüsü)', renk: true, variants: DENTIN_VARIANTS },
           GLAZE_STEP,
           REVIZYON_STEP,
+          ABUTMENT_AYIRMA_STEP,
         ],
-        gelenItems: ['Abutment', DENTIN_GLAZELI, DENTIN_GLAZESIZ, GLAZELI_PROTEZ],
+        gelenItems: ['Abutment', DENTIN_GLAZELI, DENTIN_GLAZESIZ, GLAZELI_PROTEZ, AYRILMIS_PROTEZ_ITEM],
         nextStepByGelen: {
           Abutment: '2. Ölçü (Abutment Ölçüsü)',
           [DENTIN_GLAZESIZ]: GLAZE_STEP.name,
@@ -359,6 +374,19 @@ function findStep(flow, predicate) {
  */
 export function getLabAutomationForProcedure(islem) {
   const clean = String(islem || '').trim();
+  // Desimante implant üstü protez: implant türü hastanın lab/klinik kayıtlarından bulunur (api)
+  if (clean === IMPLANT_DESIMANTASYON_ISLEM) {
+    return {
+      protezTuru: '',
+      isDesimante: true,
+      lab: 'Osman Abi',
+      nextStep: ABUTMENT_AYIRMA_STEP_NAME,
+      glazeStep: '',
+      isDelivery: false,
+      material: '',
+      stage: '',
+    };
+  }
   if (!clean.includes(' — ')) return null;
   const [material, stageRaw = ''] = clean.split(' — ');
   const protezTuru = MATERIAL_TO_LAB_TYPE[material.trim()];
@@ -456,6 +484,11 @@ export function planClinicRecordsForLabClose({
   nextStageName = '',
   patientIslemler = [],
 }) {
+  // Abutment ile çıkan protez labda ayrılıp geri geldi → klinikte yeniden simante / vidalanır (primsiz)
+  if (isAdi === AYRILMIS_PROTEZ_ITEM) {
+    return delivered ? [{ islem: IMPLANT_RESIMANTASYON_ISLEM, teslimEdildi: false, primsiz: true }] : [];
+  }
+
   const mat = resolveClinicMaterial(protezTuru, patientIslemler);
   if (!mat) return [];
   const findStage = (pred) => mat.stages.find((st) => pred(trLower(st))) || '';
@@ -519,7 +552,7 @@ export function buildRptAction(stage) {
 /** İşlem için RPT sonrası labdan tekrar beklenebilecek aşamalar */
 export function getRptStageOptions(islem) {
   const info = getLabAutomationForProcedure(islem);
-  return getLabType(info?.protezTuru)?.flow?.gelenItems || [];
+  return (getLabType(info?.protezTuru)?.flow?.gelenItems || []).filter((g) => !isAbutmentAyirmaItem(g));
 }
 
 /** RPT seçilmiş ama aşaması seçilmemişse hata mesajı; değilse '' */

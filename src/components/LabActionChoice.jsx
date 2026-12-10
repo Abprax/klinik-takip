@@ -54,7 +54,12 @@ export default function LabActionChoice({ islem, value, onChange, compact = fals
   const info = getLabAutomationForProcedure(islem);
   if (!info) return null;
 
-  const options = [
+  const options = info.isDesimante
+    ? [
+        { id: 'done', label: 'Laba Gönder', hint: `Laba: ${info.nextStep}` },
+        { id: 'none', label: 'Laba İşleme', hint: 'Lab listesine dokunma' },
+      ]
+    : [
     {
       id: 'done',
       label: info.isDelivery ? 'Teslim Edildi' : 'İş Tamamlandı',
@@ -76,7 +81,9 @@ export default function LabActionChoice({ islem, value, onChange, compact = fals
       <div className="flex items-center gap-2 text-sm font-bold text-violet-900">
         <FlaskConical className="w-4 h-4 shrink-0" />
         <span>
-          Lab: {info.protezTuru} — iş tamamlandı mı, RPT mi?
+          {info.isDesimante
+            ? 'Lab: Protez ve abutment ayrılmak üzere laba gidecek mi?'
+            : `Lab: ${info.protezTuru} — iş tamamlandı mı, RPT mi?`}
         </span>
       </div>
       <div className={`grid grid-cols-1 gap-1.5 ${options.length > 3 ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>

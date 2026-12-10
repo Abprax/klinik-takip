@@ -6,6 +6,7 @@ import {
   LABS,
   REVIZYON_STEP_NAME,
   VITA_SHADES,
+  isAbutmentAyirmaItem,
   isLabTarihBelirsiz,
   getDefaultExpectsForStep,
   getDefaultLab,
@@ -483,7 +484,7 @@ export default function LabFormModal({
                     </p>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {flow.gelenItems.map((g) => (
+                    {flow.gelenItems.filter((g) => !isAbutmentAyirmaItem(g)).map((g) => (
                       <button
                         key={g}
                         type="button"
