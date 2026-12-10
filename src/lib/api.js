@@ -3659,7 +3659,10 @@ export async function revertLabGeldi(id) {
     .eq('yon', 'gelen')
     .single();
   if (fetchErr) throw fetchErr;
-  const cleanNote = parseLabNoteMetadata(existing?.not_text || '').cleanNote;
+  const meta = parseLabNoteMetadata(existing?.not_text || '');
+  const cleanNote = meta.cleanNote;
+  // Teslim / ilerletme ile hastaya otomatik işlenen kayıtlar da geri alınır
+  const removedCount = await deleteLabAutoRecords(meta.autoRecordIds);
 
   const { data: row, error } = await supabase
     .from('lab_isleri')
@@ -3669,7 +3672,7 @@ export async function revertLabGeldi(id) {
     .select('*')
     .single();
   if (error) throw error;
-  return mapLabRow(row);
+  return { ...mapLabRow(row), removedCount };
 }
 
 export async function toggleLabPatientNotified(id, notified, tarih = toIsoDateLocal(new Date())) {
@@ -3766,6 +3769,7 @@ export async function recordClinicStageForLabClose(item, { delivered = false, ne
 
   const tarifeList = await ensureDefaultTarife();
   const added = [];
+  const addedIds = [];
   for (const step of plan) {
     const already = recs.some(
       (r) =>
@@ -3791,7 +3795,29 @@ export async function recordClinicStageForLabClose(item, { delivered = false, ne
       labAction: '',
     });
     added.push(res.record?.islem || step.islem);
+    if (res.record?.id) addedIds.push(res.record.id);
     if (res.followUpRecord?.islem) added.push(res.followUpRecord.islem);
+    if (res.followUpRecord?.id) addedIds.push(res.followUpRecord.id);
+  }
+
+  // Eklenen kayıtlar lab işine işaretlenir; "Tekrar Aç" / "Geri Al" bunları hasta kaydından siler
+  if (addedIds.length > 0 && item.id) {
+    const { data: labRow } = await supabase
+      .from('lab_isleri')
+      .select('not_text')
+      .eq('id', item.id)
+      .single();
+    const meta = parseLabNoteMetadata(labRow?.not_text || '');
+    await supabase
+      .from('lab_isleri')
+      .update({
+        not_text: buildLabNoteWithMeta({
+          ...meta,
+          not: labRow?.not_text || '',
+          autoRecordIds: [...meta.autoRecordIds, ...addedIds],
+        }),
+      })
+      .eq('id', item.id);
   }
 
   const short = (isl) => String(isl).split(' — ')[1] || isl;
@@ -3799,6 +3825,50 @@ export async function recordClinicStageForLabClose(item, { delivered = false, ne
     added,
     message: added.length > 0 ? `Hastaya işlendi: ${added.map(short).join(' + ')}.` : '',
   };
+}
+
+/**
+ * Lab sayfasından hastaya otomatik işlenen kayıtları ve randevu listesindeki karşılıklarını siler.
+ * Dönüş: silinen kayıt sayısı.
+ */
+async function deleteLabAutoRecords(ids = []) {
+  const cleanIds = [...new Set((ids || []).map((x) => String(x || '').trim()).filter(Boolean))];
+  if (cleanIds.length === 0) return 0;
+  const { data: recs, error } = await supabase
+    .from('kayitlar')
+    .select('id, hasta, tarih, saat, islem')
+    .in('id', cleanIds);
+  if (error) throw error;
+  const rows = recs || [];
+  if (rows.length === 0) return 0;
+
+  const lower = (v) => String(v || '').trim().toLocaleLowerCase('tr-TR');
+  for (const r of rows) {
+    const start = parseTimeRange(r.saat || '').start;
+    if (!start || !/^\d{4}-\d{2}-\d{2}$/.test(r.tarih || '')) continue;
+    const { data: appts } = await supabase
+      .from('randevular')
+      .select('id, hasta, islem, durum')
+      .eq('tarih', r.tarih)
+      .eq('baslangic_saati', start);
+    const match = (appts || []).find(
+      (a) =>
+        lower(a.hasta) === lower(r.hasta) &&
+        lower(a.islem) === lower(r.islem) &&
+        String(a.durum || '').trim() === 'Tamamlandı'
+    );
+    if (match) await supabase.from('randevular').delete().eq('id', match.id);
+  }
+
+  const { error: delErr } = await supabase
+    .from('kayitlar')
+    .delete()
+    .in(
+      'id',
+      rows.map((r) => r.id)
+    );
+  if (delErr) throw delErr;
+  return rows.length;
 }
 
 export async function reopenLabGelen(id) {
@@ -3813,6 +3883,7 @@ export async function reopenLabGelen(id) {
   if (fetchErr) throw fetchErr;
 
   const meta = parseLabNoteMetadata(existing?.not_text || '');
+  const removedCount = await deleteLabAutoRecords(meta.autoRecordIds);
   const nextNot = buildLabNoteWithMeta({
     ...meta,
     not: existing?.not_text || '',
@@ -3820,6 +3891,7 @@ export async function reopenLabGelen(id) {
     nextStageDate: '',
     delivered: false,
     deliveredDate: '',
+    autoRecordIds: [],
   });
 
   const { data: row, error } = await supabase
@@ -3830,7 +3902,7 @@ export async function reopenLabGelen(id) {
     .select('*')
     .single();
   if (error) throw error;
-  return mapLabRow(row);
+  return { ...mapLabRow(row), removedCount };
 }
 
 export async function updateLabIs(id, fields) {

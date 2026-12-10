@@ -213,7 +213,7 @@ export function getNextOutgoingStepForGelen(protezTuru, gelenIsAdi) {
   return flow?.nextStepByGelen?.[gelenIsAdi] || null;
 }
 
-const LAB_NOTE_TAG_RE = /\s*\[(?:LabBeklenen|HastaBilgilendirildi|SonrakiAsama|TeslimEdildi)(?::[^\]]*)?\]/gi;
+const LAB_NOTE_TAG_RE = /\s*\[(?:LabBeklenen|HastaBilgilendirildi|SonrakiAsama|TeslimEdildi|OtoKayit)(?::[^\]]*)?\]/gi;
 
 export function parseLabNoteMetadata(rawNot) {
   const text = String(rawNot || '');
@@ -247,6 +247,15 @@ export function parseLabNoteMetadata(rawNot) {
   const delivered = Boolean(deliveredMatch);
   const deliveredDate = deliveredMatch ? (deliveredMatch[1] || '').trim() : '';
 
+  // Lab sayfasından hastaya otomatik işlenen klinik kayıtların ID'leri (geri alınırken silinir)
+  const autoMatch = text.match(/\[OtoKayit:([^\]]*)\]/i);
+  const autoRecordIds = autoMatch
+    ? autoMatch[1]
+        .split('|')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : [];
+
   const cleanNote = text
     .replace(LAB_NOTE_TAG_RE, '')
     .replace(/[ \t]+\n/g, '\n')
@@ -262,6 +271,7 @@ export function parseLabNoteMetadata(rawNot) {
     delivered,
     deliveredDate,
     isClosed: Boolean(stageMatch || deliveredMatch),
+    autoRecordIds,
     cleanNote,
   };
 }
@@ -275,6 +285,7 @@ export function buildLabNoteWithMeta({
   nextStageDate = '',
   delivered = false,
   deliveredDate = '',
+  autoRecordIds = [],
 } = {}) {
   const clean = parseLabNoteMetadata(not).cleanNote;
   const tags = [];
@@ -300,6 +311,11 @@ export function buildLabNoteWithMeta({
   if (delivered || deliveredDate) {
     const d = String(deliveredDate || '').replace(/[\]]/g, '').trim();
     tags.push(d ? `[TeslimEdildi:${d}]` : '[TeslimEdildi]');
+  }
+
+  const autoIds = (autoRecordIds || []).map((x) => String(x || '').replace(/[\]|]/g, '').trim()).filter(Boolean);
+  if (autoIds.length > 0) {
+    tags.push(`[OtoKayit:${autoIds.join('|')}]`);
   }
 
   return [clean, ...tags].filter(Boolean).join('\n');

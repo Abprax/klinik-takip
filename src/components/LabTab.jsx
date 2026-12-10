@@ -257,6 +257,9 @@ export default function LabTab({
     }
   };
 
+  const removedMsg = (n) =>
+    n > 0 ? ` Hastaya otomatik işlenen ${n} kayıt ve randevusu silindi.` : '';
+
   // Hastaya işleme başarısız olsa da lab işlemi tamamlanmış sayılır; hata mesajda belirtilir
   const recordClinicSafe = async (item, opts) => {
     try {
@@ -1044,13 +1047,16 @@ export default function LabTab({
                       <>
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            let removed = 0;
                             runAction(
                               'Tekrar açılıyor...',
-                              () => reopenLabGelen(item.id),
-                              'Klinikte Hazır listesine geri alındı.'
-                            )
-                          }
+                              async () => {
+                                removed = (await reopenLabGelen(item.id))?.removedCount || 0;
+                              },
+                              () => `Klinikte Hazır listesine geri alındı.${removedMsg(removed)}`
+                            );
+                          }}
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs sm:text-sm font-semibold transition"
                         >
                           <RotateCcw className="w-4 h-4" />
@@ -1058,13 +1064,16 @@ export default function LabTab({
                         </button>
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            let removed = 0;
                             runAction(
                               'Geri alınıyor...',
-                              () => revertLabGeldi(item.id),
-                              'Labdan Beklenenlere taşındı.'
-                            )
-                          }
+                              async () => {
+                                removed = (await revertLabGeldi(item.id))?.removedCount || 0;
+                              },
+                              () => `Labdan Beklenenlere taşındı.${removedMsg(removed)}`
+                            );
+                          }}
                           title="Labdan Beklenen'e Geri Al"
                           className="p-1.5 text-slate-400 hover:text-amber-700 hover:bg-amber-50 rounded-lg transition"
                         >
