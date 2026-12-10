@@ -11,6 +11,25 @@ import { formatTL, getProcedureDefaultFee, getProcedureUnitPrim } from '../lib/u
 
 const RECENT_PROCS_KEY = 'klinik_takip_recent_procs_v1';
 
+// "2. Ölçü Postu ile Ölçü" → aşama no ayrı rozet, kayda yalnızca aşama adı yazılır
+// (baştaki "2." kayıtta "2. ölçü" gibi okunmasın diye)
+function splitStage(stage) {
+  const m = String(stage || '').match(/^(\d+)\.\s+(.*)$/);
+  return m ? { no: m[1], name: m[2] } : { no: '', name: String(stage || '') };
+}
+
+function StageBadge({ no, selected }) {
+  return (
+    <span
+      className={`inline-block mr-1.5 px-1.5 py-px rounded-md text-[10px] font-extrabold uppercase tracking-wide align-[1px] ${
+        selected ? 'bg-white/25 text-white' : 'bg-slate-100 text-slate-500'
+      }`}
+    >
+      {no}. Aşama
+    </span>
+  );
+}
+
 function readRecentProcedures() {
   try {
     const raw = localStorage.getItem(RECENT_PROCS_KEY);
@@ -496,8 +515,9 @@ export default function UnifiedProcedurePicker({
                               </div>
                               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                                 {mat.stages.map((stage) => {
-                                  const fullVal = `${mat.name} — ${stage}`;
-                                  const selected = value === fullVal;
+                                  const { no: stageNo, name: stageName } = splitStage(stage);
+                                  const fullVal = `${mat.name} — ${stageName}`;
+                                  const selected = value === fullVal || value === `${mat.name} — ${stage}`;
                                   const unitPrim = getProcedureUnitPrim(fullVal, tarife) ?? 0;
                                   const unitFee = getProcedureDefaultFee(fullVal, tarife);
                                   return (
@@ -513,7 +533,10 @@ export default function UnifiedProcedurePicker({
                                     >
                                       <span className="flex items-start gap-1.5">
                                         {selected && <Check className="w-4 h-4 shrink-0 mt-0.5" />}
-                                        <span className="break-words">{stage}</span>
+                                        <span className="break-words">
+                                          {stageNo && <StageBadge no={stageNo} selected={selected} />}
+                                          {stageName}
+                                        </span>
                                       </span>
                                       {showPrices && (
                                         <span
@@ -541,8 +564,9 @@ export default function UnifiedProcedurePicker({
                               {mat.displayLabel || mat.name}
                             </div>
                             {mat.stages.map((stage) => {
-                              const fullVal = `${mat.name} — ${stage}`;
-                              const selected = value === fullVal;
+                              const { no: stageNo, name: stageName } = splitStage(stage);
+                              const fullVal = `${mat.name} — ${stageName}`;
+                              const selected = value === fullVal || value === `${mat.name} — ${stage}`;
                               const unitPrim = getProcedureUnitPrim(fullVal, tarife) ?? 0;
                               const unitFee = getProcedureDefaultFee(fullVal, tarife);
                               return (
@@ -554,7 +578,10 @@ export default function UnifiedProcedurePicker({
                                 >
                                   <span className={rowLabelCls}>
                                     {selected && checkIcon}
-                                    {stage}
+                                    <span>
+                                      {stageNo && <StageBadge no={stageNo} selected={selected} />}
+                                      {stageName}
+                                    </span>
                                   </span>
                                   {renderPriceTags(unitPrim, unitFee)}
                                 </button>
