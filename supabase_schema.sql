@@ -1,6 +1,8 @@
 -- Klinik Hasta & Hekim Takip - Supabase PostgreSQL & Private Storage Şeması
 -- Bu SQL dosyasını YENİ oluşturduğunuz Supabase projesinin SQL Editor'ünde tek seferde çalıştırın.
 -- Idempotenttir: tekrar çalıştırıldığında hata vermez.
+-- ÖNEMLİ: Bu dosyadan SONRA mutlaka supabase_rol_sistemi.sql de çalıştırılmalıdır.
+-- Aksi halde buradaki tek-hesap politikaları rol (yönetici/doktor) politikalarının yerine geçer.
 
 create extension if not exists "pgcrypto";
 
