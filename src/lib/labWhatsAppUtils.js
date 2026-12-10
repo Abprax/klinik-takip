@@ -135,6 +135,18 @@ function itemDetailLine(item, doctorName, extra = []) {
   return parts.join(' • ');
 }
 
+/** "Osman Abi" -> "Merhaba Osman Bey"; "Ayşe Abla" -> "Merhaba Ayşe Hanım"; diğerleri -> "Merhaba". */
+export function labGreeting(lab) {
+  const words = String(lab || '').trim().split(/\s+/).filter(Boolean);
+  if (words.length >= 2) {
+    const title = words[words.length - 1].toLocaleLowerCase('tr-TR');
+    const name = words.slice(0, -1).join(' ');
+    if (title === 'abi' || title === 'bey') return `Merhaba ${name} Bey`;
+    if (title === 'abla' || title === 'hanım') return `Merhaba ${name} Hanım`;
+  }
+  return 'Merhaba';
+}
+
 /**
  * Bir lab için WhatsApp mesaj metnini üretir. Hiç iş yoksa boş string döner.
  */
@@ -151,7 +163,10 @@ export function buildLabDigestMessage({
   const lines = [];
   const clinic = String(klinik || '').trim();
   const genericClinic = !clinic || clinic.toLocaleLowerCase('tr-TR') === 'kliniğimiz';
-  lines.push(genericClinic ? 'Merhaba, güncel iş listemiz:' : `Merhaba, *${clinic}* güncel iş listesi:`);
+  const greeting = labGreeting(lab);
+  lines.push(
+    genericClinic ? `${greeting}, güncel iş listemiz:` : `${greeting}, *${clinic}* güncel iş listesi:`
+  );
   lines.push(`📅 ${formatDateDots(todayIso)} ${weekdayName(todayIso)}`.trim());
 
   if (gidecek.length > 0) {
