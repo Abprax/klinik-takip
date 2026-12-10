@@ -7,7 +7,14 @@ import {
   FULL_15MIN_SLOTS,
   SESSION_ONLY_STANDARD,
 } from './constants';
-import { DEFAULT_TARIFE, detectProcedureMeta, isKanalUstuDolguProcedure } from './procedureCatalog';
+import {
+  DEFAULT_TARIFE,
+  detectProcedureMeta,
+  isKanalUstuDolguProcedure,
+  KANAL_DOLUMU_RT_ISLEM,
+  RENAMED_PROCEDURE_ALIASES,
+  RETREATMENT_TARIFF_ISLEM,
+} from './procedureCatalog';
 
 export { isKanalUstuDolguProcedure };
 
@@ -246,8 +253,16 @@ export function findTariffItem(tarife, islemAdi) {
   );
 }
 
-export function findTariffPrice(tarife, islemAdi) {
+// Yeniden adlandırılan işlemde tarifede yeni ad yoksa eski adlı satırı kullan
+function findTariffItemWithAlias(tarife, islemAdi) {
   const item = findTariffItem(tarife, islemAdi);
+  if (item) return item;
+  const alias = RENAMED_PROCEDURE_ALIASES[String(islemAdi || '').trim().toLocaleLowerCase('tr-TR')];
+  return alias ? findTariffItem(tarife, alias) : null;
+}
+
+export function findTariffPrice(tarife, islemAdi) {
+  const item = findTariffItemWithAlias(tarife, islemAdi);
   if (item) return Number(item.birimPrim) || 0;
   const def = DEFAULT_TARIFE.find(
     (d) => d.islem_adi.toLocaleLowerCase('tr-TR') === String(islemAdi || '').trim().toLocaleLowerCase('tr-TR')
@@ -256,7 +271,7 @@ export function findTariffPrice(tarife, islemAdi) {
 }
 
 export function findTariffFee(tarife, islemAdi) {
-  const item = findTariffItem(tarife, islemAdi);
+  const item = findTariffItemWithAlias(tarife, islemAdi);
   if (item) return Number(item.hastaUcreti) || 0;
   const def = DEFAULT_TARIFE.find(
     (d) => d.islem_adi.toLocaleLowerCase('tr-TR') === String(islemAdi || '').trim().toLocaleLowerCase('tr-TR')
@@ -323,6 +338,14 @@ export function getProcedureUnitPrim(islemName, tarife = []) {
     return kanalPrice !== null ? kanalPrice : 0;
   }
 
+  // RT dolumu: kendi tarife satırı → Retreatment satırı → Kanal satırı
+  if (lower === KANAL_DOLUMU_RT_ISLEM.toLocaleLowerCase('tr-TR')) {
+    const own = findTariffItem(tarife, clean) || findTariffItem(tarife, RETREATMENT_TARIFF_ISLEM);
+    if (own) return Number(own.birimPrim) || 0;
+    const kanalPrice = findTariffPrice(tarife, 'Kanal');
+    return kanalPrice !== null ? kanalPrice : 0;
+  }
+
   if (lower === 'dış hasta simantasyonu') {
     return getDisSimantasyonUnitPrim(tarife);
   }
@@ -363,6 +386,12 @@ export function getProcedureDefaultFee(islemName, tarife = []) {
     return 0;
   }
   if (lower === 'kanal dolumu (obturasyon)') {
+    const kanalFee = findTariffFee(tarife, 'Kanal');
+    return kanalFee !== null ? kanalFee : 0;
+  }
+  if (lower === KANAL_DOLUMU_RT_ISLEM.toLocaleLowerCase('tr-TR')) {
+    const own = findTariffItem(tarife, clean) || findTariffItem(tarife, RETREATMENT_TARIFF_ISLEM);
+    if (own) return Number(own.hastaUcreti) || 0;
     const kanalFee = findTariffFee(tarife, 'Kanal');
     return kanalFee !== null ? kanalFee : 0;
   }

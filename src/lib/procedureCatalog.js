@@ -54,7 +54,15 @@ export const ENDO_STEPS = [
   { name: 'Kırık Alet Çıkarımı', label: '7. Kırık Alet Çıkarımı', paid: true, seansBazli: false },
   { name: 'Fiber Post / Vidalı Post Uygulaması', label: '8. Fiber Post / Vidalı Post Uygulaması', paid: true, seansBazli: false },
   { name: 'İnternal Beyazlatma (Devital)', label: '9. İnternal Beyazlatma (Devital)', paid: true, seansBazli: false },
+  // Retreatment (RT) seansları — RT dolumu primini "Kanal Tedavisi Yenileme (Retreatment)" tarifesinden alır
+  { name: 'Kanal Başlangıcı (RT)', label: 'Kanal Başlangıcı (RT)', paid: false, seansBazli: false },
+  { name: 'Kanal Ara Seansı (RT)', label: 'Kanal Ara Seansı (RT)', paid: false, seansBazli: false },
+  { name: 'Kanal İçi Pansuman / İlaç Değişimi (RT)', label: 'Kanal İçi Pansuman / İlaç Değişimi (RT)', paid: false, seansBazli: false },
+  { name: 'Kanal Dolumu (RT)', label: 'Kanal Dolumu (RT)', paid: true, seansBazli: false },
 ];
+
+export const KANAL_DOLUMU_RT_ISLEM = 'Kanal Dolumu (RT)';
+export const RETREATMENT_TARIFF_ISLEM = 'Kanal Tedavisi Yenileme (Retreatment)';
 
 export const PROTEZ_TYPES = {
   sabit: [
@@ -82,12 +90,12 @@ export const PROTEZ_TYPES = {
 
 export const PROTEZ_3LEVEL = [
   {
-    title: '1. Diş Destekli Sabit Protez (Kron / Köprü)',
+    title: 'a) Diş Destekli Sabit Protez',
     sub: 'sabit',
     materials: [
       {
         name: 'Porselen Kron / Köprü',
-        displayLabel: 'a) Porselen (Kron / Köprü)',
+        displayLabel: 'Porselen Kron / Köprü',
         stages: [
           '1. Preparasyon (Diş Kesimi)',
           '2. Ölçü',
@@ -100,7 +108,7 @@ export const PROTEZ_3LEVEL = [
       },
       {
         name: 'Zirkon Kron / Köprü',
-        displayLabel: 'b) Zirkon (Kron / Köprü)',
+        displayLabel: 'Zirkon Kron / Köprü',
         stages: [
           '1. Preparasyon (Diş Kesimi)',
           '2. Ölçü',
@@ -113,7 +121,7 @@ export const PROTEZ_3LEVEL = [
       },
       {
         name: 'Monolitik Zirkon Kron / Köprü',
-        displayLabel: 'c) Monolitik Zirkon (Kron / Köprü)',
+        displayLabel: 'Monolitik Zirkon Kron / Köprü',
         stages: [
           '1. Preparasyon (Diş Kesimi)',
           '2. Ölçü',
@@ -125,7 +133,7 @@ export const PROTEZ_3LEVEL = [
       },
       {
         name: 'E-max / Tam Seramik Kron',
-        displayLabel: 'd) E-max / Tam Seramik Kron',
+        displayLabel: 'Tam Seramik Kron / Köprü',
         stages: [
           '1. Preparasyon (Diş Kesimi)',
           '2. Ölçü',
@@ -137,7 +145,7 @@ export const PROTEZ_3LEVEL = [
       },
       {
         name: 'Porselen Lamine Veneer',
-        displayLabel: 'e) Porselen Lamine Veneer',
+        displayLabel: 'Porselen Lamina Veneer',
         stages: [
           '1. Mock-up / Tasarım',
           '2. Preparasyon',
@@ -150,12 +158,12 @@ export const PROTEZ_3LEVEL = [
     ],
   },
   {
-    title: '2. İmplant Destekli Sabit Protez',
+    title: 'b) İmplant Destekli Sabit Protez',
     sub: 'implant',
     materials: [
       {
         name: 'İmplant Üstü Porselen',
-        displayLabel: 'a) İmplant Üstü Porselen',
+        displayLabel: 'İmplant Üstü Porselen',
         stages: [
           '1. İyileşme Başlığı (Gingiva Former) Açma / Takma',
           '2. İmplant Üstü 1. Ölçü (Ölçü Postu ile)',
@@ -168,7 +176,7 @@ export const PROTEZ_3LEVEL = [
       },
       {
         name: 'İmplant Üstü Zirkon',
-        displayLabel: 'b) İmplant Üstü Zirkon',
+        displayLabel: 'İmplant Üstü Zirkon',
         stages: [
           '1. İyileşme Başlığı (Gingiva Former) Açma / Takma',
           '2. İmplant Üstü 1. Ölçü (Ölçü Postu ile)',
@@ -181,7 +189,7 @@ export const PROTEZ_3LEVEL = [
       },
       {
         name: 'İmplant Üstü Monolitik Zirkon',
-        displayLabel: 'c) İmplant Üstü Monolitik Zirkon',
+        displayLabel: 'İmplant Üstü Monolitik Zirkon',
         stages: [
           '1. İyileşme Başlığı (Gingiva Former) Açma / Takma',
           '2. İmplant Üstü 1. Ölçü (Ölçü Postu ile)',
@@ -193,7 +201,7 @@ export const PROTEZ_3LEVEL = [
       },
       {
         name: 'İmplant Üstü Hibrit / All-on-4',
-        displayLabel: 'd) İmplant Üstü Hibrit / All-on-4',
+        displayLabel: 'İmplant Üstü Hibrit',
         stages: [
           '1. İyileşme Başlığı / Multi-Unit Açma',
           '2. İmplant Üstü 1. Ölçü (Ölçü Postu ile)',
@@ -206,12 +214,12 @@ export const PROTEZ_3LEVEL = [
     ],
   },
   {
-    title: '3. Hareketli Protez',
+    title: 'c) Hareketli Protez',
     sub: 'hareketli',
     materials: [
       {
         name: 'Total Protez',
-        displayLabel: 'a) Total Protez',
+        displayLabel: 'Total Protez',
         stages: [
           '1. 1. Ölçü (Metal Kaşık ile)',
           '2. 2. Ölçü (Kişisel Kaşık ile Fonksiyonel Ölçü)',
@@ -223,7 +231,7 @@ export const PROTEZ_3LEVEL = [
       },
       {
         name: 'Vakumlu Total Protez',
-        displayLabel: 'b) Vakumlu Total Protez',
+        displayLabel: 'Vakumlu Total Protez',
         stages: [
           '1. 1. Ölçü (Fabrikasyon Kaşık ile)',
           '2. 2. Ölçü (Kişisel Kaşık & Kenar Şekillendirme)',
@@ -235,7 +243,7 @@ export const PROTEZ_3LEVEL = [
       },
       {
         name: 'Parsiyel Protez',
-        displayLabel: 'c) Parsiyel Protez',
+        displayLabel: 'Hareketli Bölümlü Protez (HBP)',
         stages: [
           '1. 1. Ölçü (Metal Kaşık ile)',
           '2. 2. Ölçü (Kişisel Kaşık ile)',
@@ -248,7 +256,7 @@ export const PROTEZ_3LEVEL = [
       },
       {
         name: 'Hassas Tutuculu (Çıtçıtlı) Protez',
-        displayLabel: 'd) Hassas Tutuculu (Çıtçıtlı) Protez',
+        displayLabel: 'Hassas Tutuculu Protez',
         stages: [
           '1. 1. Ölçü (Metal Kaşık ile)',
           '2. 2. Ölçü (Kişisel Kaşık ile)',
@@ -258,22 +266,137 @@ export const PROTEZ_3LEVEL = [
           '6. Vuruk Alma / Kontrol',
         ],
       },
+    ],
+  },
+  {
+    title: 'd) Diğer',
+    sub: 'diger',
+    // Bu gruptaki düz (aşamasız) alt başlıklar PROCEDURE_TREE → Protez altında tanımlıdır
+    flatSubs: ['Tamir & Bakım', 'Kontrol & Bakım'],
+    materials: [
       {
         name: 'Gece Plağı / Bruksizm Splinti',
-        displayLabel: 'e) Gece Plağı / Bruksizm Splinti',
+        displayLabel: 'Gece Plağı / Bruksizm Splinti',
         stages: ['1. Ölçü', '2. Protez Uyumlama ve Teslim', '3. Kontrol / Uyumlama'],
       },
       {
         name: 'Geçici / İmmediat Protez',
-        displayLabel: 'f) Geçici / İmmediat Protez',
+        displayLabel: 'Geçici / İmmediat Protez',
         stages: ['1. Ölçü', '2. Protez Uyumlama ve Teslim', '3. Vuruk Alma / Kontrol'],
       },
     ],
   },
 ];
 
-// Güncel Tarife Kataloğu (75 standart işlem)
-export const DEFAULT_TARIFE = [
+// ─────────────────────────────────────────────────────────────────────────────
+// İŞLEM SEÇİCİ LİSTESİ — klinik tarafından düzenlenen sıra (2026-12-10).
+// Kategori → alt başlık → işlem sırası, tüm işlem seçicilerde aynen bu sırayla görünür.
+// Protez'in aşamalı malzemeleri PROTEZ_3LEVEL'dedir; burada yalnızca "d) Diğer"
+// grubunun düz alt başlıkları bulunur.
+// ─────────────────────────────────────────────────────────────────────────────
+export const PROCEDURE_TREE = [
+  {
+    category: 'Muayene & Teşhis',
+    subs: [
+      { name: 'Muayene', items: ['İlk Muayene & Teşhis', 'Kontrol Muayenesi'] },
+      { name: 'Merkeze Yönlendirme', items: ['3D Tomografi (CBCT)', 'Konsültasyon'] },
+    ],
+  },
+  {
+    category: 'Koruyucu & Pedodonti',
+    subs: [
+      { name: 'Koruyucu', items: ['Fissür Örtücü (Sealant)', 'Topikal Flor Uygulaması'] },
+      { name: 'Pedodonti', items: ['Yer Tutucu (Sabit)', 'Yer Tutucu (Hareketli)', 'Süt Dişi Dolgusu (Kompomer/Kompozit)', 'Süt Dişi Amputasyonu (Pulpotomi)', 'Süt Dişi Kanal Tedavisi (Pulpektomi)', 'Süt Dişi Çekimi', 'Paslanmaz Çelik Kron (PÇK)'] },
+    ],
+  },
+  {
+    category: 'Restoratif / Tedavi',
+    subs: [
+      { name: 'Kompozit Dolgu', items: ['Dolgu', 'Kanal Üstü Dolgu'] },
+      { name: 'Estetik Restorasyon', items: ['Estetik Dolgu', 'Diastema Kapatma (Kompozit Bonding)', 'Kompozit Lamine Veneer', 'Beyazlatma (Bleaching)'] },
+      { name: 'Vital Pulpa', items: ['Kuafaj (Direkt / İndirekt)'] },
+      { name: 'İndirekt Restorasyon', items: ['İnley / Onley Restorasyon'] },
+      { name: 'Diğer', items: ['Geçici Dolgu / Pansuman', 'Dolgu Tamiri / Polisaj', 'Dolgu Yükseklik Kontrolü / Oklüzal Uyumlama'] },
+    ],
+  },
+  {
+    category: 'Endodonti',
+    subs: [
+      { name: 'Kanal Tedavisi', items: ['Kanal Başlangıcı (Ekstirpasyon & Pulpa Açımı)', 'Kanal Ara Seansı (Biyomekanik Preparasyon)', 'Kanal İçi Pansuman / İlaç Değişimi', 'Kanal Dolumu (Obturasyon)'] },
+      { name: 'Retreatment Tedavisi', items: ['Kanal Başlangıcı (RT)', 'Kanal Ara Seansı (RT)', 'Kanal İçi Pansuman / İlaç Değişimi (RT)', 'Kanal Dolumu (RT)'] },
+      { name: 'Diğer', items: ['Fiber Post / Vidalı Post Uygulaması', 'Apeksifikasyon / MTA Tıkaç', 'Kırık Alet Çıkarımı', 'İnternal Beyazlatma (Devital)'] },
+    ],
+  },
+  {
+    category: 'Periodontoloji',
+    subs: [
+      { name: 'Temel Perio', items: ['Detpol (Diş Taşı Temizliği & Polisaj)', 'Sadece Detartraj', 'Sadece Polisaj'] },
+      { name: 'İleri Perio', items: ['Subgingival Küretaj (Bölge)', 'Gingivektomi / Gingivoplasti', 'Flep Operasyonu (Bölge)', 'Kuron Boyu Uzatma'] },
+      { name: 'Splintleme', items: ['Periodontal Splint (Diş Sabitleme)'] },
+    ],
+  },
+  {
+    category: 'Cerrahi & İmplantoloji',
+    subs: [
+      { name: 'Diş Çekimi', items: ['Çekim', 'Kök Artığı / Komplike Çekim', 'Gömülü Diş Çekimi (Mukoza Retansiyonlu)', 'Gömülü Diş Çekimi (Kemik Retansiyonlu)'] },
+      { name: 'İmplantoloji', items: ['İmplant Yerleştirme', 'İmmediat İmplant Yerleştirme', 'Kapalı Sinüs Lifting', 'Açık Sinüs Lifting', 'Kemik Grefti', 'Kemik Grefti ve Membran'] },
+      { name: 'Dikiş ve Kontrol', items: ['Sütür Atma', 'Alveolit Pansumanı / Sütür Alımı'] },
+      { name: 'Diğer', items: ['Apikal Rezeksiyon', 'Kist Enükleasyonu', 'Frenektomi', 'Alveoloplasti / Kemik Düzeltme'] },
+    ],
+  },
+  {
+    category: 'Protez',
+    subs: [
+      { name: 'Tamir & Bakım', items: ['Protez Tamiri / Kırık Onarımı', 'Protez Besleme (Reline)'] },
+      { name: 'Kontrol & Bakım', items: ['Protez Yükseklik Kontrolü / Oklüzal Uyumlama'] },
+    ],
+  },
+  {
+    category: 'Ortodonti',
+    subs: [
+      { name: 'Teşhis ve Kontrol', items: ['Ortodontik Muayene & Analiz', 'Ortodontik Aylık Kontrol / Aktivasyon'] },
+      { name: 'Sabit Ortodonti', items: ['Sabit Ortodontik Tedavi (Metal Braket)', 'Sabit Ortodontik Tedavi (Estetik Braket)'] },
+      { name: 'Şeffaf Plak', items: ['Şeffaf Plak (Aligner) Tedavisi'] },
+      { name: 'Pekiştirme', items: ['Braket Sökümü (Debonding)', 'Pekiştirme Apareyi (Retainer)'] },
+      { name: 'Acil', items: ['Braket Kopması / Tel Tamiri'] },
+    ],
+  },
+  {
+    category: 'Dış Hasta & Diğer',
+    subs: [
+      { name: 'Dış Hasta', items: ['Dış Hasta Simantasyonu'] },
+      { name: 'Acil', items: ['Acil Müdahale / Ağrı Giderme', 'Sütür Atma / Kanama Kontrolü'] },
+    ],
+  },
+];
+
+// Listeden çıkarılan ama tarife/prim hesabı ve eski kayıtlar için sistemde kalan işlemler.
+// (Ör. protez aşama primleri "Porselen", "Zirkon" vb. tarife satırlarından okunur;
+// "Kanal Dolumu (Obturasyon)" primi "Kanal", "Kanal Dolumu (RT)" primi Retreatment satırından gelir.)
+export const HIDDEN_FROM_PICKER = [
+  'Kanal',
+  'Kanal Dolumu — Tek Kanallı (Obturasyon)',
+  'Kanal Dolumu — Çok Kanallı (Obturasyon)',
+  'Kanal Tedavisi Yenileme (Retreatment)',
+  'Alveolit Pansumanı / Dikiş Alımı',
+  'Porselen',
+  'Zirkon',
+  'Monolitik Zirkon',
+  'E-max / Tam Seramik',
+  'Total',
+  'Vakumlu Total',
+  'Parsiyel',
+  'Gece Plağı',
+  'Simantasyon',
+];
+
+// Yeniden adlandırılan işlemler: yeni ad → eski tarife satırı (fiyat/prim devamlılığı için)
+export const RENAMED_PROCEDURE_ALIASES = {
+  'alveolit pansumanı / sütür alımı': 'Alveolit Pansumanı / Dikiş Alımı',
+};
+
+// Güncel Tarife Kataloğu (standart işlemler). alt_kategori, PROCEDURE_TREE'den eşitlenir (aşağıda).
+const RAW_DEFAULT_TARIFE = [
   // 1. Muayene & Teşhis (4)
   { islem_adi: 'İlk Muayene & Teşhis', kategori: 'Muayene & Teşhis', alt_kategori: 'Muayene', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
   { islem_adi: 'Kontrol Muayenesi', kategori: 'Muayene & Teşhis', alt_kategori: 'Muayene', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
@@ -316,6 +439,8 @@ export const DEFAULT_TARIFE = [
 
   // 5. Periodontoloji (6)
   { islem_adi: 'Detpol (Diş Taşı Temizliği & Polisaj)', kategori: 'Periodontoloji', alt_kategori: 'Temel Perio', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
+  { islem_adi: 'Sadece Detartraj', kategori: 'Periodontoloji', alt_kategori: 'Temel Perio', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
+  { islem_adi: 'Sadece Polisaj', kategori: 'Periodontoloji', alt_kategori: 'Temel Perio', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
   { islem_adi: 'Subgingival Küretaj (Bölge)', kategori: 'Periodontoloji', alt_kategori: 'Cerrahi Olmayan Perio', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
   { islem_adi: 'Gingivektomi / Gingivoplasti', kategori: 'Periodontoloji', alt_kategori: 'Perio Cerrahi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
   { islem_adi: 'Flep Operasyonu (Bölge)', kategori: 'Periodontoloji', alt_kategori: 'Perio Cerrahi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
@@ -338,6 +463,8 @@ export const DEFAULT_TARIFE = [
   { islem_adi: 'Frenektomi', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Yumuşak Doku Cerrahisi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
   { islem_adi: 'Alveoloplasti / Kemik Düzeltme', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Preprotetik Cerrahi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
   { islem_adi: 'Alveolit Pansumanı / Dikiş Alımı', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Kontrol & Bakım', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
+  { islem_adi: 'Sütür Atma', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Dikiş ve Kontrol', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
+  { islem_adi: 'Alveolit Pansumanı / Sütür Alımı', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Dikiş ve Kontrol', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
 
   // 7. Protez (12)
   { islem_adi: 'Porselen', kategori: 'Protez', alt_kategori: 'Sabit Protez', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
@@ -369,6 +496,24 @@ export const DEFAULT_TARIFE = [
   { islem_adi: 'Sütür Atma / Kanama Kontrolü', kategori: 'Dış Hasta & Diğer', alt_kategori: 'Acil', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
 ];
 
+const trKey = (s) => String(s || '').trim().toLocaleLowerCase('tr-TR');
+
+// İşlem adı → { kategori, altKategori } (seçici sırası PROCEDURE_TREE'den)
+const TREE_PLACEMENT = new Map();
+PROCEDURE_TREE.forEach((c) =>
+  c.subs.forEach((s) => s.items.forEach((name) => TREE_PLACEMENT.set(trKey(name), { kategori: c.category, altKategori: s.name })))
+);
+const HIDDEN_KEYS = new Set(HIDDEN_FROM_PICKER.map(trKey));
+
+export function isHiddenFromPicker(islemName) {
+  return HIDDEN_KEYS.has(trKey(islemName));
+}
+
+export const DEFAULT_TARIFE = RAW_DEFAULT_TARIFE.map((row) => {
+  const placed = TREE_PLACEMENT.get(trKey(row.islem_adi));
+  return placed && placed.kategori === row.kategori ? { ...row, alt_kategori: placed.altKategori } : row;
+});
+
 export const SESSION_ONLY_STANDARD = DEFAULT_TARIFE.filter((t) => t.seans_bazli).map((t) => t.islem_adi);
 
 export function normalizeCategoryName(cat) {
@@ -398,53 +543,74 @@ export function getCategoryMeta(catName) {
 }
 
 // Tüm işlem seçiciler (UnifiedProcedurePicker) için veritabanı tarifesini katalogla birleştirir.
+//
+// Sıra PROCEDURE_TREE'dir (kategori → alt başlık → işlem). Ardından, tarifede olup listede
+// bulunmayan (Tarife sekmesinden sonradan eklenen) işlemler kendi kategorisine eklenir:
+// aynı adlı alt başlık varsa onun sonuna, yoksa yeni bir alt başlık olarak. HIDDEN_FROM_PICKER
+// işlemleri tarifede dursa da seçicide gösterilmez. Fiyat/prim burada ham tarife değeridir;
+// seçici özel kuralları (kanal, RT, kanal üstü dolgu…) utils fonksiyonlarıyla ayrıca uygular.
 export function buildUnifiedProcedureCatalog(tarife = []) {
-  const byCategory = new Map();
-  PROCEDURE_CATEGORIES.forEach((c) => byCategory.set(c.id, []));
-
-  const defaultByKey = new Map(
-    DEFAULT_TARIFE.map((d) => [String(d.islem_adi || '').trim().toLocaleLowerCase('tr-TR'), d])
+  const defaultByKey = new Map(DEFAULT_TARIFE.map((d) => [trKey(d.islem_adi), d]));
+  const tariffByKey = new Map(
+    (tarife || []).map((t) => [trKey(t.islemAdi || t.islem_adi), t]).filter(([k]) => k)
   );
-  const dolguRow = (tarife || []).find(
-    (t) => String(t.islemAdi || t.islem_adi || '').trim().toLocaleLowerCase('tr-TR') === 'dolgu'
-  );
+  const endoKeys = new Set(ENDO_STEPS.map((s) => trKey(s.name)));
+  const protezGroupBySub = new Map();
+  PROTEZ_3LEVEL.forEach((g) => (g.flatSubs || []).forEach((s) => protezGroupBySub.set(s, g.sub)));
 
-  const seenNames = new Set();
-
-  const pushItem = (item, isFallback = false) => {
-    const cleanName = String(item.islemAdi || item.islem_adi || '').trim();
-    if (!cleanName) return;
-    const key = cleanName.toLocaleLowerCase('tr-TR');
-    if (seenNames.has(key)) return;
-    seenNames.add(key);
-
-    const defaultMatch = defaultByKey.get(key);
-    const cat = normalizeCategoryName(item.kategori || defaultMatch?.kategori);
-    if (!byCategory.has(cat)) byCategory.set(cat, []);
-
-    let birimPrim = Number(item.birimPrim ?? item.birim_prim ?? 0) || 0;
-    let hastaUcreti = Number(item.hastaUcreti ?? item.hasta_ucreti ?? 0) || 0;
-    if (isFallback && isKanalUstuDolguProcedure(cleanName) && dolguRow) {
-      birimPrim = Number(dolguRow.birimPrim ?? dolguRow.birim_prim ?? 0) || 0;
-      hastaUcreti = Number(dolguRow.hastaUcreti ?? dolguRow.hasta_ucreti ?? 0) || 0;
-    }
-
-    byCategory.get(cat).push({
-      val: cleanName,
-      label: cleanName,
-      kategori: cat,
-      altKategori: item.altKategori || item.alt_kategori || defaultMatch?.alt_kategori || 'Genel',
-      birimPrim,
-      hastaUcreti,
-      seansBazli: Boolean(item.seansBazli ?? item.seans_bazli ?? defaultMatch?.seans_bazli),
-    });
+  // kategori → (alt başlık adı → item[]) — Map ekleme sırası = görüntüleme sırası
+  const cats = new Map();
+  PROCEDURE_CATEGORIES.forEach((c) => cats.set(c.id, new Map()));
+  const subList = (cat, sub) => {
+    if (!cats.has(cat)) cats.set(cat, new Map());
+    const subs = cats.get(cat);
+    if (!subs.has(sub)) subs.set(sub, []);
+    return subs.get(sub);
   };
 
-  // Önce kullanıcının canlı tarife tablosundakiler (güncel fiyat/primlerle)
-  (tarife || []).forEach((item) => pushItem(item, false));
-  // Eksik kalan standart katalog kalemlerini tamamla
-  DEFAULT_TARIFE.forEach((item) => pushItem(item, true));
+  const makeItem = (name, kategori, altKategori, isExtra) => {
+    const key = trKey(name);
+    const row = tariffByKey.get(key) || defaultByKey.get(key);
+    return {
+      val: name,
+      label: name,
+      kategori,
+      altKategori,
+      protezGroup: kategori === 'Protez' ? protezGroupBySub.get(altKategori) || '' : '',
+      isExtra,
+      birimPrim: Number(row?.birimPrim ?? row?.birim_prim ?? 0) || 0,
+      hastaUcreti: Number(row?.hastaUcreti ?? row?.hasta_ucreti ?? 0) || 0,
+      seansBazli: Boolean(row?.seansBazli ?? row?.seans_bazli),
+    };
+  };
 
+  const seen = new Set();
+  PROCEDURE_TREE.forEach((c) => {
+    const cat = normalizeCategoryName(c.category);
+    c.subs.forEach((s) => {
+      const list = subList(cat, s.name);
+      s.items.forEach((name) => {
+        const key = trKey(name);
+        if (!key || seen.has(key)) return;
+        seen.add(key);
+        list.push(makeItem(name.trim(), cat, s.name, false));
+      });
+    });
+  });
+
+  // Tarifeden sonradan eklenen işlemler
+  (tarife || []).forEach((t) => {
+    const name = String(t.islemAdi || t.islem_adi || '').trim();
+    const key = trKey(name);
+    if (!key || seen.has(key) || HIDDEN_KEYS.has(key) || endoKeys.has(key) || name.includes(' — ')) return;
+    seen.add(key);
+    const cat = normalizeCategoryName(t.kategori || defaultByKey.get(key)?.kategori);
+    const sub = String(t.altKategori || t.alt_kategori || '').trim() || 'Diğer';
+    subList(cat, sub).push(makeItem(name, cat, sub, true));
+  });
+
+  const byCategory = new Map();
+  cats.forEach((subs, cat) => byCategory.set(cat, Array.from(subs.values()).flat()));
   return byCategory;
 }
 

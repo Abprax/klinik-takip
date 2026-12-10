@@ -3,7 +3,6 @@ import { Check, Layers, ListChecks, MousePointerClick, Plus, Search, Sparkles, X
 import {
   buildUnifiedProcedureCatalog,
   detectProcedureMeta,
-  ENDO_STEPS,
   PROCEDURE_CATEGORIES,
   PROTEZ_3LEVEL,
   TOMOGRAFI_REFERRAL_NOTE,
@@ -87,14 +86,23 @@ export default function UnifiedProcedurePicker({
   const [recentList, setRecentList] = useState(() => readRecentProcedures());
 
   const searchLower = search.trim().toLocaleLowerCase('tr-TR');
-  const catalogByCategory = useMemo(() => buildUnifiedProcedureCatalog(tarife), [tarife]);
 
-  const kanalUnitPrim = useMemo(() => {
-    const p = getProcedureUnitPrim('Kanal', tarife);
-    return p !== null ? p : 0;
+  // Katalog (PROCEDURE_TREE sırası) + özel prim/ücret kuralları (kanal, RT, kanal üstü dolgu…)
+  const catalogByCategory = useMemo(() => {
+    const raw = buildUnifiedProcedureCatalog(tarife);
+    const priced = new Map();
+    raw.forEach((items, cat) => {
+      priced.set(
+        cat,
+        items.map((it) => ({
+          ...it,
+          birimPrim: getProcedureUnitPrim(it.val, tarife) ?? it.birimPrim,
+          hastaUcreti: getProcedureDefaultFee(it.val, tarife) || it.hastaUcreti,
+        }))
+      );
+    });
+    return priced;
   }, [tarife]);
-
-  const kanalUnitFee = useMemo(() => getProcedureDefaultFee('Kanal', tarife), [tarife]);
 
   const handleSelect = (val) => {
     const clean = String(val || '').trim();
@@ -107,50 +115,14 @@ export default function UnifiedProcedurePicker({
     if (collapsible) setExpanded(false);
   };
 
-  // Endodonti birleşik liste (seans aşamaları + tarife kalemleri)
-  const endoItems = useMemo(() => {
-    const base = catalogByCategory.get('Endodonti') || [];
-    const byLower = new Map();
-
-    ENDO_STEPS.forEach((st) => {
-      const prim = st.paid ? (getProcedureUnitPrim(st.name, tarife) ?? kanalUnitPrim) : 0;
-      const fee = st.paid ? (getProcedureDefaultFee(st.name, tarife) || kanalUnitFee) : 0;
-      byLower.set(st.name.toLocaleLowerCase('tr-TR'), {
-        val: st.name,
-        label: st.label || st.name,
-        altKategori: st.paid ? 'Tedavi & Tamamlama' : 'Seans Aşaması (Primsiz)',
-        birimPrim: prim,
-        hastaUcreti: fee,
-      });
-    });
-
-    base.forEach((item) => {
-      const k = item.val.toLocaleLowerCase('tr-TR');
-      if (!byLower.has(k)) {
-        byLower.set(k, item);
-      } else {
-        const prev = byLower.get(k);
-        byLower.set(k, {
-          ...prev,
-          birimPrim: item.birimPrim || prev.birimPrim,
-          hastaUcreti: item.hastaUcreti || prev.hastaUcreti,
-        });
-      }
-    });
-
-    return Array.from(byLower.values());
-  }, [catalogByCategory, tarife, kanalUnitPrim, kanalUnitFee]);
-
-  // Protez 3 seviyeli + tarife direkt kalemleri
+  // Protez: aşamalı malzemeler (PROTEZ_3LEVEL) + düz kalemler (d grubu alt başlıkları, tarifeden eklenenler)
   const protezDirectItems = useMemo(() => catalogByCategory.get('Protez') || [], [catalogByCategory]);
 
   // Kategori rayı için toplam kalem sayıları (arama yokken)
   const baseCatCounts = useMemo(() => {
     const counts = {};
     PROCEDURE_CATEGORIES.forEach((cat) => {
-      if (cat.id === 'Endodonti') {
-        counts[cat.id] = endoItems.length;
-      } else if (cat.id === 'Protez') {
+      if (cat.id === 'Protez') {
         const treeCount = PROTEZ_3LEVEL.reduce(
           (sum, sub) => sum + sub.materials.reduce((s, m) => s + m.stages.length, 0),
           0
@@ -161,7 +133,7 @@ export default function UnifiedProcedurePicker({
       }
     });
     return counts;
-  }, [catalogByCategory, endoItems, protezDirectItems]);
+  }, [catalogByCategory, protezDirectItems]);
 
   // Arama veya kategori filtresine göre filtrelenmiş bölümler
   const visibleSections = useMemo(() => {
@@ -174,112 +146,106 @@ export default function UnifiedProcedurePicker({
     // Alt başlık filtresi yalnızca tek kategori seçiliyken ve arama yokken uygulanır
     const subFilter = !searchLower && activeCat !== 'ALL' && activeCat !== 'RECENT' ? activeSub : null;
     const subOk = (it) => !subFilter || (it.altKategori || 'Genel') === subFilter;
+    const textHit = (it) =>
+      it.label.toLocaleLowerCase('tr-TR').includes(searchLower) ||
+      it.altKategori.toLocaleLowerCase('tr-TR').includes(searchLower);
 
     catsToShow.forEach((catMeta) => {
       const catMatch = Boolean(searchLower) && catMeta.label.toLocaleLowerCase('tr-TR').includes(searchLower);
 
-      if (catMeta.id === 'Endodonti') {
-        const filtered = endoItems.filter(
-          (it) =>
-            subOk(it) &&
-            (!searchLower ||
-              catMatch ||
-              it.label.toLocaleLowerCase('tr-TR').includes(searchLower) ||
-              it.val.toLocaleLowerCase('tr-TR').includes(searchLower) ||
-              it.altKategori.toLocaleLowerCase('tr-TR').includes(searchLower))
-        );
-        if (filtered.length > 0) {
-          sections.push({ catMeta, type: 'flat', items: filtered });
-        }
-        return;
-      }
-
       if (catMeta.id === 'Protez') {
-        const subMat = subFilter && subFilter.startsWith('mat:') ? subFilter.slice(4) : null;
-        const subAlt = subFilter && subFilter.startsWith('alt:') ? subFilter.slice(4) : null;
-        const directFiltered = subMat
+        // Filtre anahtarları: 'grp:<grup>' tüm grup, 'mat:<malzeme>' tek malzeme, 'alt:<alt başlık>' düz alt başlık
+        const fGrp = subFilter?.startsWith('grp:') ? subFilter.slice(4) : null;
+        const fMat = subFilter?.startsWith('mat:') ? subFilter.slice(4) : null;
+        const fAlt = subFilter?.startsWith('alt:') ? subFilter.slice(4) : null;
+
+        const directFiltered = fMat
           ? []
           : protezDirectItems.filter(
               (it) =>
-                (!subAlt || (it.altKategori || 'Genel') === subAlt) &&
-                (!searchLower ||
-                  catMatch ||
-                  it.label.toLocaleLowerCase('tr-TR').includes(searchLower) ||
-                  it.altKategori.toLocaleLowerCase('tr-TR').includes(searchLower))
+                (!fAlt || it.altKategori === fAlt) &&
+                (!fGrp || it.protezGroup === fGrp) &&
+                (!searchLower || catMatch || textHit(it))
             );
-        const treeSource =
-          subAlt
-            ? []
-            : subMat
-            ? PROTEZ_3LEVEL.map((s) => ({ ...s, materials: s.materials.filter((m) => m.name === subMat) }))
-            : PROTEZ_3LEVEL;
-        const treeFiltered = treeSource.map((subSec) => {
-          const subMatch = Boolean(searchLower) && subSec.title.toLocaleLowerCase('tr-TR').includes(searchLower);
-          const materials = subSec.materials
-            .map((mat) => {
-              const matMatch = Boolean(searchLower) && mat.name.toLocaleLowerCase('tr-TR').includes(searchLower);
-              const stages = mat.stages.filter((stage) => {
-                const fullVal = `${mat.name} — ${stage}`;
-                return (
-                  !searchLower ||
-                  catMatch ||
-                  subMatch ||
-                  matMatch ||
-                  fullVal.toLocaleLowerCase('tr-TR').includes(searchLower)
-                );
-              });
-              return { ...mat, stages };
-            })
-            .filter((m) => m.stages.length > 0);
-          return { ...subSec, materials };
-        }).filter((sg) => sg.materials.length > 0);
 
-        if (directFiltered.length > 0 || treeFiltered.length > 0) {
-          sections.push({ catMeta, type: 'protez', directItems: directFiltered, tree: treeFiltered });
+        const tree = PROTEZ_3LEVEL.filter((g) => !fGrp || g.sub === fGrp)
+          .map((g) => {
+            const grpMatch = Boolean(searchLower) && g.title.toLocaleLowerCase('tr-TR').includes(searchLower);
+            const materials = fAlt
+              ? []
+              : g.materials
+                  .filter((m) => !fMat || m.name === fMat)
+                  .map((mat) => {
+                    const matMatch =
+                      Boolean(searchLower) &&
+                      `${mat.name} ${mat.displayLabel || ''}`.toLocaleLowerCase('tr-TR').includes(searchLower);
+                    const stages = mat.stages.filter(
+                      (stage) =>
+                        !searchLower ||
+                        catMatch ||
+                        grpMatch ||
+                        matMatch ||
+                        `${mat.name} — ${stage}`.toLocaleLowerCase('tr-TR').includes(searchLower)
+                    );
+                    return { ...mat, stages };
+                  })
+                  .filter((m) => m.stages.length > 0);
+            const flatItems = directFiltered.filter((it) => it.protezGroup === g.sub);
+            return { ...g, materials, flatItems };
+          })
+          .filter((g) => g.materials.length > 0 || g.flatItems.length > 0);
+
+        const extraItems = directFiltered.filter((it) => !it.protezGroup);
+        if (tree.length > 0 || extraItems.length > 0) {
+          sections.push({ catMeta, type: 'protez', tree, extraItems });
         }
         return;
       }
 
       const items = catalogByCategory.get(catMeta.id) || [];
-      const filtered = items.filter(
-        (it) =>
-          subOk(it) &&
-          (!searchLower ||
-            catMatch ||
-            it.label.toLocaleLowerCase('tr-TR').includes(searchLower) ||
-            it.altKategori.toLocaleLowerCase('tr-TR').includes(searchLower))
-      );
+      const filtered = items.filter((it) => subOk(it) && (!searchLower || catMatch || textHit(it)));
       if (filtered.length > 0) {
         sections.push({ catMeta, type: 'flat', items: filtered });
       }
     });
 
     return sections;
-  }, [activeCat, activeSub, searchLower, catalogByCategory, endoItems, protezDirectItems]);
+  }, [activeCat, activeSub, searchLower, catalogByCategory, protezDirectItems]);
 
   // Seçili kategorinin alt başlıkları (kategori rayında kategorinin hemen altında açılır)
-  // [{ group?: string, subs: [{ key, label, count }] }]
+  // [{ group?: string, groupKey?: string, count?: number, subs: [{ key, label, count }] }]
   const subNavGroups = useMemo(() => {
     if (activeCat === 'ALL' || activeCat === 'RECENT') return [];
     if (activeCat === 'Protez') {
-      const groups = PROTEZ_3LEVEL.map((subSec) => ({
-        group: subSec.title.replace(/^\d+\.\s*/, ''),
-        subs: subSec.materials.map((m) => ({ key: `mat:${m.name}`, label: m.name, count: m.stages.length })),
-      }));
-      const directCounts = new Map();
-      protezDirectItems.forEach((it) => {
-        const sub = it.altKategori || 'Genel';
-        directCounts.set(sub, (directCounts.get(sub) || 0) + 1);
+      const groups = PROTEZ_3LEVEL.map((g) => {
+        const flatCounts = new Map();
+        protezDirectItems
+          .filter((it) => it.protezGroup === g.sub)
+          .forEach((it) => flatCounts.set(it.altKategori, (flatCounts.get(it.altKategori) || 0) + 1));
+        const subs = [
+          ...g.materials.map((m) => ({ key: `mat:${m.name}`, label: m.displayLabel || m.name, count: m.stages.length })),
+          ...Array.from(flatCounts, ([name, count]) => ({ key: `alt:${name}`, label: name, count })),
+        ];
+        return {
+          group: g.title,
+          groupKey: `grp:${g.sub}`,
+          count: subs.reduce((a, s) => a + s.count, 0),
+          subs,
+        };
       });
-      if (directCounts.size > 0) {
+      const extraCounts = new Map();
+      protezDirectItems
+        .filter((it) => !it.protezGroup)
+        .forEach((it) => extraCounts.set(it.altKategori, (extraCounts.get(it.altKategori) || 0) + 1));
+      if (extraCounts.size > 0) {
         groups.push({
-          group: 'Diğer Protez İşlemleri',
-          subs: Array.from(directCounts, ([name, count]) => ({ key: `alt:${name}`, label: name, count })),
+          group: 'Tarifeden Eklenenler',
+          subs: Array.from(extraCounts, ([name, count]) => ({ key: `alt:${name}`, label: name, count })),
         });
       }
       return groups;
     }
-    const items = activeCat === 'Endodonti' ? endoItems : catalogByCategory.get(activeCat) || [];
+    const items = catalogByCategory.get(activeCat) || [];
     const counts = new Map();
     items.forEach((it) => {
       const sub = it.altKategori || 'Genel';
@@ -287,7 +253,7 @@ export default function UnifiedProcedurePicker({
     });
     if (counts.size < 2) return [];
     return [{ group: null, subs: Array.from(counts, ([key, count]) => ({ key, label: key, count })) }];
-  }, [activeCat, catalogByCategory, endoItems, protezDirectItems]);
+  }, [activeCat, catalogByCategory, protezDirectItems]);
 
   // Kategori / alt başlık değişince listeyi en üste kaydır
   useEffect(() => {
@@ -301,8 +267,11 @@ export default function UnifiedProcedurePicker({
     visibleSections.forEach((sec) => {
       if (sec.type === 'protez') {
         counts[sec.catMeta.id] =
-          sec.directItems.length +
-          sec.tree.reduce((sum, sub) => sum + sub.materials.reduce((s, m) => s + m.stages.length, 0), 0);
+          sec.extraItems.length +
+          sec.tree.reduce(
+            (sum, g) => sum + g.flatItems.length + g.materials.reduce((s, m) => s + m.stages.length, 0),
+            0
+          );
       } else {
         counts[sec.catMeta.id] = sec.items.length;
       }
@@ -472,124 +441,137 @@ export default function UnifiedProcedurePicker({
         visibleSections.map((sec) => {
           const badgeCls = CAT_BADGE_COLORS[sec.catMeta.color] || CAT_BADGE_COLORS.slate;
           if (sec.type === 'protez') {
+            // Düz (aşamasız) kalemler: alt başlığa göre gruplu satırlar
+            const renderFlatRows = (items) => {
+              const bySub = new Map();
+              items.forEach((it) => {
+                if (!bySub.has(it.altKategori)) bySub.set(it.altKategori, []);
+                bySub.get(it.altKategori).push(it);
+              });
+              return Array.from(bySub, ([subName, subItems]) => (
+                <div key={subName} className={isWs ? 'divide-y divide-slate-100' : ''}>
+                  <div className={subHeaderCls}>{subName}</div>
+                  {subItems.map((it) => {
+                    const selected = value === it.val;
+                    return (
+                      <button
+                        key={it.val}
+                        type="button"
+                        onClick={() => handleSelect(it.val)}
+                        className={getRowCls(selected, isWs ? 'pl-4' : 'pl-6')}
+                      >
+                        <span className={rowLabelCls}>
+                          {selected && checkIcon}
+                          <span>{it.label}</span>
+                        </span>
+                        {renderPriceTags(it.birimPrim, it.hastaUcreti)}
+                      </button>
+                    );
+                  })}
+                </div>
+              ));
+            };
+            const groupHeaderCls = isWs
+              ? 'px-4 py-2.5 bg-slate-200/70 text-slate-900 font-extrabold text-sm sm:text-[15px]'
+              : 'pl-4 pr-4 py-2 bg-slate-200/70 text-slate-900 font-extrabold text-sm border-y border-slate-300/60';
+
             return (
               <div key={sec.catMeta.id}>
                 <div className={`${catHeaderCls} ${badgeCls}`}>{sec.catMeta.label}</div>
 
-                {sec.directItems.length > 0 && (
-                  <div className={isWs ? 'divide-y divide-slate-100' : ''}>
-                    <div className={subHeaderCls}>Sabit Tarife &amp; Genel Protez İşlemleri</div>
-                    {sec.directItems.map((it) => {
-                      const selected = value === it.val;
-                      return (
-                        <button
-                          key={it.val}
-                          type="button"
-                          onClick={() => handleSelect(it.val)}
-                          className={getRowCls(selected, isWs ? 'pl-4' : 'pl-5')}
-                        >
-                          <span className={rowLabelCls}>
-                            {selected && checkIcon}
-                            <span>{it.label}</span>
-                          </span>
-                          {renderPriceTags(it.birimPrim, it.hastaUcreti)}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {sec.tree.map((subSec) =>
-                  isWs ? (
-                    // Workspace: materyal kartları + büyük aşama butonları
-                    <div key={subSec.title} className="border-t border-slate-200">
-                      <div className="px-4 py-2.5 bg-slate-200/70 text-slate-900 font-extrabold text-sm sm:text-[15px]">
-                        {subSec.title}
-                      </div>
-                      <div className="p-3 sm:p-4 space-y-3 bg-slate-50/40">
-                        {subSec.materials.map((mat) => (
-                          <div
-                            key={mat.name}
-                            className="rounded-xl border border-slate-200 bg-white p-3 sm:p-3.5 shadow-xs"
-                          >
-                            <div className="text-[15px] sm:text-base font-bold text-teal-900 mb-2.5 leading-snug">
+                {sec.tree.map((g) => (
+                  <div key={g.title} className={isWs ? 'border-t border-slate-200' : ''}>
+                    <div className={groupHeaderCls}>{g.title}</div>
+                    {g.materials.length > 0 &&
+                      (isWs ? (
+                        // Workspace: materyal kartları + büyük aşama butonları
+                        <div className="p-3 sm:p-4 space-y-3 bg-slate-50/40">
+                          {g.materials.map((mat) => (
+                            <div
+                              key={mat.name}
+                              className="rounded-xl border border-slate-200 bg-white p-3 sm:p-3.5 shadow-xs"
+                            >
+                              <div className="text-[15px] sm:text-base font-bold text-teal-900 mb-2.5 leading-snug">
+                                {mat.displayLabel || mat.name}
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                                {mat.stages.map((stage) => {
+                                  const fullVal = `${mat.name} — ${stage}`;
+                                  const selected = value === fullVal;
+                                  const unitPrim = getProcedureUnitPrim(fullVal, tarife) ?? 0;
+                                  const unitFee = getProcedureDefaultFee(fullVal, tarife);
+                                  return (
+                                    <button
+                                      key={fullVal}
+                                      type="button"
+                                      onClick={() => handleSelect(fullVal)}
+                                      className={`text-left px-3.5 py-2.5 rounded-xl border text-sm font-semibold leading-snug transition flex flex-col gap-1.5 ${
+                                        selected
+                                          ? 'border-teal-600 bg-teal-600 text-white shadow-sm'
+                                          : 'border-slate-200 bg-white text-slate-800 hover:border-teal-400 hover:bg-teal-50/60'
+                                      }`}
+                                    >
+                                      <span className="flex items-start gap-1.5">
+                                        {selected && <Check className="w-4 h-4 shrink-0 mt-0.5" />}
+                                        <span className="break-words">{stage}</span>
+                                      </span>
+                                      {showPrices && (
+                                        <span
+                                          className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-bold ${
+                                            selected ? 'text-teal-50' : 'text-slate-500'
+                                          }`}
+                                        >
+                                          {unitFee > 0 && <span>Ücret {formatTL(unitFee)}</span>}
+                                          <span className={selected ? '' : unitPrim > 0 ? 'text-teal-700' : 'text-slate-400'}>
+                                            Prim {unitPrim > 0 ? `+${formatTL(unitPrim)}` : '0 ₺'}
+                                          </span>
+                                        </span>
+                                      )}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        g.materials.map((mat) => (
+                          <div key={mat.name}>
+                            <div className="pl-6 pr-4 py-1.5 text-teal-900 bg-slate-50 font-bold text-xs sm:text-sm border-b border-slate-100">
                               {mat.displayLabel || mat.name}
                             </div>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                              {mat.stages.map((stage) => {
-                                const fullVal = `${mat.name} — ${stage}`;
-                                const selected = value === fullVal;
-                                const unitPrim = getProcedureUnitPrim(fullVal, tarife) ?? 0;
-                                const unitFee = getProcedureDefaultFee(fullVal, tarife);
-                                return (
-                                  <button
-                                    key={fullVal}
-                                    type="button"
-                                    onClick={() => handleSelect(fullVal)}
-                                    className={`text-left px-3.5 py-2.5 rounded-xl border text-sm font-semibold leading-snug transition flex flex-col gap-1.5 ${
-                                      selected
-                                        ? 'border-teal-600 bg-teal-600 text-white shadow-sm'
-                                        : 'border-slate-200 bg-white text-slate-800 hover:border-teal-400 hover:bg-teal-50/60'
-                                    }`}
-                                  >
-                                    <span className="flex items-start gap-1.5">
-                                      {selected && <Check className="w-4 h-4 shrink-0 mt-0.5" />}
-                                      <span className="break-words">{stage}</span>
-                                    </span>
-                                    {showPrices && (
-                                      <span
-                                        className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-bold ${
-                                          selected ? 'text-teal-50' : 'text-slate-500'
-                                        }`}
-                                      >
-                                        {unitFee > 0 && <span>Ücret {formatTL(unitFee)}</span>}
-                                        <span className={selected ? '' : unitPrim > 0 ? 'text-teal-700' : 'text-slate-400'}>
-                                          Prim {unitPrim > 0 ? `+${formatTL(unitPrim)}` : '0 ₺'}
-                                        </span>
-                                      </span>
-                                    )}
-                                  </button>
-                                );
-                              })}
-                            </div>
+                            {mat.stages.map((stage) => {
+                              const fullVal = `${mat.name} — ${stage}`;
+                              const selected = value === fullVal;
+                              const unitPrim = getProcedureUnitPrim(fullVal, tarife) ?? 0;
+                              const unitFee = getProcedureDefaultFee(fullVal, tarife);
+                              return (
+                                <button
+                                  key={fullVal}
+                                  type="button"
+                                  onClick={() => handleSelect(fullVal)}
+                                  className={getRowCls(selected, 'pl-9')}
+                                >
+                                  <span className={rowLabelCls}>
+                                    {selected && checkIcon}
+                                    {stage}
+                                  </span>
+                                  {renderPriceTags(unitPrim, unitFee)}
+                                </button>
+                              );
+                            })}
                           </div>
-                        ))}
-                      </div>
-                    </div>
-                  ) : (
-                    <div key={subSec.title}>
-                      <div className="pl-4 pr-4 py-2 bg-slate-200/70 text-slate-900 font-extrabold text-sm border-y border-slate-300/60">
-                        {subSec.title}
-                      </div>
-                      {subSec.materials.map((mat) => (
-                        <div key={mat.name}>
-                          <div className="pl-6 pr-4 py-1.5 text-teal-900 bg-slate-50 font-bold text-xs sm:text-sm border-b border-slate-100">
-                            {mat.displayLabel || mat.name}
-                          </div>
-                          {mat.stages.map((stage) => {
-                            const fullVal = `${mat.name} — ${stage}`;
-                            const selected = value === fullVal;
-                            const unitPrim = getProcedureUnitPrim(fullVal, tarife) ?? 0;
-                            const unitFee = getProcedureDefaultFee(fullVal, tarife);
-                            return (
-                              <button
-                                key={fullVal}
-                                type="button"
-                                onClick={() => handleSelect(fullVal)}
-                                className={getRowCls(selected, 'pl-9')}
-                              >
-                                <span className={rowLabelCls}>
-                                  {selected && checkIcon}
-                                  {stage}
-                                </span>
-                                {renderPriceTags(unitPrim, unitFee)}
-                              </button>
-                            );
-                          })}
-                        </div>
+                        ))
                       ))}
-                    </div>
-                  )
+                    {g.flatItems.length > 0 && renderFlatRows(g.flatItems)}
+                  </div>
+                ))}
+
+                {sec.extraItems.length > 0 && (
+                  <div className={isWs ? 'border-t border-slate-200' : ''}>
+                    <div className={groupHeaderCls}>Tarifeden Eklenen Protez İşlemleri</div>
+                    {renderFlatRows(sec.extraItems)}
+                  </div>
                 )}
               </div>
             );
@@ -675,8 +657,8 @@ export default function UnifiedProcedurePicker({
       setActiveSub((prev) => (prev === key ? null : key));
       setSearch('');
     };
-    const subBtnCls = (active) =>
-      `w-full flex items-center gap-2 pl-3 pr-2 py-2 rounded-lg text-[13px] 2xl:text-sm font-semibold text-left leading-snug transition ${
+    const subBtnCls = (active, indent = false) =>
+      `w-full flex items-center gap-2 ${indent ? 'pl-5' : 'pl-3'} pr-2 py-2 rounded-lg text-[13px] 2xl:text-sm font-semibold text-left leading-snug transition ${
         active
           ? 'bg-teal-100 text-teal-900 ring-1 ring-teal-300'
           : 'text-slate-700 hover:bg-white hover:text-teal-800'
@@ -686,15 +668,33 @@ export default function UnifiedProcedurePicker({
         <div className="ml-3 pl-2 border-l-2 border-teal-200 space-y-0.5 py-1">
           {subNavGroups.map((g, gi) => (
             <div key={g.group || `g${gi}`} className="space-y-0.5">
-              {g.group && (
-                <div className="px-2 pt-1.5 pb-0.5 text-[11px] font-bold uppercase tracking-wide text-slate-400">
-                  {g.group}
-                </div>
-              )}
+              {g.group &&
+                (g.groupKey ? (
+                  // Tıklanabilir grup başlığı (ör. Protez → a) Diş Destekli Sabit Protez)
+                  <button
+                    type="button"
+                    onClick={() => pickSub(g.groupKey)}
+                    className={`w-full flex items-center gap-2 px-2 pt-2 pb-1 rounded-lg text-[13px] 2xl:text-sm font-extrabold text-left leading-snug transition ${
+                      activeSub === g.groupKey ? 'bg-teal-100 text-teal-900 ring-1 ring-teal-300' : 'text-slate-800 hover:bg-white'
+                    }`}
+                  >
+                    <span className="min-w-0 break-words">{g.group}</span>
+                    <span className="ml-auto shrink-0 text-[11px] font-bold text-slate-400">{g.count}</span>
+                  </button>
+                ) : (
+                  <div className="px-2 pt-1.5 pb-0.5 text-[11px] font-bold uppercase tracking-wide text-slate-400">
+                    {g.group}
+                  </div>
+                ))}
               {g.subs.map((s) => {
                 const on = activeSub === s.key;
                 return (
-                  <button key={s.key} type="button" onClick={() => pickSub(s.key)} className={subBtnCls(on)}>
+                  <button
+                    key={s.key}
+                    type="button"
+                    onClick={() => pickSub(s.key)}
+                    className={subBtnCls(on, Boolean(g.groupKey))}
+                  >
                     <span className="min-w-0 break-words">{s.label}</span>
                     <span
                       className={`ml-auto shrink-0 text-[11px] font-bold ${on ? 'text-teal-700' : 'text-slate-400'}`}
@@ -856,12 +856,16 @@ export default function UnifiedProcedurePicker({
               {/* Küçük ekran: seçili kategorinin alt başlıkları */}
               {!searchLower && subNavGroups.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 md:hidden pt-2 border-t border-slate-200">
-                  {subNavGroups.flatMap((g) => g.subs).map((s) => (
+                  {subNavGroups
+                    .flatMap((g) => (g.groupKey ? [{ key: g.groupKey, label: g.group, isGroup: true }, ...g.subs] : g.subs))
+                    .map((s) => (
                     <button
                       key={s.key}
                       type="button"
                       onClick={() => pickSub(s.key)}
-                      className={`px-2.5 py-1.5 rounded-lg text-[13px] font-semibold transition ${
+                      className={`px-2.5 py-1.5 rounded-lg text-[13px] transition ${
+                        s.isGroup ? 'font-extrabold basis-full sm:basis-auto' : 'font-semibold'
+                      } ${
                         activeSub === s.key
                           ? 'bg-teal-100 text-teal-900 ring-1 ring-teal-300'
                           : 'bg-white border border-slate-200 text-slate-700'
