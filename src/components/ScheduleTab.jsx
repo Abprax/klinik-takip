@@ -152,6 +152,22 @@ export default function ScheduleTab({
         })()
       : `${MONTHS_TR[d.getMonth()]} ${d.getFullYear()} — Aylık Vardiya & Randevu Takvimi`;
 
+  // "Bugün" butonu: seçili dönem bugünü içeriyorsa "Bugün", değilse seçili tarihi gösterir.
+  const todayIso = toIsoDateLocal(new Date());
+  const isTodayInView =
+    scheduleView === 'daily'
+      ? scheduleDate === todayIso
+      : scheduleView === 'weekly'
+      ? getMondayOfWeek(scheduleDate) === getMondayOfWeek(todayIso)
+      : scheduleDate.slice(0, 7) === todayIso.slice(0, 7);
+  const navButtonLabel = isTodayInView
+    ? 'Bugün'
+    : scheduleView === 'daily'
+    ? `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')} ${DAYS_TR[d.getDay()]}`
+    : scheduleView === 'weekly'
+    ? `${formatDateTR(getMondayOfWeek(scheduleDate)).slice(0, 5)} haftası`
+    : `${MONTHS_TR[d.getMonth()]} ${d.getFullYear()}`;
+
   const visibleAppts = useMemo(() => {
     if (doctorFilter === 'ALL') return appointments;
     return appointments.filter((a) => a.doktorId === doctorFilter);
@@ -230,9 +246,14 @@ export default function ScheduleTab({
               <button
                 type="button"
                 onClick={onGoToday}
-                className="px-3.5 py-1.5 rounded-xl border border-slate-200 text-sm font-semibold hover:bg-slate-50"
+                title={isTodayInView ? 'Bugün' : 'Bugüne dön'}
+                className={`px-3.5 py-1.5 rounded-xl border text-sm font-semibold whitespace-nowrap ${
+                  isTodayInView
+                    ? 'border-slate-200 hover:bg-slate-50'
+                    : 'border-teal-300 bg-teal-50 text-teal-800 hover:bg-teal-100'
+                }`}
               >
-                Bugün
+                {navButtonLabel}
               </button>
               <button
                 type="button"
