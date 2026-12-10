@@ -9,6 +9,7 @@ import {
   Image as ImageIcon,
   KeyRound,
   LogOut,
+  Moon,
   Pill,
   Plus,
   Settings,
@@ -19,7 +20,9 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { useState } from 'react';
 import { MONTHS_TR } from '../lib/constants';
+import { readTheme, saveTheme } from '../lib/theme';
 import { DEFAULT_UI_ZOOM, UI_ZOOM_MAX, UI_ZOOM_MIN } from '../lib/uiZoom';
 
 const TABS = [
@@ -38,6 +41,23 @@ const TABS = [
 
 const PILL_BTN =
   'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200 bg-slate-50 hover:bg-teal-50 hover:border-teal-200 hover:text-teal-700 text-xs sm:text-sm font-semibold text-slate-600 transition';
+
+export function ThemeToggle({ className = PILL_BTN }) {
+  const [theme, setTheme] = useState(readTheme);
+  const isDark = theme === 'dark';
+  const toggle = () => {
+    const next = isDark ? 'light' : 'dark';
+    saveTheme(next);
+    setTheme(next);
+  };
+  const label = isDark ? 'Gündüz moduna geç' : 'Gece moduna geç';
+  return (
+    <button type="button" onClick={toggle} title={label} aria-label={label} className={className}>
+      {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+      <span className="hidden xl:inline">{isDark ? 'Gündüz' : 'Gece'}</span>
+    </button>
+  );
+}
 
 function ZoomControl({ uiZoom, onZoomIn, onZoomOut, onZoomReset }) {
   if (!onZoomIn || !onZoomOut) return null;
@@ -129,6 +149,7 @@ export default function HeaderNav({
               onZoomOut={onZoomOut}
               onZoomReset={onZoomReset}
             />
+            <ThemeToggle />
             <div className="hidden md:block text-sm font-semibold text-teal-700 bg-teal-50 border border-teal-200 px-3 py-1.5 rounded-full">
               {periodLabel}
             </div>

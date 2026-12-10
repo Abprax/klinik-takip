@@ -1,5 +1,8 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 @import "tailwindcss";
+@import "./styles/dark-mode.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   body {
@@ -89,6 +92,42 @@
     transparent 6px,
     transparent 12px
   );
+}
+
+/* Gece modu: elle yazılmış renkler (yalnızca ekranda) */
+@media screen {
+.dark body {
+  background-color: var(--dk-page);
+  color: #e2e8f0;
+}
+
+.dark .tab-active {
+  color: #5eead4;
+  border-bottom-color: #2dd4bf;
+  background-color: rgba(20, 184, 166, 0.12);
+}
+
+.dark .schedule-off-hours {
+  background-color: #0f1726;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(148, 163, 184, 0.08),
+    rgba(148, 163, 184, 0.08) 6px,
+    transparent 6px,
+    transparent 12px
+  );
+}
+
+.dark .schedule-leave-hours {
+  background-color: #2a1420;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(244, 63, 94, 0.14),
+    rgba(244, 63, 94, 0.14) 6px,
+    transparent 6px,
+    transparent 12px
+  );
+}
 }
 
 @media print {

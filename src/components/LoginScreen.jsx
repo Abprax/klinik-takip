@@ -13,6 +13,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { isSupabaseConfigured, MIN_PASSWORD_LENGTH, supabase } from '../lib/supabase';
+import { ThemeToggle } from './HeaderNav';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PRODUCTION_WEB_URL = String(
@@ -270,7 +271,10 @@ export default function LoginScreen({
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center px-4 py-8">
+    <div className="relative min-h-screen bg-slate-50 flex flex-col items-center justify-center px-4 py-8">
+      <div className="absolute top-3 right-3">
+        <ThemeToggle className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200 bg-white hover:bg-teal-50 hover:text-teal-700 text-sm font-semibold text-slate-600 transition" />
+      </div>
       <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl shadow-sm p-6 sm:p-8 space-y-5">
         <div className="flex flex-col items-center text-center space-y-2.5">
           <div className="w-12 h-12 rounded-2xl bg-teal-600 text-white flex items-center justify-center shadow-sm">
