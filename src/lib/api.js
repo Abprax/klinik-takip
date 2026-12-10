@@ -2,7 +2,7 @@ import {
   DEFAULT_TARIFE,
   EXTRA_CERRAHI_PROCEDURES,
 } from './constants';
-import { detectProcedureMeta, normalizeCategoryName } from './procedureCatalog';
+import { buildLegacyProtezNameMap, detectProcedureMeta, normalizeCategoryName } from './procedureCatalog';
 import { matchPatientName } from './patientNameMatcher';
 import {
   DEFAULT_ILACLAR,
@@ -5220,4 +5220,38 @@ export async function getScheduleReminderMeta(appointmentIds = []) {
   }
 
   return { summary, statusByAppt };
+}
+
+/**
+ * Eski protez aşama adlarını (baştaki aşama numarasıyla kaydedilmiş) yeni adlara çevirir.
+ * Kayıtlar, randevular ve tedavi planlarında yalnızca birebir eşleşen adlar güncellenir; tekrar çalıştırmak zararsızdır.
+ */
+export async function migrateLegacyProtezStageNames() {
+  const nameMap = buildLegacyProtezNameMap();
+  const result = { kayitlar: 0, randevular: 0, tedavi_planlari: 0 };
+  for (const table of Object.keys(result)) {
+    const { data, error } = await fetchAllRows(() =>
+      supabase.from(table).select('id, islem').like('islem', '% — %').order('id')
+    );
+    if (error) throw error;
+    const idsByNewName = new Map();
+    (data || []).forEach((row) => {
+      const next = nameMap.get(String(row.islem || '').trim().toLocaleLowerCase('tr-TR'));
+      if (!next) return;
+      if (!idsByNewName.has(next)) idsByNewName.set(next, []);
+      idsByNewName.get(next).push(row.id);
+    });
+    for (const [islem, ids] of idsByNewName) {
+      for (let i = 0; i < ids.length; i += 200) {
+        const { error: upErr } = await supabase
+          .from(table)
+          .update({ islem })
+          .in('id', ids.slice(i, i + 200));
+        if (upErr) throw upErr;
+      }
+      result[table] += ids.length;
+    }
+  }
+  result.total = result.kayitlar + result.randevular + result.tedavi_planlari;
+  return result;
 }

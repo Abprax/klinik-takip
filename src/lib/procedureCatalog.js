@@ -745,3 +745,53 @@ export function detectProcedureMeta(islemName, tarife = []) {
     needsSimanQuestion,
   };
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ESKİ KAYIT ADLARI → YENİ ADLAR (2026-12-10)
+// Eskiden aşama adları baştaki aşama numarasıyla kaydediliyordu
+// ("İmplant Üstü Porselen — 2. İmplant Üstü 1. Ölçü (Ölçü Postu ile)").
+// Artık numara kayda yazılmıyor; eski kayıtlar bu eşlemeyle düzeltilir.
+// ─────────────────────────────────────────────────────────────────────────────
+const LEGACY_STAGE_RENAMES = {
+  '2. İmplant Üstü 1. Ölçü (Ölçü Postu ile)': '2. Ölçü Postu ile Ölçü (1. Ölçü)',
+  '3. Abutment Seçimi ve 2. Ölçü': '3. Abutment Seçimi ve Abutment Ölçüsü (2. Ölçü)',
+  '4. İmplant Üstü Metal Altyapı Provası': '4. Metal Altyapı Provası',
+  '4. İmplant Üstü Zirkonya Altyapı Provası': '4. Zirkonya Altyapı Provası',
+  '4. İmplant Üstü Monolitik Zirkon Provası': '4. Monolitik Zirkon Provası',
+  '5. İmplant Üstü Dentin Provası': '5. Dentin Provası',
+  '6. İmplant Üstü Simantasyon / Vidalama ve Teslim': '6. Simantasyon / Vidalama ve Teslim',
+  '5. İmplant Üstü Simantasyon / Vidalama ve Teslim': '5. Simantasyon / Vidalama ve Teslim',
+  '7. İmplant Üstü Protez Yükseklik Kontrolü': '7. Protez Yükseklik Kontrolü',
+  '6. İmplant Üstü Protez Yükseklik Kontrolü': '6. Protez Yükseklik Kontrolü',
+  '3. İmplant Üstü 2. Ölçü (Bar / Abutment Ölçüsü)': '3. Bar / Abutment Ölçüsü (2. Ölçü)',
+  '4. İmplant Üstü Dişli Prova': '4. Dişli Prova',
+  '5. İmplant Üstü Dentin Prova & Teslim': '5. Dentin Prova & Teslim',
+  '1. 1. Ölçü (Metal Kaşık ile)': '1. Metal Kaşık ile Ölçü (1. Ölçü)',
+  '2. 2. Ölçü (Kişisel Kaşık ile Fonksiyonel Ölçü)': '2. Kişisel Kaşık ile Fonksiyonel Ölçü (2. Ölçü)',
+  '1. 1. Ölçü (Fabrikasyon Kaşık ile)': '1. Fabrikasyon Kaşık ile Ölçü (1. Ölçü)',
+  '2. 2. Ölçü (Kişisel Kaşık & Kenar Şekillendirme)': '2. Kişisel Kaşık ile Ölçü & Kenar Şekillendirme (2. Ölçü)',
+  '2. 2. Ölçü (Kişisel Kaşık ile)': '2. Kişisel Kaşık ile Ölçü (2. Ölçü)',
+};
+
+function stripStageNo(stage) {
+  return String(stage || '').replace(/^\d+\.\s+/, '');
+}
+
+/** Map<eski işlem adı (küçük harf), yeni işlem adı> — yalnızca birebir eşleşen adlar */
+export function buildLegacyProtezNameMap() {
+  const map = new Map();
+  const reverse = new Map(Object.entries(LEGACY_STAGE_RENAMES).map(([o, n]) => [n, o]));
+  PROTEZ_3LEVEL.forEach((g) =>
+    g.materials.forEach((m) =>
+      m.stages.forEach((stage) => {
+        const next = `${m.name} — ${stripStageNo(stage)}`;
+        const olds = [`${m.name} — ${stage}`];
+        if (reverse.has(stage)) olds.push(`${m.name} — ${reverse.get(stage)}`);
+        olds.forEach((o) => {
+          if (o !== next) map.set(o.toLocaleLowerCase('tr-TR'), next);
+        });
+      })
+    )
+  );
+  return map;
+}

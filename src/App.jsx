@@ -18,6 +18,7 @@ import {
 import {
   checkKanalUstuDolguEligibility,
   completeAppointmentWithPrim,
+  migrateLegacyProtezStageNames,
   deleteAppointment,
   deleteFilm,
   deleteNote,
@@ -411,6 +412,31 @@ export default function App() {
     } else if (tab === 'notlar') {
       loadNotes();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session, isPasswordRecovery]);
+
+  // Eski protez aşama adlarını (baştaki aşama numarasıyla kaydedilmiş) yeni adlara çevir — cihaz başına bir kez
+  useEffect(() => {
+    if (!session || isPasswordRecovery) return;
+    const FLAG = 'klinik_takip_stage_name_migration_v1';
+    try {
+      if (localStorage.getItem(FLAG) === 'done') return;
+    } catch {
+      /* depolama yoksa yine de çalıştır (işlem tekrar edilebilir) */
+    }
+    migrateLegacyProtezStageNames()
+      .then(async (res) => {
+        try {
+          localStorage.setItem(FLAG, 'done');
+        } catch {
+          /* yok say */
+        }
+        if (res.total > 0) {
+          showToast(`${res.total} eski protez aşama adı güncellendi (aşama numarası kayıttan çıkarıldı).`, 'success');
+          await loadAppData(year, month);
+        }
+      })
+      .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, isPasswordRecovery]);
 
