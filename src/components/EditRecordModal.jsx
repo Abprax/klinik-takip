@@ -523,7 +523,7 @@ export default function EditRecordModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-1.5 sm:p-2.5">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-[98vw] max-w-[2100px] h-[94vh] flex flex-col overflow-hidden">
+      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-[98vw] max-w-[2200px] h-[95vh] flex flex-col overflow-hidden">
         <div className="shrink-0 flex items-center justify-between gap-4 px-4 sm:px-6 py-2.5 sm:py-3 border-b border-slate-200 bg-gradient-to-r from-teal-50/80 via-white to-white">
           <div className="min-w-0">
             <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 truncate">

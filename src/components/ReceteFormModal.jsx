@@ -584,7 +584,7 @@ export default function ReceteFormModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-1.5 sm:p-2.5">
-      <div className="bg-white w-[95vw] max-w-[1560px] max-h-[95vh] flex flex-col overflow-hidden rounded-2xl shadow-2xl border border-slate-200">
+      <div className="bg-white w-[98vw] max-w-[2200px] h-[95vh] flex flex-col overflow-hidden rounded-2xl shadow-2xl border border-slate-200">
         <div className="shrink-0 flex items-center justify-between gap-4 px-4 sm:px-6 py-2.5 sm:py-3 border-b border-slate-200 bg-gradient-to-r from-teal-50/80 via-white to-white">
           <h3 className="text-lg sm:text-xl font-extrabold text-slate-900">{title}</h3>
           <button

@@ -203,7 +203,7 @@ export default function PendingFilmsModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-1.5 sm:p-2.5 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl w-[96vw] max-w-[1900px] p-4 sm:p-6 border border-slate-200 space-y-4 my-auto max-h-[95vh] overflow-y-auto">
+      <div className="bg-white rounded-2xl shadow-2xl w-[98vw] max-w-[2200px] p-4 sm:p-6 border border-slate-200 space-y-4 my-auto h-[95vh] overflow-y-auto">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
           <div className="min-w-0">
             <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 flex items-center gap-2">
