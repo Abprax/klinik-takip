@@ -2,7 +2,12 @@ import {
   DEFAULT_TARIFE,
   EXTRA_CERRAHI_PROCEDURES,
 } from './constants';
-import { buildLegacyProtezNameMap, detectProcedureMeta, normalizeCategoryName } from './procedureCatalog';
+import {
+  buildCurrentTariffList,
+  buildLegacyProtezNameMap,
+  detectProcedureMeta,
+  normalizeCategoryName,
+} from './procedureCatalog';
 import { matchPatientName } from './patientNameMatcher';
 import {
   DEFAULT_ILACLAR,
@@ -519,7 +524,13 @@ export async function ensureDefaultTarife() {
 
   const { data: inserted, error: insErr } = await supabase
     .from('tarife')
-    .insert(DEFAULT_TARIFE)
+    .insert(
+      buildCurrentTariffList().map(({ sources: _sources, ...row }) => ({
+        ...row,
+        birim_prim: 0,
+        hasta_ucreti: 0,
+      }))
+    )
     .select('*');
   if (insErr) throw insErr;
   return (inserted || []).map(mapTarifeRow);
@@ -553,6 +564,91 @@ export async function seedMissingDefaultTarife() {
   if (error) throw error;
   const tarife = await ensureDefaultTarife();
   return { added: rowsToInsert.length, tarife };
+}
+
+/**
+ * Tarifeyi güncel işlem listesiyle (buildCurrentTariffList) birebir eşitler.
+ * apply=false: yalnızca plan döner (önizleme). apply=true: ekler, kategori/alt başlık düzeltir, fazlaları siler.
+ * Yeni eklenen satırın prim/ücreti, yerini aldığı eski satırdan kopyalanır (ör. "Zirkon" → "Zirkon Kron / Köprü").
+ */
+export async function syncTarifeWithProcedureList({ apply = false } = {}) {
+  const existing = await ensureDefaultTarife();
+  const key = (s) => String(s || '').trim().toLocaleLowerCase('tr-TR');
+  const list = buildCurrentTariffList();
+  const listKeys = new Set(list.map((r) => key(r.islem_adi)));
+
+  const byKey = new Map();
+  const duplicates = [];
+  existing.forEach((row) => {
+    const k = key(row.islemAdi);
+    if (byKey.has(k)) duplicates.push(row);
+    else byKey.set(k, row);
+  });
+
+  const toAdd = [];
+  const toUpdate = [];
+  list.forEach((item) => {
+    const row = byKey.get(key(item.islem_adi));
+    if (row) {
+      if (row.kategori !== item.kategori || (row.altKategori || '') !== item.alt_kategori) {
+        toUpdate.push({
+          id: row.id,
+          islemAdi: row.islemAdi,
+          from: `${row.kategori}${row.altKategori ? ` › ${row.altKategori}` : ''}`,
+          to: `${item.kategori} › ${item.alt_kategori}`,
+          kategori: item.kategori,
+          altKategori: item.alt_kategori,
+        });
+      }
+      return;
+    }
+    const src = item.sources.map((s) => byKey.get(key(s))).find(Boolean) || null;
+    toAdd.push({
+      islem_adi: item.islem_adi,
+      kategori: item.kategori,
+      alt_kategori: item.alt_kategori,
+      seans_bazli: item.seans_bazli,
+      birim_prim: src ? Number(src.birimPrim) || 0 : 0,
+      hasta_ucreti: src ? Number(src.hastaUcreti) || 0 : 0,
+      copiedFrom: src ? src.islemAdi : '',
+    });
+  });
+
+  const toRemove = [
+    ...existing.filter((row) => !listKeys.has(key(row.islemAdi))),
+    ...duplicates.filter((row) => listKeys.has(key(row.islemAdi))),
+  ].map((row) => ({
+    id: row.id,
+    islemAdi: row.islemAdi,
+    kategori: row.kategori,
+    birimPrim: Number(row.birimPrim) || 0,
+    hastaUcreti: Number(row.hastaUcreti) || 0,
+    duplicate: listKeys.has(key(row.islemAdi)),
+  }));
+
+  const plan = { toAdd, toUpdate, toRemove, listCount: list.length };
+  if (!apply) return { ...plan, applied: false, tarife: existing };
+
+  if (toAdd.length > 0) {
+    const { error } = await supabase
+      .from('tarife')
+      .insert(toAdd.map(({ copiedFrom: _c, ...row }) => row));
+    if (error) throw error;
+  }
+  for (const u of toUpdate) {
+    const { error } = await supabase
+      .from('tarife')
+      .update({ kategori: u.kategori, alt_kategori: u.altKategori })
+      .eq('id', u.id);
+    if (error) throw error;
+  }
+  const removeIds = toRemove.map((r) => r.id).filter(Boolean);
+  for (let i = 0; i < removeIds.length; i += 200) {
+    const { error } = await supabase.from('tarife').delete().in('id', removeIds.slice(i, i + 200));
+    if (error) throw error;
+  }
+  const tarife = await ensureDefaultTarife();
+  return { ...plan, applied: true, tarife };
 }
 
 export async function updateTariffItem({ id, islemAdi, birimPrim, hastaUcreti, seansBazli }) {

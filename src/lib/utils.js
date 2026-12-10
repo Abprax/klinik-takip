@@ -10,8 +10,10 @@ import {
 import {
   DEFAULT_TARIFE,
   detectProcedureMeta,
+  getProtezMaterialLegacyKey,
   isKanalUstuDolguProcedure,
   KANAL_DOLUMU_RT_ISLEM,
+  LEGACY_TARIFF_REPLACEMENTS,
   RENAMED_PROCEDURE_ALIASES,
   RETREATMENT_TARIFF_ISLEM,
 } from './procedureCatalog';
@@ -254,11 +256,16 @@ export function findTariffItem(tarife, islemAdi) {
 }
 
 // Yeniden adlandırılan işlemde tarifede yeni ad yoksa eski adlı satırı kullan
+// Tarife listeyle eşitlendikten sonra eski adlı kayıtlar yerini alan güncel satırdan okunur
 function findTariffItemWithAlias(tarife, islemAdi) {
   const item = findTariffItem(tarife, islemAdi);
   if (item) return item;
-  const alias = RENAMED_PROCEDURE_ALIASES[String(islemAdi || '').trim().toLocaleLowerCase('tr-TR')];
-  return alias ? findTariffItem(tarife, alias) : null;
+  const key = String(islemAdi || '').trim().toLocaleLowerCase('tr-TR');
+  const alias = RENAMED_PROCEDURE_ALIASES[key];
+  const aliasItem = alias ? findTariffItem(tarife, alias) : null;
+  if (aliasItem) return aliasItem;
+  const replacement = LEGACY_TARIFF_REPLACEMENTS[key];
+  return replacement ? findTariffItem(tarife, replacement) : null;
 }
 
 export function findTariffPrice(tarife, islemAdi) {
@@ -296,7 +303,29 @@ export function getProtezTariffKey(islemOrType) {
   return '';
 }
 
+// Protez malzemesinin kendi tarife satırı (ör. "Zirkon Kron / Köprü"); eski kayıt adları
+// için eski anahtar satırı ("Zirkon") da yerine geçen malzeme satırına yönlenir.
+function findProtezMaterialRow(islemOrType, tarife) {
+  const material = String(islemOrType || '').split(' — ')[0].trim();
+  if (material) {
+    const own = findTariffItem(tarife, material);
+    if (own) return own;
+  }
+  const key = getProtezTariffKey(islemOrType);
+  if (!key) return null;
+  const keyRow = findTariffItem(tarife, key);
+  if (keyRow) return keyRow;
+  // Anahtar satırı kaldırıldıysa aynı anahtara bağlı ilk malzeme satırı
+  return (
+    (tarife || []).find(
+      (t) => getProtezMaterialLegacyKey(String(t.islemAdi || '').trim()) === key
+    ) || null
+  );
+}
+
 export function getProtezDeliveryUnitPrim(islemOrType, tarife = [], protezKategori = '') {
+  const row = findProtezMaterialRow(islemOrType, tarife);
+  if (row) return Number(row.birimPrim) || 0;
   const key = getProtezTariffKey(islemOrType);
   if (key) {
     const price = findTariffPrice(tarife, key);
@@ -306,6 +335,8 @@ export function getProtezDeliveryUnitPrim(islemOrType, tarife = [], protezKatego
 }
 
 export function getProtezDeliveryUnitFee(islemOrType, tarife = [], protezKategori = '') {
+  const row = findProtezMaterialRow(islemOrType, tarife);
+  if (row) return Number(row.hastaUcreti) || 0;
   const key = getProtezTariffKey(islemOrType);
   if (key) {
     const fee = findTariffFee(tarife, key);
@@ -334,6 +365,8 @@ export function getProcedureUnitPrim(islemName, tarife = []) {
   }
 
   if (lower === 'kanal dolumu (obturasyon)') {
+    const own = findTariffItem(tarife, clean);
+    if (own) return Number(own.birimPrim) || 0;
     const kanalPrice = findTariffPrice(tarife, 'Kanal');
     return kanalPrice !== null ? kanalPrice : 0;
   }
@@ -386,6 +419,8 @@ export function getProcedureDefaultFee(islemName, tarife = []) {
     return 0;
   }
   if (lower === 'kanal dolumu (obturasyon)') {
+    const own = findTariffItem(tarife, clean);
+    if (own) return Number(own.hastaUcreti) || 0;
     const kanalFee = findTariffFee(tarife, 'Kanal');
     return kanalFee !== null ? kanalFee : 0;
   }

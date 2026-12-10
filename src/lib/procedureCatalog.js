@@ -505,6 +505,9 @@ PROCEDURE_TREE.forEach((c) =>
 );
 const HIDDEN_KEYS = new Set(HIDDEN_FROM_PICKER.map(trKey));
 
+// Protez malzemeleri (aşamalı) seçicide PROTEZ_3LEVEL'den gelir; tarifedeki aynı adlı satırlar ek işlem sayılmaz
+const PROTEZ_MATERIAL_KEYS = new Set(PROTEZ_3LEVEL.flatMap((g) => g.materials.map((m) => trKey(m.name))));
+
 export function isHiddenFromPicker(islemName) {
   return HIDDEN_KEYS.has(trKey(islemName));
 }
@@ -602,7 +605,7 @@ export function buildUnifiedProcedureCatalog(tarife = []) {
   (tarife || []).forEach((t) => {
     const name = String(t.islemAdi || t.islem_adi || '').trim();
     const key = trKey(name);
-    if (!key || seen.has(key) || HIDDEN_KEYS.has(key) || endoKeys.has(key) || name.includes(' — ')) return;
+    if (!key || seen.has(key) || HIDDEN_KEYS.has(key) || endoKeys.has(key) || PROTEZ_MATERIAL_KEYS.has(key) || name.includes(' — ')) return;
     seen.add(key);
     const cat = normalizeCategoryName(t.kategori || defaultByKey.get(key)?.kategori);
     const sub = String(t.altKategori || t.alt_kategori || '').trim() || 'Diğer';
@@ -794,4 +797,89 @@ export function buildLegacyProtezNameMap() {
     )
   );
   return map;
+}
+// ─────────────────────────────────────────────────────────────────────────────
+// GÜNCEL TARİFE LİSTESİ — Tarife sayfası işlem listesiyle birebir aynı olmalı.
+// Protez: her malzeme (ör. "Zirkon Kron / Köprü") kendi tarife satırıdır; teslim
+// aşamasındaki prim/ücret bu satırdan okunur. Diğer kategoriler PROCEDURE_TREE'dir.
+// sources: satır yeni eklenirken fiyat/prim kopyalanacak eski tarife satırları (sırayla).
+// ─────────────────────────────────────────────────────────────────────────────
+const PROTEZ_MATERIAL_LEGACY_KEY = {
+  'Porselen Kron / Köprü': 'Porselen',
+  'Zirkon Kron / Köprü': 'Zirkon',
+  'Monolitik Zirkon Kron / Köprü': 'Monolitik Zirkon',
+  'E-max / Tam Seramik Kron': 'E-max / Tam Seramik',
+  'Porselen Lamine Veneer': 'E-max / Tam Seramik',
+  'İmplant Üstü Porselen': 'Porselen',
+  'İmplant Üstü Zirkon': 'Zirkon',
+  'İmplant Üstü Monolitik Zirkon': 'Monolitik Zirkon',
+  'İmplant Üstü Hibrit / All-on-4': 'Total',
+  'Total Protez': 'Total',
+  'Vakumlu Total Protez': 'Vakumlu Total',
+  'Parsiyel Protez': 'Parsiyel',
+  'Hassas Tutuculu (Çıtçıtlı) Protez': 'Parsiyel',
+  'Gece Plağı / Bruksizm Splinti': 'Gece Plağı',
+  'Geçici / İmmediat Protez': 'Total',
+};
+
+const TARIFF_LEGACY_SOURCES = {
+  'Kanal Dolumu (Obturasyon)': ['Kanal', 'Kanal Dolumu — Tek Kanallı (Obturasyon)'],
+  'Kanal Dolumu (RT)': ['Kanal Tedavisi Yenileme (Retreatment)', 'Kanal'],
+  'Alveolit Pansumanı / Sütür Alımı': ['Alveolit Pansumanı / Dikiş Alımı'],
+};
+
+// Eski (artık listede olmayan) tarife adı → yerine geçen güncel satır (prim/ücret okumak için)
+export const LEGACY_TARIFF_REPLACEMENTS = (() => {
+  const map = {};
+  Object.entries(TARIFF_LEGACY_SOURCES).forEach(([name, olds]) =>
+    olds.forEach((o) => {
+      if (!map[trKey(o)]) map[trKey(o)] = name;
+    })
+  );
+  map[trKey('Kanal Dolumu — Çok Kanallı (Obturasyon)')] = 'Kanal Dolumu (Obturasyon)';
+  return map;
+})();
+
+export function getProtezMaterialLegacyKey(materialName) {
+  return PROTEZ_MATERIAL_LEGACY_KEY[String(materialName || '').trim()] || '';
+}
+
+export function buildCurrentTariffList() {
+  const defaultByKey = new Map(RAW_DEFAULT_TARIFE.map((d) => [trKey(d.islem_adi), d]));
+  const out = [];
+  const seen = new Set();
+  const push = (row) => {
+    const k = trKey(row.islem_adi);
+    if (!k || seen.has(k)) return;
+    seen.add(k);
+    out.push(row);
+  };
+  PROCEDURE_TREE.forEach((c) => {
+    if (c.category === 'Protez') {
+      PROTEZ_3LEVEL.forEach((g) =>
+        g.materials.forEach((m) =>
+          push({
+            islem_adi: m.name,
+            kategori: 'Protez',
+            alt_kategori: g.title,
+            seans_bazli: g.sub === 'hareketli' || g.sub === 'diger' || m.name.includes('Hibrit'),
+            sources: [PROTEZ_MATERIAL_LEGACY_KEY[m.name]].filter(Boolean),
+          })
+        )
+      );
+    }
+    c.subs.forEach((s) =>
+      s.items.forEach((name) => {
+        const def = defaultByKey.get(trKey(name));
+        push({
+          islem_adi: name,
+          kategori: c.category,
+          alt_kategori: s.name,
+          seans_bazli: def ? Boolean(def.seans_bazli) : false,
+          sources: TARIFF_LEGACY_SOURCES[name] || [],
+        });
+      })
+    );
+  });
+  return out;
 }

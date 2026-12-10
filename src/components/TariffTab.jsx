@@ -1,13 +1,24 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Info, Plus, RotateCcw, Search, Sparkles, Trash2 } from 'lucide-react';
-import { PROCEDURE_CATEGORIES, TARIFF_CATEGORIES } from '../lib/procedureCatalog';
+import { Info, Plus, RefreshCw, RotateCcw, Search, Trash2, X } from 'lucide-react';
+import { buildCurrentTariffList, PROCEDURE_CATEGORIES, TARIFF_CATEGORIES } from '../lib/procedureCatalog';
 import {
   addTariffItem,
   deleteTariffItem,
   resetAllTariffPrices,
-  seedMissingDefaultTarife,
+  syncTarifeWithProcedureList,
   updateTariffItem,
 } from '../lib/api';
+
+const fmtTL = (n) => `${Number(n || 0).toLocaleString('tr-TR', { maximumFractionDigits: 2 })} ₺`;
+
+// Tarife sayfası işlem listesi sırasıyla gösterilir
+const LIST_ORDER = new Map(
+  buildCurrentTariffList().map((r, i) => [r.islem_adi.trim().toLocaleLowerCase('tr-TR'), i])
+);
+const orderOf = (name) => {
+  const i = LIST_ORDER.get(String(name || '').trim().toLocaleLowerCase('tr-TR'));
+  return i === undefined ? 100000 : i;
+};
 
 export default function TariffTab({
   tarife = [],
@@ -25,6 +36,7 @@ export default function TariffTab({
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState('ALL');
   const [drafts, setDrafts] = useState({});
+  const [syncPlan, setSyncPlan] = useState(null);
 
   useEffect(() => {
     const map = {};
@@ -53,6 +65,7 @@ export default function TariffTab({
       if (!map.has(t.kategori)) map.set(t.kategori, []);
       map.get(t.kategori).push(t);
     });
+    map.forEach((items) => items.sort((a, b) => orderOf(a.islemAdi) - orderOf(b.islemAdi)));
     return Array.from(map.entries()).filter(([, items]) => items.length > 0);
   }, [filtered]);
 
@@ -110,19 +123,34 @@ export default function TariffTab({
     }
   };
 
-  const handleSeedMissing = async () => {
-    showLoading('Standart katalog kontrol ediliyor...');
+  const handleSyncPreview = async () => {
+    showLoading('Tarife işlem listesiyle karşılaştırılıyor...');
     try {
-      const res = await seedMissingDefaultTarife();
+      const plan = await syncTarifeWithProcedureList({ apply: false });
+      if (plan.toAdd.length + plan.toUpdate.length + plan.toRemove.length === 0) {
+        showToast(`Tarife işlem listesiyle zaten birebir aynı (${plan.listCount} işlem).`, 'success');
+        return;
+      }
+      setSyncPlan(plan);
+    } catch (err) {
+      showToast(err.message || 'Karşılaştırma yapılamadı.', 'error');
+    } finally {
+      hideLoading();
+    }
+  };
+
+  const handleSyncApply = async () => {
+    setSyncPlan(null);
+    showLoading('Tarife işlem listesiyle eşitleniyor...');
+    try {
+      const res = await syncTarifeWithProcedureList({ apply: true });
       onTariffUpdated(res.tarife);
       showToast(
-        res.added > 0
-          ? `${res.added} eksik standart işlem tarifeye eklendi.`
-          : 'Tüm standart işlemler tarifede zaten mevcut.',
+        `Tarife eşitlendi: ${res.toAdd.length} eklendi, ${res.toRemove.length} çıkarıldı, ${res.toUpdate.length} kategori düzeltildi.`,
         'success'
       );
     } catch (err) {
-      showToast(err.message || 'İşlem başarısız.', 'error');
+      showToast(err.message || 'Eşitleme başarısız.', 'error');
     } finally {
       hideLoading();
     }
@@ -202,11 +230,11 @@ export default function TariffTab({
           <div className="flex flex-wrap items-center gap-2 xl:shrink-0">
             <button
               type="button"
-              onClick={handleSeedMissing}
+              onClick={handleSyncPreview}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal-50 border border-teal-200 text-teal-800 hover:bg-teal-100 text-sm font-semibold transition"
             >
-              <Sparkles className="w-4 h-4" />
-              Eksik Standart İşlemleri Tamamla
+              <RefreshCw className="w-4 h-4" />
+              İşlem Listesiyle Eşitle
             </button>
             <button
               type="button"
@@ -411,6 +439,104 @@ export default function TariffTab({
           ))
         )}
       </div>
+      {syncPlan && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-2">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-[96vw] max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="shrink-0 flex items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b border-slate-200">
+              <div className="min-w-0">
+                <h3 className="text-lg font-extrabold text-slate-900">Tarifeyi İşlem Listesiyle Eşitle</h3>
+                <p className="text-sm text-slate-500">
+                  Güncel işlem listesi: {syncPlan.listCount} işlem. Onaylamadan önce değişiklikleri kontrol edin.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSyncPlan(null)}
+                className="shrink-0 p-2 rounded-xl border border-slate-200 text-slate-500 hover:text-rose-600 hover:bg-rose-50"
+                title="Kapat"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-3 space-y-4 text-sm">
+              {syncPlan.toAdd.length > 0 && (
+                <div>
+                  <h4 className="font-bold text-emerald-800 mb-1.5">Eklenecek ({syncPlan.toAdd.length})</h4>
+                  <ul className="rounded-xl border border-emerald-200 bg-emerald-50/50 divide-y divide-emerald-100">
+                    {syncPlan.toAdd.map((r) => (
+                      <li key={r.islem_adi} className="px-3 py-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
+                        <span className="font-semibold text-slate-900">
+                          {r.islem_adi} <span className="font-normal text-slate-500">· {r.kategori}</span>
+                        </span>
+                        <span className="text-xs text-slate-600">
+                          {r.copiedFrom
+                            ? `"${r.copiedFrom}" satırından: prim ${fmtTL(r.birim_prim)}, ücret ${fmtTL(r.hasta_ucreti)}`
+                            : 'prim 0 ₺, ücret 0 ₺'}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {syncPlan.toRemove.length > 0 && (
+                <div>
+                  <h4 className="font-bold text-rose-800 mb-1.5">Çıkarılacak ({syncPlan.toRemove.length})</h4>
+                  <ul className="rounded-xl border border-rose-200 bg-rose-50/50 divide-y divide-rose-100">
+                    {syncPlan.toRemove.map((r) => (
+                      <li key={r.id} className="px-3 py-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
+                        <span className="font-semibold text-slate-900">
+                          {r.islemAdi}{' '}
+                          <span className="font-normal text-slate-500">
+                            · {r.kategori}
+                            {r.duplicate ? ' (tekrarlanan satır)' : ''}
+                          </span>
+                        </span>
+                        <span className="text-xs text-slate-600">
+                          prim {fmtTL(r.birimPrim)}, ücret {fmtTL(r.hastaUcreti)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {syncPlan.toUpdate.length > 0 && (
+                <div>
+                  <h4 className="font-bold text-sky-800 mb-1.5">Kategorisi Düzeltilecek ({syncPlan.toUpdate.length})</h4>
+                  <ul className="rounded-xl border border-sky-200 bg-sky-50/50 divide-y divide-sky-100">
+                    {syncPlan.toUpdate.map((r) => (
+                      <li key={r.id} className="px-3 py-1.5">
+                        <span className="font-semibold text-slate-900">{r.islemAdi}</span>
+                        <span className="block text-xs text-slate-600">
+                          {r.from} → {r.to}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              <p className="text-xs text-slate-500">
+                Geçmiş işlem kayıtları silinmez. Eski adlı kayıtların prim/ücreti, yerini alan yeni satırdan okunur.
+              </p>
+            </div>
+            <div className="shrink-0 px-4 sm:px-5 py-3 border-t border-slate-200 bg-slate-50 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setSyncPlan(null)}
+                className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-100"
+              >
+                Vazgeç
+              </button>
+              <button
+                type="button"
+                onClick={handleSyncApply}
+                className="px-5 py-2 text-sm font-semibold text-white bg-teal-600 hover:bg-teal-700 rounded-xl"
+              >
+                Eşitle
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
