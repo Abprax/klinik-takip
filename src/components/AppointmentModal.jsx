@@ -22,6 +22,7 @@ import DoctorSelect from './DoctorSelect';
 import Odontogram from './Odontogram';
 import { KanalUstuDolguBanner } from './SharedUI';
 import UnifiedProcedurePicker from './UnifiedProcedurePicker';
+import LabActionChoice, { hasLabAutomation } from './LabActionChoice';
 
 export default function AppointmentModal({
   open,
@@ -55,6 +56,7 @@ export default function AppointmentModal({
   const [patientRecords, setPatientRecords] = useState([]);
   const [patientRecordsLoading, setPatientRecordsLoading] = useState(false);
   const [formError, setFormError] = useState('');
+  const [labAction, setLabAction] = useState('done');
 
   const syncFromDisNo = (val) => {
     const trimmed = String(val || '').trim();
@@ -70,6 +72,7 @@ export default function AppointmentModal({
   useEffect(() => {
     if (!open) return;
     setFormError('');
+    setLabAction('done');
     if (editingAppt) {
       setTarih(editingAppt.tarih || defaultDate);
       const st = editingAppt.baslangicSaati || '09:00';
@@ -241,6 +244,9 @@ export default function AppointmentModal({
   };
 
   const isImplantPlace = isImplantPlacementProcedure(islem);
+  // Randevu bu kayıtta "Tamamlandı"ya çekiliyorsa protez aşaması laba işlenir
+  const askLab =
+    durum === 'Tamamlandı' && editingAppt?.durum !== 'Tamamlandı' && hasLabAutomation(islem);
 
   const handleSubmit = () => {
     setFormError('');
@@ -270,6 +276,7 @@ export default function AppointmentModal({
       islem: islem.trim(),
       durum,
       not: finalNot,
+      labAction: askLab ? labAction : '',
     });
   };
 
@@ -466,6 +473,8 @@ export default function AppointmentModal({
               Primsiz İşlem (0 ₺ olarak kaydet)
             </span>
           </label>
+
+          {askLab && <LabActionChoice islem={islem} value={labAction} onChange={setLabAction} compact />}
 
           {isKanalUstu && (
             <KanalUstuDolguBanner

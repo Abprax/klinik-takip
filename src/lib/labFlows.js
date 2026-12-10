@@ -68,35 +68,39 @@ const MONOLITIK_VARIANTS_SABIT = [
   { label: 'Glazesiz gelsin (çok üye)', expects: ['Geçici Protez', DENTIN_GLAZESIZ] },
 ];
 
-const HAREKETLI_TAMIR = { name: 'Tamir / Besleme', expects: ['Tamir Edilmiş Protez'] };
+// Mum duvarda kapanış kaydı alındıktan sonra diş dizimi için laba geri gönderim
+const KAPANIS_STEP = { name: 'Kapanış Kaydı Sonrası (Diş Dizimi)', expects: ['Mum Duvar / Dişli Prova'] };
+
+const HAREKETLI_TAMIR ={ name: 'Tamir / Besleme', expects: ['Tamir Edilmiş Protez'] };
+
+const IMPLANT_GROUP = {
+  title: 'İmplant Destekli Sabit Protez (Kron / Köprü)',
+  types: [
+    { name: 'İmplant Üstü Porselen', flow: implantFlow('Metal Altyapı') },
+    { name: 'İmplant Üstü Zirkon', flow: implantFlow('Zirkonya Altyapı') },
+    {
+      name: 'İmplant Üstü Monolitik Zirkon',
+      flow: {
+        lab: 'Osman Abi',
+        steps: [
+          { name: '1. Ölçü (Ölçü Postu + Analog)', expects: ['Abutment'] },
+          { name: '2. Ölçü (Abutment Ölçüsü)', renk: true, variants: DENTIN_VARIANTS },
+          GLAZE_STEP,
+          REVIZYON_STEP,
+        ],
+        gelenItems: ['Abutment', DENTIN_GLAZELI, DENTIN_GLAZESIZ, GLAZELI_PROTEZ],
+        nextStepByGelen: {
+          Abutment: '2. Ölçü (Abutment Ölçüsü)',
+          [DENTIN_GLAZESIZ]: GLAZE_STEP.name,
+        },
+      },
+    },
+  ],
+};
 
 export const LAB_GROUPS = [
   {
-    title: 'İmplant Üstü',
-    types: [
-      { name: 'İmplant Üstü Porselen', flow: implantFlow('Metal Altyapı') },
-      { name: 'İmplant Üstü Zirkon', flow: implantFlow('Zirkonya Altyapı') },
-      {
-        name: 'İmplant Üstü Monolitik Zirkon',
-        flow: {
-          lab: 'Osman Abi',
-          steps: [
-            { name: '1. Ölçü (Ölçü Postu + Analog)', expects: ['Abutment'] },
-            { name: '2. Ölçü (Abutment Ölçüsü)', renk: true, variants: DENTIN_VARIANTS },
-            GLAZE_STEP,
-            REVIZYON_STEP,
-          ],
-          gelenItems: ['Abutment', DENTIN_GLAZELI, DENTIN_GLAZESIZ, GLAZELI_PROTEZ],
-          nextStepByGelen: {
-            Abutment: '2. Ölçü (Abutment Ölçüsü)',
-            [DENTIN_GLAZESIZ]: GLAZE_STEP.name,
-          },
-        },
-      },
-    ],
-  },
-  {
-    title: 'Sabit (Kron / Köprü)',
+    title: 'Diş Destekli Sabit Protez (Kron / Köprü)',
     types: [
       { name: 'Porselen Kron / Köprü', flow: sabitFlow('Metal Altyapı') },
       { name: 'Zirkon Kron / Köprü', flow: sabitFlow('Zirkonya Altyapı') },
@@ -117,8 +121,9 @@ export const LAB_GROUPS = [
       },
     ],
   },
+  IMPLANT_GROUP,
   {
-    title: 'Hareketli',
+    title: 'Hareketli Protez',
     types: [
       {
         name: 'Total Protez',
@@ -127,6 +132,7 @@ export const LAB_GROUPS = [
           steps: [
             { name: '1. Ölçü (Metal Kaşık)', expects: ['Kişisel Kaşık'] },
             { name: '2. Ölçü (Kişisel Kaşık)', renk: true, expects: ['Mum Duvar / Dişli Prova'] },
+            KAPANIS_STEP,
             { name: 'Dişli Prova Sonrası', expects: ['Bitmiş Protez'] },
             HAREKETLI_TAMIR,
             REVIZYON_STEP,
@@ -146,6 +152,7 @@ export const LAB_GROUPS = [
             { name: '1. Ölçü (Metal Kaşık)', expects: ['Kişisel Kaşık'] },
             { name: '2. Ölçü (Kişisel Kaşık)', expects: ['İskelet (Metal)'] },
             { name: 'İskelet Prova Sonrası', renk: true, expects: ['Mum Duvar / Dişli Prova'] },
+            KAPANIS_STEP,
             { name: 'Dişli Prova Sonrası', expects: ['Bitmiş Protez'] },
             HAREKETLI_TAMIR,
             REVIZYON_STEP,
@@ -301,4 +308,104 @@ export function resolvePendingExpectsForLabItem(item) {
   const meta = parseLabNoteMetadata(item.not);
   if (meta.pendingExpects !== null) return meta.pendingExpects;
   return getDefaultExpectsForStep(item.protezTuru, item.isAdi);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// KLİNİK AŞAMA → LAB İŞİ OTOMASYONU
+// Hastaya işlenen protez aşaması (ör. "Zirkon Kron / Köprü — 4. Zirkonya Altyapı
+// Provası") tamamlandığında laba gidecek bir sonraki iş belirlenir.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const MATERIAL_TO_LAB_TYPE = {
+  'Porselen Kron / Köprü': 'Porselen Kron / Köprü',
+  'Zirkon Kron / Köprü': 'Zirkon Kron / Köprü',
+  'Monolitik Zirkon Kron / Köprü': 'Monolitik Zirkon Kron / Köprü',
+  'İmplant Üstü Porselen': 'İmplant Üstü Porselen',
+  'İmplant Üstü Zirkon': 'İmplant Üstü Zirkon',
+  'İmplant Üstü Monolitik Zirkon': 'İmplant Üstü Monolitik Zirkon',
+  'Total Protez': 'Total Protez',
+  'Vakumlu Total Protez': 'Total Protez',
+  'Parsiyel Protez': 'Parsiyel Protez (HBP)',
+  'Gece Plağı / Bruksizm Splinti': 'Gece Plağı',
+};
+
+function findStep(flow, predicate) {
+  return (flow?.steps || []).find(predicate)?.name || '';
+}
+
+/**
+ * İşlem adından lab otomasyon bilgisini çıkarır.
+ * Dönüş: null (laba ilgisiz aşama) veya
+ *   { protezTuru, lab, nextStep, isDelivery, material, stage }
+ *   nextStep: "Tamamlandı" yanıtında laba gidecek iş ('' = teslim, laba gidecek iş yok)
+ */
+export function getLabAutomationForProcedure(islem) {
+  const clean = String(islem || '').trim();
+  if (!clean.includes(' — ')) return null;
+  const [material, stageRaw = ''] = clean.split(' — ');
+  const protezTuru = MATERIAL_TO_LAB_TYPE[material.trim()];
+  if (!protezTuru) return null;
+  const typeDef = getLabType(protezTuru);
+  const flow = typeDef?.flow;
+  if (!flow) return null;
+
+  const stage = stageRaw.replace(/^\d+\.\s*/, '').trim();
+  const s = stage.toLocaleLowerCase('tr-TR');
+  // Dentin provası teslim aşaması sayılır: "Teslim edildi" ya da "Glaze'e gönder" seçilebilir
+  const isDentin = s.includes('dentin prova') && !s.includes('teslim');
+  const isDelivery = s.includes('teslim') || isDentin;
+
+  let nextStep = '';
+  let glazeStep = '';
+  if (isDentin) {
+    glazeStep = findStep(flow, (st) => st.name === GLAZE_STEP.name);
+  } else if (isDelivery) {
+    nextStep = '';
+  } else if (s.includes('ölçü postu')) {
+    nextStep = findStep(flow, (st) => st.name.startsWith('1. Ölçü'));
+  } else if (s.includes('abutment')) {
+    nextStep = findStep(flow, (st) => st.name.startsWith('2. Ölçü'));
+  } else if (s.includes('metal kaşık') || s.includes('fabrikasyon kaşık')) {
+    nextStep = findStep(flow, (st) => st.name.startsWith('1. Ölçü'));
+  } else if (s.includes('kişisel kaşık')) {
+    nextStep = findStep(flow, (st) => st.name.startsWith('2. Ölçü'));
+  } else if (s.includes('iskelet')) {
+    nextStep = findStep(flow, (st) => st.name.startsWith('İskelet Prova'));
+  } else if (s.includes('kapanış')) {
+    nextStep = findStep(flow, (st) => st.name.startsWith('Kapanış Kaydı'));
+  } else if (s.includes('dişli prova')) {
+    nextStep = findStep(flow, (st) => st.name.startsWith('Dişli Prova'));
+  } else if (s.includes('altyapı provası')) {
+    nextStep = findStep(flow, (st) => st.name.endsWith('(Prova Sonrası)'));
+  } else if (s.includes('monolitik zirkon provası')) {
+    nextStep = GLAZE_STEP.name;
+  } else if (s === 'ölçü') {
+    nextStep = findStep(flow, (st) => st.name === 'Ölçü');
+  } else {
+    return null;
+  }
+
+  if (!isDelivery && !nextStep) return null;
+  return {
+    protezTuru,
+    lab: flow.lab || LABS[0],
+    nextStep,
+    glazeStep,
+    isDelivery,
+    material: material.trim(),
+    stage,
+  };
+}
+
+/** "Tamamlandı" / "RPT" yanıtına göre laba gidecek iş adı ('' = laba iş yok) */
+export function resolveLabStepForAction(info, action) {
+  if (!info || !action || action === 'none') return '';
+  if (action === 'rpt') return REVIZYON_STEP_NAME;
+  if (action === 'glaze') return info.glazeStep || GLAZE_STEP.name;
+  return info.nextStep || '';
+}
+
+/** Bu yanıtla protez hastaya teslim edilmemiş sayılır mı (teslim primi işlenmez) */
+export function isLabActionNotDelivered(action) {
+  return action === 'rpt' || action === 'glaze';
 }

@@ -65,6 +65,7 @@ export default function LabFormModal({
   const [selectedArch, setSelectedArch] = useState('');
   const [showPrimaryTeeth, setShowPrimaryTeeth] = useState(false);
   const [patientRecords, setPatientRecords] = useState([]);
+  const [recordsStatus, setRecordsStatus] = useState('idle');
   const [renk, setRenk] = useState('');
   const [customRenk, setCustomRenk] = useState('');
   const [beklenenler, setBeklenenler] = useState([]);
@@ -114,31 +115,49 @@ export default function LabFormModal({
     setError('');
   }, [open, initial, mode, doctors]);
 
+  const patientCount = patients.length;
+  const patientKnown = useMemo(() => {
+    const key = hasta.trim().toLocaleLowerCase('tr-TR');
+    return Boolean(key) && patients.some((p) => String(p || '').trim().toLocaleLowerCase('tr-TR') === key);
+  }, [patients, hasta]);
+
   useEffect(() => {
     const name = hasta.trim();
     if (!open || !name) {
       setPatientRecords([]);
+      setRecordsStatus('idle');
+      return undefined;
+    }
+    if (!patientKnown && patientCount > 0) {
+      setPatientRecords([]);
+      setRecordsStatus('idle');
       return undefined;
     }
     let cancelled = false;
+    setRecordsStatus('loading');
     const timer = setTimeout(async () => {
       try {
         const res = await getPatientDetail(name);
         if (!cancelled) {
-          setPatientRecords(res?.records || []);
+          const recs = res?.records || [];
+          setPatientRecords(recs);
+          setRecordsStatus(recs.length > 0 ? 'loaded' : 'empty');
           if (!initial?.doktorId && res?.profile?.doktorId) {
             setDoktorId(res.profile.doktorId);
           }
         }
       } catch {
-        if (!cancelled) setPatientRecords([]);
+        if (!cancelled) {
+          setPatientRecords([]);
+          setRecordsStatus('error');
+        }
       }
-    }, 300);
+    }, 250);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [open, hasta, initial]);
+  }, [open, hasta, initial, patientKnown, patientCount]);
 
   const odontogramMap = useMemo(() => computePatientOdontogram(patientRecords), [patientRecords]);
 
@@ -504,6 +523,27 @@ export default function LabFormModal({
 
             <div className="space-y-3.5 min-w-0">
               <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-3">
+                {recordsStatus !== 'idle' && (
+                  <p
+                    className={`rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold border ${
+                      recordsStatus === 'loaded'
+                        ? 'bg-teal-50 border-teal-200 text-teal-800'
+                        : recordsStatus === 'loading'
+                        ? 'bg-slate-50 border-slate-200 text-slate-600'
+                        : recordsStatus === 'error'
+                        ? 'bg-rose-50 border-rose-200 text-rose-700'
+                        : 'bg-amber-50 border-amber-200 text-amber-800'
+                    }`}
+                  >
+                    {recordsStatus === 'loaded'
+                      ? `${hasta.trim()} — mevcut ağız durumu şemaya işlendi (${patientRecords.length} kayıt). Dişleri bunun üzerinden seçebilirsiniz.`
+                      : recordsStatus === 'loading'
+                      ? 'Hastanın mevcut ağız durumu yükleniyor...'
+                      : recordsStatus === 'error'
+                      ? 'Hastanın kayıtları yüklenemedi.'
+                      : 'Bu hastanın henüz işlenmiş bir kaydı yok.'}
+                  </p>
+                )}
                 <Odontogram
                   mode="interactive"
                   size="lg"

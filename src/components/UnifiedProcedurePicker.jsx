@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Layers, ListChecks, MousePointerClick, Plus, Search, Sparkles, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Layers, ListChecks, MousePointerClick, Plus, Search, Sparkles, X } from 'lucide-react';
 import {
   buildUnifiedProcedureCatalog,
   detectProcedureMeta,
@@ -663,6 +663,8 @@ export default function UnifiedProcedurePicker({
           ? 'bg-teal-100 text-teal-900 ring-1 ring-teal-300'
           : 'text-slate-700 hover:bg-white hover:text-teal-800'
       }`;
+    // Protez a/b/c/d grupları: alt başlıklar yalnızca gruba tıklanınca (veya içinden biri seçiliyken) açılır
+    const isGroupOpen = (g) => activeSub === g.groupKey || g.subs.some((s) => s.key === activeSub);
     const renderSubNav = () =>
       subNavGroups.length > 0 && (
         <div className="ml-3 pl-2 border-l-2 border-teal-200 space-y-0.5 py-1">
@@ -678,6 +680,11 @@ export default function UnifiedProcedurePicker({
                       activeSub === g.groupKey ? 'bg-teal-100 text-teal-900 ring-1 ring-teal-300' : 'text-slate-800 hover:bg-white'
                     }`}
                   >
+                    {isGroupOpen(g) ? (
+                      <ChevronDown className="w-3.5 h-3.5 shrink-0 text-teal-600" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+                    )}
                     <span className="min-w-0 break-words">{g.group}</span>
                     <span className="ml-auto shrink-0 text-[11px] font-bold text-slate-400">{g.count}</span>
                   </button>
@@ -686,7 +693,7 @@ export default function UnifiedProcedurePicker({
                     {g.group}
                   </div>
                 ))}
-              {g.subs.map((s) => {
+              {(!g.groupKey || isGroupOpen(g)) && g.subs.map((s) => {
                 const on = activeSub === s.key;
                 return (
                   <button
@@ -857,7 +864,11 @@ export default function UnifiedProcedurePicker({
               {!searchLower && subNavGroups.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 md:hidden pt-2 border-t border-slate-200">
                   {subNavGroups
-                    .flatMap((g) => (g.groupKey ? [{ key: g.groupKey, label: g.group, isGroup: true }, ...g.subs] : g.subs))
+                    .flatMap((g) =>
+                      g.groupKey
+                        ? [{ key: g.groupKey, label: g.group, isGroup: true }, ...(isGroupOpen(g) ? g.subs : [])]
+                        : g.subs
+                    )
                     .map((s) => (
                     <button
                       key={s.key}

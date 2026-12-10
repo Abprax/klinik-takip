@@ -35,6 +35,7 @@ import {
   formatDateTR,
   getDisSimantasyonUnitPrim,
   getKanalUstuDolguValidationError,
+  getNearest15MinSlot,
   getProcedureDefaultFee,
   getProcedureUnitPrim,
   getProtezDeliveryUnitPrim,
@@ -56,7 +57,12 @@ import {
 } from './utils';
 import {
   buildLabNoteWithMeta,
+  getDefaultExpectsForStep,
+  getLabAutomationForProcedure,
+  isLabActionNotDelivered,
   parseLabNoteMetadata,
+  REVIZYON_STEP_NAME,
+  resolveLabStepForAction,
   resolvePendingExpectsForLabItem,
 } from './labFlows';
 import {
@@ -1218,11 +1224,26 @@ async function syncRecordToAppointment(rec, durationMinutes = 30) {
   const end = range.end || addMinutesToTime(start, durationMinutes);
   const oldParsed = parseTimeRange(rec.oldSaat || '');
 
-  const match = appts.find((a) => {
-    const rh = String(a.hasta || '').trim().toLocaleLowerCase('tr-TR');
+  const islemLower = String(rec.islem || '').trim().toLocaleLowerCase('tr-TR');
+  const patientAppts = appts.filter(
+    (a) => String(a.hasta || '').trim().toLocaleLowerCase('tr-TR') === hastaLower
+  );
+  const slotMatches = (a) => {
     const rs = String(a.baslangic_saati || '').trim();
-    return rh === hastaLower && (rs === start || !rs || (oldParsed.start && rs === oldParsed.start));
-  });
+    return rs === start || !rs || (oldParsed.start && rs === oldParsed.start);
+  };
+  let match;
+  if (rec.isUpdate) {
+    match = patientAppts.find(slotMatches);
+  } else {
+    // Yeni işlem: aynı işlemli randevu > tamamlanmamış (planlı) randevu. Aynı saatte başka
+    // bir işlemle zaten tamamlanmış randevunun üzerine yazılmaz; ayrı satır eklenir.
+    match =
+      patientAppts.find(
+        (a) => slotMatches(a) && String(a.islem || '').trim().toLocaleLowerCase('tr-TR') === islemLower
+      ) ||
+      patientAppts.find((a) => slotMatches(a) && String(a.durum || '').trim() !== 'Tamamlandı');
+  }
 
   if (match) {
     await supabase
@@ -1299,9 +1320,15 @@ export async function addRecord(payload) {
   let not = String(payload?.not || '').trim();
   const primsiz = Boolean(payload?.primsiz);
   const anamnez = Boolean(payload?.anamnez);
-  const saat = tarih === 'Belirsiz' ? '' : String(payload?.saat || '').trim();
+  // Saat girilmemiş (tarihi belli) işlemler de randevu listesine düşsün diye o anki slota yerleştirilir
+  let saat = tarih === 'Belirsiz' ? '' : String(payload?.saat || '').trim();
+  if (!saat && !anamnez && /^\d{4}-\d{2}-\d{2}$/.test(tarih)) {
+    const start = getNearest15MinSlot(new Date());
+    saat = `${start} - ${addMinutesToTime(start, 30)}`;
+  }
   let teslimDurumu = String(payload?.teslimDurumu || '').trim();
   const simantasyonDurumu = String(payload?.simantasyonDurumu || '').trim();
+  const labAction = anamnez ? '' : String(payload?.labAction || '').trim();
 
   if (anamnez) {
     not = not ? `[Anamnez] ${not}` : '[Anamnez]';
@@ -1392,14 +1419,24 @@ export async function addRecord(payload) {
   await ensurePatientExists(hasta, { doktorId: doktorId || '' });
   const savedRecord = mapRecordRow(inserted);
   await syncRecordToAppointment(savedRecord, 30);
+  const labResult = await applyLabAutomationSafe({
+    hasta,
+    doktorId,
+    islem,
+    disNo,
+    tarih,
+    action: labAction,
+  });
 
+  const baseMsg =
+    kanalUstuEval?.primBlocked && !primsiz && !anamnez
+      ? 'Kanal Üstü Dolgu kaydedildi (kanal primi işlendiği için dolgu primi 0 ₺ uygulandı).'
+      : 'İşlem başarıyla kaydedildi.';
   return {
     success: true,
-    message:
-      kanalUstuEval?.primBlocked && !primsiz && !anamnez
-        ? 'Kanal Üstü Dolgu kaydedildi (kanal primi işlendiği için dolgu primi 0 ₺ uygulandı).'
-        : 'İşlem başarıyla kaydedildi.',
+    message: labResult?.message ? `${baseMsg} ${labResult.message}` : baseMsg,
     record: savedRecord,
+    lab: labResult,
   };
 }
 
@@ -2614,6 +2651,7 @@ export async function saveAppointment(payload) {
   const islem = String(payload?.islem || '').trim();
   const durum = String(payload?.durum || 'Planlandı').trim();
   const not = String(payload?.not || '').trim();
+  const labAction = durum === 'Tamamlandı' ? String(payload?.labAction || '').trim() : '';
 
   if (!/^\d{4}-\d{2}-\d{2}$/.test(tarih)) throw new Error('Geçerli bir randevu tarihi seçiniz.');
   if (!baslangic) throw new Error('Başlangıç saati belirtilmelidir.');
@@ -2796,14 +2834,20 @@ export async function saveAppointment(payload) {
     }
   }
 
+  const labResult = labAction
+    ? await applyLabAutomationSafe({ hasta, doktorId, islem, disNo, tarih, action: labAction })
+    : null;
+  const baseMsg = id ? 'Randevu güncellendi.' : 'Randevu çizelgeye eklendi.';
   return {
     success: true,
-    message: id ? 'Randevu güncellendi.' : 'Randevu çizelgeye eklendi.',
+    message: labResult?.message ? `${baseMsg} ${labResult.message}` : baseMsg,
+    lab: labResult,
   };
 }
 
-export async function completeAppointmentWithPrim(appt, { withPrim }) {
+export async function completeAppointmentWithPrim(appt, { withPrim, labAction = '' }) {
   if (!appt || !appt.id) throw new Error('Randevu bilgisi eksik.');
+  const isRpt = isLabActionNotDelivered(labAction);
 
   const kanalUstuEval = await validateKanalUstuDolguContext({
     hasta: appt.hasta,
@@ -2812,9 +2856,11 @@ export async function completeAppointmentWithPrim(appt, { withPrim }) {
     primsiz: !withPrim || hasPrimsizTag(appt.not),
     requirePrimSplitCheck: Boolean(withPrim),
   });
-  const effectiveWithPrim = Boolean(withPrim) && !kanalUstuEval?.primBlocked;
-
   const tarifeList = await ensureDefaultTarife();
+  const pMetaForRpt = getSelectedProtezMeta(appt.islem);
+  // RPT: teslim aşaması tamamlanmadı → teslim primi işlenmez
+  const rptBlocksPrim = isRpt && Boolean(pMetaForRpt?.isDeliveryStage);
+  const effectiveWithPrim = Boolean(withPrim) && !kanalUstuEval?.primBlocked && !rptBlocksPrim;
   const rawUnit = getProcedureUnitPrim(appt.islem, tarifeList);
   const unitPrim = effectiveWithPrim ? Math.max(0, Number(rawUnit) || 0) : 0;
   const unitFee = getProcedureDefaultFee(appt.islem, tarifeList);
@@ -2830,7 +2876,7 @@ export async function completeAppointmentWithPrim(appt, { withPrim }) {
     teslimDurumu = 'Kanal Tamamlandı';
   } else {
     const pMeta = getSelectedProtezMeta(appt.islem);
-    if (pMeta?.isDeliveryStage) teslimDurumu = 'Teslim Edildi';
+    if (pMeta?.isDeliveryStage && !isRpt) teslimDurumu = 'Teslim Edildi';
   }
 
   const { error: updErr } = await supabase
@@ -2879,15 +2925,26 @@ export async function completeAppointmentWithPrim(appt, { withPrim }) {
   }
 
   await ensurePatientExists(appt.hasta, { doktorId: appt.doktorId || '' });
+  const labResult = alreadyExists
+    ? null
+    : await applyLabAutomationSafe({
+        hasta: appt.hasta,
+        doktorId: appt.doktorId || '',
+        islem: appt.islem,
+        disNo: appt.disNo || '',
+        tarih: appt.tarih,
+        action: labAction,
+      });
+  const baseMsg = kanalUstuEval?.primBlocked
+    ? `${appt.hasta} tamamlandı — kanal primi işlendiği için Kanal Üstü Dolgu primsiz (0 ₺) kaydedildi.`
+    : effectiveWithPrim && toplamPrim > 0
+    ? `${appt.hasta} tamamlandı ve ${toplamPrim} ₺ prim işlendi.`
+    : `${appt.hasta} primsiz (0 ₺) olarak tamamlandı.`;
   return {
     success: true,
     toplamPrim,
-    message:
-      kanalUstuEval?.primBlocked
-        ? `${appt.hasta} tamamlandı — kanal primi işlendiği için Kanal Üstü Dolgu primsiz (0 ₺) kaydedildi.`
-        : effectiveWithPrim && toplamPrim > 0
-        ? `${appt.hasta} tamamlandı ve ${toplamPrim} ₺ prim işlendi.`
-        : `${appt.hasta} primsiz (0 ₺) olarak tamamlandı.`,
+    message: labResult?.message ? `${baseMsg} ${labResult.message}` : baseMsg,
+    lab: labResult,
   };
 }
 
@@ -3449,6 +3506,88 @@ export async function updateLabIs(id, fields) {
     .single();
   if (error) throw error;
   return mapLabRow(row);
+}
+
+/**
+ * Klinikte tamamlanan protez aşamasını lab listesine işler.
+ * action: 'done' (tamamlandı → sonraki aşama laba), 'rpt' (tekrar → revizyon), 'none' / '' (işleme)
+ * - Hastanın bu protez türünde labdan gelmiş, açık (kapatılmamış) işleri kapatılır
+ *   (sonraki aşamaya geçildi / teslim edildi olarak).
+ * - Laba gidecek iş "Gönderim Bekliyor (Lab Alacak)" olarak eklenir; aynısı zaten bekliyorsa tekrar eklenmez.
+ */
+export async function applyLabAutomation({ hasta, doktorId = '', islem, disNo = '', tarih = '', action = '' }) {
+  const info = getLabAutomationForProcedure(islem);
+  if (!info || !action || action === 'none') return null;
+  const cleanHasta = String(hasta || '').trim();
+  if (!cleanHasta) return null;
+  const hastaLower = cleanHasta.toLocaleLowerCase('tr-TR');
+  const isoTarih = /^\d{4}-\d{2}-\d{2}$/.test(String(tarih || '')) ? tarih : toIsoDateLocal(new Date());
+  const step = resolveLabStepForAction(info, action);
+
+  const { data: rows, error } = await supabase
+    .from('lab_isleri')
+    .select('*')
+    .ilike('hasta', escapeLikePattern(cleanHasta))
+    .eq('protez_turu', info.protezTuru);
+  if (error) throw error;
+  const items = (rows || [])
+    .filter((r) => String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') === hastaLower)
+    .map(mapLabRow);
+
+  // Labdan gelmiş, henüz kapatılmamış işler (bu seansta kullanıldı)
+  const openArrived = items.filter(
+    (it) => it.yon === 'gelen' && it.durum === 'geldi' && !parseLabNoteMetadata(it.not).isClosed
+  );
+  for (const it of openArrived) {
+    await closeLabGelen(it.id, { nextStageName: step, tarih: isoTarih });
+  }
+
+  if (!step) {
+    return {
+      step: '',
+      closedCount: openArrived.length,
+      message: openArrived.length > 0 ? 'Lab işi teslim edildi olarak kapatıldı.' : '',
+    };
+  }
+
+  const duplicate = items.find(
+    (it) => it.yon === 'giden' && it.durum === 'bekleniyor' && it.isAdi === step
+  );
+  if (duplicate) {
+    return { step, closedCount: openArrived.length, created: null, message: `Lab: "${step}" zaten gönderim bekliyor.` };
+  }
+
+  const beklenenler =
+    step === REVIZYON_STEP_NAME
+      ? [...new Set(openArrived.map((it) => it.isAdi).filter(Boolean))]
+      : getDefaultExpectsForStep(info.protezTuru, step, 0);
+  const lastRenk = [...items].reverse().find((it) => it.renk)?.renk || '';
+  const created = await addLabGidecek({
+    hasta: cleanHasta,
+    doktorId,
+    protezTuru: info.protezTuru,
+    lab: [...items].reverse().find((it) => it.lab)?.lab || info.lab,
+    isAdi: step,
+    disNo,
+    renk: lastRenk,
+    tarih: isoTarih,
+    not: `Otomatik: ${islem}${action === 'rpt' ? ' (RPT)' : action === 'glaze' ? ' (Glaze)' : ''}`,
+    beklenenler,
+  });
+  return {
+    step,
+    closedCount: openArrived.length,
+    created,
+    message: `Lab: "${info.protezTuru} — ${step}" gönderim bekleyenlere eklendi.`,
+  };
+}
+
+async function applyLabAutomationSafe(args) {
+  try {
+    return await applyLabAutomation(args);
+  } catch (err) {
+    return { error: true, message: `(Lab işi otomatik eklenemedi: ${err?.message || 'bilinmeyen hata'})` };
+  }
 }
 
 export async function deleteLabIs(id) {

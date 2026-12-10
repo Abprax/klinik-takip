@@ -65,6 +65,7 @@ import TariffTab from './components/TariffTab';
 import TodayTab from './components/TodayTab';
 import ToothDetailModal from './components/ToothDetailModal';
 import UpdateModal from './components/UpdateModal';
+import LabActionChoice, { hasLabAutomation } from './components/LabActionChoice';
 import WhatsAppRemindersModal from './components/WhatsAppRemindersModal';
 import WhatsAppZipImportModal from './components/WhatsAppZipImportModal';
 
@@ -922,18 +923,18 @@ export default function App() {
     }
   };
 
-  const executeAppointmentArrival = async (appt, withPrim) => {
+  const executeAppointmentArrival = async (appt, withPrim, labAction = '') => {
     setArrivalPrompt(null);
     showLoading('İşlem kaydediliyor...');
     try {
-      const res = await completeAppointmentWithPrim(appt, { withPrim });
+      const res = await completeAppointmentWithPrim(appt, { withPrim, labAction });
       setScheduleAppointments((prev) =>
         prev.map((a) => (a.id === appt.id ? { ...a, durum: 'Tamamlandı' } : a))
       );
       setPatientsLoaded(false);
       await loadAppData(year, month);
       loadTodayDashboard({ silent: true });
-      showToast(res.message || 'İşlem kaydedildi.', 'success');
+      showToast(res.message || 'İşlem kaydedildi.', res.lab?.error ? 'error' : 'success');
     } catch (err) {
       showToast(err.message || 'İşlem kaydedilemedi.', 'error');
     } finally {
@@ -944,6 +945,7 @@ export default function App() {
   const handleAppointmentArrived = async (appt) => {
     if (!appt) return;
     const rawUnit = getProcedureUnitPrim(appt.islem, tarife);
+    const needsLabQuestion = hasLabAutomation(appt.islem);
 
     if (isKanalUstuDolguProcedure(appt.islem)) {
       showLoading('Kanal tedavisi uygunluğu kontrol ediliyor...');
@@ -972,11 +974,12 @@ export default function App() {
       }
     }
 
-    if (hasPrimsizTag(appt.not) || rawUnit === 0) {
+    const primless = hasPrimsizTag(appt.not) || rawUnit === 0;
+    if (primless && !needsLabQuestion) {
       executeAppointmentArrival(appt, false);
       return;
     }
-    setArrivalPrompt({ appt, unitPrim: rawUnit });
+    setArrivalPrompt({ appt, unitPrim: primless ? 0 : rawUnit, primless, labAction: needsLabQuestion ? 'done' : '' });
   };
 
   const handleAskDeleteAppt = (appt) => {
@@ -1532,7 +1535,7 @@ export default function App() {
 
       {arrivalPrompt && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 px-4">
-          <div className="bg-white rounded-2xl shadow-xl max-w-md w-full p-5 border border-slate-100 space-y-4">
+          <div className="bg-white rounded-2xl shadow-xl max-w-xl w-full p-5 border border-slate-100 space-y-4">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
                 <CheckCircle2 className="w-5 h-5" />
@@ -1549,6 +1552,14 @@ export default function App() {
                 )}
               </div>
             </div>
+            {arrivalPrompt.labAction && (
+              <LabActionChoice
+                islem={arrivalPrompt.appt.islem}
+                value={arrivalPrompt.labAction}
+                onChange={(v) => setArrivalPrompt((s) => (s ? { ...s, labAction: v } : s))}
+                compact
+              />
+            )}
             <div className="flex flex-col sm:flex-row justify-end gap-2">
               <button
                 type="button"
@@ -1557,20 +1568,32 @@ export default function App() {
               >
                 Vazgeç
               </button>
-              <button
-                type="button"
-                onClick={() => executeAppointmentArrival(arrivalPrompt.appt, false)}
-                className="px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 bg-slate-200 hover:bg-slate-300 rounded-xl"
-              >
-                Primsiz Tamamla (0 ₺)
-              </button>
-              <button
-                type="button"
-                onClick={() => executeAppointmentArrival(arrivalPrompt.appt, true)}
-                className="px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl"
-              >
-                Primli Tamamla
-              </button>
+              {arrivalPrompt.primless ? (
+                <button
+                  type="button"
+                  onClick={() => executeAppointmentArrival(arrivalPrompt.appt, false, arrivalPrompt.labAction)}
+                  className="px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl"
+                >
+                  Tamamla
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => executeAppointmentArrival(arrivalPrompt.appt, false, arrivalPrompt.labAction)}
+                    className="px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 bg-slate-200 hover:bg-slate-300 rounded-xl"
+                  >
+                    Primsiz Tamamla (0 ₺)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => executeAppointmentArrival(arrivalPrompt.appt, true, arrivalPrompt.labAction)}
+                    className="px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl"
+                  >
+                    {arrivalPrompt.labAction === 'rpt' ? 'Tamamla (RPT)' : 'Primli Tamamla'}
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>

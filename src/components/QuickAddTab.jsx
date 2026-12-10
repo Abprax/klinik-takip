@@ -37,6 +37,7 @@ import Odontogram from './Odontogram';
 import { IslemSaglikUyarisi } from './SaglikUyari';
 import { KanalUstuDolguBanner } from './SharedUI';
 import UnifiedProcedurePicker from './UnifiedProcedurePicker';
+import LabActionChoice, { hasLabAutomation } from './LabActionChoice';
 
 export default function QuickAddTab({
   tarife = [],
@@ -72,6 +73,7 @@ export default function QuickAddTab({
   const [implantBrand, setImplantBrand] = useState('');
 
   const [teslimAnswer, setTeslimAnswer] = useState('');
+  const [labAction, setLabAction] = useState('done');
   const [simantasyonAnswer, setSimantasyonAnswer] = useState('');
   const [simScope, setSimScope] = useState('');
   const [simMaterial, setSimMaterial] = useState('');
@@ -269,6 +271,7 @@ export default function QuickAddTab({
 
   const handleProcedureChange = (islemAdi) => {
     setSelectedIslem(islemAdi);
+    setLabAction('done');
     if (!islemAdi) {
       setBirimUcret(0);
       setTeslimAnswer('');
@@ -322,11 +325,14 @@ export default function QuickAddTab({
     }
   }, [isKanalUstu, patientContextLoading, kanalUstuEval]);
 
+  const showLabQuestion = !anamnez && hasLabAutomation(selectedIslem);
+
   // Tam genişlik koşullu soru satırı için kaç bölüm görünür (yan yana dengeli yerleşim)
   const conditionalQuestionCount =
     (procMeta.isImplantPlacement ? 1 : 0) +
     (procMeta.isDeliveryStage && !anamnez ? 1 : 0) +
-    (procMeta.needsSimanQuestion && !anamnez ? 1 : 0);
+    (procMeta.needsSimanQuestion && !anamnez ? 1 : 0) +
+    (showLabQuestion ? 1 : 0);
   const conditionalCount = conditionalQuestionCount + (isKanalUstu ? 1 : 0);
 
   const previewUnitPrim = useMemo(() => {
@@ -431,6 +437,7 @@ export default function QuickAddTab({
         anamnez,
         teslimDurumu: procMeta.isDeliveryStage ? teslimAnswer : '',
         simantasyonDurumu: simText,
+        labAction: showLabQuestion ? labAction : '',
       });
 
       const payVal = Number(paymentAmount) || 0;
@@ -447,7 +454,7 @@ export default function QuickAddTab({
         });
       }
 
-      showToast(res.message || 'İşlem kaydedildi.', 'success');
+      showToast(res.message || 'İşlem kaydedildi.', res.lab?.error ? 'error' : 'success');
 
       // Reset form fields while preserving date & doctor
       if (!lockedPatient) setHasta('');
@@ -463,6 +470,7 @@ export default function QuickAddTab({
       setTarihBelirsiz(false);
       setImplantBrand('');
       setTeslimAnswer('');
+      setLabAction('done');
       setSimantasyonAnswer('');
       setSimScope('');
       setSimMaterial('');
@@ -777,6 +785,21 @@ export default function QuickAddTab({
                 })}
               </div>
             </div>
+          )}
+
+          {showLabQuestion && (
+            <LabActionChoice
+              islem={selectedIslem}
+              value={labAction}
+              onChange={(v) => {
+                setLabAction(v);
+                // Teslim aşamasında lab yanıtı teslim sorusunu da doldurur
+                if (procMeta.isDeliveryStage) {
+                  if (v === 'done') setTeslimAnswer('Teslim Edildi');
+                  else if (v === 'rpt' || v === 'glaze') setTeslimAnswer('Teslim Edilmedi (Beklemede)');
+                }
+              }}
+            />
           )}
 
           {procMeta.isDeliveryStage && !anamnez && (
