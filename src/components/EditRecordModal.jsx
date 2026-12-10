@@ -586,6 +586,7 @@ export default function EditRecordModal({
               value={doktorId}
               onChange={setDoktorId}
               doctors={doctors}
+              onlyActive={!(revTarih && revTarih < toIsoDateLocal(new Date()))}
             />
 
             <UnifiedProcedurePicker
@@ -727,6 +728,7 @@ export default function EditRecordModal({
                   value={doktorId}
                   onChange={setDoktorId}
                   doctors={doctors}
+                  onlyActive={!(tarihBelirsiz || (tarih && tarih < toIsoDateLocal(new Date())))}
                 />
               </div>
             </div>

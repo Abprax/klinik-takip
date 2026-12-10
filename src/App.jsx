@@ -959,14 +959,18 @@ export default function App() {
     setConfirmState({
       open: true,
       title: 'Randevuyu Sil',
-      message: `"${appt.hasta} (${appt.baslangicSaati})" randevusunu silmek istiyor musunuz?`,
+      message:
+        appt.durum === 'Tamamlandı'
+          ? `"${appt.hasta} (${appt.baslangicSaati})" randevusunu silmek istiyor musunuz? Bu randevudan oluşan işlem kaydı da rapordan silinecek.`
+          : `"${appt.hasta} (${appt.baslangicSaati})" randevusunu silmek istiyor musunuz?`,
       onConfirm: async () => {
         setConfirmState((s) => ({ ...s, open: false }));
         showLoading('Randevu siliniyor...');
         try {
-          await deleteAppointment(appt.id);
-          showToast('Randevu silindi.', 'success');
+          const res = await deleteAppointment(appt.id);
+          showToast(res?.message || 'Randevu silindi.', 'success');
           await loadSchedule(scheduleView, scheduleDate);
+          setPatientsLoaded(false);
           await loadAppData(year, month);
           loadTodayDashboard({ silent: true });
         } catch (err) {

@@ -16,8 +16,13 @@ import {
   getMondayOfWeek,
   isHourOffHours,
   parseIsoDateLocal,
+  parseNoteMetadata,
   toIsoDateLocal,
 } from '../lib/utils';
+
+function apptNote(appt) {
+  return String(parseNoteMetadata(appt?.not || '').cleanNote || '').trim();
+}
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
 
 function ShiftPill({ tip }) {
@@ -135,11 +140,6 @@ export default function ScheduleTab({
       : 'Köprü çevrimdışı';
   const [dailyLayout, setDailyLayout] = useState('columns'); // 'columns' | 'list'
 
-  const activeDoctors = useMemo(
-    () => (doctors || []).filter((d) => d.aktif !== false),
-    [doctors]
-  );
-
   const d = parseIsoDateLocal(scheduleDate);
   const periodTitle =
     scheduleView === 'daily'
@@ -162,10 +162,12 @@ export default function ScheduleTab({
 
   const columnsToShow = useMemo(() => {
     if (doctorFilter !== 'ALL') {
-      return activeDoctors.filter((doc) => doc.id === doctorFilter);
+      return (doctors || []).filter((doc) => doc.id === doctorFilter);
     }
-    return activeDoctors;
-  }, [activeDoctors, doctorFilter]);
+    // Pasif hekimler yalnızca o gün randevuları varsa sütun olarak görünür (geçmiş kayıtlar).
+    const withAppts = new Set(dayAppts.map((a) => a.doktorId));
+    return (doctors || []).filter((doc) => doc.aktif !== false || withAppts.has(doc.id));
+  }, [doctors, doctorFilter, dayAppts]);
 
   const weekDays = useMemo(() => {
     const mon = getMondayOfWeek(scheduleDate);
@@ -472,6 +474,14 @@ export default function ScheduleTab({
                                   </button>
                                 </div>
                               </div>
+                              {apptNote(appt) && (
+                                <div
+                                  className="text-xs text-amber-900 bg-amber-50 border border-amber-200/80 rounded-md px-1.5 py-0.5 break-words"
+                                  title={apptNote(appt)}
+                                >
+                                  📝 {apptNote(appt)}
+                                </div>
+                              )}
                             </div>
                           ))}
 
@@ -539,12 +549,17 @@ export default function ScheduleTab({
           <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
             <div className="px-4 sm:px-5 py-2.5 border-b border-slate-100 flex items-center justify-between">
               <span className="text-base font-bold text-slate-800">
-                Günün Randevuları ({dayAppts.length})
+                {scheduleDate === toIsoDateLocal(new Date())
+                  ? 'Bugünün Randevuları'
+                  : `${formatDateTR(scheduleDate)} ${DAYS_TR[d.getDay()]} Randevuları`}{' '}
+                ({dayAppts.length})
               </span>
             </div>
             {dayAppts.length === 0 ? (
               <div className="p-8 text-center text-sm text-slate-400">
-                Bugün için planlanmış randevu bulunmuyor.
+                {scheduleDate === toIsoDateLocal(new Date())
+                  ? 'Bugün için planlanmış randevu bulunmuyor.'
+                  : `${formatDateTR(scheduleDate)} tarihi için planlanmış randevu bulunmuyor.`}
               </div>
             ) : (
               <div className="divide-y divide-slate-100">
@@ -570,10 +585,14 @@ export default function ScheduleTab({
                         <StatusBadge durum={appt.durum} />
                         <WaReminderTag status={waReminderStatusByAppt[waStatusKey(appt)]} />
                       </div>
-                      <div className="text-xs sm:text-sm text-slate-600 min-w-0 lg:truncate">
+                      <div className="text-xs sm:text-sm text-slate-600 min-w-0">
                         {appt.islem}
                         {appt.disNo ? ` • Diş: ${appt.disNo}` : ''}
-                        {appt.not ? ` • ${appt.not}` : ''}
+                        {apptNote(appt) && (
+                          <span className="ml-1.5 inline-block text-amber-900 bg-amber-50 border border-amber-200/80 rounded-md px-1.5">
+                            📝 {apptNote(appt)}
+                          </span>
+                        )}
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -681,6 +700,11 @@ export default function ScheduleTab({
                             {a.baslangicSaati} • {a.hasta}
                           </div>
                           <div className="text-slate-600 truncate">{a.islem}</div>
+                          {apptNote(a) && (
+                            <div className="text-amber-800 truncate" title={apptNote(a)}>
+                              📝 {apptNote(a)}
+                            </div>
+                          )}
                         </button>
                       );
                     })

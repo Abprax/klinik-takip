@@ -2886,35 +2886,61 @@ export async function deleteAppointment(id) {
 
   const { data: oldAppt } = await supabase
     .from('randevular')
-    .select('tarih, baslangic_saati, bitis_saati, hasta')
+    .select('tarih, baslangic_saati, bitis_saati, hasta, islem')
     .eq('id', id)
     .single();
 
   const { error } = await supabase.from('randevular').delete().eq('id', id);
   if (error) throw error;
 
+  let deletedRecCount = 0;
   if (oldAppt) {
-    const oldHastaLower = String(oldAppt.hasta || '').trim().toLocaleLowerCase('tr-TR');
+    const lower = (v) => String(v || '').trim().toLocaleLowerCase('tr-TR');
+    const oldHastaLower = lower(oldAppt.hasta);
+    const oldIslemLower = lower(oldAppt.islem);
     const oldStart = String(oldAppt.baslangic_saati || '').trim();
-    const { data: candRecs } = await supabase
-      .from('kayitlar')
-      .select('id, hasta, saat')
-      .eq('tarih', oldAppt.tarih);
+    const oldEnd = String(oldAppt.bitis_saati || '').trim();
 
-    const matchingRecIds = (candRecs || [])
-      .filter((r) => {
-        if (String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') !== oldHastaLower) return false;
-        const p = parseTimeRange(r.saat || '');
-        return p.start === oldStart;
-      })
-      .map((r) => r.id);
+    const [{ data: candRecs, error: candErr }, { data: siblingAppts }] = await Promise.all([
+      supabase.from('kayitlar').select('id, hasta, saat, islem').eq('tarih', oldAppt.tarih),
+      supabase
+        .from('randevular')
+        .select('id, hasta, baslangic_saati')
+        .eq('tarih', oldAppt.tarih)
+        .eq('baslangic_saati', oldStart),
+    ]);
+    if (candErr) throw candErr;
 
-    if (matchingRecIds.length > 0) {
-      await supabase.from('kayitlar').update({ saat: '' }).in('id', matchingRecIds);
+    // Randevudan oluşmuş işlem kayıtları: aynı gün + aynı hasta + aynı saat.
+    const slotRecs = (candRecs || []).filter((r) => {
+      if (lower(r.hasta) !== oldHastaLower) return false;
+      const p = parseTimeRange(r.saat || '');
+      if (!p.start || p.start !== oldStart) return false;
+      if (oldEnd && p.end) return p.end === oldEnd;
+      return true;
+    });
+    const sameIslem = slotRecs.filter((r) => lower(r.islem) === oldIslemLower);
+    // Aynı saatte aynı hastanın başka bir randevusu yoksa, işlemi sonradan değiştirilmiş
+    // kayıtlar da bu randevuya aittir.
+    const hasSibling = (siblingAppts || []).some((a) => lower(a.hasta) === oldHastaLower);
+    const toDelete = sameIslem.length > 0 ? sameIslem : hasSibling ? [] : slotRecs;
+
+    if (toDelete.length > 0) {
+      const ids = toDelete.map((r) => r.id);
+      const { error: delErr } = await supabase.from('kayitlar').delete().in('id', ids);
+      if (delErr) throw delErr;
+      deletedRecCount = ids.length;
     }
   }
 
-  return { success: true, message: 'Randevu silindi.' };
+  return {
+    success: true,
+    deletedRecCount,
+    message:
+      deletedRecCount > 0
+        ? `Randevu ve bağlı ${deletedRecCount} işlem kaydı silindi.`
+        : 'Randevu silindi.',
+  };
 }
 
 export async function assignTimeToRecordAndSchedule(recordId, baslangicSaati, bitisSaati) {

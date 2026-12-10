@@ -83,6 +83,7 @@ export default function DoctorSelect({
         {list.map((d) => (
           <option key={d.id} value={d.id}>
             {formatDoctorName(d)} {d.uzmanlik ? `— ${d.uzmanlik}` : ''}
+            {d.aktif === false ? ' (Pasif)' : ''}
           </option>
         ))}
       </select>

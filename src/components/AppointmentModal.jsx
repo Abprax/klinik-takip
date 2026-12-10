@@ -15,6 +15,7 @@ import {
   parseNoteMetadata,
   parseRecordTeeth,
   resolvePatientOdontogram,
+  toIsoDateLocal,
 } from '../lib/utils';
 import AutocompleteInput from './AutocompleteInput';
 import DoctorSelect from './DoctorSelect';
@@ -339,6 +340,7 @@ export default function AppointmentModal({
                 value={doktorId}
                 onChange={setDoktorId}
                 doctors={doctors}
+                onlyActive={!(tarih && tarih < toIsoDateLocal(new Date()))}
               />
             </div>
 

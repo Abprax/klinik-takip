@@ -571,6 +571,7 @@ export default function QuickAddTab({
               value={doktorId}
               onChange={setDoktorId}
               doctors={doctors}
+              onlyActive={!(tarihBelirsiz || (tarih && tarih < toIsoDateLocal(new Date())))}
               size="lg"
               className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base text-slate-900 focus:border-teal-500 outline-none"
             />
