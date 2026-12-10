@@ -632,15 +632,25 @@ export default function PatientsTab({
                 İşlem veya film bulunan dişlere tıklayarak detayını görebilirsiniz.
               </p>
             </div>
-            {toothFilter !== null && (
+            <div className="flex flex-wrap items-center gap-2 ml-auto">
+              {toothFilter !== null && (
+                <button
+                  type="button"
+                  onClick={() => setToothFilter(null)}
+                  className="text-sm font-semibold text-teal-700 bg-teal-50 border border-teal-200 px-3 py-1.5 rounded-lg hover:bg-teal-100 transition"
+                >
+                  Tüm Dişleri Göster
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => setToothFilter(null)}
-                className="text-sm font-semibold text-teal-700 bg-teal-50 border border-teal-200 px-3 py-1.5 rounded-lg hover:bg-teal-100 transition"
+                onClick={() => setShowRecordModal(true)}
+                className="px-3.5 py-2 text-sm font-semibold bg-teal-600 hover:bg-teal-700 text-white rounded-xl transition inline-flex items-center gap-1.5 shadow-sm"
               >
-                Tüm Dişleri Göster
+                <Plus className="w-4 h-4" />
+                İşlem Ekle
               </button>
-            )}
+            </div>
           </div>
 
           <Odontogram
