@@ -28,6 +28,7 @@ import {
   getLabIsleri,
   markLabGeldi,
   markLabGitti,
+  recordClinicStageForLabClose,
   reopenLabGelen,
   revertLabGeldi,
   revertLabGitti,
@@ -245,13 +246,24 @@ export default function LabTab({
       await fn();
       await load();
       await onChanged?.();
-      if (success) showToast?.(success, 'success');
+      const msg = typeof success === 'function' ? success() : success;
+      if (msg) showToast?.(msg, 'success');
       return true;
     } catch (err) {
       showToast?.(err?.message || 'İşlem başarısız oldu.', 'error');
       return false;
     } finally {
       hideLoading?.();
+    }
+  };
+
+  // Hastaya işleme başarısız olsa da lab işlemi tamamlanmış sayılır; hata mesajda belirtilir
+  const recordClinicSafe = async (item, opts) => {
+    try {
+      const r = await recordClinicStageForLabClose(item, opts);
+      return r.message || '';
+    } catch (err) {
+      return `(Hastaya işlenemedi: ${err?.message || 'bilinmeyen hata'})`;
     }
   };
 
@@ -262,25 +274,39 @@ export default function LabTab({
       const { sendTiming, ...payload } = data;
       const isNow = sendTiming === 'now';
       const expectsCount = (payload.beklenenler || []).length;
+      let clinicMsg = '';
       ok = await runAction(
         isNow ? 'Gönderim kaydediliyor...' : 'Gönderim bekleyenlere ekleniyor...',
         async () => {
           if (isNow) await addLabGiden(payload);
           else await addLabGidecek(payload);
           if (mode === 'advance' && initial?.sourceGelenId) {
+            const stageTarih = payload.tarih || todayIso;
             await closeLabGelen(initial.sourceGelenId, {
               nextStageName: payload.isAdi,
-              tarih: payload.tarih || todayIso,
+              tarih: stageTarih,
             });
+            // Labdan gelen işin klinikte denendiği aşama hastaya işlenir (ör. Metal Altyapı Provası)
+            const source = byId.get(initial.sourceGelenId);
+            if (source) {
+              clinicMsg = await recordClinicSafe(source, {
+                delivered: false,
+                nextStageName: payload.isAdi,
+                tarih: todayIso,
+              });
+            }
           }
         },
-        mode === 'advance'
-          ? isNow
-            ? 'Sonraki aşama laba gönderildi, önceki aşama kapatıldı.'
-            : 'Sonraki aşama Gönderim Bekleyenlere eklendi.'
-          : isNow
-          ? 'İş laba verildi ve beklenecek aşama oluşturuldu.'
-          : 'İş Gönderim Bekleyenlere eklendi.'
+        () =>
+          `${
+            mode === 'advance'
+              ? isNow
+                ? 'Sonraki aşama laba gönderildi, önceki aşama kapatıldı.'
+                : 'Sonraki aşama Gönderim Bekleyenlere eklendi.'
+              : isNow
+              ? 'İş laba verildi ve beklenecek aşama oluşturuldu.'
+              : 'İş Gönderim Bekleyenlere eklendi.'
+          }${clinicMsg ? ` ${clinicMsg}` : ''}`
       );
       if (ok) {
         if (!isNow) setSection('gidecek');
@@ -977,13 +1003,22 @@ export default function LabTab({
                         </button>
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            let clinicMsg = '';
                             runAction(
                               'Kapatılıyor...',
-                              () => closeLabGelen(item.id, { tarih: todayIso }),
-                              'İş teslim edildi / tamamlandı olarak kapatıldı.'
-                            )
-                          }
+                              async () => {
+                                await closeLabGelen(item.id, { tarih: todayIso });
+                                // Teslim hastaya da işlenir (dentin provası yoksa önce dentin provası)
+                                clinicMsg = await recordClinicSafe(item, {
+                                  delivered: true,
+                                  tarih: todayIso,
+                                });
+                              },
+                              () =>
+                                `İş teslim edildi / tamamlandı olarak kapatıldı.${clinicMsg ? ` ${clinicMsg}` : ''}`
+                            );
+                          }}
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs sm:text-sm font-semibold transition"
                         >
                           <CheckCircle2 className="w-4 h-4" />

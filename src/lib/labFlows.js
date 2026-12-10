@@ -1,3 +1,5 @@
+import { PROTEZ_3LEVEL } from './procedureCatalog';
+
 export const LABS = ['Osman Abi', 'Hacı Abi', 'Diğer Lab'];
 
 export const LAB_TARIH_BELIRSIZ = 'Belirsiz';
@@ -395,6 +397,91 @@ export function getLabAutomationForProcedure(islem) {
     material: material.trim(),
     stage,
   };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// LAB → KLİNİK: Lab sayfasında gelen iş "Teslim Edildi" ya da bir sonraki aşamaya
+// (veya RPT'ye) geçirildiğinde hastaya işlenecek klinik aşama kayıtları.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const trLower = (s) => String(s || '').toLocaleLowerCase('tr-TR');
+const stripNo = (s) => String(s || '').replace(/^\d+\.\s*/, '').trim();
+
+/** Lab protez türü → klinik malzeme adı (hastanın kayıtlarında geçen malzeme öncelikli) */
+function resolveClinicMaterial(protezTuru, patientIslemler = []) {
+  const candidates = Object.entries(MATERIAL_TO_LAB_TYPE)
+    .filter(([, labType]) => labType === protezTuru)
+    .map(([material]) => material);
+  if (candidates.length === 0) return null;
+  const used = candidates.find((m) =>
+    patientIslemler.some((isl) => String(isl || '').startsWith(`${m} — `))
+  );
+  const name = used || candidates[0];
+  for (const g of PROTEZ_3LEVEL) {
+    const mat = (g.materials || []).find((m) => m.name === name);
+    if (mat) return { name, stages: mat.stages.map(stripNo) };
+  }
+  return null;
+}
+
+const FINAL_GELEN_ITEMS = new Set([GLAZELI_PROTEZ, 'Bitmiş Protez', 'Gece Plağı']);
+
+/**
+ * Lab işinin kapanışında hastaya işlenecek klinik kayıtları planlar.
+ * delivered: true → "Teslim Edildi"; false → sonraki aşamaya / RPT'ye geçildi.
+ * Dönüş: [{ islem, teslimEdildi }] (boş = işlenecek klinik aşama yok)
+ *  - Teslim: dentin provası daha önce yapılmadıysa önce dentin provası, sonra teslim.
+ *  - İlerletme: labdan gelen işin klinikte denendiği aşama (ör. Metal Altyapı → Metal Altyapı Provası).
+ */
+export function planClinicRecordsForLabClose({
+  protezTuru,
+  isAdi,
+  delivered = false,
+  nextStageName = '',
+  patientIslemler = [],
+}) {
+  const mat = resolveClinicMaterial(protezTuru, patientIslemler);
+  if (!mat) return [];
+  const findStage = (pred) => mat.stages.find((st) => pred(trLower(st))) || '';
+  const full = (stage) => (stage ? `${mat.name} — ${stage}` : '');
+  const teslimStage = findStage((s) => s.includes('teslim'));
+  const dentinStage = findStage((s) => s.includes('dentin prova') && !s.includes('teslim'));
+  const item = String(isAdi || '');
+  const isDentinItem = item.startsWith('Dentin Prova');
+
+  // Hastaya teslim edilen bitmiş iş (Glaze'li protez, glaze'li dentin, bitmiş protez, gece plağı)
+  const isFinal = FINAL_GELEN_ITEMS.has(item) || (isDentinItem && delivered);
+  if (isFinal && delivered) {
+    if (!teslimStage) return [];
+    const dentinIslem = full(dentinStage);
+    const dentinDone =
+      !dentinIslem || patientIslemler.some((isl) => trLower(isl) === trLower(dentinIslem));
+    return dentinDone
+      ? [{ islem: full(teslimStage), teslimEdildi: true }]
+      : // Dentin provası kaydı "Teslim Edildi" ile eklenir; teslim kaydı onun ardından otomatik oluşur
+        [{ islem: dentinIslem, teslimEdildi: true, withFollowUp: true }];
+  }
+
+  let stage = '';
+  if (item.includes('Altyapı')) {
+    const kind = trLower(item.split(' ')[0]); // metal / zirkonya
+    stage = findStage((s) => s.includes('altyapı provası') && s.includes(kind));
+  } else if (isDentinItem) {
+    stage = dentinStage || findStage((s) => s.includes('monolitik zirkon provası'));
+  } else if (item === 'Abutment') {
+    stage = findStage((s) => s.includes('abutment'));
+  } else if (item === 'Geçici Protez') {
+    stage = findStage((s) => s.includes('geçici'));
+  } else if (item === 'Kişisel Kaşık') {
+    stage = findStage((s) => s.includes('kişisel kaşık'));
+  } else if (item === 'İskelet (Metal)') {
+    stage = findStage((s) => s.includes('iskelet'));
+  } else if (item === 'Mum Duvar / Dişli Prova') {
+    stage = trLower(nextStageName).startsWith('kapanış')
+      ? findStage((s) => s.includes('kapanış'))
+      : findStage((s) => s.includes('dişli prova'));
+  }
+  return stage ? [{ islem: full(stage), teslimEdildi: false }] : [];
 }
 
 // RPT yanıtı, labdan tekrar beklenecek aşamayla birlikte taşınır: 'rpt' veya 'rpt:<aşama>'

@@ -69,6 +69,7 @@ import {
   isLabActionNotDelivered,
   isRptAction,
   parseLabNoteMetadata,
+  planClinicRecordsForLabClose,
   REVIZYON_STEP_NAME,
   resolveLabStepForAction,
   resolvePendingExpectsForLabItem,
@@ -3733,6 +3734,71 @@ export async function closeLabGelen(id, { nextStageName = '', tarih = toIsoDateL
     .single();
   if (error) throw error;
   return mapLabRow(row);
+}
+
+/**
+ * Lab sayfasında gelen iş kapatılınca (Teslim Edildi / Sonraki Aşama / RPT) ilgili klinik
+ * aşamayı hastaya işler. Aynı gün aynı işlem zaten kayıtlıysa tekrar eklemez.
+ * Not: closeLabGelen'e bağlı değildir; klinikten laba giden otomasyon çift kayıt üretmesin.
+ */
+export async function recordClinicStageForLabClose(item, { delivered = false, nextStageName = '', tarih = '' } = {}) {
+  const hasta = String(item?.hasta || '').trim();
+  if (!hasta || !item?.protezTuru || !item?.isAdi) return { added: [] };
+  const isoTarih = /^\d{4}-\d{2}-\d{2}$/.test(String(tarih || '')) ? tarih : toIsoDateLocal(new Date());
+  const hastaLower = hasta.toLocaleLowerCase('tr-TR');
+
+  const { data: recRows, error } = await supabase
+    .from('kayitlar')
+    .select('islem, tarih, hasta')
+    .ilike('hasta', escapeLikePattern(hasta));
+  if (error) throw error;
+  const recs = (recRows || []).filter(
+    (r) => String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') === hastaLower
+  );
+
+  const plan = planClinicRecordsForLabClose({
+    protezTuru: item.protezTuru,
+    isAdi: item.isAdi,
+    delivered,
+    nextStageName,
+    patientIslemler: recs.map((r) => String(r.islem || '').trim()),
+  });
+
+  const tarifeList = await ensureDefaultTarife();
+  const added = [];
+  for (const step of plan) {
+    const already = recs.some(
+      (r) =>
+        r.tarih === isoTarih &&
+        String(r.islem || '').trim().toLocaleLowerCase('tr-TR') === step.islem.toLocaleLowerCase('tr-TR')
+    );
+    if (already) continue;
+    const teethCount = getSelectedToothCount(item.disNo || '');
+    const adet = teethCount > 0 && !isSessionOnlyProcedure(step.islem, tarifeList) ? teethCount : 1;
+    const res = await addRecord({
+      tarih: isoTarih,
+      hasta,
+      doktorId: item.doktorId || '',
+      disNo: item.disNo || '',
+      islem: step.islem,
+      adet,
+      not: 'Lab sayfasından otomatik işlendi',
+      teslimDurumu: step.teslimEdildi
+        ? 'Teslim Edildi'
+        : detectProcedureMeta(step.islem, tarifeList).asksDelivery
+        ? 'Teslim Edilmedi (Beklemede)'
+        : '',
+      labAction: '',
+    });
+    added.push(res.record?.islem || step.islem);
+    if (res.followUpRecord?.islem) added.push(res.followUpRecord.islem);
+  }
+
+  const short = (isl) => String(isl).split(' — ')[1] || isl;
+  return {
+    added,
+    message: added.length > 0 ? `Hastaya işlendi: ${added.map(short).join(' + ')}.` : '',
+  };
 }
 
 export async function reopenLabGelen(id) {
