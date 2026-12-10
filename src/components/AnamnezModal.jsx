@@ -299,14 +299,14 @@ export default function AnamnezModal({
   const draftToothNumbers = Object.keys(draftMap).map(Number);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 px-3 sm:px-4 py-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-xl max-w-5xl w-full p-4 sm:p-5 border border-slate-100 space-y-4 my-auto max-h-[95vh] overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-1.5 sm:p-2.5 overflow-y-auto">
+      <div className="bg-white rounded-2xl shadow-2xl w-[98vw] max-w-[2100px] p-4 sm:p-6 border border-slate-200 space-y-4 my-auto max-h-[95vh] overflow-y-auto">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
-          <div>
-            <h3 className="text-base sm:text-lg font-bold text-slate-900">
+          <div className="min-w-0">
+            <h3 className="text-lg sm:text-xl font-extrabold text-slate-900">
               {patientDetail.hastaAdi} — Mevcut Ağız Durumu (Anamnez)
             </h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-sm text-slate-500">
               Önce fırçayı seçin, ardından dişlere dokunun. Tüm kayıtlar 0 ₺ ve Tarih Belirsiz işlenir.
             </p>
           </div>
@@ -320,7 +320,7 @@ export default function AnamnezModal({
                   const found = patientFilms.find((f) => String(f.id) === String(fId));
                   if (found) onAnalyzeFilm(found);
                 }}
-                className="rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-800 outline-none"
+                className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm font-semibold text-indigo-800 outline-none"
               >
                 <option value="">✨ Kayıtlı Filmden AI ile Doldur</option>
                 {patientFilms.map((f) => (
@@ -333,9 +333,10 @@ export default function AnamnezModal({
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition"
+              title="Kapat"
+              className="shrink-0 p-2 rounded-xl border border-slate-200 bg-white text-slate-500 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition"
             >
-              <X className="w-5 h-5" />
+              <X className="w-6 h-6" />
             </button>
           </div>
         </div>
@@ -343,7 +344,7 @@ export default function AnamnezModal({
         {xrayImageUrl && (
           <div className="rounded-2xl border border-slate-200 bg-slate-950 overflow-hidden">
             <div className="px-3 py-2 bg-slate-900 border-b border-slate-800 flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+              <span className="text-sm font-semibold text-slate-200 flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5 text-teal-400" />
                 Röntgen Önizlemesi ({Math.round(zoom * 100)}%)
               </span>
@@ -368,7 +369,7 @@ export default function AnamnezModal({
                     setZoom(1);
                     setPan({ x: 0, y: 0 });
                   }}
-                  className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-200"
+                  className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200"
                 >
                   Sıfırla
                 </button>
@@ -388,7 +389,7 @@ export default function AnamnezModal({
               }}
               onMouseUp={() => { dragRef.current.active = false; }}
               onMouseLeave={() => { dragRef.current.active = false; }}
-              className={`relative h-64 sm:h-72 flex items-center justify-center overflow-hidden select-none ${
+              className={`relative h-64 sm:h-72 xl:h-[34vh] flex items-center justify-center overflow-hidden select-none ${
                 zoom > 1 ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'
               }`}
             >
@@ -406,7 +407,7 @@ export default function AnamnezModal({
         {aiResult && showAiBanner && (
           <div className="rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 space-y-1.5">
             <div className="flex items-start justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-sky-950">
+              <div className="flex flex-wrap items-center gap-1.5 text-sm font-bold text-sky-950">
                 <Sparkles className="w-4 h-4 text-sky-600 shrink-0" />
                 <span>AI Taslağı Hazır — Diş numaralarını kontrol edip onaylayın</span>
               </div>
@@ -414,15 +415,15 @@ export default function AnamnezModal({
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
-            {aiResult.summary && <p className="text-xs text-sky-900">{aiResult.summary}</p>}
+            {aiResult.summary && <p className="text-sm text-sky-900">{aiResult.summary}</p>}
             {Array.isArray(aiResult.warnings) && aiResult.warnings.length > 0 && (
               <div className="rounded-lg bg-amber-50 border border-amber-200 px-2.5 py-1.5 space-y-0.5">
-                <div className="text-[11px] font-bold text-amber-900 flex items-center gap-1">
+                <div className="text-xs font-bold text-amber-900 flex items-center gap-1">
                   <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
                   Dikkat Edilmesi Gereken Bölgeler:
                 </div>
                 {aiResult.warnings.map((w, idx) => (
-                  <div key={idx} className="text-[11px] text-amber-900">• {w}</div>
+                  <div key={idx} className="text-xs text-amber-900">• {w}</div>
                 ))}
               </div>
             )}
@@ -431,7 +432,7 @@ export default function AnamnezModal({
 
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Fırça Paleti</span>
+            <span className="text-sm font-bold uppercase tracking-wider text-slate-500">Fırça Paleti</span>
             {draftToothNumbers.length > 0 && (
               <button
                 type="button"
@@ -439,7 +440,7 @@ export default function AnamnezModal({
                   setDraftMap({});
                   setShiftTargetTooth(null);
                 }}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-rose-600"
+                className="inline-flex items-center gap-1 text-sm font-semibold text-slate-600 hover:text-rose-600"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 Taslağı Temizle
@@ -458,11 +459,11 @@ export default function AnamnezModal({
                     setActiveBrush(b.id);
                     setShiftTargetTooth(null);
                   }}
-                  className={`px-2.5 py-2 rounded-xl border text-xs font-semibold transition flex items-center gap-2 text-left ${
+                  className={`px-2.5 py-2 rounded-xl border text-sm font-semibold transition flex items-center gap-2 text-left ${
                     isActive ? b.activeCls : `${b.colorCls} hover:opacity-90`
                   }`}
                 >
-                  <span className={`w-6 h-6 rounded-lg flex items-center justify-center text-[10px] font-extrabold shrink-0 ${isActive ? 'bg-white/20 text-white' : 'bg-white/90 text-slate-800'}`}>
+                  <span className={`w-6 h-6 rounded-lg flex items-center justify-center text-xs font-extrabold shrink-0 ${isActive ? 'bg-white/20 text-white' : 'bg-white/90 text-slate-800'}`}>
                     {b.badge}
                   </span>
                   <span className="truncate">{b.label}</span>
@@ -472,7 +473,7 @@ export default function AnamnezModal({
             <button
               type="button"
               onClick={() => { setActiveBrush('eraser'); setShiftTargetTooth(null); }}
-              className={`px-2.5 py-2 rounded-xl border text-xs font-semibold transition flex items-center gap-2 ${
+              className={`px-2.5 py-2 rounded-xl border text-sm font-semibold transition flex items-center gap-2 ${
                 activeBrush === 'eraser' ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300 bg-slate-100 text-slate-700'
               }`}
             >
@@ -482,7 +483,7 @@ export default function AnamnezModal({
             <button
               type="button"
               onClick={() => setActiveBrush('shift')}
-              className={`px-2.5 py-2 rounded-xl border text-xs font-semibold transition flex items-center gap-2 ${
+              className={`px-2.5 py-2 rounded-xl border text-sm font-semibold transition flex items-center gap-2 ${
                 activeBrush === 'shift' ? 'border-violet-700 bg-violet-700 text-white' : 'border-violet-200 bg-violet-50 text-violet-800'
               }`}
             >
@@ -495,18 +496,18 @@ export default function AnamnezModal({
             <div className="rounded-xl border border-violet-200 bg-violet-50 px-3 py-2 flex items-center justify-between gap-2">
               {shiftTargetTooth ? (
                 <>
-                  <span className="text-xs font-bold text-violet-950">Diş {shiftTargetTooth} seçili:</span>
+                  <span className="text-sm font-bold text-violet-950">Diş {shiftTargetTooth} seçili:</span>
                   <div className="flex gap-2">
-                    <button type="button" onClick={() => handleShiftTooth(-1)} className="px-2.5 py-1 rounded-lg bg-white border border-violet-300 text-xs font-semibold inline-flex items-center gap-1">
+                    <button type="button" onClick={() => handleShiftTooth(-1)} className="px-2.5 py-1 rounded-lg bg-white border border-violet-300 text-sm font-semibold inline-flex items-center gap-1">
                       <ArrowLeft className="w-3.5 h-3.5" /> Sola Al
                     </button>
-                    <button type="button" onClick={() => handleShiftTooth(1)} className="px-2.5 py-1 rounded-lg bg-white border border-violet-300 text-xs font-semibold inline-flex items-center gap-1">
+                    <button type="button" onClick={() => handleShiftTooth(1)} className="px-2.5 py-1 rounded-lg bg-white border border-violet-300 text-sm font-semibold inline-flex items-center gap-1">
                       Sağa Al <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </>
               ) : (
-                <span className="text-xs text-violet-900">Kaydırmak istediğiniz taslak bulgulu dişe tıklayın.</span>
+                <span className="text-sm text-violet-900">Kaydırmak istediğiniz taslak bulgulu dişe tıklayın.</span>
               )}
             </div>
           )}
@@ -515,6 +516,7 @@ export default function AnamnezModal({
         <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 sm:p-4">
           <Odontogram
             mode="interactive"
+            size="lg"
             odontogramMap={previewOdontogramMap}
             selectedTeeth={draftToothNumbers}
             showPrimaryTeeth={showPrimaryTeeth}
@@ -531,7 +533,7 @@ export default function AnamnezModal({
         </div>
 
         <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="text-xs text-amber-950 flex-1">
+          <div className="text-sm text-amber-950 flex-1">
             <div className="font-bold">Seçilen Anamnez Özeti</div>
             {summaryByBrush.length === 0 ? (
               <div className="text-amber-800/80">Henüz diş işaretlenmedi.</div>
@@ -542,14 +544,14 @@ export default function AnamnezModal({
             )}
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <button type="button" onClick={onClose} className="px-4 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-xl">
+            <button type="button" onClick={onClose} className="px-5 py-2.5 text-sm sm:text-base font-medium text-slate-700 bg-white border border-slate-200 rounded-xl">
               Vazgeç
             </button>
             <button
               type="button"
               onClick={handleSave}
               disabled={groupedPayloadItems.length === 0}
-              className={`px-4 py-2 text-xs sm:text-sm font-semibold text-white rounded-xl inline-flex items-center gap-1.5 ${
+              className={`px-5 py-2.5 text-sm sm:text-base font-semibold text-white rounded-xl inline-flex items-center gap-1.5 ${
                 groupedPayloadItems.length === 0 ? 'bg-slate-300 cursor-not-allowed' : 'bg-amber-600 hover:bg-amber-700'
               }`}
             >

@@ -2,13 +2,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   ArrowLeft,
+  ChevronRight,
   Download,
   Pencil,
   Plus,
   Stethoscope,
   Trash2,
   UserCheck,
-  Users,
   X,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
@@ -25,14 +25,15 @@ import {
   toggleDoctorActive,
 } from '../lib/api';
 import {
+  formatDateTR,
   formatDoctorName,
   formatTL,
   getDoctorColorStyles,
+  parseNoteMetadata,
   toIsoDateLocal,
 } from '../lib/utils';
 import { DoctorBadge } from './DoctorSelect';
 import PhoneInput from './PhoneInput';
-import { RecordItemCard } from './SharedUI';
 
 function DoctorFormModal({ open, editingDoctor, onClose, onSave }) {
   const [adSoyad, setAdSoyad] = useState('');
@@ -82,19 +83,19 @@ function DoctorFormModal({ open, editingDoctor, onClose, onSave }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 px-4 py-6 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-xl max-w-lg w-full p-5 border border-slate-100 space-y-4 my-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-1.5 sm:p-2.5">
+      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-[94vw] max-w-xl p-5 space-y-4 max-h-[94vh] overflow-y-auto">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div className="flex items-center gap-2">
             <Stethoscope className="w-5 h-5 text-teal-600" />
-            <h3 className="text-base font-bold text-slate-900">
+            <h3 className="text-base sm:text-lg font-bold text-slate-900">
               {editingDoctor ? 'Doktor Bilgilerini Düzenle' : 'Yeni Doktor Ekle'}
             </h3>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition"
+            className="p-1.5 rounded-xl border border-slate-200 bg-white text-slate-500 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition"
           >
             <X className="w-5 h-5" />
           </button>
@@ -103,7 +104,7 @@ function DoctorFormModal({ open, editingDoctor, onClose, onSave }) {
         <form onSubmit={handleSubmit} className="space-y-3.5">
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
             <div className="sm:col-span-4">
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Ünvan</label>
+              <label className="block text-sm font-semibold text-slate-600 mb-1">Ünvan</label>
               <select
                 value={unvan}
                 onChange={(e) => setUnvan(e.target.value)}
@@ -117,7 +118,7 @@ function DoctorFormModal({ open, editingDoctor, onClose, onSave }) {
               </select>
             </div>
             <div className="sm:col-span-8">
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
+              <label className="block text-sm font-semibold text-slate-600 mb-1">
                 Ad Soyad *
               </label>
               <input
@@ -133,7 +134,7 @@ function DoctorFormModal({ open, editingDoctor, onClose, onSave }) {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Uzmanlık</label>
+              <label className="block text-sm font-semibold text-slate-600 mb-1">Uzmanlık</label>
               <select
                 value={uzmanlik}
                 onChange={(e) => setUzmanlik(e.target.value)}
@@ -147,13 +148,13 @@ function DoctorFormModal({ open, editingDoctor, onClose, onSave }) {
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Telefon</label>
+              <label className="block text-sm font-semibold text-slate-600 mb-1">Telefon</label>
               <PhoneInput value={telefon} onChange={setTelefon} showValidation={false} />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+            <label className="block text-sm font-semibold text-slate-600 mb-1.5">
               Takvim &amp; Rozet Rengi
             </label>
             <div className="flex flex-wrap gap-2">
@@ -164,7 +165,7 @@ function DoctorFormModal({ open, editingDoctor, onClose, onSave }) {
                     key={c.id}
                     type="button"
                     onClick={() => setRenk(c.id)}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition ${
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs sm:text-sm font-semibold transition ${
                       selected
                         ? `${c.bg} ${c.text} ${c.border} ring-2 ${c.ring}`
                         : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -179,7 +180,7 @@ function DoctorFormModal({ open, editingDoctor, onClose, onSave }) {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Not</label>
+            <label className="block text-sm font-semibold text-slate-600 mb-1">Not</label>
             <input
               type="text"
               value={not}
@@ -196,7 +197,7 @@ function DoctorFormModal({ open, editingDoctor, onClose, onSave }) {
               onChange={(e) => setAktif(e.target.checked)}
               className="w-4 h-4 rounded text-teal-600"
             />
-            <span className="text-xs sm:text-sm font-medium text-slate-700">
+            <span className="text-sm font-medium text-slate-700">
               Aktif olarak görev yapıyor
             </span>
           </label>
@@ -444,30 +445,30 @@ export default function DoctorsTab({
     const maxCatCount = Math.max(1, ...selectedDetail.byCategoryList.map((c) => c.adet));
 
     return (
-      <section className="space-y-4">
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 shadow-sm space-y-4">
+      <section className="space-y-3">
+        <div className="bg-white border border-slate-200 rounded-2xl px-4 sm:px-5 py-3 shadow-sm space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
                 onClick={() => setSelectedDoctorId(null)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 transition"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-sm font-semibold text-slate-700 transition"
               >
                 <ArrowLeft className="w-4 h-4" />
                 Tüm Hekimler
               </button>
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {doc.id ? (
-                    <DoctorBadge doktorId={doc.id} doctors={doctorList} />
+                    <DoctorBadge doktorId={doc.id} doctors={doctorList} size="md" />
                   ) : (
-                    <span className="text-sm font-bold text-slate-800">{doc.adSoyad}</span>
+                    <span className="text-lg sm:text-xl font-bold text-slate-900">{doc.adSoyad}</span>
                   )}
                   {doc.uzmanlik && (
-                    <span className="text-xs text-slate-500">{doc.uzmanlik}</span>
+                    <span className="text-sm text-slate-500">{doc.uzmanlik}</span>
                   )}
                 </div>
-                <p className="text-xs text-slate-400 mt-0.5">
+                <p className="text-xs sm:text-sm text-slate-500 mt-0.5 tabular-nums">
                   Dönem: {dateRange.start} — {dateRange.end}
                 </p>
               </div>
@@ -480,52 +481,62 @@ export default function DoctorsTab({
                   setEditingDoctor(doc);
                   setModalOpen(true);
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-teal-50 text-xs font-semibold text-slate-700 transition"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-teal-50 text-sm font-semibold text-slate-700 transition"
               >
-                <Pencil className="w-3.5 h-3.5" />
+                <Pencil className="w-4 h-4" />
                 Hekimi Düzenle
               </button>
             )}
           </div>
 
           {/* Doktor KPI'ları */}
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
-              <div className="text-[11px] font-semibold text-slate-500">Sorumlu Hasta</div>
-              <div className="text-lg font-extrabold text-slate-900">{selectedDetail.atanmisHastaSayisi}</div>
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
+            <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5">
+              <div className="text-xs font-semibold text-slate-500">Sorumlu Hasta</div>
+              <div className="text-2xl sm:text-3xl font-extrabold text-slate-900 tabular-nums mt-0.5">
+                {selectedDetail.atanmisHastaSayisi}
+              </div>
             </div>
-            <div className="rounded-xl bg-sky-50 border border-sky-200 p-3">
-              <div className="text-[11px] font-semibold text-sky-700">Muayene</div>
-              <div className="text-lg font-extrabold text-sky-900">{selectedDetail.muayeneSayisi}</div>
+            <div className="rounded-xl bg-sky-50 border border-sky-200 px-3.5 py-2.5">
+              <div className="text-xs font-semibold text-sky-700">Muayene</div>
+              <div className="text-2xl sm:text-3xl font-extrabold text-sky-900 tabular-nums mt-0.5">
+                {selectedDetail.muayeneSayisi}
+              </div>
             </div>
-            <div className="rounded-xl bg-teal-50 border border-teal-200 p-3">
-              <div className="text-[11px] font-semibold text-teal-700">Toplam İşlem</div>
-              <div className="text-lg font-extrabold text-teal-900">{selectedDetail.toplamAdet}</div>
+            <div className="rounded-xl bg-teal-50 border border-teal-200 px-3.5 py-2.5">
+              <div className="text-xs font-semibold text-teal-700">Toplam İşlem</div>
+              <div className="text-2xl sm:text-3xl font-extrabold text-teal-900 tabular-nums mt-0.5">
+                {selectedDetail.toplamAdet}
+              </div>
             </div>
-            <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3">
-              <div className="text-[11px] font-semibold text-emerald-700">Hakediş Primi</div>
-              <div className="text-lg font-extrabold text-emerald-800">{formatTL(selectedDetail.toplamPrim)}</div>
+            <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5">
+              <div className="text-xs font-semibold text-emerald-700">Hakediş Primi</div>
+              <div className="text-2xl sm:text-3xl font-extrabold text-emerald-800 tabular-nums mt-0.5">
+                {formatTL(selectedDetail.toplamPrim)}
+              </div>
             </div>
-            <div className="rounded-xl bg-indigo-50 border border-indigo-200 p-3">
-              <div className="text-[11px] font-semibold text-indigo-700">Üretilen Ciro</div>
-              <div className="text-lg font-extrabold text-indigo-900">{formatTL(selectedDetail.toplamUcret)}</div>
+            <div className="rounded-xl bg-indigo-50 border border-indigo-200 px-3.5 py-2.5 col-span-2 lg:col-span-1">
+              <div className="text-xs font-semibold text-indigo-700">Üretilen Ciro</div>
+              <div className="text-2xl sm:text-3xl font-extrabold text-indigo-900 tabular-nums mt-0.5">
+                {formatTL(selectedDetail.toplamUcret)}
+              </div>
             </div>
           </div>
         </div>
 
         {/* Kategori & İşlem Dağılımı */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
-            <h3 className="text-sm font-bold text-slate-900">Kategori Dağılımı</h3>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+          <div className="bg-white border border-slate-200 rounded-2xl px-4 sm:px-5 py-3.5 shadow-sm space-y-3">
+            <h3 className="text-base font-bold text-slate-900">Kategori Dağılımı</h3>
             {selectedDetail.byCategoryList.length === 0 ? (
-              <p className="text-xs text-slate-400">Bu dönemde işlem bulunmuyor.</p>
+              <p className="text-sm text-slate-400">Bu dönemde işlem bulunmuyor.</p>
             ) : (
               <div className="space-y-2.5">
                 {selectedDetail.byCategoryList.map((cat) => (
                   <div key={cat.kategori} className="space-y-1">
-                    <div className="flex items-center justify-between text-xs">
+                    <div className="flex items-center justify-between text-xs sm:text-sm">
                       <span className="font-semibold text-slate-800">{cat.kategori}</span>
-                      <span className="text-slate-600">
+                      <span className="text-slate-600 tabular-nums">
                         {cat.adet} adet • <strong>{formatTL(cat.toplamPrim)}</strong>
                       </span>
                     </div>
@@ -541,12 +552,12 @@ export default function DoctorsTab({
             )}
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
-            <h3 className="text-sm font-bold text-slate-900">
+          <div className="bg-white border border-slate-200 rounded-2xl px-4 sm:px-5 py-3.5 shadow-sm space-y-2.5">
+            <h3 className="text-base font-bold text-slate-900">
               Sorumlu Olduğu Hastalar ({assignedPatients.length})
             </h3>
             {assignedPatients.length === 0 ? (
-              <p className="text-xs text-slate-400">Bu hekime atanmış hasta bulunmuyor.</p>
+              <p className="text-sm text-slate-400">Bu hekime atanmış hasta bulunmuyor.</p>
             ) : (
               <div className="max-h-60 overflow-y-auto divide-y divide-slate-100">
                 {assignedPatients.map((p) => (
@@ -554,10 +565,14 @@ export default function DoctorsTab({
                     key={p.id || p.hastaAdi}
                     type="button"
                     onClick={() => onOpenPatient?.(p.hastaAdi)}
-                    className="w-full text-left py-2 px-2 hover:bg-teal-50/70 rounded-lg flex items-center justify-between text-xs transition"
+                    className="w-full text-left py-2 px-2.5 hover:bg-teal-50/70 rounded-lg flex items-center justify-between text-xs sm:text-sm transition"
                   >
-                    <span className="font-semibold text-slate-800">{p.hastaAdi}</span>
-                    <span className="text-slate-400">{p.telefon || p.protokolNo || 'Kartı aç →'}</span>
+                    <span className="text-sm sm:text-[0.9375rem] font-bold text-slate-800">
+                      {p.hastaAdi}
+                    </span>
+                    <span className="text-xs sm:text-sm text-slate-500 tabular-nums">
+                      {p.telefon || p.protokolNo || 'Kartı aç →'}
+                    </span>
                   </button>
                 ))}
               </div>
@@ -567,27 +582,37 @@ export default function DoctorsTab({
 
         {/* İşlem Bazlı Özet */}
         {selectedDetail.byProcedureList.length > 0 && (
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
-            <h3 className="text-sm font-bold text-slate-900">Yapılan İşlemler Özeti</h3>
+          <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+            <div className="px-4 sm:px-5 py-2.5 border-b border-slate-100">
+              <h3 className="text-base font-bold text-slate-900">Yapılan İşlemler Özeti</h3>
+            </div>
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+              <table className="w-full text-left">
                 <thead>
-                  <tr className="border-b border-slate-200 text-slate-500">
-                    <th className="py-2 pr-3">İşlem</th>
-                    <th className="py-2 pr-3">Kategori</th>
-                    <th className="py-2 pr-3 text-right">Adet</th>
-                    <th className="py-2 pr-3 text-right">Toplam Prim</th>
-                    <th className="py-2 text-right">Hasta Ücreti</th>
+                  <tr className="bg-slate-50 border-b border-slate-100 text-xs font-bold uppercase tracking-wide text-slate-500">
+                    <th className="py-1.5 px-4 sm:px-5">İşlem</th>
+                    <th className="py-1.5 px-3">Kategori</th>
+                    <th className="py-1.5 px-3 text-right">Adet</th>
+                    <th className="py-1.5 px-3 text-right">Toplam Prim</th>
+                    <th className="py-1.5 px-4 sm:px-5 text-right">Hasta Ücreti</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {selectedDetail.byProcedureList.map((pr) => (
-                    <tr key={pr.islem}>
-                      <td className="py-2 pr-3 font-semibold text-slate-800">{pr.islem}</td>
-                      <td className="py-2 pr-3 text-slate-500">{pr.kategori}</td>
-                      <td className="py-2 pr-3 text-right font-semibold">{pr.adet}</td>
-                      <td className="py-2 pr-3 text-right font-bold text-emerald-700">{formatTL(pr.toplamPrim)}</td>
-                      <td className="py-2 text-right font-semibold text-sky-700">{formatTL(pr.toplamUcret)}</td>
+                    <tr key={pr.islem} className="hover:bg-slate-50/70 transition">
+                      <td className="py-2 px-4 sm:px-5 text-sm sm:text-[0.9375rem] font-bold text-slate-900">
+                        {pr.islem}
+                      </td>
+                      <td className="py-2 px-3 text-xs sm:text-sm text-slate-600">{pr.kategori}</td>
+                      <td className="py-2 px-3 text-right text-sm font-semibold text-slate-800 tabular-nums">
+                        {pr.adet}
+                      </td>
+                      <td className="py-2 px-3 text-right text-sm font-bold text-emerald-700 tabular-nums">
+                        {formatTL(pr.toplamPrim)}
+                      </td>
+                      <td className="py-2 px-4 sm:px-5 text-right text-sm font-semibold text-sky-700 tabular-nums">
+                        {formatTL(pr.toplamUcret)}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -598,26 +623,240 @@ export default function DoctorsTab({
 
         {/* İşlem Listesi */}
         <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
-          <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100">
-            <h3 className="text-sm font-bold text-slate-900">
+          <div className="px-4 sm:px-5 py-2.5 border-b border-slate-100">
+            <h3 className="text-base font-bold text-slate-900">
               Dönem İşlem Kayıtları ({selectedDetail.records.length})
             </h3>
           </div>
           {selectedDetail.records.length === 0 ? (
-            <div className="p-6 text-center text-xs text-slate-400">Kayıt bulunmuyor.</div>
+            <div className="p-6 text-center text-sm text-slate-400">Kayıt bulunmuyor.</div>
           ) : (
-            <div className="divide-y divide-slate-100">
-              {selectedDetail.records.map((rec) => (
-                <RecordItemCard
-                  key={rec.id}
-                  rec={rec}
-                  doctors={doctorList}
-                  onEdit={onEditRecord}
-                  onDelete={onDeleteRecord}
-                  onOpenPatient={onOpenPatient}
-                />
-              ))}
-            </div>
+            <>
+              <div className="hidden lg:grid lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1.65fr)_minmax(0,2.2fr)_minmax(0,0.9fr)_minmax(0,1.05fr)_auto] gap-4 px-5 py-1.5 bg-slate-50 border-b border-slate-100 text-xs font-bold uppercase tracking-wide text-slate-500">
+                <span>Tarih / Saat</span>
+                <span>Hasta / Hekim</span>
+                <span>İşlem &amp; Detay</span>
+                <span>Adet × Birim</span>
+                <span className="text-right">Prim / Ücret</span>
+                <span className="text-right">İşlem</span>
+              </div>
+              <div className="divide-y divide-slate-100">
+                {selectedDetail.records.map((rec) => {
+                  const showTeslim =
+                    rec.teslimDurumu === 'Teslim Edildi' || rec.teslimDurumu === 'Kanal Tamamlandı';
+                  const meta = parseNoteMetadata(rec.not);
+                  const isRevised = Boolean(meta.revisedTo);
+                  const dateDisplay = formatDateTR(rec.tarih, rec.not);
+                  const isUnknownDate = dateDisplay === 'Tarih Belirsiz';
+
+                  return (
+                    <div
+                      key={rec.id}
+                      className={`px-4 sm:px-5 py-2 lg:py-2.5 hover:bg-slate-50/70 transition flex items-start justify-between gap-3 lg:grid lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1.65fr)_minmax(0,2.2fr)_minmax(0,0.9fr)_minmax(0,1.05fr)_auto] lg:items-center lg:gap-4 ${
+                        isRevised ? 'opacity-65 bg-slate-50/60' : ''
+                      }`}
+                    >
+                      <div className="hidden lg:flex flex-wrap items-center gap-1.5 min-w-0 tabular-nums">
+                        <span
+                          className={`text-xs font-semibold px-2 py-0.5 rounded-md ${
+                            isUnknownDate
+                              ? 'text-amber-800 bg-amber-100/80'
+                              : 'text-teal-700 bg-teal-50'
+                          }`}
+                        >
+                          {dateDisplay}
+                        </span>
+                        {rec.saat && !isUnknownDate && (
+                          <span className="text-xs font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md">
+                            {rec.saat}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                          <span
+                            className={`lg:hidden text-xs font-semibold px-2 py-0.5 rounded-md ${
+                              isUnknownDate
+                                ? 'text-amber-800 bg-amber-100/80'
+                                : 'text-teal-700 bg-teal-50'
+                            }`}
+                          >
+                            {dateDisplay}
+                          </span>
+                          {rec.saat && !isUnknownDate && (
+                            <span className="lg:hidden text-xs font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md">
+                              {rec.saat}
+                            </span>
+                          )}
+                          {onOpenPatient ? (
+                            <button
+                              type="button"
+                              onClick={() => onOpenPatient(rec.hasta)}
+                              className="text-sm sm:text-[0.9375rem] font-bold text-slate-900 hover:text-teal-700 truncate transition text-left"
+                            >
+                              {rec.hasta}
+                            </button>
+                          ) : (
+                            <span className="text-sm sm:text-[0.9375rem] font-bold text-slate-900 truncate">
+                              {rec.hasta}
+                            </span>
+                          )}
+                          <DoctorBadge doktorId={rec.doktorId} doctors={doctorList} size="md" />
+                        </div>
+
+                        <div className="lg:hidden mt-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5 text-xs sm:text-sm text-slate-600">
+                            <span
+                              className={`font-semibold text-slate-800 ${
+                                isRevised ? 'line-through text-slate-500' : ''
+                              }`}
+                            >
+                              {rec.islem}
+                            </span>
+                            <span>•</span>
+                            <span className="tabular-nums">
+                              {rec.adet} × {formatTL(rec.birimPrim)}
+                            </span>
+                            {rec.disNo && (
+                              <span className="px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-100 text-slate-700">
+                                Diş: {rec.disNo}
+                              </span>
+                            )}
+                            {meta.implantBrand && (
+                              <span className="px-2 py-0.5 rounded-md text-xs font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200">
+                                {meta.implantBrand}
+                              </span>
+                            )}
+                            {meta.isAnamnez && (
+                              <span className="px-2 py-0.5 rounded-md text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200">
+                                Anamnez
+                              </span>
+                            )}
+                            {isRevised && (
+                              <span className="px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-200 text-slate-700">
+                                Revize (0 ₺) → {meta.revisedTo}
+                              </span>
+                            )}
+                            {showTeslim && (
+                              <span className="px-2 py-0.5 rounded-md text-xs font-bold bg-emerald-100 text-emerald-800">
+                                {rec.teslimDurumu}
+                              </span>
+                            )}
+                            {rec.simantasyonDurumu && (
+                              <span className="px-2 py-0.5 rounded-md text-xs font-semibold bg-sky-100 text-sky-800">
+                                {rec.simantasyonDurumu}
+                              </span>
+                            )}
+                          </div>
+                          {meta.cleanNote && (
+                            <p className="text-xs sm:text-sm text-slate-500">{meta.cleanNote}</p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="hidden lg:flex flex-wrap items-center gap-1.5 min-w-0">
+                        <span
+                          className={`text-xs sm:text-sm font-semibold text-slate-800 ${
+                            isRevised ? 'line-through text-slate-500' : ''
+                          }`}
+                        >
+                          {rec.islem}
+                        </span>
+                        {rec.disNo && (
+                          <span className="px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-100 text-slate-700">
+                            Diş: {rec.disNo}
+                          </span>
+                        )}
+                        {meta.implantBrand && (
+                          <span className="px-2 py-0.5 rounded-md text-xs font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200">
+                            {meta.implantBrand}
+                          </span>
+                        )}
+                        {meta.isAnamnez && (
+                          <span className="px-2 py-0.5 rounded-md text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200">
+                            Anamnez
+                          </span>
+                        )}
+                        {isRevised && (
+                          <span className="px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-200 text-slate-700">
+                            Revize (0 ₺) → {meta.revisedTo}
+                          </span>
+                        )}
+                        {showTeslim && (
+                          <span className="px-2 py-0.5 rounded-md text-xs font-bold bg-emerald-100 text-emerald-800">
+                            {rec.teslimDurumu}
+                          </span>
+                        )}
+                        {rec.simantasyonDurumu && (
+                          <span className="px-2 py-0.5 rounded-md text-xs font-semibold bg-sky-100 text-sky-800">
+                            {rec.simantasyonDurumu}
+                          </span>
+                        )}
+                        {meta.cleanNote && (
+                          <span
+                            className="text-xs text-slate-500 truncate max-w-full"
+                            title={meta.cleanNote}
+                          >
+                            — {meta.cleanNote}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="hidden lg:block min-w-0 text-xs sm:text-sm text-slate-600 tabular-nums truncate">
+                        {rec.adet} × {formatTL(rec.birimPrim)}
+                      </div>
+
+                      <div className="text-right shrink-0 tabular-nums">
+                        <div
+                          className={`text-sm sm:text-[0.9375rem] font-bold ${
+                            isRevised
+                              ? 'text-slate-400 line-through'
+                              : rec.toplamPrim > 0
+                              ? 'text-emerald-700'
+                              : 'text-slate-400'
+                          }`}
+                        >
+                          {formatTL(rec.toplamPrim)}
+                        </div>
+                        {(Number(rec.toplamUcret) || 0) > 0 && (
+                          <div
+                            className={`text-xs font-semibold ${
+                              isRevised ? 'line-through text-slate-400' : 'text-sky-700'
+                            }`}
+                          >
+                            Hasta: {formatTL(rec.toplamUcret)}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-end gap-1 shrink-0">
+                        {onEditRecord && (
+                          <button
+                            type="button"
+                            onClick={() => onEditRecord(rec)}
+                            title="Kaydı Düzenle"
+                            className="p-1.5 text-slate-400 hover:text-teal-600 hover:bg-teal-50 rounded-lg transition"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                        )}
+                        {onDeleteRecord && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteRecord(rec)}
+                            title="Kaydı Sil"
+                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
           )}
         </div>
 
@@ -632,24 +871,92 @@ export default function DoctorsTab({
   }
 
   return (
-    <section className="space-y-4">
-      {/* Üst Başlık ve Filtreler */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 shadow-sm space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
-              <Stethoscope className="w-5 h-5 text-teal-600" />
+    <section className="space-y-3">
+      {/* Üst Başlık, Dönem Seçici ve KPI */}
+      <div className="bg-white border border-slate-200 rounded-2xl px-4 sm:px-5 py-3 shadow-sm space-y-3">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+          <div className="min-w-0 xl:shrink-0">
+            <h2 className="text-lg sm:text-xl font-bold text-slate-900 flex items-center gap-2">
+              <Stethoscope className="w-5 h-5 text-teal-600 shrink-0" />
               Doktor Takip &amp; Performans Paneli
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-sm text-slate-500">
               Hekimlerin muayeneleri, yaptıkları işlemler, sabit prim hakedişleri ve hasta dağılımları.
             </p>
           </div>
+
+          {/* Dönem Seçici */}
           <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl bg-slate-100 p-1">
+              {[
+                { id: 'month', label: 'Aylık' },
+                { id: 'year', label: 'Yıllık' },
+                { id: 'custom', label: 'Özel Aralık' },
+              ].map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setPeriodMode(m.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition ${
+                    periodMode === m.id ? 'bg-white text-teal-700 shadow-xs' : 'text-slate-600'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+
+            {periodMode !== 'custom' ? (
+              <div className="flex items-center gap-2">
+                {periodMode === 'month' && (
+                  <select
+                    value={filterMonth}
+                    onChange={(e) => setFilterMonth(Number(e.target.value))}
+                    className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-800 outline-none"
+                  >
+                    {MONTHS_TR.map((m, i) => (
+                      <option key={m} value={i + 1}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <select
+                  value={filterYear}
+                  onChange={(e) => setFilterYear(Number(e.target.value))}
+                  className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-800 outline-none"
+                >
+                  {yearOptions.map((y) => (
+                    <option key={y} value={y}>
+                      {y}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2">
+                <input
+                  type="date"
+                  value={customStart}
+                  onChange={(e) => setCustomStart(e.target.value)}
+                  className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm outline-none"
+                />
+                <span className="text-sm text-slate-400">–</span>
+                <input
+                  type="date"
+                  value={customEnd}
+                  onChange={(e) => setCustomEnd(e.target.value)}
+                  className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm outline-none"
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 xl:shrink-0">
             <button
               type="button"
               onClick={handleExportExcel}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 transition"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-sm font-semibold text-slate-700 transition"
             >
               <Download className="w-4 h-4" />
               Excel Rapor
@@ -660,7 +967,7 @@ export default function DoctorsTab({
                 setEditingDoctor(null);
                 setModalOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-semibold shadow-xs transition"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold shadow-xs transition"
             >
               <Plus className="w-4 h-4" />
               Yeni Doktor Ekle
@@ -668,115 +975,56 @@ export default function DoctorsTab({
           </div>
         </div>
 
-        {/* Dönem Seçici */}
-        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
-          <div className="inline-flex rounded-xl bg-slate-100 p-1">
-            {[
-              { id: 'month', label: 'Aylık' },
-              { id: 'year', label: 'Yıllık' },
-              { id: 'custom', label: 'Özel Aralık' },
-            ].map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => setPeriodMode(m.id)}
-                className={`px-3 py-1 rounded-lg text-xs font-semibold transition ${
-                  periodMode === m.id ? 'bg-white text-teal-700 shadow-xs' : 'text-slate-600'
-                }`}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
-
-          {periodMode !== 'custom' ? (
-            <div className="flex items-center gap-2">
-              {periodMode === 'month' && (
-                <select
-                  value={filterMonth}
-                  onChange={(e) => setFilterMonth(Number(e.target.value))}
-                  className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 outline-none"
-                >
-                  {MONTHS_TR.map((m, i) => (
-                    <option key={m} value={i + 1}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-              )}
-              <select
-                value={filterYear}
-                onChange={(e) => setFilterYear(Number(e.target.value))}
-                className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 outline-none"
-              >
-                {yearOptions.map((y) => (
-                  <option key={y} value={y}>
-                    {y}
-                  </option>
-                ))}
-              </select>
-            </div>
-          ) : (
-            <div className="flex items-center gap-2">
-              <input
-                type="date"
-                value={customStart}
-                onChange={(e) => setCustomStart(e.target.value)}
-                className="rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs outline-none"
-              />
-              <span className="text-xs text-slate-400">–</span>
-              <input
-                type="date"
-                value={customEnd}
-                onChange={(e) => setCustomEnd(e.target.value)}
-                className="rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs outline-none"
-              />
-            </div>
-          )}
-        </div>
-
         {/* Klinik Özet KPI */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-          <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
-            <div className="text-[11px] font-semibold text-slate-500 flex items-center gap-1">
-              <UserCheck className="w-3.5 h-3.5 text-teal-600" />
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
+          <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5">
+            <div className="text-xs font-semibold text-slate-500 flex items-center gap-1">
+              <UserCheck className="w-4 h-4 text-teal-600" />
               Aktif Hekim
             </div>
-            <div className="text-xl font-extrabold text-slate-900 mt-0.5">{kpiTotals.activeDocs}</div>
+            <div className="text-2xl sm:text-3xl font-extrabold text-slate-900 tabular-nums mt-0.5">
+              {kpiTotals.activeDocs}
+            </div>
           </div>
-          <div className="rounded-xl bg-sky-50 border border-sky-200 p-3">
-            <div className="text-[11px] font-semibold text-sky-700">Toplam Muayene</div>
-            <div className="text-xl font-extrabold text-sky-900 mt-0.5">{kpiTotals.muayene}</div>
+          <div className="rounded-xl bg-sky-50 border border-sky-200 px-3.5 py-2.5">
+            <div className="text-xs font-semibold text-sky-700">Toplam Muayene</div>
+            <div className="text-2xl sm:text-3xl font-extrabold text-sky-900 tabular-nums mt-0.5">
+              {kpiTotals.muayene}
+            </div>
           </div>
-          <div className="rounded-xl bg-teal-50 border border-teal-200 p-3">
-            <div className="text-[11px] font-semibold text-teal-700 flex items-center gap-1">
-              <Activity className="w-3.5 h-3.5" />
+          <div className="rounded-xl bg-teal-50 border border-teal-200 px-3.5 py-2.5">
+            <div className="text-xs font-semibold text-teal-700 flex items-center gap-1">
+              <Activity className="w-4 h-4" />
               Toplam İşlem
             </div>
-            <div className="text-xl font-extrabold text-teal-900 mt-0.5">{kpiTotals.adet}</div>
+            <div className="text-2xl sm:text-3xl font-extrabold text-teal-900 tabular-nums mt-0.5">
+              {kpiTotals.adet}
+            </div>
           </div>
-          <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3">
-            <div className="text-[11px] font-semibold text-emerald-700">Toplam Prim</div>
-            <div className="text-xl font-extrabold text-emerald-800 mt-0.5">{formatTL(kpiTotals.prim)}</div>
+          <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5">
+            <div className="text-xs font-semibold text-emerald-700">Toplam Prim</div>
+            <div className="text-2xl sm:text-3xl font-extrabold text-emerald-800 tabular-nums mt-0.5">
+              {formatTL(kpiTotals.prim)}
+            </div>
           </div>
-          <div className="rounded-xl bg-indigo-50 border border-indigo-200 p-3 col-span-2 sm:col-span-1">
-            <div className="text-[11px] font-semibold text-indigo-700">Hasta Ücreti / Tahsilat</div>
-            <div className="text-sm font-extrabold text-indigo-900 mt-1">
+          <div className="rounded-xl bg-indigo-50 border border-indigo-200 px-3.5 py-2.5 col-span-2 lg:col-span-1">
+            <div className="text-xs font-semibold text-indigo-700">Hasta Ücreti / Tahsilat</div>
+            <div className="text-2xl sm:text-3xl font-extrabold text-indigo-900 tabular-nums mt-0.5">
               {formatTL(kpiTotals.ucret)}
-              <span className="block text-[11px] font-semibold text-indigo-600">
-                Tahsilat: {formatTL(kpiTotals.tahsilat)}
-              </span>
+            </div>
+            <div className="text-xs font-semibold text-indigo-700 tabular-nums mt-0.5">
+              Tahsilat: {formatTL(kpiTotals.tahsilat)}
             </div>
           </div>
         </div>
       </div>
 
-      {/* Doktor Kartları */}
+      {/* Doktor Listesi (Kompakt Yüksek Okunabilirlikli Satırlar) */}
       {enrichedRows.length === 0 ? (
-        <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-3">
+        <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-3 shadow-sm">
           <Stethoscope className="w-10 h-10 text-teal-600 mx-auto opacity-70" />
-          <div className="text-sm font-bold text-slate-800">Henüz doktor eklenmedi</div>
-          <p className="text-xs text-slate-500 max-w-md mx-auto">
+          <div className="text-base font-bold text-slate-800">Henüz doktor eklenmedi</div>
+          <p className="text-sm text-slate-500 max-w-md mx-auto">
             Kliniğinizde çalışan diş hekimlerini ekleyerek hastalara hekim atayabilir, doktor
             sütunlu randevu takvimini kullanabilir ve hekim bazlı prim/muayene raporları
             alabilirsiniz.
@@ -787,118 +1035,147 @@ export default function DoctorsTab({
               setEditingDoctor(null);
               setModalOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold transition"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold transition"
           >
             <Plus className="w-4 h-4" />
             İlk Doktoru Ekle
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {enrichedRows.map((row) => {
-            const doc = row.doctor;
-            const st = getDoctorColorStyles(doc.renk);
-            return (
-              <div
-                key={doc.id || 'unassigned'}
-                className={`bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm hover:border-teal-300 transition space-y-3 ${
-                  doc.id && doc.aktif === false ? 'opacity-65' : ''
-                }`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedDoctorId(doc.id || '')}
-                    className="text-left min-w-0 flex-1 group"
-                  >
-                    <div className="flex items-center gap-2">
-                      <span className={`w-3 h-3 rounded-full shrink-0 ${st.dot}`} />
-                      <h3 className="text-sm sm:text-base font-bold text-slate-900 group-hover:text-teal-700 truncate transition">
+        <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+          <div className="px-4 sm:px-5 py-2.5 border-b border-slate-100 flex items-center justify-between">
+            <h3 className="text-base font-bold text-slate-800">
+              Hekim Performans Listesi ({enrichedRows.length})
+            </h3>
+          </div>
+
+          <div className="hidden lg:grid lg:grid-cols-[minmax(0,2.2fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,1.15fr)_minmax(0,1.15fr)_auto] gap-4 px-5 py-1.5 bg-slate-50 border-b border-slate-100 text-xs font-bold uppercase tracking-wide text-slate-500">
+            <span>Hekim / Uzmanlık</span>
+            <span className="text-right">Hasta</span>
+            <span className="text-right">Muayene</span>
+            <span className="text-right">İşlem</span>
+            <span className="text-right">Hakediş Primi</span>
+            <span className="text-right">Hasta Ücreti</span>
+            <span className="text-right">İşlemler</span>
+          </div>
+
+          <div className="divide-y divide-slate-100">
+            {enrichedRows.map((row) => {
+              const doc = row.doctor;
+              const st = getDoctorColorStyles(doc.renk);
+              return (
+                <div
+                  key={doc.id || 'unassigned'}
+                  onClick={() => setSelectedDoctorId(doc.id || '')}
+                  className={`px-4 sm:px-5 py-2 lg:py-2.5 hover:bg-teal-50/40 transition flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 lg:grid lg:grid-cols-[minmax(0,2.2fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,1.15fr)_minmax(0,1.15fr)_auto] lg:items-center lg:gap-4 cursor-pointer ${
+                    doc.id && doc.aktif === false ? 'opacity-65 bg-slate-50/40' : ''
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${st.dot}`} />
+                      <span className="text-sm sm:text-[0.9375rem] font-bold text-slate-900 truncate">
                         {doc.id ? formatDoctorName(doc) : doc.adSoyad}
-                      </h3>
+                      </span>
+                      {doc.uzmanlik && (
+                        <span
+                          className={`px-2 py-0.5 rounded-md border text-xs font-semibold truncate ${st.bg} ${st.text} ${st.border}`}
+                        >
+                          {doc.uzmanlik}
+                        </span>
+                      )}
                       {doc.id && doc.aktif === false && (
-                        <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 text-[10px] font-bold">
+                        <span className="px-2 py-0.5 rounded-md bg-slate-200 text-slate-700 text-xs font-bold">
                           Pasif
                         </span>
                       )}
                     </div>
-                    {doc.uzmanlik && (
-                      <p className="text-xs text-slate-500 mt-0.5 pl-5">{doc.uzmanlik}</p>
-                    )}
-                  </button>
 
-                  {doc.id && (
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleActive(doc)}
-                        className="px-2 py-1 rounded-lg border border-slate-200 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
-                      >
-                        {doc.aktif !== false ? 'Pasife Al' : 'Aktif Et'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingDoctor(doc);
-                          setModalOpen(true);
-                        }}
-                        title="Düzenle"
-                        className="p-1.5 text-slate-400 hover:text-teal-600 hover:bg-teal-50 rounded-lg"
-                      >
-                        <Pencil className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteDoctor(doc)}
-                        title="Sil"
-                        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                    {/* Dar ekran (<lg): metrik özeti 2. satırda */}
+                    <div className="lg:hidden mt-1 text-xs sm:text-sm text-slate-600 flex flex-wrap gap-x-3 gap-y-0.5 tabular-nums">
+                      <span>
+                        Hasta: <strong className="text-slate-800">{row.atanmisHastaSayisi}</strong>
+                      </span>
+                      <span>
+                        Muayene: <strong className="text-sky-900">{row.muayeneSayisi}</strong>
+                      </span>
+                      <span>
+                        İşlem: <strong className="text-teal-900">{row.toplamAdet}</strong>
+                      </span>
+                      <span>
+                        Prim:{' '}
+                        <strong className="text-emerald-700">{formatTL(row.toplamPrim)}</strong>
+                      </span>
+                      <span>
+                        Ücret:{' '}
+                        <strong className="text-indigo-900">{formatTL(row.toplamUcret)}</strong>
+                      </span>
                     </div>
-                  )}
-                </div>
+                  </div>
 
-                <div className="grid grid-cols-4 gap-2 text-center">
-                  <div className="rounded-xl bg-slate-50 p-2">
-                    <div className="text-[10px] font-semibold text-slate-500 flex items-center justify-center gap-0.5">
-                      <Users className="w-3 h-3" /> Hasta
-                    </div>
-                    <div className="text-sm font-extrabold text-slate-900">
-                      {row.atanmisHastaSayisi}
-                    </div>
+                  <div className="hidden lg:block text-right text-sm font-bold text-slate-800 tabular-nums">
+                    {row.atanmisHastaSayisi}
                   </div>
-                  <div className="rounded-xl bg-sky-50 p-2">
-                    <div className="text-[10px] font-semibold text-sky-700">Muayene</div>
-                    <div className="text-sm font-extrabold text-sky-900">{row.muayeneSayisi}</div>
+                  <div className="hidden lg:block text-right text-sm font-bold text-sky-900 tabular-nums">
+                    {row.muayeneSayisi}
                   </div>
-                  <div className="rounded-xl bg-teal-50 p-2">
-                    <div className="text-[10px] font-semibold text-teal-700">İşlem</div>
-                    <div className="text-sm font-extrabold text-teal-900">{row.toplamAdet}</div>
+                  <div className="hidden lg:block text-right text-sm font-bold text-teal-900 tabular-nums">
+                    {row.toplamAdet}
                   </div>
-                  <div className="rounded-xl bg-emerald-50 p-2">
-                    <div className="text-[10px] font-semibold text-emerald-700">Prim</div>
-                    <div className="text-xs sm:text-sm font-extrabold text-emerald-800">
-                      {formatTL(row.toplamPrim)}
-                    </div>
+                  <div className="hidden lg:block text-right text-sm sm:text-[0.9375rem] font-extrabold text-emerald-700 tabular-nums">
+                    {formatTL(row.toplamPrim)}
                   </div>
-                </div>
+                  <div className="hidden lg:block text-right text-sm font-bold text-indigo-900 tabular-nums">
+                    {formatTL(row.toplamUcret)}
+                  </div>
 
-                <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-100">
-                  <span className="text-slate-500">
-                    Hasta Ücreti: <strong className="text-slate-800">{formatTL(row.toplamUcret)}</strong>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedDoctorId(doc.id || '')}
-                    className="font-semibold text-teal-700 hover:text-teal-900"
+                  <div
+                    className="flex flex-wrap items-center justify-end gap-1.5 shrink-0"
+                    onClick={(e) => e.stopPropagation()}
                   >
-                    Detay &amp; İşlemler →
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedDoctorId(doc.id || '')}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-800 text-xs sm:text-sm font-semibold transition"
+                    >
+                      Detay
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                    {doc.id && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleActive(doc)}
+                          className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs sm:text-sm font-semibold text-slate-600 transition"
+                        >
+                          {doc.aktif !== false ? 'Pasife Al' : 'Aktif Et'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingDoctor(doc);
+                            setModalOpen(true);
+                          }}
+                          title="Düzenle"
+                          className="p-1.5 text-slate-400 hover:text-teal-600 hover:bg-teal-50 rounded-lg transition"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteDoctor(doc)}
+                          title="Sil"
+                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       )}
 

@@ -328,15 +328,15 @@ export default function TreatmentPlanBrushModal({
   const draftToothNumbers = Object.keys(draftMap).map(Number);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 px-3 sm:px-4 py-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-xl max-w-5xl w-full p-4 sm:p-5 border border-slate-100 space-y-4 my-auto max-h-[95vh] overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-1.5 sm:p-2.5 overflow-y-auto">
+      <div className="bg-white rounded-2xl shadow-2xl w-[98vw] max-w-[2100px] p-4 sm:p-6 border border-slate-200 space-y-4 my-auto max-h-[95vh] overflow-y-auto">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
-          <div>
-            <h3 className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
-              <Paintbrush className="w-5 h-5 text-indigo-600" />
+          <div className="min-w-0">
+            <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 flex items-center gap-2">
+              <Paintbrush className="w-6 h-6 text-indigo-600" />
               {hastaAdi} — Şemadan Hızlı Tedavi Planlama
             </h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-sm text-slate-500">
               Yapılacak işlem fırçasını seçip dişlere dokunun. Bitişik kron/köprü dişleri otomatik köprü grubu olur.
             </p>
           </div>
@@ -344,7 +344,7 @@ export default function TreatmentPlanBrushModal({
             <button
               type="button"
               onClick={() => setShowExistingMouth((v) => !v)}
-              className={`px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition ${
+              className={`px-3 py-2 rounded-xl border text-sm font-semibold transition ${
                 showExistingMouth
                   ? 'border-teal-200 bg-teal-50 text-teal-800 hover:bg-teal-100'
                   : 'border-indigo-200 bg-indigo-50 text-indigo-800 hover:bg-indigo-100'
@@ -355,9 +355,10 @@ export default function TreatmentPlanBrushModal({
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition"
+              title="Kapat"
+              className="shrink-0 p-2 rounded-xl border border-slate-200 bg-white text-slate-500 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition"
             >
-              <X className="w-5 h-5" />
+              <X className="w-6 h-6" />
             </button>
           </div>
         </div>
@@ -365,7 +366,7 @@ export default function TreatmentPlanBrushModal({
         {/* Fırça Paleti */}
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+            <span className="text-sm font-bold uppercase tracking-wider text-slate-500">
               Planlama Fırça Paleti
             </span>
             {draftToothNumbers.length > 0 && (
@@ -376,7 +377,7 @@ export default function TreatmentPlanBrushModal({
                   setFeeOverrides({});
                   setShiftTargetTooth(null);
                 }}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-rose-600"
+                className="inline-flex items-center gap-1 text-sm font-semibold text-slate-600 hover:text-rose-600"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 Taslağı Temizle
@@ -384,7 +385,7 @@ export default function TreatmentPlanBrushModal({
             )}
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 2xl:grid-cols-8 gap-2">
             {TREATMENT_PLAN_BRUSHES.map((b) => {
               const isActive = activeBrush === b.id;
               return (
@@ -395,12 +396,12 @@ export default function TreatmentPlanBrushModal({
                     setActiveBrush(b.id);
                     setShiftTargetTooth(null);
                   }}
-                  className={`px-2.5 py-2 rounded-xl border text-xs font-semibold transition flex items-center gap-2 text-left ${
+                  className={`px-2.5 py-2 rounded-xl border text-sm font-semibold transition flex items-center gap-2 text-left ${
                     isActive ? b.activeCls : `${b.colorCls} hover:opacity-90`
                   }`}
                 >
                   <span
-                    className={`w-6 h-6 rounded-lg flex items-center justify-center text-[10px] font-extrabold shrink-0 ${
+                    className={`w-6 h-6 rounded-lg flex items-center justify-center text-xs font-extrabold shrink-0 ${
                       isActive ? 'bg-white/20 text-white' : 'bg-white/90 text-slate-800'
                     }`}
                   >
@@ -417,7 +418,7 @@ export default function TreatmentPlanBrushModal({
                 setActiveBrush('eraser');
                 setShiftTargetTooth(null);
               }}
-              className={`px-2.5 py-2 rounded-xl border text-xs font-semibold transition flex items-center gap-2 ${
+              className={`px-2.5 py-2 rounded-xl border text-sm font-semibold transition flex items-center gap-2 ${
                 activeBrush === 'eraser'
                   ? 'border-slate-900 bg-slate-900 text-white'
                   : 'border-slate-300 bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -430,7 +431,7 @@ export default function TreatmentPlanBrushModal({
             <button
               type="button"
               onClick={() => setActiveBrush('shift')}
-              className={`px-2.5 py-2 rounded-xl border text-xs font-semibold transition flex items-center gap-2 ${
+              className={`px-2.5 py-2 rounded-xl border text-sm font-semibold transition flex items-center gap-2 ${
                 activeBrush === 'shift'
                   ? 'border-violet-700 bg-violet-700 text-white'
                   : 'border-violet-200 bg-violet-50 text-violet-800 hover:bg-violet-100'
@@ -445,28 +446,28 @@ export default function TreatmentPlanBrushModal({
             <div className="rounded-xl border border-violet-200 bg-violet-50 px-3 py-2 flex items-center justify-between gap-2">
               {shiftTargetTooth ? (
                 <>
-                  <span className="text-xs font-bold text-violet-950">
+                  <span className="text-sm font-bold text-violet-950">
                     Diş {shiftTargetTooth} seçili:
                   </span>
                   <div className="flex gap-2">
                     <button
                       type="button"
                       onClick={() => handleShiftTooth(-1)}
-                      className="px-2.5 py-1 rounded-lg bg-white border border-violet-300 text-xs font-semibold inline-flex items-center gap-1"
+                      className="px-2.5 py-1 rounded-lg bg-white border border-violet-300 text-sm font-semibold inline-flex items-center gap-1"
                     >
                       <ArrowLeft className="w-3.5 h-3.5" /> Sola Al
                     </button>
                     <button
                       type="button"
                       onClick={() => handleShiftTooth(1)}
-                      className="px-2.5 py-1 rounded-lg bg-white border border-violet-300 text-xs font-semibold inline-flex items-center gap-1"
+                      className="px-2.5 py-1 rounded-lg bg-white border border-violet-300 text-sm font-semibold inline-flex items-center gap-1"
                     >
                       Sağa Al <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </>
               ) : (
-                <span className="text-xs text-violet-900">
+                <span className="text-sm text-violet-900">
                   Kaydırmak istediğiniz taslak işlemli dişe tıklayın.
                 </span>
               )}
@@ -478,6 +479,7 @@ export default function TreatmentPlanBrushModal({
         <div className="rounded-2xl border border-indigo-200 bg-indigo-50/30 p-3 sm:p-4">
           <Odontogram
             mode="interactive"
+            size="lg"
             odontogramMap={previewOdontogramMap}
             selectedTeeth={draftToothNumbers}
             showPrimaryTeeth={showPrimaryTeeth}
@@ -500,32 +502,32 @@ export default function TreatmentPlanBrushModal({
         {resolvedPlanItems.length > 0 && (
           <div className="rounded-xl border border-slate-200 overflow-hidden">
             <div className="bg-slate-50 px-3.5 py-2 border-b border-slate-200 flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-700">
+              <span className="text-sm font-bold text-slate-700">
                 Oluşturulacak Plan Kalemleri ({resolvedPlanItems.length})
               </span>
-              <span className="text-xs font-bold text-indigo-700">
+              <span className="text-sm font-bold text-indigo-700">
                 Tahmini Toplam: {formatTL(totalEstimatedFee)}
               </span>
             </div>
-            <div className="divide-y divide-slate-100 max-h-56 overflow-y-auto">
+            <div className="divide-y divide-slate-100 max-h-56 xl:max-h-[30vh] overflow-y-auto">
               {resolvedPlanItems.map((it) => (
                 <div
                   key={it.itemKey}
-                  className="px-3.5 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white text-xs"
+                  className="px-3.5 py-1.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white text-sm"
                 >
                   <div className="min-w-0 flex items-center gap-2">
-                    <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 font-extrabold text-[10px] shrink-0">
+                    <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 font-extrabold text-xs shrink-0">
                       {it.badge}
                     </span>
                     <div className="min-w-0">
                       <div className="font-bold text-slate-900 truncate">{it.islem}</div>
-                      <div className="text-[11px] text-slate-500">
+                      <div className="text-xs text-slate-500">
                         Dişler: <strong className="text-slate-700">{it.disNo}</strong> ({it.adet} adet)
                       </div>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <label className="text-[11px] text-slate-500">Birim (₺):</label>
+                    <label className="text-xs text-slate-500">Birim (₺):</label>
                     <input
                       type="number"
                       min={0}
@@ -535,9 +537,9 @@ export default function TreatmentPlanBrushModal({
                         const val = e.target.value === '' ? 0 : Math.max(0, Number(e.target.value) || 0);
                         setFeeOverrides((prev) => ({ ...prev, [it.itemKey]: val }));
                       }}
-                      className="w-24 rounded-lg border border-slate-300 px-2 py-1 text-xs font-bold text-right outline-none focus:border-indigo-500"
+                      className="w-28 rounded-lg border border-slate-300 px-2 py-1 text-sm font-bold text-right outline-none focus:border-indigo-500"
                     />
-                    <span className="w-24 text-right font-extrabold text-indigo-700">
+                    <span className="w-28 text-right font-extrabold text-indigo-700 tabular-nums">
                       {formatTL(it.toplamUcret)}
                     </span>
                   </div>
@@ -559,7 +561,7 @@ export default function TreatmentPlanBrushModal({
             />
           </div>
           <div className="sm:col-span-3">
-            <label htmlFor="brushPlanDurum" className="block text-xs font-semibold text-slate-600 mb-1">
+            <label htmlFor="brushPlanDurum" className="block text-sm font-semibold text-slate-600 mb-1">
               Başlangıç Durumu
             </label>
             <select
@@ -573,7 +575,7 @@ export default function TreatmentPlanBrushModal({
             </select>
           </div>
           <div className="sm:col-span-5">
-            <label htmlFor="brushPlanNot" className="block text-xs font-semibold text-slate-600 mb-1">
+            <label htmlFor="brushPlanNot" className="block text-sm font-semibold text-slate-600 mb-1">
               Plan Notu (Opsiyonel)
             </label>
             <input
@@ -589,7 +591,7 @@ export default function TreatmentPlanBrushModal({
 
         {/* Alt Özet & Kaydet */}
         <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="text-xs text-indigo-950 flex-1">
+          <div className="text-sm text-indigo-950 flex-1">
             <div className="font-bold">Seçilen Tedavi Planı Özeti</div>
             {resolvedPlanItems.length === 0 ? (
               <div className="text-indigo-800/80">
@@ -605,7 +607,7 @@ export default function TreatmentPlanBrushModal({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50"
+              className="px-5 py-2.5 text-sm sm:text-base font-medium text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50"
             >
               Vazgeç
             </button>
@@ -613,7 +615,7 @@ export default function TreatmentPlanBrushModal({
               type="button"
               onClick={handleSave}
               disabled={resolvedPlanItems.length === 0}
-              className={`px-4 py-2 text-xs sm:text-sm font-semibold text-white rounded-xl inline-flex items-center gap-1.5 transition ${
+              className={`px-5 py-2.5 text-sm sm:text-base font-semibold text-white rounded-xl inline-flex items-center gap-1.5 transition ${
                 resolvedPlanItems.length === 0
                   ? 'bg-slate-300 cursor-not-allowed'
                   : 'bg-indigo-600 hover:bg-indigo-700'

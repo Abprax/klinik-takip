@@ -34,13 +34,13 @@ function chipCls(active, tone = 'teal') {
     tone === 'slate'
       ? 'border-slate-700 bg-slate-700 text-white shadow-sm'
       : 'border-teal-600 bg-teal-600 text-white shadow-sm';
-  return `py-2 px-2.5 rounded-xl border text-xs font-semibold transition text-center ${
+  return `py-2 px-3 rounded-xl border text-xs sm:text-sm font-semibold transition text-center ${
     active ? on : 'border-slate-300 bg-white text-slate-700 hover:border-teal-400'
   }`;
 }
 
 function SectionLabel({ children }) {
-  return <span className="block text-xs font-bold text-slate-800 mb-1.5">{children}</span>;
+  return <span className="block text-sm font-semibold text-slate-600 mb-1">{children}</span>;
 }
 
 export default function LabFormModal({
@@ -276,285 +276,307 @@ export default function LabFormModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 px-4 py-6 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-xl max-w-2xl w-full p-5 border border-slate-100 space-y-4 my-auto max-h-[92vh] overflow-y-auto">
-        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-          <h3 className="text-base font-bold text-slate-900">{title}</h3>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-1.5 sm:p-2.5">
+      <div className="bg-white w-[95vw] max-w-[97.5rem] max-h-[95vh] flex flex-col overflow-hidden rounded-2xl shadow-2xl border border-slate-200">
+        <div className="shrink-0 flex items-center justify-between gap-4 px-4 sm:px-6 py-2.5 sm:py-3 border-b border-slate-200 bg-gradient-to-r from-teal-50/80 via-white to-white">
+          <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 truncate">{title}</h3>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition"
+            title="Kapat"
+            className="shrink-0 p-2 rounded-xl border border-slate-200 bg-white text-slate-500 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition"
           >
-            <X className="w-5 h-5" />
+            <X className="w-6 h-6" />
           </button>
         </div>
 
-        {mode === 'advance' && initial?.previousGelenLabel && (
-          <div className="rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-xs text-teal-800">
-            <strong>{initial.previousGelenLabel}</strong> aşaması sonrası yeni iş oluşturuluyor. Kaydettiğinizde önceki gelen kayıt tamamlanmış olarak kapatılır.
-          </div>
-        )}
+        <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 py-3 sm:py-4 space-y-4">
+          {error && (
+            <p className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm font-semibold text-rose-700">
+              {error}
+            </p>
+          )}
 
-        {isOutgoingMode && (
-          <div>
-            <SectionLabel>Gönderim Durumu</SectionLabel>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setSendTiming('waiting')}
-                className={chipCls(sendTiming === 'waiting')}
-              >
-                Gönderim Bekliyor (Lab Alacak)
-              </button>
-              <button
-                type="button"
-                onClick={() => setSendTiming('now')}
-                className={chipCls(sendTiming === 'now', 'slate')}
-              >
-                Hemen Laba Verildi (Gitti)
-              </button>
-            </div>
-          </div>
-        )}
-
-        {mode === 'gelen' && (
-          <div>
-            <SectionLabel>Durum</SectionLabel>
-            <div className="grid grid-cols-2 gap-2">
-              <button type="button" onClick={() => setGelenDurum('geldi')} className={chipCls(gelenDurum === 'geldi')}>
-                Geldi
-              </button>
-              <button
-                type="button"
-                onClick={() => setGelenDurum('bekleniyor')}
-                className={chipCls(gelenDurum === 'bekleniyor', 'slate')}
-              >
-                Henüz gelmedi (bekleniyor)
-              </button>
-            </div>
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {showTarih && (
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
-                {tarihLabel}
-              </label>
-              <input
-                type="date"
-                value={tarih}
-                disabled={canBeBelirsiz && tarihBelirsiz}
-                onChange={(e) => setTarih(e.target.value)}
-                className={`${inputCls} disabled:opacity-50`}
-              />
-              {canBeBelirsiz && (
-                <label className="mt-1.5 inline-flex items-center gap-2 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={tarihBelirsiz}
-                    onChange={(e) => setTarihBelirsiz(e.target.checked)}
-                    className="w-4 h-4 rounded text-teal-600 border-slate-300"
-                  />
-                  <span className="text-xs font-medium text-slate-700">Geliş tarihi belirsiz</span>
-                </label>
-              )}
+          {mode === 'advance' && initial?.previousGelenLabel && (
+            <div className="rounded-xl border border-teal-200 bg-teal-50 px-3.5 py-2.5 text-sm text-teal-800">
+              <strong>{initial.previousGelenLabel}</strong> aşaması sonrası yeni iş oluşturuluyor. Kaydettiğinizde önceki gelen kayıt tamamlanmış olarak kapatılır.
             </div>
           )}
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Hasta *</label>
-            <AutocompleteInput
-              value={hasta}
-              onChange={setHasta}
-              options={patients}
-              placeholder="Hasta adı..."
-              className={inputCls}
-            />
-          </div>
-          <DoctorSelect
-            id="labDoctor"
-            label="İlgili Hekim"
-            value={doktorId}
-            onChange={setDoktorId}
-            doctors={doctors}
-          />
-        </div>
 
-        <div className="space-y-2">
-          <SectionLabel>Protez Türü *</SectionLabel>
-          {LAB_GROUPS.map((g) => (
-            <div key={g.title}>
-              <span className="block text-[11px] font-semibold text-slate-500 mb-1">{g.title}</span>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {g.types.map((t) => (
-                  <button
-                    key={t.name}
-                    type="button"
-                    onClick={() => handleTypeChange(t.name)}
-                    className={chipCls(protezTuru === t.name)}
-                  >
-                    {t.name}
-                  </button>
+          <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] gap-4 xl:gap-6 items-start">
+            <div className="space-y-3.5 min-w-0">
+              {isOutgoingMode && (
+                <div>
+                  <SectionLabel>Gönderim Durumu</SectionLabel>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSendTiming('waiting')}
+                      className={chipCls(sendTiming === 'waiting')}
+                    >
+                      Gönderim Bekliyor (Lab Alacak)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSendTiming('now')}
+                      className={chipCls(sendTiming === 'now', 'slate')}
+                    >
+                      Hemen Laba Verildi (Gitti)
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {mode === 'gelen' && (
+                <div>
+                  <SectionLabel>Durum</SectionLabel>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setGelenDurum('geldi')}
+                      className={chipCls(gelenDurum === 'geldi')}
+                    >
+                      Geldi
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setGelenDurum('bekleniyor')}
+                      className={chipCls(gelenDurum === 'bekleniyor', 'slate')}
+                    >
+                      Henüz gelmedi (bekleniyor)
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-start">
+                {showTarih && (
+                  <div>
+                    <label className="block text-sm font-semibold text-slate-600 mb-1">
+                      {tarihLabel}
+                    </label>
+                    <input
+                      type="date"
+                      value={tarih}
+                      disabled={canBeBelirsiz && tarihBelirsiz}
+                      onChange={(e) => setTarih(e.target.value)}
+                      className={`${inputCls} disabled:opacity-50`}
+                    />
+                    {canBeBelirsiz && (
+                      <label className="mt-1.5 inline-flex items-center gap-2 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={tarihBelirsiz}
+                          onChange={(e) => setTarihBelirsiz(e.target.checked)}
+                          className="w-4 h-4 rounded text-teal-600 border-slate-300"
+                        />
+                        <span className="text-xs sm:text-sm font-medium text-slate-700">
+                          Geliş tarihi belirsiz
+                        </span>
+                      </label>
+                    )}
+                  </div>
+                )}
+                <div>
+                  <label className="block text-sm font-semibold text-slate-600 mb-1">Hasta *</label>
+                  <AutocompleteInput
+                    value={hasta}
+                    onChange={setHasta}
+                    options={patients}
+                    placeholder="Hasta adı..."
+                    className={inputCls}
+                  />
+                </div>
+                <DoctorSelect
+                  id="labDoctor"
+                  label="İlgili Hekim"
+                  value={doktorId}
+                  onChange={setDoktorId}
+                  doctors={doctors}
+                  size="lg"
+                />
+              </div>
+
+              <div className="space-y-2.5">
+                <SectionLabel>Protez Türü *</SectionLabel>
+                {LAB_GROUPS.map((g) => (
+                  <div key={g.title}>
+                    <span className="block text-xs font-semibold text-slate-500 mb-1">{g.title}</span>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {g.types.map((t) => (
+                        <button
+                          key={t.name}
+                          type="button"
+                          onClick={() => handleTypeChange(t.name)}
+                          className={chipCls(protezTuru === t.name)}
+                        >
+                          {t.name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 ))}
               </div>
-            </div>
-          ))}
-        </div>
 
-        <div>
-          <SectionLabel>Laboratuvar</SectionLabel>
-          <div className="grid grid-cols-3 gap-2">
-            {LABS.map((l) => (
-              <button key={l} type="button" onClick={() => setLab(l)} className={chipCls(lab === l)}>
-                {l}
-              </button>
-            ))}
-          </div>
-        </div>
+              <div>
+                <SectionLabel>Laboratuvar</SectionLabel>
+                <div className="grid grid-cols-3 gap-2">
+                  {LABS.map((l) => (
+                    <button key={l} type="button" onClick={() => setLab(l)} className={chipCls(lab === l)}>
+                      {l}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-        {protezTuru && (
-          <div>
-            <SectionLabel>{isGidenRow ? 'Laba Gönderilen İş *' : 'Labdan Gelen İş *'}</SectionLabel>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {isOptions.map((name) => (
-                <button
-                  key={name}
-                  type="button"
-                  onClick={() => (isGidenRow ? handleStepChange(name) : setIsAdi(name))}
-                  className={chipCls(isAdi === name)}
-                >
-                  {name}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
+              {protezTuru && (
+                <div>
+                  <SectionLabel>{isGidenRow ? 'Laba Gönderilen İş *' : 'Labdan Gelen İş *'}</SectionLabel>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {isOptions.map((name) => (
+                      <button
+                        key={name}
+                        type="button"
+                        onClick={() => (isGidenRow ? handleStepChange(name) : setIsAdi(name))}
+                        className={chipCls(isAdi === name)}
+                      >
+                        {name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
-        {canEditExpects && step?.variants?.length > 0 && (
-          <div>
-            <SectionLabel>Dentin Nasıl Gelsin?</SectionLabel>
-            <div className="grid grid-cols-2 gap-2">
-              {step.variants.map((v, idx) => (
-                <button
-                  key={v.label}
-                  type="button"
-                  onClick={() => handleVariantChange(idx)}
-                  className={chipCls(variantIdx === idx)}
-                >
-                  {v.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
+              {canEditExpects && step?.variants?.length > 0 && (
+                <div>
+                  <SectionLabel>Dentin Nasıl Gelsin?</SectionLabel>
+                  <div className="grid grid-cols-2 gap-2">
+                    {step.variants.map((v, idx) => (
+                      <button
+                        key={v.label}
+                        type="button"
+                        onClick={() => handleVariantChange(idx)}
+                        className={chipCls(variantIdx === idx)}
+                      >
+                        {v.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
-        <div>
-          <SectionLabel>
-            Renk {isOutgoingMode && sendTiming === 'now' && step?.renk ? '*' : step?.renk ? '(önerilen)' : '(opsiyonel)'}
-          </SectionLabel>
-          <div className="grid grid-cols-6 sm:grid-cols-9 gap-1.5">
-            {[...VITA_SHADES, 'Diğer'].map((s) => (
-              <button
-                key={s}
-                type="button"
-                onClick={() => setRenk(renk === s ? '' : s)}
-                className={`py-1.5 rounded-lg border text-xs font-semibold transition ${
-                  renk === s
-                    ? 'border-teal-600 bg-teal-600 text-white'
-                    : 'border-slate-300 bg-white text-slate-700 hover:border-teal-400'
-                }`}
-              >
-                {s}
-              </button>
-            ))}
-          </div>
-          {renk === 'Diğer' && (
-            <input
-              type="text"
-              value={customRenk}
-              onChange={(e) => setCustomRenk(e.target.value)}
-              placeholder="Rengi yazınız..."
-              className={`${inputCls} mt-2`}
-            />
-          )}
-        </div>
-
-        <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-3 space-y-2.5">
-          <Odontogram
-            mode="interactive"
-            showQuadrants
-            odontogramMap={odontogramMap}
-            selectedTeeth={selectedTeeth}
-            selectedArch={selectedArch}
-            showPrimaryTeeth={showPrimaryTeeth}
-            onTogglePrimary={() => setShowPrimaryTeeth((v) => !v)}
-            onToggleTooth={handleToggleTooth}
-            onSelectArch={handleSelectArch}
-            onClearTeeth={handleClearTeeth}
-          />
-          <input
-            type="text"
-            value={disNo}
-            onChange={(e) => {
-              setDisNo(e.target.value);
-              const sel = parseDisSelection(e.target.value);
-              setSelectedArch(sel.arch);
-              setSelectedTeeth(sel.teeth);
-            }}
-            placeholder="Diş No (FDI) — Örn: 24, 25, 26"
-            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none"
-          />
-        </div>
-
-        {canEditExpects && isAdi && (
-          <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-3.5 space-y-2">
-            <div>
-              <SectionLabel>Labdan Beklenecek İşler</SectionLabel>
-              <p className="text-[11px] text-amber-800 -mt-1">
-                Laba teslim edildiğinde otomatik olarak &quot;Labdan Beklenen&quot; listesine işlenecek aşamalar:
-              </p>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-              {(flow?.gelenItems || []).map((item) => (
-                <label
-                  key={item}
-                  className="flex items-center gap-2 cursor-pointer select-none rounded-lg bg-white border border-amber-200 px-2.5 py-1.5"
-                >
+              <div>
+                <SectionLabel>
+                  Renk{' '}
+                  {isOutgoingMode && sendTiming === 'now' && step?.renk
+                    ? '*'
+                    : step?.renk
+                    ? '(önerilen)'
+                    : '(opsiyonel)'}
+                </SectionLabel>
+                <div className="grid grid-cols-6 sm:grid-cols-9 gap-1.5">
+                  {[...VITA_SHADES, 'Diğer'].map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => setRenk(renk === s ? '' : s)}
+                      className={`py-1.5 rounded-lg border text-xs sm:text-sm font-semibold transition ${
+                        renk === s
+                          ? 'border-teal-600 bg-teal-600 text-white'
+                          : 'border-slate-300 bg-white text-slate-700 hover:border-teal-400'
+                      }`}
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
+                {renk === 'Diğer' && (
                   <input
-                    type="checkbox"
-                    checked={beklenenler.includes(item)}
-                    onChange={() => toggleBeklenen(item)}
-                    className="w-4 h-4 rounded text-teal-600"
+                    type="text"
+                    value={customRenk}
+                    onChange={(e) => setCustomRenk(e.target.value)}
+                    placeholder="Rengi yazınız..."
+                    className={`${inputCls} mt-2`}
                   />
-                  <span className="text-xs font-medium text-slate-700">{item}</span>
-                </label>
-              ))}
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-3.5 min-w-0">
+              <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-3">
+                <Odontogram
+                  mode="interactive"
+                  size="lg"
+                  showQuadrants
+                  odontogramMap={odontogramMap}
+                  selectedTeeth={selectedTeeth}
+                  selectedArch={selectedArch}
+                  showPrimaryTeeth={showPrimaryTeeth}
+                  onTogglePrimary={() => setShowPrimaryTeeth((v) => !v)}
+                  onToggleTooth={handleToggleTooth}
+                  onSelectArch={handleSelectArch}
+                  onClearTeeth={handleClearTeeth}
+                />
+                <input
+                  type="text"
+                  value={disNo}
+                  onChange={(e) => {
+                    setDisNo(e.target.value);
+                    const sel = parseDisSelection(e.target.value);
+                    setSelectedArch(sel.arch);
+                    setSelectedTeeth(sel.teeth);
+                  }}
+                  placeholder="Diş No (FDI) — Örn: 24, 25, 26"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-teal-500 outline-none"
+                />
+              </div>
+
+              {canEditExpects && isAdi && (
+                <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-3.5 space-y-2.5">
+                  <div>
+                    <SectionLabel>Labdan Beklenecek İşler</SectionLabel>
+                    <p className="text-xs text-amber-800">
+                      Laba teslim edildiğinde otomatik olarak &quot;Labdan Beklenen&quot; listesine işlenecek aşamalar:
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {(flow?.gelenItems || []).map((item) => (
+                      <label
+                        key={item}
+                        className="flex items-center gap-2 cursor-pointer select-none rounded-lg bg-white border border-amber-200 px-3 py-2"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={beklenenler.includes(item)}
+                          onChange={() => toggleBeklenen(item)}
+                          className="w-4 h-4 rounded text-teal-600"
+                        />
+                        <span className="text-xs sm:text-sm font-medium text-slate-700">{item}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-sm font-semibold text-slate-600 mb-1">Not (Ekler vb.)</label>
+                <textarea
+                  rows={3}
+                  value={not}
+                  onChange={(e) => setNot(e.target.value)}
+                  placeholder="Örn: Ölçü + kapanış kaydı gönderildi"
+                  className={`${inputCls} resize-y`}
+                />
+              </div>
             </div>
           </div>
-        )}
-
-        <div>
-          <label className="block text-xs font-semibold text-slate-600 mb-1">Not (Ekler vb.)</label>
-          <textarea
-            rows={2}
-            value={not}
-            onChange={(e) => setNot(e.target.value)}
-            placeholder="Örn: Ölçü + kapanış kaydı gönderildi"
-            className={`${inputCls} resize-y`}
-          />
         </div>
 
-        {error && (
-          <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
-            {error}
-          </p>
-        )}
-
-        <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+        <div className="shrink-0 px-3 sm:px-6 py-3 border-t border-slate-200 bg-slate-50/80 flex items-center justify-end gap-2.5">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition"
+            className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-xl transition"
           >
             Vazgeç
           </button>

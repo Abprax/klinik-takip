@@ -402,20 +402,87 @@ export default function LabTab({
   const showPeriodFilter = section === 'giden' || (section === 'gelen' && gelenView === 'closed');
 
   return (
-    <section className="space-y-4">
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base sm:text-lg font-bold text-slate-900">Laboratuvar Takibi</h2>
-            <p className="text-xs text-slate-500">
-              Klinik hazırlık (gidecek), laboratuvar takibi ve hasta bilgilendirme akışı.
+    <section className="space-y-3">
+      <div className="bg-white border border-slate-200 rounded-2xl px-4 sm:px-5 py-3 shadow-sm space-y-3">
+        <div className="flex flex-col xl:flex-row xl:items-center gap-3">
+          <div className="min-w-0 xl:shrink-0">
+            <h2 className="text-lg sm:text-xl font-bold text-slate-900">Laboratuvar Takibi</h2>
+            <p className="text-sm text-slate-500">
+              Klinik hazırlık, laboratuvar takibi ve hasta bilgilendirme akışı.
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
+
+          <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+            <div className={showPeriodFilter ? 'sm:col-span-4 relative' : 'sm:col-span-5 relative'}>
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Hasta, iş veya protez ara..."
+                className="w-full rounded-xl border border-slate-300 bg-slate-50 pl-9 pr-3 py-2 text-sm focus:bg-white focus:border-teal-500 outline-none"
+              />
+            </div>
+            <div className={showPeriodFilter ? 'sm:col-span-3' : 'sm:col-span-4'}>
+              <DoctorSelect
+                id="labDocFilter"
+                label=""
+                value={doctorFilter}
+                onChange={setDoctorFilter}
+                doctors={doctors}
+                includeAllOption
+                allLabel="Tüm Hekimler"
+                onlyActive={false}
+              />
+            </div>
+            <div className={showPeriodFilter ? 'sm:col-span-2' : 'sm:col-span-3'}>
+              <select
+                value={labFilter}
+                onChange={(e) => setLabFilter(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm focus:bg-white focus:border-teal-500 outline-none"
+              >
+                <option value="">Tüm Lablar</option>
+                {LABS.map((l) => (
+                  <option key={l} value={l}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {showPeriodFilter && (
+              <div className="sm:col-span-3 flex gap-1.5">
+                <select
+                  value={month}
+                  onChange={(e) => setMonth(Number(e.target.value))}
+                  className="flex-1 min-w-0 rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-2 text-sm font-semibold outline-none"
+                >
+                  <option value={0}>Tüm Yıl</option>
+                  {MONTHS_TR.map((m, i) => (
+                    <option key={m} value={i + 1}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={year}
+                  onChange={(e) => setYear(Number(e.target.value))}
+                  className="w-24 rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-2 text-sm font-semibold outline-none"
+                >
+                  {yearOptions.map((y) => (
+                    <option key={y} value={y}>
+                      {y}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 xl:shrink-0">
             <button
               type="button"
               onClick={handleExportExcel}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-sm font-semibold text-slate-700 transition"
             >
               <FileSpreadsheet className="w-4 h-4" />
               Excel
@@ -423,7 +490,7 @@ export default function LabTab({
             <button
               type="button"
               onClick={() => setForm({ open: true, mode: 'gelen', initial: null })}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 text-xs font-semibold text-teal-800"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 text-sm font-semibold text-teal-800 transition"
             >
               <Plus className="w-4 h-4" />
               Gelen İş Ekle
@@ -431,7 +498,7 @@ export default function LabTab({
             <button
               type="button"
               onClick={() => setForm({ open: true, mode: 'send', initial: null })}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold transition"
             >
               <Plus className="w-4 h-4" />
               Yeni Lab İşi
@@ -439,73 +506,7 @@ export default function LabTab({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-          <div className="sm:col-span-4 relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Hasta, iş veya protez ara..."
-              className="w-full rounded-xl border border-slate-300 bg-slate-50 pl-9 pr-3 py-2 text-sm outline-none"
-            />
-          </div>
-          <div className="sm:col-span-3">
-            <DoctorSelect
-              id="labDocFilter"
-              label=""
-              value={doctorFilter}
-              onChange={setDoctorFilter}
-              doctors={doctors}
-              includeAllOption
-              allLabel="Tüm Hekimler"
-              onlyActive={false}
-            />
-          </div>
-          <div className="sm:col-span-2">
-            <select
-              value={labFilter}
-              onChange={(e) => setLabFilter(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm outline-none"
-            >
-              <option value="">Tüm Lablar</option>
-              {LABS.map((l) => (
-                <option key={l} value={l}>
-                  {l}
-                </option>
-              ))}
-            </select>
-          </div>
-          {showPeriodFilter && (
-            <div className="sm:col-span-3 flex gap-2">
-              <select
-                value={month}
-                onChange={(e) => setMonth(Number(e.target.value))}
-                className="flex-1 rounded-xl border border-slate-300 bg-slate-50 px-2 py-2 text-xs font-semibold outline-none"
-              >
-                <option value={0}>Tüm Yıl</option>
-                {MONTHS_TR.map((m, i) => (
-                  <option key={m} value={i + 1}>
-                    {m}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={year}
-                onChange={(e) => setYear(Number(e.target.value))}
-                className="w-20 rounded-xl border border-slate-300 bg-slate-50 px-2 py-2 text-xs font-semibold outline-none"
-              >
-                {yearOptions.map((y) => (
-                  <option key={y} value={y}>
-                    {y}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-        </div>
-
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 pt-1">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
           {SECTIONS.map(({ id, label, Icon }) => {
             const active = section === id;
             return (
@@ -513,7 +514,7 @@ export default function LabTab({
                 key={id}
                 type="button"
                 onClick={() => setSection(id)}
-                className={`py-2 px-3 rounded-xl border text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition ${
+                className={`py-2 px-3 rounded-xl border text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition ${
                   active
                     ? 'border-teal-600 bg-teal-600 text-white'
                     : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
@@ -521,7 +522,11 @@ export default function LabTab({
               >
                 <Icon className="w-4 h-4 shrink-0" />
                 <span className="truncate">{label}</span>
-                <span className={`px-1.5 py-0.5 rounded-full text-[10px] ${active ? 'bg-white/20' : 'bg-white text-slate-600'}`}>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-xs font-bold tabular-nums ${
+                    active ? 'bg-white/20 text-white' : 'bg-white text-slate-600 border border-slate-200/80'
+                  }`}
+                >
                   {counts[id]}
                 </span>
               </button>
@@ -530,12 +535,12 @@ export default function LabTab({
         </div>
 
         {section === 'gelen' && (
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
             <div className="inline-flex rounded-xl bg-slate-100 p-1 gap-1">
               <button
                 type="button"
                 onClick={() => setGelenView('active')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition ${
                   gelenView === 'active'
                     ? 'bg-white text-teal-700 shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
@@ -546,7 +551,7 @@ export default function LabTab({
               <button
                 type="button"
                 onClick={() => setGelenView('closed')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition ${
                   gelenView === 'closed'
                     ? 'bg-white text-teal-700 shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
@@ -555,7 +560,7 @@ export default function LabTab({
                 Tamamlananlar ({gelenClosed.length})
               </button>
             </div>
-            <span className="text-[11px] text-slate-500">
+            <span className="text-xs sm:text-sm text-slate-500">
               {gelenView === 'active'
                 ? 'Hastaya haber verilip sonraki aşamaya geçilene veya teslim edilene kadar burada kalır.'
                 : 'Sonraki aşamaya geçilen veya hastaya teslim edilerek kapatılan işler.'}
@@ -564,57 +569,232 @@ export default function LabTab({
         )}
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-2xl shadow-sm divide-y divide-slate-100 overflow-hidden">
-        {!loaded ? (
-          <div className="p-8 text-center text-sm text-slate-400">Yükleniyor...</div>
-        ) : activeList.length === 0 ? (
-          <div className="p-8 text-center text-sm text-slate-400">Kayıt bulunmuyor.</div>
-        ) : (
-          activeList.map((item) => {
-            const meta = metaById.get(item.id) || parseLabNoteMetadata(item.not);
-            const sentDate = sentDateOf(item);
-            const waitDays = sentDate ? daysBetween(sentDate, todayIso) : null;
-            const isGidecek = item.yon === 'giden' && item.durum === 'bekleniyor';
-            const isGiden = item.yon === 'giden' && item.durum === 'gitti';
-            const isBeklenen = item.yon === 'gelen' && item.durum === 'bekleniyor';
-            const isGelenActive = item.yon === 'gelen' && item.durum === 'geldi' && !meta.isClosed;
-            const isGelenClosed = item.yon === 'gelen' && item.durum === 'geldi' && meta.isClosed;
-            const plannedExpects = isGidecek ? resolvePendingExpectsForLabItem(item) : [];
-            const linkedChildren = isGiden ? childrenBySource.get(item.id) || [] : [];
-            const canRevertGitti =
-              isGiden && linkedChildren.every((c) => c.durum !== 'geldi');
-            const nextStepName = isGelenActive
-              ? getNextOutgoingStepForGelen(item.protezTuru, item.isAdi)
-              : null;
+      <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+        {loaded && activeList.length > 0 && (
+          <div className="hidden lg:grid lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1.75fr)_minmax(0,1.15fr)_minmax(0,1.65fr)_auto] gap-4 px-5 py-1.5 bg-slate-50 border-b border-slate-100 text-xs font-bold uppercase tracking-wide text-slate-500">
+            <span>Hasta / Hekim</span>
+            <span>İş &amp; Protez / Diş</span>
+            <span>Lab &amp; Tarih</span>
+            <span>Durum &amp; Not</span>
+            <span className="text-right">İşlemler</span>
+          </div>
+        )}
 
-            return (
-              <div
-                key={item.id}
-                className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/70"
-              >
-                <div className="space-y-1 min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-sm font-bold text-slate-900">{item.hasta}</span>
-                    {item.doktorId && <DoctorBadge doktorId={item.doktorId} doctors={doctors} size="xs" />}
-                    <span className="px-2 py-0.5 rounded bg-teal-50 text-teal-800 text-xs font-bold">
+        <div className="divide-y divide-slate-100">
+          {!loaded ? (
+            <div className="p-8 text-center text-sm text-slate-400">Yükleniyor...</div>
+          ) : activeList.length === 0 ? (
+            <div className="p-8 text-center text-sm text-slate-400">Kayıt bulunmuyor.</div>
+          ) : (
+            activeList.map((item) => {
+              const meta = metaById.get(item.id) || parseLabNoteMetadata(item.not);
+              const sentDate = sentDateOf(item);
+              const waitDays = sentDate ? daysBetween(sentDate, todayIso) : null;
+              const isGidecek = item.yon === 'giden' && item.durum === 'bekleniyor';
+              const isGiden = item.yon === 'giden' && item.durum === 'gitti';
+              const isBeklenen = item.yon === 'gelen' && item.durum === 'bekleniyor';
+              const isGelenActive = item.yon === 'gelen' && item.durum === 'geldi' && !meta.isClosed;
+              const isGelenClosed = item.yon === 'gelen' && item.durum === 'geldi' && meta.isClosed;
+              const plannedExpects = isGidecek ? resolvePendingExpectsForLabItem(item) : [];
+              const linkedChildren = isGiden ? childrenBySource.get(item.id) || [] : [];
+              const canRevertGitti =
+                isGiden && linkedChildren.every((c) => c.durum !== 'geldi');
+              const nextStepName = isGelenActive
+                ? getNextOutgoingStepForGelen(item.protezTuru, item.isAdi)
+                : null;
+              const datePrefix = isGidecek ? 'Hazırlık' : isGiden ? 'Veriliş' : 'Geliş';
+              const formattedItemDate = item.tarih
+                ? isLabTarihBelirsiz(item.tarih)
+                  ? 'Belirsiz'
+                  : formatDateTR(item.tarih)
+                : '';
+
+              return (
+                <div
+                  key={item.id}
+                  className="px-4 sm:px-5 py-2 lg:py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 lg:grid lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1.75fr)_minmax(0,1.15fr)_minmax(0,1.65fr)_auto] lg:items-center lg:gap-4 hover:bg-slate-50/70 transition"
+                >
+                  {/* Sütun 1: Hasta / Hekim (+ mobil için ikincil satır) */}
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                      <span className="text-sm sm:text-[0.9375rem] font-bold text-slate-900 truncate">
+                        {item.hasta}
+                      </span>
+                      {item.doktorId && (
+                        <DoctorBadge doktorId={item.doktorId} doctors={doctors} size="md" />
+                      )}
+                    </div>
+
+                    {/* Dar ekran (<lg): tüm detaylar 2. satırda */}
+                    <div className="lg:hidden mt-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="px-2 py-0.5 rounded-md bg-teal-50 text-teal-800 text-xs font-bold">
+                          {item.isAdi}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs font-semibold">
+                          {item.lab}
+                        </span>
+                        {item.renk && (
+                          <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 text-xs font-semibold">
+                            {item.renk}
+                          </span>
+                        )}
+                        {isGidecek && (
+                          <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 text-xs font-semibold">
+                            Laba Verilecek
+                          </span>
+                        )}
+                        {isGelenActive && (
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-xs font-semibold ${
+                              meta.patientNotified
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : 'bg-amber-50 text-amber-800 border border-amber-200'
+                            }`}
+                          >
+                            {meta.patientNotified
+                              ? `✓ Hasta Bilgilendirildi${meta.patientNotifiedDate ? ` (${formatDateTR(meta.patientNotifiedDate)})` : ''}`
+                              : 'Hastaya Haber Bekliyor'}
+                          </span>
+                        )}
+                        {isGelenClosed && (
+                          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs font-semibold">
+                            {meta.nextStageName
+                              ? `→ ${meta.nextStageName}${meta.nextStageDate ? ` (${formatDateTR(meta.nextStageDate)})` : ''}`
+                              : `✓ Teslim Edildi${meta.deliveredDate ? ` (${formatDateTR(meta.deliveredDate)})` : ''}`}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs sm:text-sm text-slate-600 flex flex-wrap gap-x-3 gap-y-0.5">
+                        <span>{item.protezTuru}</span>
+                        {item.disNo && <span>Diş: {item.disNo}</span>}
+                        {formattedItemDate && (
+                          <span>
+                            {datePrefix}: {formattedItemDate}
+                          </span>
+                        )}
+                        {isBeklenen && sentDate && <span>Veriliş: {formatDateTR(sentDate)}</span>}
+                        {isBeklenen && waitDays !== null && (
+                          <span className={waitDays >= 5 ? 'text-rose-700 font-bold' : ''}>
+                            {waitDays} gündür labda
+                          </span>
+                        )}
+                      </div>
+                      {isGidecek && plannedExpects.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-xs text-slate-500">Beklenecek:</span>
+                          {plannedExpects.map((ex) => (
+                            <span
+                              key={ex}
+                              className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs font-medium"
+                            >
+                              {ex}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {isGiden && linkedChildren.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {linkedChildren.map((ch) => (
+                            <span
+                              key={ch.id}
+                              className={`px-2 py-0.5 rounded-md text-xs font-medium ${
+                                ch.durum === 'geldi'
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  : 'bg-amber-50 text-amber-800 border border-amber-200'
+                              }`}
+                            >
+                              {ch.durum === 'geldi' ? '✓' : '⏳'} {ch.isAdi} (
+                              {ch.durum === 'geldi' ? 'Geldi' : 'Bekleniyor'})
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {meta.cleanNote && (
+                        <p className="text-xs sm:text-sm text-slate-600">{meta.cleanNote}</p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Sütun 2 (lg+): İş & Protez / Diş */}
+                  <div className="hidden lg:flex flex-wrap items-center gap-1.5 min-w-0">
+                    <span className="px-2 py-0.5 rounded-md bg-teal-50 text-teal-800 text-xs font-bold">
                       {item.isAdi}
                     </span>
-                    <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-semibold">
-                      {item.lab}
+                    <span className="text-xs sm:text-sm text-slate-600 truncate">
+                      {item.protezTuru}
                     </span>
+                    {item.disNo && (
+                      <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs font-semibold">
+                        Diş: {item.disNo}
+                      </span>
+                    )}
                     {item.renk && (
-                      <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 text-[11px] font-semibold">
+                      <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 text-xs font-semibold">
                         {item.renk}
                       </span>
                     )}
+                  </div>
+
+                  {/* Sütun 3 (lg+): Lab & Tarih */}
+                  <div className="hidden lg:flex flex-wrap items-center gap-1.5 min-w-0 text-xs sm:text-sm text-slate-600 tabular-nums">
+                    <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs font-semibold">
+                      {item.lab}
+                    </span>
+                    {formattedItemDate && (
+                      <span className="truncate">
+                        {datePrefix}: {formattedItemDate}
+                      </span>
+                    )}
+                    {isBeklenen && sentDate && (
+                      <span className="truncate">Veriliş: {formatDateTR(sentDate)}</span>
+                    )}
+                    {isBeklenen && waitDays !== null && (
+                      <span
+                        className={
+                          waitDays >= 5
+                            ? 'px-1.5 py-0.5 rounded-md bg-rose-50 text-rose-700 text-xs font-bold'
+                            : 'text-xs text-slate-500 font-medium'
+                        }
+                      >
+                        {waitDays}g labda
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Sütun 4 (lg+): Durum & Not */}
+                  <div className="hidden lg:flex flex-wrap items-center gap-1.5 min-w-0">
                     {isGidecek && (
-                      <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[11px] font-semibold">
+                      <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 text-xs font-semibold">
                         Laba Verilecek
                       </span>
                     )}
+                    {isGidecek &&
+                      plannedExpects.map((ex) => (
+                        <span
+                          key={ex}
+                          className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs font-medium"
+                          title="Laba verilince beklenecek"
+                        >
+                          → {ex}
+                        </span>
+                      ))}
+                    {isGiden &&
+                      linkedChildren.map((ch) => (
+                        <span
+                          key={ch.id}
+                          className={`px-2 py-0.5 rounded-md text-xs font-medium ${
+                            ch.durum === 'geldi'
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : 'bg-amber-50 text-amber-800 border border-amber-200'
+                          }`}
+                        >
+                          {ch.durum === 'geldi' ? '✓' : '⏳'} {ch.isAdi}
+                        </span>
+                      ))}
                     {isGelenActive && (
                       <span
-                        className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
+                        className={`px-2 py-0.5 rounded-md text-xs font-semibold ${
                           meta.patientNotified
                             ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                             : 'bg-amber-50 text-amber-800 border border-amber-200'
@@ -626,264 +806,243 @@ export default function LabTab({
                       </span>
                     )}
                     {isGelenClosed && (
-                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-semibold">
+                      <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs font-semibold">
                         {meta.nextStageName
                           ? `→ ${meta.nextStageName}${meta.nextStageDate ? ` (${formatDateTR(meta.nextStageDate)})` : ''}`
                           : `✓ Teslim Edildi${meta.deliveredDate ? ` (${formatDateTR(meta.deliveredDate)})` : ''}`}
                       </span>
                     )}
-                  </div>
-                  <div className="text-xs text-slate-500 flex flex-wrap gap-x-3">
-                    <span>{item.protezTuru}</span>
-                    {item.disNo && <span>Diş: {item.disNo}</span>}
-                    {item.tarih && (
-                      <span>
-                        {isGidecek
-                          ? 'Hazırlık'
-                          : isGiden
-                          ? 'Laba Veriliş'
-                          : 'Geliş'}:{' '}
-                        {isLabTarihBelirsiz(item.tarih) ? 'Belirsiz' : formatDateTR(item.tarih)}
-                      </span>
-                    )}
-                    {isBeklenen && sentDate && (
-                      <span>Veriliş: {formatDateTR(sentDate)}</span>
-                    )}
-                    {isBeklenen && waitDays !== null && (
-                      <span className={waitDays >= 5 ? 'text-rose-700 font-bold' : ''}>
-                        {waitDays} gündür labda
+                    {meta.cleanNote && (
+                      <span
+                        className="text-xs sm:text-sm text-slate-600 truncate max-w-full"
+                        title={meta.cleanNote}
+                      >
+                        {meta.cleanNote}
                       </span>
                     )}
                   </div>
-                  {isGidecek && plannedExpects.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                      <span className="text-[11px] text-slate-500">Laba verilince beklenecek:</span>
-                      {plannedExpects.map((ex) => (
-                        <span
-                          key={ex}
-                          className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-medium"
-                        >
-                          {ex}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  {isGiden && linkedChildren.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                      {linkedChildren.map((ch) => (
-                        <span
-                          key={ch.id}
-                          className={`px-1.5 py-0.5 rounded text-[11px] font-medium ${
-                            ch.durum === 'geldi'
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                              : 'bg-amber-50 text-amber-800 border border-amber-200'
+
+                  {/* Sütun 5: İşlemler */}
+                  <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                    {isGidecek && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const flowItems = getLabType(item.protezTuru)?.flow?.gelenItems || [];
+                          setGittiTarget(item);
+                          setGittiTarih(todayIso);
+                          setGittiExpects(plannedExpects);
+                          setGittiExpectOptions([...new Set([...flowItems, ...plannedExpects])]);
+                          setGittiNot(meta.cleanNote);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-semibold transition"
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        Laba Verildi
+                      </button>
+                    )}
+                    {canRevertGitti && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          runAction(
+                            'Geri alınıyor...',
+                            () => revertLabGitti(item.id),
+                            'Gönderim Bekleyenlere geri alındı.'
+                          )
+                        }
+                        title="Gönderim Bekleyen'e Geri Al"
+                        className="p-1.5 text-slate-400 hover:text-amber-700 hover:bg-amber-50 rounded-lg transition"
+                      >
+                        <Undo2 className="w-4 h-4" />
+                      </button>
+                    )}
+                    {isBeklenen && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGeldiTarget(item);
+                          setGeldiTarih(todayIso);
+                          setGeldiNot(meta.cleanNote);
+                          setGeldiBelirsiz(false);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold transition"
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        Geldi
+                      </button>
+                    )}
+                    {isGelenActive && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            runAction(
+                              'Güncelleniyor...',
+                              () => toggleLabPatientNotified(item.id, !meta.patientNotified, todayIso),
+                              meta.patientNotified
+                                ? 'Hasta bilgilendirme işareti kaldırıldı.'
+                                : 'Hastaya haber verildi olarak işaretlendi.'
+                            )
+                          }
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs sm:text-sm font-semibold transition ${
+                            meta.patientNotified
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                              : 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
                           }`}
                         >
-                          {ch.durum === 'geldi' ? '✓' : '⏳'} {ch.isAdi} (
-                          {ch.durum === 'geldi' ? 'Geldi' : 'Bekleniyor'})
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  {meta.cleanNote && <p className="text-xs text-slate-600">{meta.cleanNote}</p>}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                  {isGidecek && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const flowItems = getLabType(item.protezTuru)?.flow?.gelenItems || [];
-                        setGittiTarget(item);
-                        setGittiTarih(todayIso);
-                        setGittiExpects(plannedExpects);
-                        setGittiExpectOptions([...new Set([...flowItems, ...plannedExpects])]);
-                        setGittiNot(meta.cleanNote);
-                      }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      Laba Verildi
-                    </button>
-                  )}
-                  {canRevertGitti && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        runAction(
-                          'Geri alınıyor...',
-                          () => revertLabGitti(item.id),
-                          'Gönderim Bekleyenlere geri alındı.'
-                        )
-                      }
-                      title="Gönderim Bekleyen'e Geri Al"
-                      className="p-1.5 text-slate-400 hover:text-amber-700 rounded-lg"
-                    >
-                      <Undo2 className="w-4 h-4" />
-                    </button>
-                  )}
-                  {isBeklenen && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setGeldiTarget(item);
-                        setGeldiTarih(todayIso);
-                        setGeldiNot(meta.cleanNote);
-                        setGeldiBelirsiz(false);
-                      }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      Geldi
-                    </button>
-                  )}
-                  {isGelenActive && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          runAction(
-                            'Güncelleniyor...',
-                            () => toggleLabPatientNotified(item.id, !meta.patientNotified, todayIso),
-                            meta.patientNotified
-                              ? 'Hasta bilgilendirme işareti kaldırıldı.'
-                              : 'Hastaya haber verildi olarak işaretlendi.'
-                          )
-                        }
-                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition ${
-                          meta.patientNotified
-                            ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                            : 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                        }`}
-                      >
-                        {meta.patientNotified ? <Check className="w-3.5 h-3.5" /> : <Bell className="w-3.5 h-3.5" />}
-                        {meta.patientNotified ? 'Haber Verildi' : 'Hastaya Haber Verildi'}
-                      </button>
-                      {nextStepName ? (
+                          {meta.patientNotified ? (
+                            <Check className="w-4 h-4" />
+                          ) : (
+                            <Bell className="w-4 h-4" />
+                          )}
+                          {meta.patientNotified ? 'Haber Verildi' : 'Hastaya Haber Verildi'}
+                        </button>
+                        {nextStepName ? (
+                          <button
+                            type="button"
+                            onClick={() => openNextStageModal(item)}
+                            title={nextStepName}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-semibold transition"
+                          >
+                            <span>Sonraki Aşamaya Geç</span>
+                            <ArrowRight className="w-4 h-4" />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => openNextStageModal(item, { forceRevision: true })}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs sm:text-sm font-semibold transition"
+                          >
+                            <RotateCcw className="w-4 h-4" />
+                            Revizyon
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onClick={() => openNextStageModal(item)}
-                          title={nextStepName}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold"
+                          onClick={() =>
+                            runAction(
+                              'Kapatılıyor...',
+                              () => closeLabGelen(item.id, { tarih: todayIso }),
+                              'İş teslim edildi / tamamlandı olarak kapatıldı.'
+                            )
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs sm:text-sm font-semibold transition"
                         >
-                          <span>Sonraki Aşamaya Geç</span>
-                          <ArrowRight className="w-3.5 h-3.5" />
+                          <CheckCircle2 className="w-4 h-4" />
+                          Teslim Edildi
                         </button>
-                      ) : (
                         <button
                           type="button"
-                          onClick={() => openNextStageModal(item, { forceRevision: true })}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold"
+                          onClick={() =>
+                            runAction(
+                              'Geri alınıyor...',
+                              () => revertLabGeldi(item.id),
+                              'Labdan Beklenenlere taşındı.'
+                            )
+                          }
+                          title="Labdan Beklenen'e Geri Al"
+                          className="p-1.5 text-slate-400 hover:text-amber-700 hover:bg-amber-50 rounded-lg transition"
                         >
-                          <RotateCcw className="w-3.5 h-3.5" />
-                          Revizyon
+                          <Undo2 className="w-4 h-4" />
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          runAction(
-                            'Kapatılıyor...',
-                            () => closeLabGelen(item.id, { tarih: todayIso }),
-                            'İş teslim edildi / tamamlandı olarak kapatıldı.'
-                          )
-                        }
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        Teslim Edildi
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          runAction('Geri alınıyor...', () => revertLabGeldi(item.id), 'Labdan Beklenenlere taşındı.')
-                        }
-                        title="Labdan Beklenen'e Geri Al"
-                        className="p-1.5 text-slate-400 hover:text-amber-700 rounded-lg"
-                      >
-                        <Undo2 className="w-4 h-4" />
-                      </button>
-                    </>
-                  )}
-                  {isGelenClosed && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          runAction(
-                            'Tekrar açılıyor...',
-                            () => reopenLabGelen(item.id),
-                            'Klinikte Hazır listesine geri alındı.'
-                          )
-                        }
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        Tekrar Aç
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          runAction('Geri alınıyor...', () => revertLabGeldi(item.id), 'Labdan Beklenenlere taşındı.')
-                        }
-                        title="Labdan Beklenen'e Geri Al"
-                        className="p-1.5 text-slate-400 hover:text-amber-700 rounded-lg"
-                      >
-                        <Undo2 className="w-4 h-4" />
-                      </button>
-                    </>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setForm({ open: true, mode: 'edit', initial: item })}
-                    className="p-1.5 text-slate-400 hover:text-teal-600 rounded-lg"
-                  >
-                    <Pencil className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDeleteTarget(item)}
-                    className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                      </>
+                    )}
+                    {isGelenClosed && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            runAction(
+                              'Tekrar açılıyor...',
+                              () => reopenLabGelen(item.id),
+                              'Klinikte Hazır listesine geri alındı.'
+                            )
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs sm:text-sm font-semibold transition"
+                        >
+                          <RotateCcw className="w-4 h-4" />
+                          Tekrar Aç
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            runAction(
+                              'Geri alınıyor...',
+                              () => revertLabGeldi(item.id),
+                              'Labdan Beklenenlere taşındı.'
+                            )
+                          }
+                          title="Labdan Beklenen'e Geri Al"
+                          className="p-1.5 text-slate-400 hover:text-amber-700 hover:bg-amber-50 rounded-lg transition"
+                        >
+                          <Undo2 className="w-4 h-4" />
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setForm({ open: true, mode: 'edit', initial: item })}
+                      title="Düzenle"
+                      className="p-1.5 text-slate-400 hover:text-teal-600 hover:bg-teal-50 rounded-lg transition"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(item)}
+                      title="Sil"
+                      className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
-              </div>
-            );
-          })
-        )}
+              );
+            })
+          )}
+        </div>
       </div>
 
       {/* Laba Verildi Onay Modalı */}
       {gittiTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 px-4">
-          <div className="bg-white rounded-2xl shadow-xl max-w-md w-full p-5 space-y-3">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-              <h3 className="text-sm font-bold text-slate-900">Laba Verildi İşaretle</h3>
-              <button type="button" onClick={() => setGittiTarget(null)} className="text-slate-400">
-                <X className="w-4 h-4" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-1.5 sm:p-2.5">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-[94vw] max-w-xl p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <h3 className="text-base sm:text-lg font-bold text-slate-900">Laba Verildi İşaretle</h3>
+              <button
+                type="button"
+                onClick={() => setGittiTarget(null)}
+                className="p-1.5 rounded-xl border border-slate-200 bg-white text-slate-500 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition"
+              >
+                <X className="w-5 h-5" />
               </button>
             </div>
-            <p className="text-xs text-slate-600">
+            <p className="text-sm text-slate-700">
               <strong>{gittiTarget.hasta}</strong> — {gittiTarget.isAdi} ({gittiTarget.protezTuru})
             </p>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Laba Veriliş Tarihi</label>
+              <label className="block text-sm font-semibold text-slate-600 mb-1">
+                Laba Veriliş Tarihi
+              </label>
               <input
                 type="date"
                 value={gittiTarih}
                 onChange={(e) => setGittiTarih(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                className="w-full rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-teal-500 px-3 py-2 text-sm outline-none"
               />
             </div>
             {gittiExpectOptions.length > 0 && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 space-y-1.5">
-                <span className="block text-xs font-bold text-amber-900">
+              <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 space-y-2">
+                <span className="block text-sm font-bold text-amber-900">
                   Otomatik Labdan Beklenenlere Eklenecek Aşama
                 </span>
-                <div className="space-y-1">
+                <div className="space-y-1.5">
                   {gittiExpectOptions.map((ex) => (
-                    <label key={ex} className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                    <label
+                      key={ex}
+                      className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer"
+                    >
                       <input
                         type="checkbox"
                         checked={gittiExpects.includes(ex)}
@@ -900,18 +1059,29 @@ export default function LabTab({
                 </div>
               </div>
             )}
-            <input
-              type="text"
-              value={gittiNot}
-              onChange={(e) => setGittiNot(e.target.value)}
-              placeholder="Not (opsiyonel)..."
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-            />
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setGittiTarget(null)} className="px-3 py-1.5 text-xs bg-slate-100 rounded-xl">
+            <div>
+              <label className="block text-sm font-semibold text-slate-600 mb-1">Not (opsiyonel)</label>
+              <input
+                type="text"
+                value={gittiNot}
+                onChange={(e) => setGittiNot(e.target.value)}
+                placeholder="Not (opsiyonel)..."
+                className="w-full rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-teal-500 px-3 py-2 text-sm outline-none"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setGittiTarget(null)}
+                className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition"
+              >
                 Vazgeç
               </button>
-              <button type="button" onClick={confirmGitti} className="px-4 py-1.5 text-xs font-semibold bg-teal-600 text-white rounded-xl">
+              <button
+                type="button"
+                onClick={confirmGitti}
+                className="px-5 py-2 text-sm font-semibold bg-teal-600 hover:bg-teal-700 text-white rounded-xl transition"
+              >
                 Laba Verildi Olarak Onayla
               </button>
             </div>
@@ -921,27 +1091,31 @@ export default function LabTab({
 
       {/* Geldi Onay Modalı */}
       {geldiTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 px-4">
-          <div className="bg-white rounded-2xl shadow-xl max-w-sm w-full p-5 space-y-3">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-              <h3 className="text-sm font-bold text-slate-900">Labdan Geldi İşaretle</h3>
-              <button type="button" onClick={() => setGeldiTarget(null)} className="text-slate-400">
-                <X className="w-4 h-4" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-1.5 sm:p-2.5">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-[94vw] max-w-xl p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <h3 className="text-base sm:text-lg font-bold text-slate-900">Labdan Geldi İşaretle</h3>
+              <button
+                type="button"
+                onClick={() => setGeldiTarget(null)}
+                className="p-1.5 rounded-xl border border-slate-200 bg-white text-slate-500 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition"
+              >
+                <X className="w-5 h-5" />
               </button>
             </div>
-            <p className="text-xs text-slate-600">
+            <p className="text-sm text-slate-700">
               <strong>{geldiTarget.hasta}</strong> — {geldiTarget.isAdi}
             </p>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Geliş Tarihi</label>
+              <label className="block text-sm font-semibold text-slate-600 mb-1">Geliş Tarihi</label>
               <input
                 type="date"
                 disabled={geldiBelirsiz}
                 value={geldiTarih}
                 onChange={(e) => setGeldiTarih(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm disabled:opacity-50"
+                className="w-full rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-teal-500 px-3 py-2 text-sm disabled:opacity-50 outline-none"
               />
-              <label className="mt-1.5 inline-flex items-center gap-2 text-xs text-slate-700">
+              <label className="mt-2 inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={geldiBelirsiz}
@@ -951,18 +1125,29 @@ export default function LabTab({
                 Tarih Belirsiz
               </label>
             </div>
-            <input
-              type="text"
-              value={geldiNot}
-              onChange={(e) => setGeldiNot(e.target.value)}
-              placeholder="Not (opsiyonel)..."
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-            />
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setGeldiTarget(null)} className="px-3 py-1.5 text-xs bg-slate-100 rounded-xl">
+            <div>
+              <label className="block text-sm font-semibold text-slate-600 mb-1">Not (opsiyonel)</label>
+              <input
+                type="text"
+                value={geldiNot}
+                onChange={(e) => setGeldiNot(e.target.value)}
+                placeholder="Not (opsiyonel)..."
+                className="w-full rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-teal-500 px-3 py-2 text-sm outline-none"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setGeldiTarget(null)}
+                className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition"
+              >
                 Vazgeç
               </button>
-              <button type="button" onClick={confirmGeldi} className="px-4 py-1.5 text-xs font-semibold bg-emerald-600 text-white rounded-xl">
+              <button
+                type="button"
+                onClick={confirmGeldi}
+                className="px-5 py-2 text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl transition"
+              >
                 Onayla
               </button>
             </div>

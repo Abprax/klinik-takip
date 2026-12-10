@@ -147,14 +147,14 @@ export default function HastaSaglikVeRecete({
   const visible = showAll ? receteler : receteler.slice(0, GORUNEN_RECETE);
 
   return (
-    <div className="grid gap-4 md:grid-cols-2">
+    <div className="grid gap-3 lg:grid-cols-2 items-start">
       <div
-        className={`bg-white border rounded-2xl p-4 shadow-sm space-y-2.5 ${
+        className={`bg-white border rounded-2xl shadow-sm overflow-hidden ${
           hasSaglik ? 'border-rose-200' : 'border-slate-200'
         }`}
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-bold text-slate-900 inline-flex items-center gap-1.5">
+        <div className="px-4 sm:px-5 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-base font-bold text-slate-900 inline-flex items-center gap-2">
             <HeartPulse className={`w-4 h-4 ${hasSaglik ? 'text-rose-600' : 'text-slate-400'}`} />
             Sağlık Bilgileri &amp; İlaçları
           </h3>
@@ -162,127 +162,153 @@ export default function HastaSaglikVeRecete({
             <button
               type="button"
               onClick={() => setKonsOpen(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-indigo-200 bg-indigo-50 text-xs font-semibold text-indigo-800 hover:bg-indigo-100 transition"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-indigo-200 bg-indigo-50 text-xs sm:text-sm font-semibold text-indigo-800 hover:bg-indigo-100 transition"
             >
-              <Stethoscope className="w-3.5 h-3.5" />
+              <Stethoscope className="w-4 h-4" />
               Konsültasyon
             </button>
             <button
               type="button"
               onClick={() => setSaglikOpen(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50 transition"
             >
-              <Pencil className="w-3.5 h-3.5" />
+              <Pencil className="w-4 h-4" />
               Düzenle
             </button>
           </div>
         </div>
-        {hasSaglik ? (
-          <div className="space-y-2">
-            <SaglikEtiketleri etiketler={saglik.etiketler} />
-            {saglik.kullandigiIlaclar.length > 0 && (
-              <div className="space-y-1">
-                <span className="block text-[10px] font-bold uppercase tracking-wide text-indigo-700">
-                  Kullandığı İlaçlar ({saglik.kullandigiIlaclar.length})
-                </span>
-                <KronikIlacEtiketleri ilaclar={saglik.kullandigiIlaclar} size="sm" />
-              </div>
-            )}
-            {saglik.not && <p className="text-xs text-slate-700 whitespace-pre-wrap">{saglik.not}</p>}
-          </div>
-        ) : (
-          <p className="text-xs text-slate-500">
-            Alerji, sistemik hastalık veya kullandığı ilaç kaydı yok. Eklerseniz reçete, işlem ve konsültasyon ekranlarında otomatik kullanılır.
-          </p>
-        )}
+        <div className="px-4 sm:px-5 py-3">
+          {hasSaglik ? (
+            <div className="space-y-2.5">
+              <SaglikEtiketleri etiketler={saglik.etiketler} />
+              {saglik.kullandigiIlaclar.length > 0 && (
+                <div className="space-y-1">
+                  <span className="block text-xs font-bold uppercase tracking-wide text-indigo-700">
+                    Kullandığı İlaçlar ({saglik.kullandigiIlaclar.length})
+                  </span>
+                  <KronikIlacEtiketleri ilaclar={saglik.kullandigiIlaclar} size="sm" />
+                </div>
+              )}
+              {saglik.not && <p className="text-xs sm:text-sm text-slate-600 whitespace-pre-wrap">{saglik.not}</p>}
+            </div>
+          ) : (
+            <p className="text-xs sm:text-sm text-slate-600">
+              Alerji, sistemik hastalık veya kullandığı ilaç kaydı yok. Eklerseniz reçete, işlem ve konsültasyon ekranlarında otomatik kullanılır.
+            </p>
+          )}
+        </div>
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="text-sm font-bold text-slate-900 inline-flex items-center gap-1.5">
+      <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+        <div className="px-4 sm:px-5 py-3 border-b border-slate-100 flex items-center justify-between gap-2">
+          <h3 className="text-base font-bold text-slate-900 inline-flex items-center gap-2">
             <ScrollText className="w-4 h-4 text-teal-600" />
             Reçeteler
-            <span className="px-1.5 rounded-full bg-slate-100 text-slate-600 text-[11px]">
+            <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-xs font-bold">
               {receteler.length}
             </span>
           </h3>
           <button
             type="button"
             onClick={() => openForm({})}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold transition"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-semibold transition"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-4 h-4" />
             Reçete Yaz
           </button>
         </div>
         {receteler.length === 0 ? (
-          <p className="text-xs text-slate-500">Bu hastaya yazılmış reçete yok.</p>
+          <p className="px-4 sm:px-5 py-3 text-xs sm:text-sm text-slate-600">Bu hastaya yazılmış reçete yok.</p>
         ) : (
-          <div className="space-y-2">
-            {visible.map((r) => (
-              <div key={r.id} className="rounded-xl border border-slate-200 p-2.5 space-y-1.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0 flex flex-wrap items-center gap-1.5">
-                    <span className="text-xs font-bold text-slate-500">{formatDateTR(r.tarih)}</span>
-                    {r.doktorId && <DoctorBadge doktorId={r.doktorId} doctors={doctors} size="xs" />}
-                    {r.neden && <span className="text-xs font-semibold text-sky-800">{r.neden}</span>}
+          <div>
+            <div className="divide-y divide-slate-100">
+              {visible.map((r) => (
+                <div
+                  key={r.id}
+                  className="px-4 sm:px-5 py-2 lg:py-2.5 hover:bg-slate-50/70 transition space-y-1.5 lg:space-y-0 lg:flex lg:items-center lg:justify-between lg:gap-4"
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="px-2 py-0.5 rounded-md bg-teal-50 text-teal-800 text-xs font-bold tabular-nums">
+                        {formatDateTR(r.tarih)}
+                      </span>
+                      {r.doktorId && <DoctorBadge doktorId={r.doktorId} doctors={doctors} size="xs" />}
+                      {r.neden && (
+                        <span className="text-sm sm:text-[0.9375rem] font-bold text-slate-900">
+                          {r.neden}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {r.ilaclar.map((i, idx) => (
+                        <span
+                          key={`${i.ad}-${idx}`}
+                          title={formatReceteItemLines(i, idx).join('\n')}
+                          className="inline-flex flex-wrap items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-50 border border-slate-200 text-xs sm:text-sm text-slate-700"
+                        >
+                          <strong className="font-semibold text-slate-900">{i.ad}</strong>
+                          <span className="text-slate-600">
+                            ({i.adet} kutu{i.kullanim ? ` · ${i.kullanim}` : ''}{i.aciklama ? ` · ${i.aciklama}` : ''})
+                          </span>
+                        </span>
+                      ))}
+                    </div>
+                    {r.not && <p className="text-xs sm:text-sm text-slate-600">Not: {r.not}</p>}
                   </div>
-                  <div className="flex items-center gap-0.5 shrink-0">
+                  <div className="flex items-center justify-end gap-1 shrink-0">
                     <button
                       type="button"
                       title="Yazdır"
                       onClick={() => handlePrint(r)}
-                      className="p-1 rounded-lg text-slate-500 hover:text-teal-700 hover:bg-teal-50"
+                      className="p-1.5 rounded-lg text-slate-500 hover:text-teal-700 hover:bg-teal-50 transition"
                     >
-                      <Printer className="w-3.5 h-3.5" />
+                      <Printer className="w-4 h-4" />
                     </button>
                     <button
                       type="button"
                       title="Kopyala"
                       onClick={() => handleCopy(r)}
-                      className="p-1 rounded-lg text-slate-500 hover:text-teal-700 hover:bg-teal-50"
+                      className="p-1.5 rounded-lg text-slate-500 hover:text-teal-700 hover:bg-teal-50 transition"
                     >
-                      <Copy className="w-3.5 h-3.5" />
+                      <Copy className="w-4 h-4" />
                     </button>
                     <button
                       type="button"
                       title="Düzenle"
                       onClick={() => openForm(r)}
-                      className="p-1 rounded-lg text-slate-500 hover:text-teal-700 hover:bg-teal-50"
+                      className="p-1.5 rounded-lg text-slate-500 hover:text-teal-700 hover:bg-teal-50 transition"
                     >
-                      <Pencil className="w-3.5 h-3.5" />
+                      <Pencil className="w-4 h-4" />
                     </button>
                     <button
                       type="button"
                       title="Sil"
                       onClick={() => setDeleteTarget(r)}
-                      className="p-1 rounded-lg text-slate-500 hover:text-rose-700 hover:bg-rose-50"
+                      className="p-1.5 rounded-lg text-slate-500 hover:text-rose-700 hover:bg-rose-50 transition"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-4 h-4" />
                     </button>
                     <button
                       type="button"
                       onClick={() => openForm({ neden: r.neden, ilaclar: r.ilaclar })}
-                      className="ml-1 px-2 py-0.5 rounded-lg border border-slate-200 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
+                      className="ml-0.5 px-2.5 py-1 rounded-lg border border-slate-200 text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-100 transition"
                     >
                       Tekrar
                     </button>
                   </div>
                 </div>
-                <pre className="text-[11px] text-slate-800 whitespace-pre-wrap font-mono leading-relaxed">
-                  {r.ilaclar.flatMap((i, idx) => formatReceteItemLines(i, idx)).join('\n')}
-                </pre>
-                {r.not && <p className="text-[11px] text-slate-500">Not: {r.not}</p>}
-              </div>
-            ))}
+              ))}
+            </div>
             {receteler.length > GORUNEN_RECETE && (
-              <button
-                type="button"
-                onClick={() => setShowAll((v) => !v)}
-                className="w-full text-xs font-semibold text-teal-700 hover:underline"
-              >
-                {showAll ? 'Daha az göster' : `Tümünü göster (${receteler.length})`}
-              </button>
+              <div className="px-4 sm:px-5 py-2 border-t border-slate-100 bg-slate-50/40">
+                <button
+                  type="button"
+                  onClick={() => setShowAll((v) => !v)}
+                  className="w-full text-xs sm:text-sm font-semibold text-teal-700 hover:underline"
+                >
+                  {showAll ? 'Daha az göster' : `Tümünü göster (${receteler.length})`}
+                </button>
+              </div>
             )}
           </div>
         )}

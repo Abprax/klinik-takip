@@ -302,368 +302,377 @@ export default function KonsultasyonPanel({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-700 flex items-center justify-center">
-              <Stethoscope className="w-4 h-4" />
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-700 flex items-center justify-center shrink-0">
+              <Stethoscope className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-sm sm:text-base font-bold text-slate-900">
+              <h3 className="text-base font-bold text-slate-900">
                 Otomatik Konsültasyon Oluşturucu
               </h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs sm:text-sm text-slate-500">
                 Kullandığı ilaçları ve yapılacak işlemi seçin; ilgili branşa uygun resmi konsültasyon metni otomatik oluşturulsun.
               </p>
             </div>
           </div>
         </div>
 
-        {/* Temel Bilgiler */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <label className="block">
-            <span className="block text-xs font-bold text-slate-800 mb-1">Tarih</span>
-            <input type="date" value={tarih} onChange={(e) => setTarih(e.target.value)} className={inputCls} />
-          </label>
-          <div>
-            <span className="block text-xs font-bold text-slate-800 mb-1">Hasta</span>
-            <AutocompleteInput
-              value={hasta}
-              onChange={setHasta}
-              options={patients}
-              disabled={Boolean(lockedHasta)}
-              placeholder="Hasta adı (sağlık bilgileri otomatik gelir)..."
-              className={inputCls}
-            />
-          </div>
-          <DoctorSelect
-            id="konsDoctor"
-            label="İsteyen Hekim"
-            value={doktorId}
-            onChange={setDoktorId}
-            doctors={doctors}
-          />
-        </div>
-
-        {/* İlgili Branş */}
-        <div>
-          <span className="block text-xs font-bold text-slate-800 mb-1.5">
-            İlgili Branş <span className="font-normal text-slate-500">(ilaç ve hastalığa göre otomatik önerilir)</span>
-          </span>
-          <div className="flex flex-wrap gap-1.5 mb-2">
-            {KONSULTASYON_BRANSLARI.map((b) => (
-              <button
-                key={b}
-                type="button"
-                onClick={() => {
-                  setBrans(b);
-                  setBransManual(true);
-                }}
-                className={`py-1 px-2.5 rounded-lg border text-xs font-semibold transition ${
-                  brans === b
-                    ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs'
-                    : 'border-slate-300 bg-white text-slate-700 hover:border-indigo-400'
-                }`}
-              >
-                {b}
-              </button>
-            ))}
-          </div>
-          <input
-            type="text"
-            value={brans}
-            onChange={(e) => {
-              setBrans(e.target.value);
-              setBransManual(true);
-            }}
-            placeholder="Farklı bir branş yazın..."
-            className={inputCls}
-          />
-        </div>
-
-        {/* Kullandığı İlaçlar */}
-        <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-3 space-y-2.5">
-          <div>
-            <span className="block text-xs font-bold text-indigo-950">
-              Hastanın Kullandığı İlaçlar ({ilaclar.length})
-            </span>
-            <span className="block text-[11px] text-indigo-800/80">
-              Hasta kayıtlıysa kronik ilaçları otomatik dolar; TİTCK 8.000+ ilaçtan yenisini ekleyebilirsiniz.
-            </span>
-          </div>
-
-          <TitckIlacArama
-            onSelect={toggleIlac}
-            selectedNames={selectedMedNames}
-            placeholder="Kullandığı ilacı ara (örn: Plavix, Brilinta, Cordarone, Beloc, Coumadin, Xarelto, Prolia)..."
-            allowFreeAdd
-            compact
-          />
-
-          <div className="flex flex-wrap gap-1">
-            {HIZLI_KONS_ILACLAR.map((m) => {
-              const active = selectedMedNames.has(normalizeIlacAdi(m.ad));
-              return (
-                <button
-                  key={m.ad}
-                  type="button"
-                  onClick={() => toggleIlac(m)}
-                  className={`px-2 py-1 rounded-lg border text-[11px] font-semibold transition ${
-                    active
-                      ? 'border-indigo-600 bg-indigo-600 text-white'
-                      : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-400'
-                  }`}
-                >
-                  {active ? '✓ ' : '+ '}
-                  {m.ad}
-                </button>
-              );
-            })}
-          </div>
-
-          {ilaclar.length > 0 && (
-            <div className="pt-1 border-t border-indigo-200/70">
-              <KronikIlacEtiketleri
-                ilaclar={ilaclar}
-                onRemove={(ad) =>
-                  setIlaclar((prev) => prev.filter((x) => normalizeIlacAdi(x.ad) !== normalizeIlacAdi(ad)))
-                }
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 xl:gap-6 items-start">
+          {/* Sol Sütun: Hasta, Branş, İlaçlar, Öykü ve İşlemler */}
+          <div className="xl:col-span-7 space-y-4">
+            {/* Temel Bilgiler */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <label className="block">
+                <span className="block text-sm font-semibold text-slate-600 mb-1">Tarih</span>
+                <input type="date" value={tarih} onChange={(e) => setTarih(e.target.value)} className={inputCls} />
+              </label>
+              <div>
+                <span className="block text-sm font-semibold text-slate-600 mb-1">Hasta</span>
+                <AutocompleteInput
+                  value={hasta}
+                  onChange={setHasta}
+                  options={patients}
+                  disabled={Boolean(lockedHasta)}
+                  placeholder="Hasta adı (sağlık bilgileri otomatik gelir)..."
+                  className={inputCls}
+                />
+              </div>
+              <DoctorSelect
+                id="konsDoctor"
+                label="İsteyen Hekim"
+                value={doktorId}
+                onChange={setDoktorId}
+                doctors={doctors}
               />
             </div>
-          )}
-        </div>
 
-        {/* Sistemik Hastalık / Geçmiş */}
-        <div>
-          <span className="block text-xs font-bold text-slate-800 mb-1.5">
-            Sistemik Hastalık / Öykü ({hastaliklar.length})
-          </span>
-          <div className="flex flex-wrap gap-1.5">
-            {SISTEMIK_ETIKETLER.map((t) => {
-              const active = hastaliklar.includes(t);
-              return (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => toggleItem(hastaliklar, setHastaliklar, t)}
-                  className={`py-1 px-2.5 rounded-lg border text-xs font-semibold transition ${
-                    active
-                      ? 'border-amber-500 bg-amber-500 text-white'
-                      : 'border-slate-300 bg-white text-slate-700 hover:border-amber-400'
-                  }`}
-                >
-                  {active ? '✓ ' : ''}
-                  {t}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Yapılacak İşlem */}
-        <div className="space-y-2">
-          <span className="block text-xs font-bold text-slate-800">
-            Yapılacak Dental İşlem(ler) ({islemler.length})
-          </span>
-          <div className="flex flex-wrap gap-1.5">
-            {KONSULTASYON_ISLEMLERI.map((p) => {
-              const active = islemler.includes(p.ad);
-              return (
-                <button
-                  key={p.ad}
-                  type="button"
-                  onClick={() => toggleItem(islemler, setIslemler, p.ad)}
-                  className={`py-1 px-2.5 rounded-lg border text-xs font-semibold transition ${
-                    active
-                      ? 'border-teal-600 bg-teal-600 text-white'
-                      : 'border-slate-300 bg-white text-slate-700 hover:border-teal-400'
-                  }`}
-                >
-                  {active ? '✓ ' : ''}
-                  {p.ad}
-                </button>
-              );
-            })}
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <div className="flex gap-1.5">
+            {/* İlgili Branş */}
+            <div>
+              <span className="block text-sm font-semibold text-slate-600 mb-1.5">
+                İlgili Branş <span className="font-normal text-slate-500">(ilaç ve hastalığa göre otomatik önerilir)</span>
+              </span>
+              <div className="flex flex-wrap gap-1.5 mb-2">
+                {KONSULTASYON_BRANSLARI.map((b) => (
+                  <button
+                    key={b}
+                    type="button"
+                    onClick={() => {
+                      setBrans(b);
+                      setBransManual(true);
+                    }}
+                    className={`py-1.5 px-3 rounded-lg border text-xs sm:text-sm font-semibold transition ${
+                      brans === b
+                        ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs'
+                        : 'border-slate-300 bg-white text-slate-700 hover:border-indigo-400'
+                    }`}
+                  >
+                    {b}
+                  </button>
+                ))}
+              </div>
               <input
                 type="text"
-                value={customIslem}
-                onChange={(e) => setCustomIslem(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    addCustomProcedure();
-                  }
+                value={brans}
+                onChange={(e) => {
+                  setBrans(e.target.value);
+                  setBransManual(true);
                 }}
-                placeholder="Özel işlem ekle..."
+                placeholder="Farklı bir branş yazın..."
                 className={inputCls}
               />
-              <button
-                type="button"
-                onClick={addCustomProcedure}
-                className="px-3 rounded-xl border border-slate-300 bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 shrink-0"
-              >
-                Ekle
-              </button>
             </div>
-            <input
-              type="text"
-              value={disNo}
-              onChange={(e) => setDisNo(e.target.value)}
-              placeholder="Diş no / bölge (örn: 46, 48 gömülü)"
-              className={inputCls}
-            />
-            <select
-              value={anestezi}
-              onChange={(e) => setAnestezi(e.target.value)}
-              className={inputCls}
-            >
-              {ANESTEZI_SECENEKLERI.map((a) => (
-                <option key={a} value={a}>
-                  {a}
-                </option>
-              ))}
-            </select>
+
+            {/* Kullandığı İlaçlar */}
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-3.5 space-y-2.5">
+              <div>
+                <span className="block text-sm font-bold text-indigo-950">
+                  Hastanın Kullandığı İlaçlar ({ilaclar.length})
+                </span>
+                <span className="block text-xs text-indigo-800/80">
+                  Hasta kayıtlıysa kronik ilaçları otomatik dolar; TİTCK 8.000+ ilaçtan yenisini ekleyebilirsiniz.
+                </span>
+              </div>
+
+              <TitckIlacArama
+                onSelect={toggleIlac}
+                selectedNames={selectedMedNames}
+                placeholder="Kullandığı ilacı ara (örn: Plavix, Brilinta, Cordarone, Beloc, Coumadin, Xarelto, Prolia)..."
+                allowFreeAdd
+                compact
+              />
+
+              <div className="flex flex-wrap gap-1.5">
+                {HIZLI_KONS_ILACLAR.map((m) => {
+                  const active = selectedMedNames.has(normalizeIlacAdi(m.ad));
+                  return (
+                    <button
+                      key={m.ad}
+                      type="button"
+                      onClick={() => toggleIlac(m)}
+                      className={`px-2.5 py-1 rounded-lg border text-xs font-semibold transition ${
+                        active
+                          ? 'border-indigo-600 bg-indigo-600 text-white'
+                          : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-400'
+                      }`}
+                    >
+                      {active ? '✓ ' : '+ '}
+                      {m.ad}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {ilaclar.length > 0 && (
+                <div className="pt-1.5 border-t border-indigo-200/70">
+                  <KronikIlacEtiketleri
+                    ilaclar={ilaclar}
+                    onRemove={(ad) =>
+                      setIlaclar((prev) => prev.filter((x) => normalizeIlacAdi(x.ad) !== normalizeIlacAdi(ad)))
+                    }
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* Sistemik Hastalık / Geçmiş */}
+            <div>
+              <span className="block text-sm font-semibold text-slate-600 mb-1.5">
+                Sistemik Hastalık / Öykü ({hastaliklar.length})
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {SISTEMIK_ETIKETLER.map((t) => {
+                  const active = hastaliklar.includes(t);
+                  return (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => toggleItem(hastaliklar, setHastaliklar, t)}
+                      className={`py-1.5 px-3 rounded-lg border text-xs sm:text-sm font-semibold transition ${
+                        active
+                          ? 'border-amber-500 bg-amber-500 text-white'
+                          : 'border-slate-300 bg-white text-slate-700 hover:border-amber-400'
+                      }`}
+                    >
+                      {active ? '✓ ' : ''}
+                      {t}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Yapılacak İşlem */}
+            <div className="space-y-2">
+              <span className="block text-sm font-semibold text-slate-600">
+                Yapılacak Dental İşlem(ler) ({islemler.length})
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {KONSULTASYON_ISLEMLERI.map((p) => {
+                  const active = islemler.includes(p.ad);
+                  return (
+                    <button
+                      key={p.ad}
+                      type="button"
+                      onClick={() => toggleItem(islemler, setIslemler, p.ad)}
+                      className={`py-1.5 px-3 rounded-lg border text-xs sm:text-sm font-semibold transition ${
+                        active
+                          ? 'border-teal-600 bg-teal-600 text-white'
+                          : 'border-slate-300 bg-white text-slate-700 hover:border-teal-400'
+                      }`}
+                    >
+                      {active ? '✓ ' : ''}
+                      {p.ad}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={customIslem}
+                    onChange={(e) => setCustomIslem(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        addCustomProcedure();
+                      }
+                    }}
+                    placeholder="Özel işlem ekle..."
+                    className={inputCls}
+                  />
+                  <button
+                    type="button"
+                    onClick={addCustomProcedure}
+                    className="px-3.5 rounded-xl border border-slate-300 bg-slate-100 hover:bg-slate-200 text-sm font-semibold text-slate-700 shrink-0 transition"
+                  >
+                    Ekle
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={disNo}
+                  onChange={(e) => setDisNo(e.target.value)}
+                  placeholder="Diş no / bölge (örn: 46, 48 gömülü)"
+                  className={inputCls}
+                />
+                <select
+                  value={anestezi}
+                  onChange={(e) => setAnestezi(e.target.value)}
+                  className={inputCls}
+                >
+                  {ANESTEZI_SECENEKLERI.map((a) => (
+                    <option key={a} value={a}>
+                      {a}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Ek Klinik Bilgi */}
+            <label className="block">
+              <span className="block text-sm font-semibold text-slate-600 mb-1">
+                Ek Öykü / Not <span className="font-normal text-slate-500">(opsiyonel — örn. M.I. tarihi, stent sayısı, son INR)</span>
+              </span>
+              <input
+                type="text"
+                value={ekBilgi}
+                onChange={(e) => setEkBilgi(e.target.value)}
+                placeholder="Örn: 8 ay önce M.I. sonrası 2 ilaç salınımlı stent takılmış."
+                className={inputCls}
+              />
+            </label>
           </div>
-        </div>
 
-        {/* Ek Klinik Bilgi */}
-        <label className="block">
-          <span className="block text-xs font-bold text-slate-800 mb-1">
-            Ek Öykü / Not <span className="font-normal text-slate-500">(opsiyonel — örn. M.I. tarihi, stent sayısı, son INR)</span>
-          </span>
-          <input
-            type="text"
-            value={ekBilgi}
-            onChange={(e) => setEkBilgi(e.target.value)}
-            placeholder="Örn: 8 ay önce M.I. sonrası 2 ilaç salınımlı stent takılmış."
-            className={inputCls}
-          />
-        </label>
-
-        {/* Oluşturulan Konsültasyon Metni */}
-        <div className="rounded-2xl border border-teal-200 bg-teal-50/40 p-3.5 space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-bold text-teal-950 inline-flex items-center gap-1.5">
-              <FileText className="w-4 h-4 text-teal-700" />
-              Oluşturulan Konsültasyon Metni (Düzenlenebilir)
-            </span>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {metinEdited && (
+          {/* Sağ Sütun: Oluşturulan Konsültasyon Metni */}
+          <div className="xl:col-span-5 rounded-2xl border border-teal-200 bg-teal-50/40 p-3.5 sm:p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm sm:text-base font-bold text-teal-950 inline-flex items-center gap-1.5">
+                <FileText className="w-4 h-4 text-teal-700" />
+                Oluşturulan Konsültasyon Metni
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {metinEdited && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMetinEdited(false);
+                      setMetin(generatedText);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs sm:text-sm font-semibold transition"
+                  >
+                    <RefreshCw className="w-4 h-4" />
+                    Otomatik Yenile
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => {
-                    setMetinEdited(false);
-                    setMetin(generatedText);
-                  }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-semibold"
+                  onClick={() => handleCopy(metin)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-semibold transition"
                 >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  Otomatik Yenile
+                  <Copy className="w-4 h-4" />
+                  Kopyala
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() => handleCopy(metin)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold"
-              >
-                <Copy className="w-3.5 h-3.5" />
-                Kopyala
-              </button>
-              <button
-                type="button"
-                onClick={() => handlePrint()}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-teal-300 bg-white hover:bg-teal-50 text-teal-800 text-xs font-semibold"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                A4 Yazdır (Yanıt Formlu)
-              </button>
-              <button
-                type="button"
-                onClick={handleSave}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold"
-              >
-                <Save className="w-3.5 h-3.5" />
-                Kaydet
-              </button>
+                <button
+                  type="button"
+                  onClick={() => handlePrint()}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-teal-300 bg-white hover:bg-teal-50 text-teal-800 text-xs sm:text-sm font-semibold transition"
+                >
+                  <Printer className="w-4 h-4" />
+                  A4 Yazdır (Yanıt Formlu)
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSave}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold transition"
+                >
+                  <Save className="w-4 h-4" />
+                  Kaydet
+                </button>
+              </div>
             </div>
-          </div>
 
-          <textarea
-            rows={compact ? 11 : 14}
-            value={metin}
-            onChange={(e) => {
-              setMetin(e.target.value);
-              setMetinEdited(true);
-            }}
-            className="w-full rounded-xl border border-teal-200 bg-white p-3 text-xs sm:text-sm text-slate-800 font-sans leading-relaxed outline-none focus:border-teal-500 resize-y"
-          />
+            <textarea
+              rows={compact ? 15 : 19}
+              value={metin}
+              onChange={(e) => {
+                setMetin(e.target.value);
+                setMetinEdited(true);
+              }}
+              className="w-full rounded-xl border border-teal-200 bg-white p-3 text-sm text-slate-800 font-sans leading-relaxed outline-none focus:border-teal-500 resize-y"
+            />
+          </div>
         </div>
       </div>
 
       {/* Kayıtlı Konsültasyon Geçmişi */}
       {history.length > 0 && (
-        <div className="space-y-2.5">
-          <div className="flex items-center justify-between px-1">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+        <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+          <div className="px-4 sm:px-5 py-2.5 border-b border-slate-100 bg-slate-50/60 flex flex-wrap items-center justify-between gap-2">
+            <h4 className="text-base font-bold text-slate-800">
               Kayıtlı Konsültasyonlar ({history.length})
             </h4>
             {localOnly && (
-              <span className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md">
+              <span className="text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-md">
                 Yerel kayıt modu (SQL güncellenince buluta geçer)
               </span>
             )}
           </div>
-          {history.map((k) => (
-            <div key={k.id} className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-800 text-xs font-bold">
-                    {formatDateTR(k.tarih)}
-                  </span>
-                  <span className="text-sm font-bold text-slate-900">{k.hasta}</span>
-                  {k.brans && (
-                    <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs font-semibold">
-                      {k.brans}
+          <div className="divide-y divide-slate-100">
+            {history.map((k) => (
+              <div key={k.id} className="px-4 sm:px-5 py-2.5 space-y-2 hover:bg-slate-50/50 transition">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-800 text-xs font-bold tabular-nums">
+                      {formatDateTR(k.tarih)}
                     </span>
-                  )}
-                  {k.doktorId && <DoctorBadge doktorId={k.doktorId} doctors={doctors} size="xs" />}
+                    <span className="text-sm sm:text-[0.9375rem] font-bold text-slate-900">{k.hasta}</span>
+                    {k.brans && (
+                      <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs font-semibold">
+                        {k.brans}
+                      </span>
+                    )}
+                    {k.doktorId && <DoctorBadge doktorId={k.doktorId} doctors={doctors} size="xs" />}
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handlePrint(k)}
+                      title="Yazdır"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-slate-700 hover:text-teal-800 bg-white hover:bg-teal-50 border border-slate-200 hover:border-teal-200 rounded-lg text-xs sm:text-sm font-semibold transition"
+                    >
+                      <Printer className="w-4 h-4" />
+                      <span className="hidden sm:inline">Yazdır</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(k.metin)}
+                      title="Kopyala"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-slate-700 hover:text-teal-800 bg-white hover:bg-teal-50 border border-slate-200 hover:border-teal-200 rounded-lg text-xs sm:text-sm font-semibold transition"
+                    >
+                      <Copy className="w-4 h-4" />
+                      <span className="hidden sm:inline">Kopyala</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(k)}
+                      title="Sil"
+                      className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => handlePrint(k)}
-                    title="Yazdır"
-                    className="p-1.5 text-slate-500 hover:text-teal-700 rounded-lg"
-                  >
-                    <Printer className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleCopy(k.metin)}
-                    title="Kopyala"
-                    className="p-1.5 text-slate-500 hover:text-teal-700 rounded-lg"
-                  >
-                    <Copy className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDeleteTarget(k)}
-                    title="Sil"
-                    className="p-1.5 text-slate-500 hover:text-rose-700 rounded-lg"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
+                <pre className="text-xs sm:text-sm text-slate-700 whitespace-pre-wrap font-sans bg-slate-50 rounded-xl px-3 py-2 border border-slate-100 max-h-[10rem] overflow-y-auto">
+                  {k.metin}
+                </pre>
               </div>
-              <pre className="text-xs text-slate-700 whitespace-pre-wrap font-sans bg-slate-50 rounded-xl p-3 border border-slate-100 max-h-48 overflow-y-auto">
-                {k.metin}
-              </pre>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       )}
 
@@ -681,19 +690,38 @@ export default function KonsultasyonPanel({
 export function KonsultasyonModal({ open, onClose, ...props }) {
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 px-3 sm:px-4 py-5 overflow-y-auto">
-      <div className="bg-slate-50 rounded-2xl shadow-xl max-w-3xl w-full p-4 border border-slate-200 space-y-3 my-auto max-h-[94vh] overflow-y-auto">
-        <div className="flex items-center justify-between px-1">
-          <span className="text-sm font-bold text-slate-800">Konsültasyon Hazırla — {props.lockedHasta}</span>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-1.5 sm:p-2.5">
+      <div className="bg-white w-[95vw] max-w-[1560px] max-h-[95vh] flex flex-col overflow-hidden rounded-2xl shadow-2xl border border-slate-200">
+        <div className="shrink-0 flex items-center justify-between gap-4 px-4 sm:px-6 py-2.5 sm:py-3 border-b border-slate-200 bg-gradient-to-r from-teal-50/80 via-white to-white">
+          <div className="min-w-0">
+            <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 truncate">
+              Konsültasyon Hazırla{props.lockedHasta ? ` — ${props.lockedHasta}` : ''}
+            </h3>
+            <p className="text-xs sm:text-sm text-slate-500">
+              Hastanın sistemik hastalıklarına ve kullandığı ilaçlara göre resmi konsültasyon formu
+            </p>
+          </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200 transition"
+            title="Kapat"
+            className="p-2 rounded-xl border border-slate-200 bg-white text-slate-500 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition"
           >
-            <X className="w-5 h-5" />
+            <X className="w-6 h-6" />
           </button>
         </div>
-        <KonsultasyonPanel {...props} compact />
+        <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 py-3 sm:py-4 bg-slate-50/50">
+          <KonsultasyonPanel {...props} compact />
+        </div>
+        <div className="shrink-0 px-3 sm:px-6 py-3 border-t border-slate-200 bg-white flex justify-end">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-5 py-2.5 text-sm sm:text-base font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition"
+          >
+            Kapat
+          </button>
+        </div>
       </div>
     </div>
   );

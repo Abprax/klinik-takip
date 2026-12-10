@@ -252,15 +252,15 @@ export default function PatientPaymentsPanel({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <CreditCard className="w-5 h-5 text-emerald-600" />
-          <h3 className="text-sm sm:text-base font-bold text-slate-900">Ödeme Kartı</h3>
+          <h3 className="text-base sm:text-lg font-bold text-slate-900">Ödeme Kartı</h3>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={handlePrint}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 text-sm font-semibold transition"
           >
-            <Printer className="w-3.5 h-3.5" />
+            <Printer className="w-4 h-4" />
             Kartı Yazdır
           </button>
           <button
@@ -272,9 +272,9 @@ export default function PatientPaymentsPanel({
                 openAddForm();
               }
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold transition"
           >
-            {isFormOpen ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+            {isFormOpen ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
             {isFormOpen ? 'Formu Kapat' : 'Satır / Ödeme Ekle'}
           </button>
         </div>
@@ -285,7 +285,7 @@ export default function PatientPaymentsPanel({
         <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 flex flex-col justify-between gap-2">
           <div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold text-slate-500">Toplam Tutar</span>
+              <span className="text-sm font-semibold text-slate-500">Toplam Tutar</span>
               {ledger.cardTotal === 0 ? (
                 <button
                   type="button"
@@ -301,7 +301,7 @@ export default function PatientPaymentsPanel({
                     );
                     setShowQuickTotal((v) => !v);
                   }}
-                  className="text-[11px] font-bold text-teal-700 hover:text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 px-2 py-0.5 rounded-md transition"
+                  className="text-xs font-bold text-teal-700 hover:text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 px-2 py-0.5 rounded-md transition"
                 >
                   Toplam Gir
                 </button>
@@ -309,17 +309,17 @@ export default function PatientPaymentsPanel({
                 <button
                   type="button"
                   onClick={() => openAddForm({ focusToplam: true })}
-                  className="text-[11px] font-bold text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-300 px-2 py-0.5 rounded-md transition"
+                  className="text-xs font-bold text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-300 px-2 py-0.5 rounded-md transition"
                 >
                   + Ek Toplam
                 </button>
               )}
             </div>
-            <div className="text-base sm:text-lg font-extrabold text-slate-900 mt-0.5 tabular-nums">
+            <div className="text-lg sm:text-xl font-extrabold text-slate-900 mt-0.5 tabular-nums">
               {formatTL(ledger.effectiveTotal)}
             </div>
           </div>
-          <div className="text-[11px] text-slate-500 leading-tight">
+          <div className="text-xs text-slate-500 leading-tight">
             {ledger.cardTotal > 0 ? (
               <>
                 Ödeme kartı toplamı
@@ -339,12 +339,12 @@ export default function PatientPaymentsPanel({
 
         <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 flex flex-col justify-between gap-2">
           <div>
-            <div className="text-[11px] font-semibold text-emerald-700">Toplam Ödenen</div>
-            <div className="text-base sm:text-lg font-extrabold text-emerald-800 mt-0.5 tabular-nums">
+            <div className="text-sm font-semibold text-emerald-700">Toplam Ödenen</div>
+            <div className="text-lg sm:text-xl font-extrabold text-emerald-800 mt-0.5 tabular-nums">
               {formatTL(ledger.totalOdenen)}
             </div>
           </div>
-          <div className="text-[11px] text-emerald-700">{ledger.paidRowCount} ödeme</div>
+          <div className="text-xs text-emerald-700">{ledger.paidRowCount} ödeme</div>
         </div>
 
         <div
@@ -358,7 +358,7 @@ export default function PatientPaymentsPanel({
         >
           <div>
             <div
-              className={`text-[11px] font-semibold ${
+              className={`text-sm font-semibold ${
                 ledger.bakiye > 0
                   ? 'text-rose-700'
                   : ledger.bakiye < 0
@@ -375,7 +375,7 @@ export default function PatientPaymentsPanel({
                 : 'Kalan'}
             </div>
             <div
-              className={`text-base sm:text-lg font-extrabold mt-0.5 tabular-nums ${
+              className={`text-lg sm:text-xl font-extrabold mt-0.5 tabular-nums ${
                 ledger.bakiye > 0
                   ? 'text-rose-800'
                   : ledger.bakiye < 0
@@ -387,7 +387,7 @@ export default function PatientPaymentsPanel({
             </div>
           </div>
           <div
-            className={`text-[11px] ${
+            className={`text-xs ${
               ledger.bakiye > 0
                 ? 'text-rose-700'
                 : ledger.bakiye < 0
@@ -409,7 +409,7 @@ export default function PatientPaymentsPanel({
       {/* Uyarı / Bilgi Şeridi */}
       {ledger.missingTotalWarning && !showQuickTotal && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs text-amber-900">
+          <div className="flex items-center gap-2 text-sm text-amber-900">
             <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
             <span>
               Kartta toplam tutar girilmemiş. Kalan tutarın doğru hesaplanması için toplam tutarı girin.
@@ -430,7 +430,7 @@ export default function PatientPaymentsPanel({
 
       {ledger.usesRecordsFallback && !showQuickTotal && (
         <div className="rounded-xl border border-sky-200 bg-sky-50/70 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs text-sky-900">
+          <div className="flex items-center gap-2 text-sm text-sky-900">
             <Info className="w-4 h-4 text-sky-600 shrink-0" />
             <span>
               Kartta sabit toplam yok; yapılan işlemlerin toplamı ({formatTL(recordsTotalUcret)}) baz alınıyor.
@@ -456,7 +456,7 @@ export default function PatientPaymentsPanel({
           className="rounded-xl border border-teal-200 bg-teal-50/50 p-3.5 space-y-2.5"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-bold text-teal-900">
+            <span className="text-sm font-bold text-teal-900">
               Ödeme Kartı Toplam Tutarı Belirle
             </span>
             <button
@@ -487,7 +487,7 @@ export default function PatientPaymentsPanel({
             </button>
           </div>
           {(treatmentPlanTotal > 0 || recordsTotalUcret > 0) && (
-            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="text-slate-500 font-medium">Hızlı doldur:</span>
               {treatmentPlanTotal > 0 && (
                 <button
@@ -521,7 +521,7 @@ export default function PatientPaymentsPanel({
           }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-bold text-slate-800">
+            <span className="text-sm font-bold text-slate-800">
               {isEditing ? 'Ödeme Kartı Satırını Düzenle' : 'Ödeme Kartına Yeni Satır Ekle'}
             </span>
             <span
@@ -542,7 +542,7 @@ export default function PatientPaymentsPanel({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Tarih *</label>
+              <label className="block text-sm font-semibold text-slate-600 mb-1">Tarih *</label>
               <input
                 type="date"
                 required
@@ -553,7 +553,7 @@ export default function PatientPaymentsPanel({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
+              <label className="block text-sm font-semibold text-slate-600 mb-1">
                 Toplam Tutar (₺){' '}
                 <span className="font-normal text-slate-400">
                   {ledger.cardTotal === 0 && !isEditing ? '(önerilen)' : '(opsiyonel)'}
@@ -577,12 +577,12 @@ export default function PatientPaymentsPanel({
 
             <div>
               <div className="flex items-center justify-between gap-1 mb-1">
-                <label className="block text-xs font-semibold text-slate-600">Ödenen (₺)</label>
+                <label className="block text-sm font-semibold text-slate-600">Ödenen (₺)</label>
                 {!isEditing && ledger.bakiye > 0 && (
                   <button
                     type="button"
                     onClick={() => setTutar(String(ledger.bakiye))}
-                    className="text-[10px] font-bold text-emerald-700 hover:underline"
+                    className="text-xs font-bold text-emerald-700 hover:underline"
                   >
                     Kalanı Doldur
                   </button>
@@ -600,7 +600,7 @@ export default function PatientPaymentsPanel({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Yöntem</label>
+              <label className="block text-sm font-semibold text-slate-600 mb-1">Yöntem</label>
               <select
                 value={odemeYontemi}
                 onChange={(e) => setOdemeYontemi(e.target.value)}
@@ -624,7 +624,7 @@ export default function PatientPaymentsPanel({
           </div>
 
           {ledger.cardTotal === 0 && !isEditing && (treatmentPlanTotal > 0 || recordsTotalUcret > 0) && (
-            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="text-slate-500 font-medium">Toplamı hızlı doldur:</span>
               {treatmentPlanTotal > 0 && (
                 <button
@@ -682,11 +682,11 @@ export default function PatientPaymentsPanel({
       <div className="rounded-xl border-2 border-slate-300 bg-white overflow-hidden">
         {/* Kart Başlığı */}
         <div className="bg-slate-50 border-b-2 border-slate-300 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-x-6 gap-y-1">
-          <div className="text-xs sm:text-sm text-slate-700 flex items-baseline gap-1.5 min-w-0">
+          <div className="text-sm sm:text-base text-slate-700 flex items-baseline gap-1.5 min-w-0">
             <span className="font-semibold text-slate-500 shrink-0">Adı Soyadı:</span>
             <span className="font-bold text-slate-900 truncate">{hastaAdi}</span>
           </div>
-          <div className="text-xs sm:text-sm text-slate-700 flex items-baseline gap-1.5">
+          <div className="text-sm sm:text-base text-slate-700 flex items-baseline gap-1.5">
             <span className="font-semibold text-slate-500">Protokol No:</span>
             <span className="font-bold text-slate-900 tabular-nums">{protokolNo || '—'}</span>
           </div>
@@ -696,7 +696,7 @@ export default function PatientPaymentsPanel({
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse min-w-[560px]">
             <thead>
-              <tr className="bg-slate-100/80 border-b border-slate-300 text-xs font-bold text-slate-700">
+              <tr className="bg-slate-100/80 border-b border-slate-300 text-xs sm:text-sm font-bold text-slate-700">
                 <th className="px-3.5 py-2 border-r border-slate-200">Tarih</th>
                 <th className="px-3.5 py-2 border-r border-slate-200 text-right">Toplam</th>
                 <th className="px-3.5 py-2 border-r border-slate-200 text-right">Ödenen</th>
@@ -704,7 +704,7 @@ export default function PatientPaymentsPanel({
                 <th className="px-2.5 py-2 text-center w-20">İşlem</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200 text-xs sm:text-sm tabular-nums">
+            <tbody className="divide-y divide-slate-200 text-sm sm:text-[0.9375rem] tabular-nums">
               {ledger.usesRecordsFallback && (
                 <tr className="bg-sky-50/40 text-slate-600 italic">
                   <td className="px-3.5 py-2 border-r border-slate-200">
@@ -725,14 +725,14 @@ export default function PatientPaymentsPanel({
 
               {ledger.rows.length === 0 && !ledger.usesRecordsFallback ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-6 text-center text-xs text-slate-500">
+                  <td colSpan={5} className="px-4 py-6 text-center text-sm text-slate-500">
                     <p>Ödeme kartında henüz kayıt bulunmuyor.</p>
                     <button
                       type="button"
                       onClick={() => openAddForm({ focusToplam: true })}
                       className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-semibold transition"
                     >
-                      <Plus className="w-3.5 h-3.5" />
+                      <Plus className="w-4 h-4" />
                       İlk Satırı / Toplam Tutarı Ekle
                     </button>
                   </td>
@@ -745,12 +745,12 @@ export default function PatientPaymentsPanel({
                       editingRow?.id === row.id ? 'bg-amber-50/60' : 'bg-white'
                     }`}
                   >
-                    <td className="px-3.5 py-2.5 border-r border-slate-200 align-top">
+                    <td className="px-3.5 py-2 border-r border-slate-200 align-top">
                       <div className="font-semibold text-slate-800">{formatDateTR(row.tarih)}</div>
                       {(row.tutar > 0 || row.doktorId || row.aciklama) && (
-                        <div className="mt-1 flex flex-wrap items-center gap-1">
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1">
                           {row.tutar > 0 && (
-                            <span className="text-[10px] font-semibold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded">
+                            <span className="text-xs font-semibold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded">
                               {row.odemeYontemi}
                             </span>
                           )}
@@ -758,17 +758,17 @@ export default function PatientPaymentsPanel({
                             <DoctorBadge doktorId={row.doktorId} doctors={doctors} size="xs" />
                           )}
                           {row.aciklama && (
-                            <span className="text-[11px] text-slate-500">{row.aciklama}</span>
+                            <span className="text-xs text-slate-500">{row.aciklama}</span>
                           )}
                         </div>
                       )}
                     </td>
 
-                    <td className="px-3.5 py-2.5 border-r border-slate-200 text-right font-bold text-slate-900 align-top whitespace-nowrap">
+                    <td className="px-3.5 py-2 border-r border-slate-200 text-right font-bold text-slate-900 align-top whitespace-nowrap">
                       {row.toplamTutar > 0 ? (
                         <span className="inline-flex items-center gap-1">
                           {row.isExtraTotal && (
-                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                            <span className="text-xs font-semibold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
                               Ek
                             </span>
                           )}
@@ -779,7 +779,7 @@ export default function PatientPaymentsPanel({
                       )}
                     </td>
 
-                    <td className="px-3.5 py-2.5 border-r border-slate-200 text-right font-extrabold text-emerald-700 align-top whitespace-nowrap">
+                    <td className="px-3.5 py-2 border-r border-slate-200 text-right font-extrabold text-emerald-700 align-top whitespace-nowrap">
                       {row.tutar > 0 ? (
                         formatTL(row.tutar)
                       ) : (
@@ -788,7 +788,7 @@ export default function PatientPaymentsPanel({
                     </td>
 
                     <td
-                      className={`px-3.5 py-2.5 border-r border-slate-200 text-right font-extrabold align-top whitespace-nowrap ${
+                      className={`px-3.5 py-2 border-r border-slate-200 text-right font-extrabold align-top whitespace-nowrap ${
                         row.runningKalan > 0
                           ? 'text-rose-700'
                           : row.runningKalan < 0
@@ -798,7 +798,7 @@ export default function PatientPaymentsPanel({
                     >
                       <span>{formatTL(Math.abs(row.runningKalan))}</span>
                       {row.runningKalan < 0 && (
-                        <span className="ml-1 text-[10px] font-semibold bg-sky-50 border border-sky-200 px-1.5 py-0.5 rounded">
+                        <span className="ml-1 text-xs font-semibold bg-sky-50 border border-sky-200 px-1.5 py-0.5 rounded">
                           Avans
                         </span>
                       )}
@@ -812,7 +812,7 @@ export default function PatientPaymentsPanel({
                           title="Satırı Düzenle"
                           className="p-1.5 text-slate-400 hover:text-amber-700 hover:bg-amber-50 rounded-lg transition"
                         >
-                          <Pencil className="w-3.5 h-3.5" />
+                          <Pencil className="w-4 h-4" />
                         </button>
                         <button
                           type="button"
@@ -820,7 +820,7 @@ export default function PatientPaymentsPanel({
                           title="Satırı Sil"
                           className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
                     </td>
@@ -831,7 +831,7 @@ export default function PatientPaymentsPanel({
 
             {(ledger.rows.length > 0 || ledger.usesRecordsFallback) && (
               <tfoot>
-                <tr className="bg-slate-50 border-t-2 border-slate-300 text-xs sm:text-sm font-extrabold tabular-nums">
+                <tr className="bg-slate-50 border-t-2 border-slate-300 text-sm sm:text-[0.9375rem] font-extrabold tabular-nums">
                   <td className="px-3.5 py-2 border-r border-slate-200 text-slate-700">
                     Genel Toplam
                   </td>

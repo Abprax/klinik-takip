@@ -444,14 +444,14 @@ export default function ReceteTab({
   };
 
   return (
-    <section className="space-y-4">
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
+    <section className="space-y-3">
+      <div className="bg-white border border-slate-200 rounded-2xl px-4 sm:px-5 py-3 shadow-sm space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 className="text-base sm:text-lg font-bold text-slate-900">
+            <h2 className="text-lg sm:text-xl font-bold text-slate-900">
               Reçete, Konsültasyon &amp; İlaç Yönetimi
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-sm text-slate-500">
               Hekim bazlı reçeteler, otomatik tıbbi konsültasyon aracı, presetler ve TİTCK ulusal ilaç kataloğu.
             </p>
           </div>
@@ -460,7 +460,7 @@ export default function ReceteTab({
               <button
                 type="button"
                 onClick={handleExportExcel}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-sm font-semibold text-slate-700 transition"
               >
                 <FileSpreadsheet className="w-4 h-4" />
                 Excel
@@ -470,7 +470,7 @@ export default function ReceteTab({
               <button
                 type="button"
                 onClick={() => setReceteForm({ open: true, mode: 'preset', initial: null })}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold transition"
               >
                 <Plus className="w-4 h-4" />
                 Yeni Preset
@@ -487,7 +487,7 @@ export default function ReceteTab({
                       'Kategoriler düzenlendi ve eksik hazır ilaçlar eklendi.'
                     )
                   }
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-sm font-semibold text-slate-700 transition"
                 >
                   <ListPlus className="w-4 h-4" />
                   Listeyi Düzenle &amp; Tamamla
@@ -495,7 +495,7 @@ export default function ReceteTab({
                 <button
                   type="button"
                   onClick={() => setIlacForm({ open: true, initial: null })}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold transition"
                 >
                   <Plus className="w-4 h-4" />
                   Yeni İlaç
@@ -506,7 +506,7 @@ export default function ReceteTab({
               <button
                 type="button"
                 onClick={() => setReceteForm({ open: true, mode: 'recete', initial: null })}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold transition"
               >
                 <Plus className="w-4 h-4" />
                 Reçete Yaz
@@ -532,7 +532,7 @@ export default function ReceteTab({
                 key={id}
                 type="button"
                 onClick={() => setSection(id)}
-                className={`py-2 px-3 rounded-xl border text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition ${
+                className={`py-2 px-3 rounded-xl border text-sm font-semibold flex items-center justify-center gap-1.5 transition ${
                   active
                     ? id === 'konsultasyon'
                       ? 'border-indigo-600 bg-indigo-600 text-white'
@@ -543,7 +543,7 @@ export default function ReceteTab({
                 <Icon className="w-4 h-4" />
                 <span>{label}</span>
                 {cnt !== null && (
-                  <span className={`px-1.5 py-0.5 rounded-full text-[10px] ${active ? 'bg-white/20' : 'bg-white text-slate-600'}`}>
+                  <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${active ? 'bg-white/20 text-white' : 'bg-white text-slate-600'}`}>
                     {cnt}
                   </span>
                 )}
@@ -592,7 +592,7 @@ export default function ReceteTab({
                     value={month}
                     disabled={year === 0}
                     onChange={(e) => setMonth(Number(e.target.value))}
-                    className="flex-1 rounded-xl border border-slate-300 bg-slate-50 px-2 py-2 text-xs font-semibold outline-none disabled:opacity-50"
+                    className="flex-1 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm font-semibold outline-none disabled:opacity-50"
                   >
                     <option value={0}>Tüm Yıl</option>
                     {MONTHS_TR.map((m, i) => (
@@ -608,7 +608,7 @@ export default function ReceteTab({
                       setYear(nextY);
                       if (nextY === 0) setMonth(0);
                     }}
-                    className="w-24 rounded-xl border border-slate-300 bg-slate-50 px-2 py-2 text-xs font-semibold outline-none"
+                    className="w-28 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm font-semibold outline-none"
                   >
                     <option value={0}>Tümü</option>
                     {availableYears.map((y) => (
@@ -637,135 +637,199 @@ export default function ReceteTab({
           Yükleniyor...
         </div>
       ) : section === 'receteler' ? (
-        <div className="space-y-3">
+        <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
           {receteler.length === 0 ? (
-            <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-sm text-slate-400">
+            <div className="p-8 text-center text-sm text-slate-400">
               Reçete bulunmuyor.
             </div>
           ) : (
-            receteler.map((r) => (
-              <div key={r.id} className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="px-2 py-0.5 rounded-md bg-teal-50 text-teal-800 text-xs font-bold">
-                      {formatDateTR(r.tarih)}
-                    </span>
-                    <span className="text-sm font-bold text-slate-900">{r.hasta}</span>
-                    {r.doktorId && <DoctorBadge doktorId={r.doktorId} doctors={doctors} size="xs" />}
-                    {r.neden && <span className="text-xs font-semibold text-sky-800">{r.neden}</span>}
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <button type="button" onClick={() => handlePrint(r)} title="Yazdır" className="p-1.5 text-slate-500 hover:text-teal-700 rounded-lg">
-                      <Printer className="w-4 h-4" />
-                    </button>
-                    <button type="button" onClick={() => handleCopy(r)} title="Kopyala" className="p-1.5 text-slate-500 hover:text-teal-700 rounded-lg">
-                      <Copy className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setReceteForm({ open: true, mode: 'recete', initial: { hasta: r.hasta, doktorId: r.doktorId, neden: r.neden, ilaclar: r.ilaclar } })}
-                      title="Tekrar Yaz"
-                      className="p-1.5 text-slate-500 hover:text-teal-700 rounded-lg"
-                    >
-                      <Repeat className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setReceteForm({ open: true, mode: 'recete', initial: r })}
-                      title="Düzenle"
-                      className="p-1.5 text-slate-500 hover:text-teal-700 rounded-lg"
-                    >
-                      <Pencil className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeleteTarget({ kind: 'recete', item: r })}
-                      title="Sil"
-                      className="p-1.5 text-slate-500 hover:text-rose-700 rounded-lg"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-                <pre className="text-xs text-slate-800 whitespace-pre-wrap font-mono bg-slate-50 rounded-xl p-3 border border-slate-100">
-                  {r.ilaclar.flatMap((i, idx) => formatReceteItemLines(i, idx)).join('\n')}
-                </pre>
-                {r.not && <p className="text-xs text-slate-500">Not: {r.not}</p>}
+            <>
+              <div className="hidden lg:grid lg:grid-cols-[minmax(0,1.7fr)_minmax(0,2.8fr)_auto] gap-4 px-5 py-2 bg-slate-50 border-b border-slate-100 text-xs font-bold uppercase tracking-wide text-slate-500">
+                <span>Tarih / Hasta / Hekim</span>
+                <span>Yazılan İlaçlar &amp; Kullanım</span>
+                <span className="text-right">İşlemler</span>
               </div>
-            ))
+              <div className="divide-y divide-slate-100">
+                {receteler.map((r) => (
+                  <div
+                    key={r.id}
+                    className="px-4 sm:px-5 py-2 lg:py-2.5 hover:bg-slate-50/70 transition space-y-1.5 lg:space-y-0 lg:grid lg:grid-cols-[minmax(0,1.7fr)_minmax(0,2.8fr)_auto] lg:items-center lg:gap-4"
+                  >
+                    <div className="min-w-0 flex flex-wrap items-center gap-2">
+                      <span className="px-2 py-0.5 rounded-md bg-teal-50 text-teal-800 text-xs font-bold tabular-nums shrink-0">
+                        {formatDateTR(r.tarih)}
+                      </span>
+                      <span className="text-sm sm:text-[0.9375rem] font-bold text-slate-900 truncate">
+                        {r.hasta}
+                      </span>
+                      {r.doktorId && <DoctorBadge doktorId={r.doktorId} doctors={doctors} size="xs" />}
+                      {r.neden && (
+                        <span className="px-2 py-0.5 rounded-md bg-sky-50 border border-sky-100 text-sky-800 text-xs font-semibold">
+                          {r.neden}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {r.ilaclar.map((i, idx) => (
+                          <span
+                            key={`${i.ad}-${idx}`}
+                            title={formatReceteItemLines(i, idx).join('\n')}
+                            className="inline-flex flex-wrap items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-50 border border-slate-200 text-xs sm:text-sm text-slate-700"
+                          >
+                            <strong className="font-semibold text-slate-900">{i.ad}</strong>
+                            <span className="text-xs sm:text-sm text-slate-600">
+                              ({i.adet} kutu{i.kullanim ? ` · ${i.kullanim}` : ''}{i.aciklama ? ` · ${i.aciklama}` : ''})
+                            </span>
+                          </span>
+                        ))}
+                      </div>
+                      {r.not && <p className="text-xs sm:text-sm text-slate-600">Not: {r.not}</p>}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-end gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handlePrint(r)}
+                        title="Yazdır"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-teal-50 hover:border-teal-200 text-slate-700 hover:text-teal-800 text-xs sm:text-sm font-semibold transition"
+                      >
+                        <Printer className="w-4 h-4" />
+                        <span className="hidden xl:inline">Yazdır</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCopy(r)}
+                        title="Kopyala"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-teal-50 hover:border-teal-200 text-slate-700 hover:text-teal-800 text-xs sm:text-sm font-semibold transition"
+                      >
+                        <Copy className="w-4 h-4" />
+                        <span className="hidden xl:inline">Kopyala</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setReceteForm({ open: true, mode: 'recete', initial: { hasta: r.hasta, doktorId: r.doktorId, neden: r.neden, ilaclar: r.ilaclar } })}
+                        title="Tekrar Yaz"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-teal-50 hover:border-teal-200 text-slate-700 hover:text-teal-800 text-xs sm:text-sm font-semibold transition"
+                      >
+                        <Repeat className="w-4 h-4" />
+                        <span className="hidden xl:inline">Tekrar</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setReceteForm({ open: true, mode: 'recete', initial: r })}
+                        title="Düzenle"
+                        className="p-1.5 text-slate-500 hover:text-teal-700 hover:bg-teal-50 rounded-lg transition"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget({ kind: 'recete', item: r })}
+                        title="Sil"
+                        className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
           )}
         </div>
       ) : section === 'presetler' ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
           {presetler.length === 0 ? (
-            <div className="col-span-full bg-white border border-slate-200 rounded-2xl p-8 text-center text-sm text-slate-400">
+            <div className="p-8 text-center text-sm text-slate-400">
               Preset bulunmuyor.
             </div>
           ) : (
-            presetler.map((p) => (
-              <div key={p.id} className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-2">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h4 className="text-sm font-bold text-slate-900">{p.ad}</h4>
-                    {p.aciklama && <p className="text-xs text-slate-500">{p.aciklama}</p>}
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setReceteForm({ open: true, mode: 'recete', initial: { neden: p.aciklama, ilaclar: p.ilaclar } })}
-                      className="px-2 py-1 rounded-lg bg-teal-50 text-teal-800 text-xs font-semibold hover:bg-teal-100"
-                    >
-                      Kullan
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setReceteForm({ open: true, mode: 'preset', initial: p })}
-                      className="p-1.5 text-slate-500 hover:text-teal-700"
-                    >
-                      <Pencil className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeleteTarget({ kind: 'preset', item: p })}
-                      className="p-1.5 text-slate-500 hover:text-rose-700"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-                <ul className="text-xs text-slate-700 space-y-1">
-                  {p.ilaclar.map((i, idx) => (
-                    <li key={idx}>• {i.ad} ({i.adet} kutu) — {i.kullanim}</li>
-                  ))}
-                </ul>
+            <>
+              <div className="hidden lg:grid lg:grid-cols-[minmax(0,1.4fr)_minmax(0,2.8fr)_auto] gap-4 px-5 py-2 bg-slate-50 border-b border-slate-100 text-xs font-bold uppercase tracking-wide text-slate-500">
+                <span>Preset / Açıklama</span>
+                <span>İçerdiği İlaçlar</span>
+                <span className="text-right">İşlemler</span>
               </div>
-            ))
+              <div className="divide-y divide-slate-100">
+                {presetler.map((p) => (
+                  <div
+                    key={p.id}
+                    className="px-4 sm:px-5 py-2 lg:py-2.5 hover:bg-slate-50/70 transition space-y-1.5 lg:space-y-0 lg:grid lg:grid-cols-[minmax(0,1.4fr)_minmax(0,2.8fr)_auto] lg:items-center lg:gap-4"
+                  >
+                    <div className="min-w-0">
+                      <h4 className="text-sm sm:text-[0.9375rem] font-bold text-slate-900 truncate">{p.ad}</h4>
+                      {p.aciklama && <p className="text-xs sm:text-sm text-slate-600 truncate">{p.aciklama}</p>}
+                    </div>
+                    <div className="min-w-0 flex flex-wrap items-center gap-1.5">
+                      {p.ilaclar.map((i, idx) => (
+                        <span
+                          key={`${i.ad}-${idx}`}
+                          className="inline-flex flex-wrap items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-50 border border-slate-200 text-xs sm:text-sm text-slate-700"
+                        >
+                          <strong className="font-semibold text-slate-900">{i.ad}</strong>
+                          <span className="text-slate-600">
+                            ({i.adet} kutu{i.kullanim ? ` · ${i.kullanim}` : ''})
+                          </span>
+                        </span>
+                      ))}
+                    </div>
+                    <div className="flex items-center justify-end gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setReceteForm({ open: true, mode: 'recete', initial: { neden: p.aciklama, ilaclar: p.ilaclar } })}
+                        className="px-2.5 py-1 rounded-lg bg-teal-50 border border-teal-200 text-teal-800 text-xs sm:text-sm font-semibold hover:bg-teal-100 transition"
+                      >
+                        Kullan
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setReceteForm({ open: true, mode: 'preset', initial: p })}
+                        title="Düzenle"
+                        className="p-1.5 text-slate-500 hover:text-teal-700 hover:bg-teal-50 rounded-lg transition"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget({ kind: 'preset', item: p })}
+                        title="Sil"
+                        className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
           )}
         </div>
       ) : (
         /* İLAÇLAR SEKMESİ: 3 Temiz Grup (Diş Hekimliği | Sistemik/Kronik | TİTCK 8.000+) */
-        <div className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <button
               type="button"
               onClick={() => {
                 setIlacGroupTab('dis');
                 setIlacCatFilter('ALL');
               }}
-              className={`p-3 rounded-2xl border text-left transition flex items-center justify-between gap-2 ${
+              className={`px-4 py-2.5 rounded-2xl border text-left transition flex items-center justify-between gap-2 ${
                 ilacGroupTab === 'dis'
                   ? 'border-teal-600 bg-teal-50/70 ring-1 ring-teal-500'
                   : 'border-slate-200 bg-white hover:border-teal-300'
               }`}
             >
               <div>
-                <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                <div className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
                   <Pill className="w-4 h-4 text-teal-600" />
                   Diş Hekimliği Reçete İlaçları
                 </div>
-                <div className="text-[11px] text-slate-500">Antibiyotik, ağrı kesici, gargara, steroid</div>
+                <div className="text-xs text-slate-600">Antibiyotik, ağrı kesici, gargara, steroid</div>
               </div>
-              <span className="px-2 py-0.5 rounded-full bg-teal-600 text-white text-xs font-bold">
+              <span className="px-2.5 py-0.5 rounded-full bg-teal-600 text-white text-xs font-bold">
                 {disIlaclarAll.length}
               </span>
             </button>
@@ -776,20 +840,20 @@ export default function ReceteTab({
                 setIlacGroupTab('sistemik');
                 setIlacCatFilter('ALL');
               }}
-              className={`p-3 rounded-2xl border text-left transition flex items-center justify-between gap-2 ${
+              className={`px-4 py-2.5 rounded-2xl border text-left transition flex items-center justify-between gap-2 ${
                 ilacGroupTab === 'sistemik'
                   ? 'border-indigo-600 bg-indigo-50/70 ring-1 ring-indigo-500'
                   : 'border-slate-200 bg-white hover:border-indigo-300'
               }`}
             >
               <div>
-                <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                <div className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
                   <HeartPulse className="w-4 h-4 text-indigo-600" />
                   Sistemik / Kronik Hasta İlaçları
                 </div>
-                <div className="text-[11px] text-slate-500">Kan sulandırıcı, kalp, ritim, diyabet, kemik</div>
+                <div className="text-xs text-slate-600">Kan sulandırıcı, kalp, ritim, diyabet, kemik</div>
               </div>
-              <span className="px-2 py-0.5 rounded-full bg-indigo-600 text-white text-xs font-bold">
+              <span className="px-2.5 py-0.5 rounded-full bg-indigo-600 text-white text-xs font-bold">
                 {sistemikIlaclarAll.length}
               </span>
             </button>
@@ -797,20 +861,20 @@ export default function ReceteTab({
             <button
               type="button"
               onClick={() => setIlacGroupTab('titck')}
-              className={`p-3 rounded-2xl border text-left transition flex items-center justify-between gap-2 ${
+              className={`px-4 py-2.5 rounded-2xl border text-left transition flex items-center justify-between gap-2 ${
                 ilacGroupTab === 'titck'
                   ? 'border-sky-600 bg-sky-50/70 ring-1 ring-sky-500'
                   : 'border-slate-200 bg-white hover:border-sky-300'
               }`}
             >
               <div>
-                <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                <div className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
                   <Database className="w-4 h-4 text-sky-600" />
                   TİTCK Ulusal İlaç Kataloğu
                 </div>
-                <div className="text-[11px] text-slate-500">Sağlık Bakanlığı SKRS tüm aktif ilaçlar</div>
+                <div className="text-xs text-slate-600">Sağlık Bakanlığı SKRS tüm aktif ilaçlar</div>
               </div>
-              <span className="px-2 py-0.5 rounded-full bg-sky-600 text-white text-xs font-bold">
+              <span className="px-2.5 py-0.5 rounded-full bg-sky-600 text-white text-xs font-bold">
                 {titckCatalog ? titckCatalog.count.toLocaleString('tr-TR') : '8.000+'}
               </span>
             </button>
@@ -818,12 +882,12 @@ export default function ReceteTab({
 
           {ilacGroupTab === 'titck' ? (
             <div className="space-y-3">
-              <div className="bg-white border border-sky-200 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-2">
-                <div className="text-xs text-slate-700 space-y-0.5">
-                  <div className="font-bold text-sky-950">
+              <div className="bg-white border border-sky-200 rounded-2xl px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-0.5">
+                  <div className="text-sm sm:text-base font-bold text-sky-950">
                     {titckCatalog?.source || 'T.C. Sağlık Bakanlığı TİTCK SKRS Aktif İlaç Listesi'}
                   </div>
-                  <div className="text-[11px] text-slate-500">
+                  <div className="text-xs sm:text-sm text-slate-600">
                     {titckCatalog
                       ? `${titckCatalog.count.toLocaleString('tr-TR')} aktif ürün · Güncelleme: ${titckCatalog.updatedAt}${
                           titckCatalog.period ? ` · ${titckCatalog.period}` : ''
@@ -831,7 +895,7 @@ export default function ReceteTab({
                       : 'Katalog yükleniyor...'}
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-2">
                   <input
                     ref={titckUploadRef}
                     type="file"
@@ -842,18 +906,18 @@ export default function ReceteTab({
                   <button
                     type="button"
                     onClick={() => titckUploadRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-900 text-xs font-semibold"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-900 text-xs sm:text-sm font-semibold transition"
                   >
-                    <Upload className="w-3.5 h-3.5" />
+                    <Upload className="w-4 h-4" />
                     TİTCK Excel (.xlsx) Yükle
                   </button>
                   {titckCatalog?.isCustom && (
                     <button
                       type="button"
                       onClick={handleResetTitckCatalog}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-semibold"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs sm:text-sm font-semibold transition"
                     >
-                      <RotateCcw className="w-3.5 h-3.5" />
+                      <RotateCcw className="w-4 h-4" />
                       Varsayılana Dön
                     </button>
                   )}
@@ -870,7 +934,7 @@ export default function ReceteTab({
                     key={f.id}
                     type="button"
                     onClick={() => setTitckGrupFilter(f.id)}
-                    className={`px-2.5 py-1 rounded-lg border text-xs font-semibold transition ${
+                    className={`px-3 py-1.5 rounded-lg border text-xs sm:text-sm font-semibold transition ${
                       titckGrupFilter === f.id
                         ? 'border-sky-600 bg-sky-600 text-white'
                         : 'border-slate-200 bg-white text-slate-700 hover:border-sky-300'
@@ -882,7 +946,7 @@ export default function ReceteTab({
               </div>
 
               <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
-                <div className="bg-slate-50 border-b border-slate-200 px-4 py-2 flex items-center justify-between text-xs">
+                <div className="bg-slate-50 border-b border-slate-200 px-4 sm:px-5 py-2.5 flex items-center justify-between text-xs sm:text-sm">
                   <span className="font-bold text-slate-800">
                     {queries.ilaclar?.trim()
                       ? `"${queries.ilaclar.trim()}" arama sonuçları (ilk ${titckResults.length})`
@@ -900,13 +964,13 @@ export default function ReceteTab({
                       return (
                         <div
                           key={item.barkod || item.ad}
-                          className="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50/70"
+                          className="px-4 sm:px-5 py-2 lg:py-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2 lg:gap-4 hover:bg-slate-50/70 transition"
                         >
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-xs sm:text-sm font-bold text-slate-900">{item.ad}</span>
+                          <div className="min-w-0 flex-1 lg:grid lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1.4fr)] lg:items-center lg:gap-4 space-y-0.5 lg:space-y-0">
+                            <div className="min-w-0 flex flex-wrap items-center gap-1.5">
+                              <span className="text-sm sm:text-[0.9375rem] font-bold text-slate-900">{item.ad}</span>
                               <span
-                                className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                                className={`px-2 py-0.5 rounded-md text-xs font-semibold ${
                                   item.grup === 'dis'
                                     ? 'bg-teal-50 text-teal-800'
                                     : 'bg-indigo-50 text-indigo-800'
@@ -915,17 +979,17 @@ export default function ReceteTab({
                                 {item.kategori}
                               </span>
                               {item.atcKodu && (
-                                <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-mono">
+                                <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-xs font-mono">
                                   {item.atcKodu}
                                 </span>
                               )}
                               {item.receteTuru && item.receteTuru !== 'Normal' && (
-                                <span className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold">
+                                <span className="px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold">
                                   {item.receteTuru}
                                 </span>
                               )}
                             </div>
-                            <div className="text-[11px] text-slate-500 truncate">
+                            <div className="text-xs sm:text-sm text-slate-600 truncate">
                               {[item.etkenMadde, item.firma, item.barkod ? `Barkod: ${item.barkod}` : '']
                                 .filter(Boolean)
                                 .join(' · ')}
@@ -935,7 +999,7 @@ export default function ReceteTab({
                             type="button"
                             disabled={inClinic}
                             onClick={() => handleAddTitckToClinic(item)}
-                            className={`shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition ${
+                            className={`shrink-0 self-end lg:self-auto px-2.5 py-1 rounded-lg text-xs sm:text-sm font-semibold transition ${
                               inClinic
                                 ? 'bg-slate-100 text-slate-400 cursor-default'
                                 : 'bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200'
@@ -956,7 +1020,7 @@ export default function ReceteTab({
                 <button
                   type="button"
                   onClick={() => setIlacCatFilter('ALL')}
-                  className={`px-2.5 py-1 rounded-lg border text-xs font-semibold transition ${
+                  className={`px-3 py-1.5 rounded-lg border text-xs sm:text-sm font-semibold transition ${
                     ilacCatFilter === 'ALL'
                       ? ilacGroupTab === 'sistemik'
                         ? 'border-indigo-600 bg-indigo-600 text-white'
@@ -973,7 +1037,7 @@ export default function ReceteTab({
                       key={cat}
                       type="button"
                       onClick={() => setIlacCatFilter(active ? 'ALL' : cat)}
-                      className={`px-2.5 py-1 rounded-lg border text-xs font-semibold transition ${
+                      className={`px-3 py-1.5 rounded-lg border text-xs sm:text-sm font-semibold transition ${
                         active
                           ? ilacGroupTab === 'sistemik'
                             ? 'border-indigo-600 bg-indigo-600 text-white'
@@ -995,44 +1059,57 @@ export default function ReceteTab({
                 groupedIlaclar.map(([cat, items]) => (
                   <div key={cat} className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
                     <div
-                      className={`border-b px-4 py-2 flex items-center justify-between ${
+                      className={`border-b px-4 sm:px-5 py-2.5 flex items-center justify-between ${
                         ilacGroupTab === 'sistemik'
                           ? 'bg-indigo-50/60 border-indigo-100'
                           : 'bg-teal-50/50 border-teal-100'
                       }`}
                     >
                       <span
-                        className={`text-xs font-bold ${
+                        className={`text-base font-bold ${
                           ilacGroupTab === 'sistemik' ? 'text-indigo-950' : 'text-teal-950'
                         }`}
                       >
                         {cat}
                       </span>
-                      <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600 text-[11px] font-semibold">
+                      <span className="px-2.5 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600 text-xs font-semibold">
                         {items.length} ilaç
                       </span>
                     </div>
                     <div className="divide-y divide-slate-100">
                       {items.map((i) => (
-                        <div key={i.id} className="px-4 py-3 flex items-center justify-between gap-2 hover:bg-slate-50/70">
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-sm font-bold text-slate-900">{i.ad}</span>
+                        <div
+                          key={i.id}
+                          className="px-4 sm:px-5 py-2 lg:py-2.5 flex items-center justify-between gap-3 lg:gap-4 hover:bg-slate-50/70 transition"
+                        >
+                          <div className="min-w-0 flex-1 lg:grid lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1.8fr)] lg:items-center lg:gap-4 space-y-0.5 lg:space-y-0">
+                            <div className="min-w-0 flex flex-wrap items-center gap-2">
+                              <span className="text-sm sm:text-[0.9375rem] font-bold text-slate-900">{i.ad}</span>
                               {i.atcKodu && (
-                                <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-mono">
+                                <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-xs font-mono">
                                   {i.atcKodu}
                                 </span>
                               )}
                             </div>
-                            <div className="text-xs text-slate-500">
+                            <div className="text-xs sm:text-sm text-slate-600 truncate">
                               {[i.etkenMadde, i.form, i.kullanim, i.aciklama].filter(Boolean).join(' · ')}
                             </div>
                           </div>
                           <div className="flex items-center gap-1 shrink-0">
-                            <button type="button" onClick={() => setIlacForm({ open: true, initial: i })} className="p-1.5 text-slate-500 hover:text-teal-700">
+                            <button
+                              type="button"
+                              onClick={() => setIlacForm({ open: true, initial: i })}
+                              title="Düzenle"
+                              className="p-1.5 text-slate-500 hover:text-teal-700 hover:bg-teal-50 rounded-lg transition"
+                            >
                               <Pencil className="w-4 h-4" />
                             </button>
-                            <button type="button" onClick={() => setDeleteTarget({ kind: 'ilac', item: i })} className="p-1.5 text-slate-500 hover:text-rose-700">
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget({ kind: 'ilac', item: i })}
+                              title="Sil"
+                              className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition"
+                            >
                               <Trash2 className="w-4 h-4" />
                             </button>
                           </div>

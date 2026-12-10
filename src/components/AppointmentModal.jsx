@@ -273,31 +273,34 @@ export default function AppointmentModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 px-4 py-6 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-xl max-w-3xl w-full p-5 border border-slate-100 space-y-4 my-auto max-h-[92vh] overflow-y-auto">
-        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-          <h3 className="text-base font-bold text-slate-900">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-1.5 sm:p-2.5">
+      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-[96vw] max-w-[1800px] max-h-[95vh] flex flex-col overflow-hidden">
+        <div className="shrink-0 flex items-center justify-between gap-4 px-4 sm:px-6 py-2.5 sm:py-3 border-b border-slate-200 bg-gradient-to-r from-teal-50/80 via-white to-white">
+          <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 truncate">
             {editingAppt?.id ? 'Randevu Düzenle' : 'Yeni Randevu Ekle'}
           </h3>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition"
+            title="Kapat"
+            className="shrink-0 p-2 rounded-xl border border-slate-200 bg-white text-slate-500 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition"
           >
-            <X className="w-5 h-5" />
+            <X className="w-6 h-6" />
           </button>
         </div>
 
+        <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 py-3 sm:py-4 space-y-3">
         {formError && (
-          <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-800">
+          <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-sm font-semibold text-rose-800">
             {formError}
           </div>
         )}
 
-        <div className="space-y-3">
+        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] gap-4 xl:gap-6 items-start">
+        <div className="space-y-3 min-w-0">
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Tarih *</label>
+              <label className="block text-sm font-semibold text-slate-600 mb-1">Tarih *</label>
               <input
                 type="date"
                 value={tarih}
@@ -306,7 +309,7 @@ export default function AppointmentModal({
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
+              <label className="block text-sm font-semibold text-slate-600 mb-1">
                 Başlangıç Saati *
               </label>
               <select
@@ -322,7 +325,7 @@ export default function AppointmentModal({
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Bitiş Saati</label>
+              <label className="block text-sm font-semibold text-slate-600 mb-1">Bitiş Saati</label>
               <input
                 type="time"
                 value={bitisSaati}
@@ -340,7 +343,7 @@ export default function AppointmentModal({
           </div>
 
           <div>
-            <span className="block text-xs font-semibold text-slate-600 mb-1">
+            <span className="block text-sm font-semibold text-slate-600 mb-1">
               İşlem Süresi (Hızlı Seçim)
             </span>
             <div className="grid grid-cols-5 gap-1.5">
@@ -349,7 +352,7 @@ export default function AppointmentModal({
                   key={mins}
                   type="button"
                   onClick={() => handleDurationClick(mins)}
-                  className={`py-1.5 rounded-lg border text-xs font-semibold transition ${
+                  className={`py-1.5 rounded-lg border text-sm font-semibold transition ${
                     duration === mins
                       ? 'border-teal-600 bg-teal-600 text-white'
                       : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-teal-400'
@@ -363,7 +366,7 @@ export default function AppointmentModal({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
+              <label className="block text-sm font-semibold text-slate-600 mb-1">
                 Hasta Adı / Protokol *
               </label>
               <AutocompleteInput
@@ -378,7 +381,7 @@ export default function AppointmentModal({
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Durum</label>
+              <label className="block text-sm font-semibold text-slate-600 mb-1">Durum</label>
               <select
                 value={durum}
                 onChange={(e) => {
@@ -397,17 +400,22 @@ export default function AppointmentModal({
 
           {/* TEK TİP DETAYLI İŞLEM SEÇİCİ */}
           <UnifiedProcedurePicker
+            variant="workspace"
             value={islem}
             onChange={handleIslemChange}
             tarife={tarife}
             compact
+            listHeightClass="h-[380px] sm:h-[440px] xl:h-[50vh]"
             label="Yapılacak / Yapılan İşlem (Detaylı Liste) *"
           />
+        </div>
+
+        <div className="space-y-3 min-w-0">
 
           {isImplantPlace && (
             <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 space-y-2.5">
               <div>
-                <label className="block text-xs font-bold text-indigo-950 mb-1.5">
+                <label className="block text-sm font-bold text-indigo-950 mb-1.5">
                   İmplant Markası
                 </label>
                 <div className="flex flex-wrap gap-1.5">
@@ -418,7 +426,7 @@ export default function AppointmentModal({
                         key={brand}
                         type="button"
                         onClick={() => setImplantBrand(active ? '' : brand)}
-                        className={`py-1.5 px-2.5 rounded-lg border text-xs font-semibold transition ${
+                        className={`py-1.5 px-2.5 rounded-lg border text-sm font-semibold transition ${
                           active
                             ? 'border-indigo-600 bg-indigo-600 text-white'
                             : 'border-indigo-200 bg-white text-slate-700 hover:border-indigo-400'
@@ -437,7 +445,7 @@ export default function AppointmentModal({
                   onChange={(e) => setTarihBelirsiz(e.target.checked)}
                   className="w-4 h-4 rounded text-amber-600 border-slate-300"
                 />
-                <span className="text-xs font-medium text-slate-800">İşlem Tarihi Belirsiz</span>
+                <span className="text-sm font-medium text-slate-800">İşlem Tarihi Belirsiz</span>
               </label>
             </div>
           )}
@@ -470,6 +478,7 @@ export default function AppointmentModal({
           <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-3 space-y-2.5">
             <Odontogram
               mode="interactive"
+              size="lg"
               showQuadrants
               odontogramMap={previewOdontogramMap}
               selectedTeeth={selectedTeeth}
@@ -492,7 +501,7 @@ export default function AppointmentModal({
               onClearTeeth={handleClearTeeth}
             />
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
+              <label className="block text-sm font-semibold text-slate-600 mb-1">
                 Seçilen Diş No / Bölge
               </label>
               <input
@@ -510,7 +519,7 @@ export default function AppointmentModal({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Not</label>
+            <label className="block text-sm font-semibold text-slate-600 mb-1">Not</label>
             <input
               type="text"
               value={not}
@@ -520,19 +529,21 @@ export default function AppointmentModal({
             />
           </div>
         </div>
+        </div>
+        </div>
 
-        <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+        <div className="shrink-0 px-3 sm:px-6 py-3 border-t border-slate-200 bg-white flex justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition"
+            className="px-5 py-2.5 text-sm sm:text-base font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition"
           >
             Vazgeç
           </button>
           <button
             type="button"
             onClick={handleSubmit}
-            className="px-5 py-2 text-sm font-semibold text-white bg-teal-600 hover:bg-teal-700 rounded-xl transition"
+            className="px-6 py-2.5 text-sm sm:text-base font-semibold text-white bg-teal-600 hover:bg-teal-700 rounded-xl transition"
           >
             Kaydet
           </button>

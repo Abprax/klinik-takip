@@ -21,30 +21,30 @@ import {
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
 
 function ShiftPill({ tip }) {
-  if (!tip) return <span className="text-[11px] text-slate-400">Vardiya Yok</span>;
+  if (!tip) return <span className="text-xs text-slate-400">Vardiya Yok</span>;
   if (tip === 'Sabahçı') {
     return (
-      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+      <span className="px-2 py-0.5 rounded-md text-xs font-bold bg-amber-100 text-amber-800 border border-amber-200">
         Sabahçı (09:30-18:30)
       </span>
     );
   }
   if (tip === 'Akşamcı') {
     return (
-      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-200">
+      <span className="px-2 py-0.5 rounded-md text-xs font-bold bg-indigo-100 text-indigo-800 border border-indigo-200">
         Akşamcı (12:00-21:00)
       </span>
     );
   }
   if (tip === 'Tam Gün') {
     return (
-      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+      <span className="px-2 py-0.5 rounded-md text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
         Tam Gün
       </span>
     );
   }
   return (
-    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-200 text-slate-700">
+    <span className="px-2 py-0.5 rounded-md text-xs font-bold bg-slate-200 text-slate-700">
       İzinli
     </span>
   );
@@ -52,42 +52,42 @@ function ShiftPill({ tip }) {
 
 function StatusBadge({ durum }) {
   if (durum === 'Tamamlandı') {
-    return <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">Tamamlandı</span>;
+    return <span className="px-1.5 py-0.5 rounded text-xs font-bold bg-emerald-100 text-emerald-800">Tamamlandı</span>;
   }
   if (durum === 'Gelmedi') {
-    return <span className="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-rose-600 text-white uppercase">GELMEDİ</span>;
+    return <span className="px-1.5 py-0.5 rounded text-xs font-extrabold bg-rose-600 text-white uppercase">GELMEDİ</span>;
   }
   if (durum === 'İptal') {
-    return <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800">İptal</span>;
+    return <span className="px-1.5 py-0.5 rounded text-xs font-bold bg-rose-100 text-rose-800">İptal</span>;
   }
-  return <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-100 text-sky-800">Planlandı</span>;
+  return <span className="px-1.5 py-0.5 rounded text-xs font-bold bg-sky-100 text-sky-800">Planlandı</span>;
 }
 
 function WaReminderTag({ status }) {
   if (status === 'gonderildi') {
     return (
-      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
+      <span className="px-1.5 py-0.5 rounded text-xs font-bold bg-emerald-100 text-emerald-800">
         WA Hatırlatıldı
       </span>
     );
   }
   if (status === 'bekliyor') {
     return (
-      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">
+      <span className="px-1.5 py-0.5 rounded text-xs font-bold bg-amber-100 text-amber-800">
         WA Kuyrukta
       </span>
     );
   }
   if (status === 'gonderiliyor') {
     return (
-      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-100 text-sky-800">
+      <span className="px-1.5 py-0.5 rounded text-xs font-bold bg-sky-100 text-sky-800">
         WA Kuyrukta
       </span>
     );
   }
   if (status === 'hata') {
     return (
-      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800">
+      <span className="px-1.5 py-0.5 rounded text-xs font-bold bg-rose-100 text-rose-800">
         WA Hata
       </span>
     );
@@ -186,13 +186,13 @@ export default function ScheduleTab({
   }, [d]);
 
   return (
-    <section className="space-y-4">
+    <section className="space-y-3">
       {/* Üst Kontroller */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
+      <div className="bg-white border border-slate-200 rounded-2xl px-4 sm:px-5 py-3 shadow-sm space-y-2.5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base sm:text-lg font-bold text-slate-900">{periodTitle}</h2>
-            <p className="text-xs text-slate-500">
+          <div className="min-w-0">
+            <h2 className="text-lg sm:text-xl font-bold text-slate-900">{periodTitle}</h2>
+            <p className="text-sm text-slate-500">
               Hekim sütunlu günlük ajanda, vardiya yönetimi, haftalık ve aylık randevu takvimi.
             </p>
           </div>
@@ -208,7 +208,7 @@ export default function ScheduleTab({
                   key={v.id}
                   type="button"
                   onClick={() => onChangeView(v.id)}
-                  className={`px-3 py-1 rounded-lg text-xs font-semibold transition ${
+                  className={`px-3.5 py-1 rounded-lg text-sm font-semibold transition ${
                     scheduleView === v.id ? 'bg-white text-teal-700 shadow-xs' : 'text-slate-600'
                   }`}
                 >
@@ -228,7 +228,7 @@ export default function ScheduleTab({
               <button
                 type="button"
                 onClick={onGoToday}
-                className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold hover:bg-slate-50"
+                className="px-3.5 py-1.5 rounded-xl border border-slate-200 text-sm font-semibold hover:bg-slate-50"
               >
                 Bugün
               </button>
@@ -246,7 +246,7 @@ export default function ScheduleTab({
                 type="button"
                 onClick={onOpenWaReminders}
                 title={waDotTitle}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 shadow-xs transition"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-sm font-semibold text-slate-700 shadow-xs transition"
               >
                 <MessageCircle className="w-4 h-4 text-emerald-600" />
                 WhatsApp Hatırlatma
@@ -264,7 +264,7 @@ export default function ScheduleTab({
                   defaultDoktorId: doctorFilter !== 'ALL' ? doctorFilter : '',
                 })
               }
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold shadow-xs transition"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold shadow-xs transition"
             >
               <Plus className="w-4 h-4" />
               Randevu Ekle
@@ -273,7 +273,7 @@ export default function ScheduleTab({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-          <div className="w-full sm:w-64">
+          <div className="w-full sm:w-72">
             <DoctorSelect
               id="scheduleDocFilter"
               label=""
@@ -291,21 +291,21 @@ export default function ScheduleTab({
               <button
                 type="button"
                 onClick={() => setDailyLayout('columns')}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-sm font-semibold ${
                   dailyLayout === 'columns' ? 'bg-white text-teal-700 shadow-xs' : 'text-slate-600'
                 }`}
               >
-                <Columns3 className="w-3.5 h-3.5" />
+                <Columns3 className="w-4 h-4" />
                 Doktor Sütunları
               </button>
               <button
                 type="button"
                 onClick={() => setDailyLayout('list')}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-sm font-semibold ${
                   dailyLayout === 'list' ? 'bg-white text-teal-700 shadow-xs' : 'text-slate-600'
                 }`}
               >
-                <List className="w-3.5 h-3.5" />
+                <List className="w-4 h-4" />
                 Liste
               </button>
             </div>
@@ -318,13 +318,13 @@ export default function ScheduleTab({
         dailyLayout === 'columns' && columnsToShow.length > 0 ? (
           <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-x-auto">
             <div
-              className="min-w-[680px] grid divide-x divide-slate-200"
+              className="min-w-[42rem] grid divide-x divide-slate-200"
               style={{
-                gridTemplateColumns: `72px repeat(${columnsToShow.length}, minmax(210px, 1fr))`,
+                gridTemplateColumns: `4.5rem repeat(${columnsToShow.length}, minmax(13rem, 1fr))`,
               }}
             >
               {/* Header Row */}
-              <div className="p-3 bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-500 flex items-center justify-center">
+              <div className="px-2 py-2 bg-slate-50 border-b border-slate-200 text-xs sm:text-sm font-bold text-slate-500 flex items-center justify-center">
                 Saat
               </div>
               {columnsToShow.map((doc) => {
@@ -333,18 +333,18 @@ export default function ScheduleTab({
                 return (
                   <div
                     key={doc.id}
-                    className={`p-3 border-b border-slate-200 space-y-2 ${st.bg}`}
+                    className={`px-2.5 py-2 border-b border-slate-200 flex flex-col xl:flex-row xl:items-center gap-1.5 xl:gap-2 ${st.bg}`}
                   >
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 min-w-0 xl:flex-1">
                       <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${st.dot}`} />
-                      <span className={`text-xs font-bold truncate ${st.text}`}>
+                      <span className={`text-sm font-bold truncate ${st.text}`}>
                         {formatDoctorName(doc)}
                       </span>
                     </div>
                     <select
                       value={docShift}
                       onChange={(e) => onSaveShift(scheduleDate, e.target.value, doc.id)}
-                      className="w-full rounded-lg border border-slate-300/80 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 outline-none"
+                      className="w-full xl:w-auto xl:max-w-[14rem] rounded-lg border border-slate-300/80 bg-white px-2 py-1 text-xs sm:text-sm font-semibold text-slate-700 outline-none"
                     >
                       <option value="">Vardiya Seç...</option>
                       {SHIFT_TYPES.map((t) => (
@@ -362,7 +362,7 @@ export default function ScheduleTab({
                 const hh = String(hour).padStart(2, '0');
                 return (
                   <div key={hour} className="contents">
-                    <div className="p-2 border-b border-slate-100 bg-slate-50/50 text-xs font-bold text-slate-500 flex items-start justify-center pt-3">
+                    <div className="px-1 py-2 border-b border-slate-100 bg-slate-50/50 text-sm font-bold text-slate-600 tabular-nums flex items-start justify-center">
                       {hh}:00
                     </div>
                     {columnsToShow.map((doc) => {
@@ -396,7 +396,7 @@ export default function ScheduleTab({
                       return (
                         <div
                           key={`${hour}-${doc.id}`}
-                          className={`group p-1.5 border-b border-slate-100 min-h-[76px] space-y-1.5 transition ${
+                          className={`group p-1.5 border-b border-slate-100 min-h-[4.5rem] space-y-1 transition ${
                             isLeave
                               ? 'schedule-leave-hours'
                               : offHours
@@ -407,79 +407,85 @@ export default function ScheduleTab({
                           {slotAppts.map((appt) => (
                             <div
                               key={appt.id}
-                              className={`rounded-xl border p-2 text-xs space-y-1 shadow-2xs ${st.bg} ${st.border}`}
+                              className={`rounded-xl border px-2 py-1.5 text-xs sm:text-sm space-y-1 shadow-2xs ${st.bg} ${st.border}`}
                             >
-                              <div className="flex items-center justify-between gap-1">
-                                <span className="font-bold text-slate-700">
+                              {/* Satır 1: saat • hasta • durum (geniş sütunda tek satır) */}
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="font-bold text-slate-700 tabular-nums shrink-0">
                                   {appt.baslangicSaati}
                                   {appt.bitisSaati ? `-${appt.bitisSaati}` : ''}
                                 </span>
-                                <StatusBadge durum={appt.durum} />
-                              </div>
-                              {waReminderStatusByAppt[waStatusKey(appt)] && (
-                                <div>
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenPatient?.(appt.hasta)}
+                                  title={appt.hasta}
+                                  className="flex-1 min-w-0 font-bold text-slate-900 hover:text-teal-700 text-left truncate"
+                                >
+                                  {appt.hasta}
+                                </button>
+                                <span className="shrink-0 inline-flex items-center gap-1">
                                   <WaReminderTag status={waReminderStatusByAppt[waStatusKey(appt)]} />
-                                </div>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => onOpenPatient?.(appt.hasta)}
-                                className="font-bold text-slate-900 hover:text-teal-700 text-left block truncate w-full"
-                              >
-                                {appt.hasta}
-                              </button>
-                              <div className="text-[11px] text-slate-700 truncate">
-                                {appt.islem}
-                                {appt.disNo ? ` (${appt.disNo})` : ''}
+                                  <StatusBadge durum={appt.durum} />
+                                </span>
                               </div>
-                              <div className="flex flex-wrap gap-1 pt-1">
-                                {appt.durum === 'Planlandı' && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      onClick={() => onAppointmentArrived?.(appt)}
-                                      className="px-1.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-semibold"
-                                    >
-                                      Geldi
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => onMarkNoShow?.(appt)}
-                                      className="px-1.5 py-0.5 rounded bg-rose-100 hover:bg-rose-200 text-rose-800 text-[10px] font-semibold"
-                                    >
-                                      Gelmedi
-                                    </button>
-                                  </>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => onOpenApptModal({ editingAppt: appt })}
-                                  className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-700 text-[10px] font-semibold"
+                              {/* Satır 2: işlem + aksiyonlar (dar sütunda alta kayar) */}
+                              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                                <div
+                                  className="flex-1 min-w-[7rem] text-xs sm:text-sm text-slate-700 truncate"
+                                  title={`${appt.islem || ''}${appt.disNo ? ` (${appt.disNo})` : ''}`}
                                 >
-                                  Düzenle
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => onDeleteAppt?.(appt)}
-                                  className="px-1.5 py-0.5 rounded bg-white border border-rose-200 text-rose-700 text-[10px] font-semibold"
-                                >
-                                  Sil
-                                </button>
+                                  {appt.islem}
+                                  {appt.disNo ? ` (${appt.disNo})` : ''}
+                                </div>
+                                <div className="flex flex-wrap gap-1 shrink-0">
+                                  {appt.durum === 'Planlandı' && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => onAppointmentArrived?.(appt)}
+                                        className="px-1.5 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                                      >
+                                        Geldi
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => onMarkNoShow?.(appt)}
+                                        className="px-1.5 py-0.5 rounded-md bg-rose-100 hover:bg-rose-200 text-rose-800 text-xs font-semibold"
+                                      >
+                                        Gelmedi
+                                      </button>
+                                    </>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenApptModal({ editingAppt: appt })}
+                                    className="px-1.5 py-0.5 rounded-md bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold"
+                                  >
+                                    Düzenle
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => onDeleteAppt?.(appt)}
+                                    className="px-1.5 py-0.5 rounded-md bg-white border border-rose-200 hover:bg-rose-50 text-rose-700 text-xs font-semibold"
+                                  >
+                                    Sil
+                                  </button>
+                                </div>
                               </div>
                             </div>
                           ))}
 
                           {offHours ? (
-                            <div className="flex flex-col items-center justify-center gap-1 py-1.5">
+                            <div className="flex flex-col items-center justify-center gap-1 py-1">
                               <span
                                 title={offHint}
-                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-bold ${
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-xs font-bold ${
                                   isLeave
                                     ? 'border-rose-200 bg-rose-100/90 text-rose-700'
                                     : 'border-slate-300/80 bg-white/80 text-slate-500'
                                 }`}
                               >
-                                <Ban className="w-3 h-3" />
+                                <Ban className="w-3.5 h-3.5" />
                                 {isLeave ? 'İzinli' : 'Mesai Dışı'}
                               </span>
                               <button
@@ -492,7 +498,7 @@ export default function ScheduleTab({
                                     defaultDoktorId: doc.id,
                                   })
                                 }
-                                className="opacity-0 group-hover:opacity-100 focus:opacity-100 transition text-[10px] font-medium text-slate-500 hover:text-teal-700"
+                                className="opacity-0 group-hover:opacity-100 focus:opacity-100 transition text-xs font-medium text-slate-500 hover:text-teal-700"
                               >
                                 + İstisna Ekle
                               </button>
@@ -500,7 +506,7 @@ export default function ScheduleTab({
                           ) : (
                             <>
                               {boundaryNote && (
-                                <div className="px-2 py-0.5 rounded bg-amber-50 border border-amber-200/80 text-[10px] font-semibold text-amber-800 text-center">
+                                <div className="px-2 py-0.5 rounded bg-amber-50 border border-amber-200/80 text-xs font-semibold text-amber-800 text-center">
                                   {boundaryNote}
                                 </div>
                               )}
@@ -514,7 +520,7 @@ export default function ScheduleTab({
                                     defaultDoktorId: doc.id,
                                   })
                                 }
-                                className="w-full py-1 rounded-lg border border-dashed border-slate-200 hover:border-teal-400 hover:bg-teal-50/40 text-[10px] font-semibold text-slate-400 hover:text-teal-700 transition"
+                                className="w-full py-0.5 rounded-lg border border-dashed border-slate-200 hover:border-teal-400 hover:bg-teal-50/40 text-xs font-semibold text-slate-400 hover:text-teal-700 transition"
                               >
                                 + Ekle
                               </button>
@@ -531,13 +537,13 @@ export default function ScheduleTab({
         ) : (
           /* Liste Günlük Görünüm */
           <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
-            <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
-              <span className="text-sm font-bold text-slate-800">
+            <div className="px-4 sm:px-5 py-2.5 border-b border-slate-100 flex items-center justify-between">
+              <span className="text-base font-bold text-slate-800">
                 Günün Randevuları ({dayAppts.length})
               </span>
             </div>
             {dayAppts.length === 0 ? (
-              <div className="p-8 text-center text-xs text-slate-400">
+              <div className="p-8 text-center text-sm text-slate-400">
                 Bugün için planlanmış randevu bulunmuyor.
               </div>
             ) : (
@@ -545,26 +551,26 @@ export default function ScheduleTab({
                 {dayAppts.map((appt) => (
                   <div
                     key={appt.id}
-                    className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-slate-50/70"
+                    className="px-4 sm:px-5 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 lg:gap-4 hover:bg-slate-50/70"
                   >
-                    <div className="space-y-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-xs font-bold text-teal-700 bg-teal-50 px-2 py-0.5 rounded-md">
+                    <div className="min-w-0 flex-1 space-y-0.5 lg:space-y-0 lg:flex lg:items-center lg:gap-4">
+                      <div className="flex flex-wrap items-center gap-2 lg:shrink-0">
+                        <span className="text-sm font-bold text-teal-700 bg-teal-50 px-2 py-0.5 rounded-md tabular-nums">
                           {appt.baslangicSaati}
                           {appt.bitisSaati ? ` - ${appt.bitisSaati}` : ''}
                         </span>
                         <button
                           type="button"
                           onClick={() => onOpenPatient?.(appt.hasta)}
-                          className="text-sm font-bold text-slate-900 hover:text-teal-700"
+                          className="text-sm sm:text-[0.9375rem] font-bold text-slate-900 hover:text-teal-700"
                         >
                           {appt.hasta}
                         </button>
-                        <DoctorBadge doktorId={appt.doktorId} doctors={doctors} size="xs" />
+                        <DoctorBadge doktorId={appt.doktorId} doctors={doctors} size="md" />
                         <StatusBadge durum={appt.durum} />
                         <WaReminderTag status={waReminderStatusByAppt[waStatusKey(appt)]} />
                       </div>
-                      <div className="text-xs text-slate-600">
+                      <div className="text-xs sm:text-sm text-slate-600 min-w-0 lg:truncate">
                         {appt.islem}
                         {appt.disNo ? ` • Diş: ${appt.disNo}` : ''}
                         {appt.not ? ` • ${appt.not}` : ''}
@@ -576,14 +582,14 @@ export default function ScheduleTab({
                           <button
                             type="button"
                             onClick={() => onAppointmentArrived?.(appt)}
-                            className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                            className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold"
                           >
                             Geldi / İşle
                           </button>
                           <button
                             type="button"
                             onClick={() => onMarkNoShow?.(appt)}
-                            className="px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-800 text-xs font-semibold"
+                            className="px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-800 text-xs sm:text-sm font-semibold"
                           >
                             Gelmedi
                           </button>
@@ -592,14 +598,14 @@ export default function ScheduleTab({
                       <button
                         type="button"
                         onClick={() => onOpenApptModal({ editingAppt: appt })}
-                        className="px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50"
                       >
                         Düzenle
                       </button>
                       <button
                         type="button"
                         onClick={() => onDeleteAppt?.(appt)}
-                        className="px-2.5 py-1 rounded-lg border border-rose-200 text-xs font-semibold text-rose-700 hover:bg-rose-50"
+                        className="px-2.5 py-1 rounded-lg border border-rose-200 text-xs sm:text-sm font-semibold text-rose-700 hover:bg-rose-50"
                       >
                         Sil
                       </button>
@@ -614,7 +620,7 @@ export default function ScheduleTab({
 
       {/* HAFTALIK GÖRÜNÜM */}
       {scheduleView === 'weekly' && (
-        <div className="grid grid-cols-1 md:grid-cols-7 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-7 gap-2.5">
           {weekDays.map((iso) => {
             const dt = parseIsoDateLocal(iso);
             const isToday = iso === toIsoDateLocal(new Date());
@@ -623,22 +629,22 @@ export default function ScheduleTab({
             return (
               <div
                 key={iso}
-                className={`bg-white border rounded-2xl p-3 shadow-xs space-y-2 ${
+                className={`bg-white border rounded-2xl p-2.5 shadow-xs space-y-2 min-w-0 ${
                   isToday ? 'border-teal-500 ring-1 ring-teal-500/30' : 'border-slate-200'
                 }`}
               >
                 <button
                   type="button"
                   onClick={() => onJumpToDaily(iso)}
-                  className="w-full text-left flex items-center justify-between border-b border-slate-100 pb-2"
+                  className="w-full text-left flex items-center justify-between border-b border-slate-100 pb-1.5"
                 >
                   <div>
-                    <div className="text-xs font-bold text-slate-900">
+                    <div className="text-sm font-bold text-slate-900">
                       {dt.getDate()} {MONTHS_TR[dt.getMonth()].slice(0, 3)}
                     </div>
-                    <div className="text-[11px] text-slate-500">{DAYS_TR[dt.getDay()]}</div>
+                    <div className="text-xs text-slate-500">{DAYS_TR[dt.getDay()]}</div>
                   </div>
-                  <span className="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-bold text-slate-700">
+                  <span className="px-1.5 py-0.5 rounded bg-slate-100 text-xs font-bold text-slate-700">
                     {list.length}
                   </span>
                 </button>
@@ -648,7 +654,7 @@ export default function ScheduleTab({
                     {wDayShifts.map((sh) => {
                       const doc = doctors.find((x) => x.id === sh.doktorId);
                       return (
-                        <div key={sh.doktorKey} className="text-[10px] text-slate-600">
+                        <div key={sh.doktorKey} className="text-xs text-slate-600">
                           {doc ? `${doc.adSoyad.split(' ')[0]}: ` : ''}
                           <ShiftPill tip={sh.vardiyaTipi} />
                         </div>
@@ -657,9 +663,9 @@ export default function ScheduleTab({
                   </div>
                 )}
 
-                <div className="space-y-1.5 max-h-64 overflow-y-auto">
+                <div className="space-y-1 max-h-72 xl:max-h-[32rem] overflow-y-auto">
                   {list.length === 0 ? (
-                    <p className="text-[11px] text-slate-400">Randevu yok</p>
+                    <p className="text-xs text-slate-400">Randevu yok</p>
                   ) : (
                     list.map((a) => {
                       const doc = doctors.find((x) => x.id === a.doktorId);
@@ -669,7 +675,7 @@ export default function ScheduleTab({
                           key={a.id}
                           type="button"
                           onClick={() => onOpenApptModal({ editingAppt: a })}
-                          className={`w-full text-left rounded-lg border p-1.5 text-[11px] ${st.bg} ${st.border}`}
+                          className={`w-full text-left rounded-lg border px-1.5 py-1 text-xs xl:text-sm leading-snug ${st.bg} ${st.border}`}
                         >
                           <div className="font-bold text-slate-800 truncate">
                             {a.baslangicSaati} • {a.hasta}
@@ -689,14 +695,14 @@ export default function ScheduleTab({
       {/* AYLIK GÖRÜNÜM */}
       {scheduleView === 'monthly' && (
         <div className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 shadow-sm overflow-x-auto">
-          <div className="min-w-[640px] grid grid-cols-7 gap-1.5">
+          <div className="min-w-[40rem] grid grid-cols-7 gap-1.5">
             {['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'].map((dn) => (
-              <div key={dn} className="text-center text-xs font-bold text-slate-500 py-1">
+              <div key={dn} className="text-center text-sm font-bold text-slate-500 py-1">
                 {dn}
               </div>
             ))}
             {monthCells.map((iso, idx) => {
-              if (!iso) return <div key={`empty-${idx}`} className="min-h-[82px] bg-slate-50/40 rounded-xl" />;
+              if (!iso) return <div key={`empty-${idx}`} className="min-h-[5.5rem] bg-slate-50/40 rounded-xl" />;
               const dayNum = Number(iso.split('-')[2]);
               const list = visibleAppts.filter((a) => a.tarih === iso);
               const isToday = iso === toIsoDateLocal(new Date());
@@ -705,28 +711,28 @@ export default function ScheduleTab({
                   key={iso}
                   type="button"
                   onClick={() => onJumpToDaily(iso)}
-                  className={`min-h-[82px] text-left p-2 rounded-xl border transition flex flex-col justify-between ${
+                  className={`min-h-[5.5rem] text-left p-2 rounded-xl border transition flex flex-col justify-between min-w-0 ${
                     isToday
                       ? 'border-teal-500 bg-teal-50/40'
                       : 'border-slate-200 bg-white hover:border-teal-300'
                   }`}
                 >
                   <div className="flex items-center justify-between w-full">
-                    <span className="text-xs font-bold text-slate-800">{dayNum}</span>
+                    <span className="text-sm font-bold text-slate-800">{dayNum}</span>
                     {list.length > 0 && (
-                      <span className="px-1.5 py-0.5 rounded bg-teal-100 text-teal-800 text-[10px] font-bold">
+                      <span className="px-1.5 py-0.5 rounded bg-teal-100 text-teal-800 text-xs font-bold">
                         {list.length}
                       </span>
                     )}
                   </div>
                   <div className="space-y-0.5 w-full mt-1">
                     {list.slice(0, 2).map((a) => (
-                      <div key={a.id} className="text-[10px] truncate text-slate-600 bg-slate-100 px-1 rounded">
+                      <div key={a.id} className="text-xs truncate text-slate-600 bg-slate-100 px-1 rounded">
                         {a.baslangicSaati} {a.hasta}
                       </div>
                     ))}
                     {list.length > 2 && (
-                      <div className="text-[10px] text-teal-700 font-semibold">+{list.length - 2} daha</div>
+                      <div className="text-xs text-teal-700 font-semibold">+{list.length - 2} daha</div>
                     )}
                   </div>
                 </button>

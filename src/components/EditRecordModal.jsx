@@ -478,58 +478,62 @@ export default function EditRecordModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 px-3 sm:px-6 py-4 sm:py-6 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-xl w-[96vw] max-w-6xl p-5 sm:p-7 border border-slate-100 space-y-5 my-auto max-h-[95vh] overflow-y-auto">
-        <div className="flex items-center justify-between border-b border-slate-100 pb-3.5">
-          <div>
-            <h3 className="text-lg sm:text-xl font-extrabold text-slate-900">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-1.5 sm:p-2.5">
+      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-[98vw] max-w-[2100px] h-[94vh] flex flex-col overflow-hidden">
+        <div className="shrink-0 flex items-center justify-between gap-4 px-4 sm:px-6 py-2.5 sm:py-3 border-b border-slate-200 bg-gradient-to-r from-teal-50/80 via-white to-white">
+          <div className="min-w-0">
+            <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 truncate">
               {reviseMode ? 'İşlemi Revize Et / Dönüştür' : 'Kayıt Düzenle'}
             </h3>
-            <p className="text-sm text-slate-600 mt-0.5">
+            <p className="text-sm sm:text-base text-slate-600 truncate">
               {record.hasta} — {record.islem}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             {!noteMeta.revisedTo && onRevise && (
               <button
                 type="button"
                 onClick={() => setReviseMode((v) => !v)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-semibold border transition ${
                   reviseMode
                     ? 'border-amber-500 bg-amber-50 text-amber-900'
                     : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-amber-50'
                 }`}
               >
-                <RefreshCw className="w-3.5 h-3.5" />
+                <RefreshCw className="w-4 h-4" />
                 {reviseMode ? 'Düzenlemeye Dön' : 'Revize / Dönüştür'}
               </button>
             )}
             <button
               type="button"
               onClick={onClose}
-              className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition"
+              title="Kapat"
+              className="shrink-0 p-2 rounded-xl border border-slate-200 bg-white text-slate-500 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition"
             >
               <X className="w-6 h-6" />
             </button>
           </div>
         </div>
 
+        <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 py-3 sm:py-4 space-y-4">
         {formError && (
-          <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-800">
+          <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-sm font-semibold text-rose-800">
             {formError}
           </div>
         )}
 
         {reviseMode ? (
           <div className="space-y-4">
-            <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-950">
+            <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] gap-4 xl:gap-6 items-start">
+            <div className="space-y-4 min-w-0">
+            <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-sm text-amber-950">
               Bu işlem eski kaydı <strong>0 ₺</strong> yapar ve yerine seçtiğiniz yeni işlemi
               oluşturur (ör. Dolgu → Kanal Tedavisi dönüşümü).
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Yeni Tarih *</label>
+                <label className="block text-sm font-semibold text-slate-600 mb-1">Yeni Tarih *</label>
                 <input
                   type="date"
                   value={revTarih}
@@ -538,7 +542,7 @@ export default function EditRecordModal({
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Başlangıç</label>
+                <label className="block text-sm font-semibold text-slate-600 mb-1">Başlangıç</label>
                 <select
                   value={revStartTime}
                   onChange={(e) => {
@@ -556,7 +560,7 @@ export default function EditRecordModal({
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Bitiş</label>
+                <label className="block text-sm font-semibold text-slate-600 mb-1">Bitiş</label>
                 <select
                   disabled={!revStartTime}
                   value={revEndTime}
@@ -590,10 +594,12 @@ export default function EditRecordModal({
               onChange={(val) => handleRevIslemChange(val)}
               tarife={tarife}
               compact
-              listHeightClass="h-[420px] sm:h-[480px]"
+              listHeightClass="h-[420px] sm:h-[480px] xl:h-[56vh]"
               label="Dönüştürülecek Yeni İşlem *"
             />
+            </div>
 
+            <div className="space-y-4 min-w-0">
             {isRevKanalUstu && (
               <KanalUstuDolguBanner
                 hasPatient={Boolean(hasta.trim())}
@@ -605,7 +611,7 @@ export default function EditRecordModal({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                <label className="block text-sm font-semibold text-slate-600 mb-1">
                   Yeni Birim Prim (₺)
                 </label>
                 <input
@@ -618,17 +624,17 @@ export default function EditRecordModal({
                   className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm font-bold outline-none disabled:opacity-60"
                 />
                 {isRevKanalUstu && patientRecordsLoaded && revKanalUstuEval?.primBlocked ? (
-                  <div className="text-[11px] text-amber-700 font-semibold mt-1">
+                  <div className="text-xs text-amber-700 font-semibold mt-1">
                     Kanal primi işlendiği için 0 ₺ sabit
                   </div>
                 ) : (
-                  <div className="text-[11px] text-emerald-700 font-semibold mt-1">
+                  <div className="text-xs text-emerald-700 font-semibold mt-1">
                     Toplam Prim: {formatTL(revPreviewTotal)}
                   </div>
                 )}
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                <label className="block text-sm font-semibold text-slate-600 mb-1">
                   Yeni Hasta Birim Ücreti (₺)
                 </label>
                 <input
@@ -641,19 +647,21 @@ export default function EditRecordModal({
                 />
               </div>
             </div>
+            </div>
+            </div>
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            <div className="sticky bottom-0 -mx-3 sm:-mx-6 px-3 sm:px-6 py-3 bg-white/95 backdrop-blur border-t border-slate-200 flex justify-end gap-2">
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition"
+                className="px-5 py-2.5 text-sm sm:text-base font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition"
               >
                 Vazgeç
               </button>
               <button
                 type="button"
                 onClick={handleSubmitRevise}
-                className="px-5 py-2 text-sm font-semibold text-white bg-amber-600 hover:bg-amber-700 rounded-xl transition"
+                className="px-6 py-2.5 text-sm sm:text-base font-semibold text-white bg-amber-600 hover:bg-amber-700 rounded-xl transition"
               >
                 İşlemi Dönüştür
               </button>
@@ -661,9 +669,11 @@ export default function EditRecordModal({
           </div>
         ) : (
           <div className="space-y-4">
+            <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] gap-4 xl:gap-6 items-start">
+            <div className="space-y-4 min-w-0">
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
               <div className="sm:col-span-4">
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Tarih</label>
+                <label className="block text-sm font-semibold text-slate-600 mb-1">Tarih</label>
                 <input
                   type="date"
                   disabled={tarihBelirsiz}
@@ -673,7 +683,7 @@ export default function EditRecordModal({
                 />
               </div>
               <div className="sm:col-span-2">
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Başlangıç</label>
+                <label className="block text-sm font-semibold text-slate-600 mb-1">Başlangıç</label>
                 <select
                   disabled={tarihBelirsiz}
                   value={startTime}
@@ -692,7 +702,7 @@ export default function EditRecordModal({
                 </select>
               </div>
               <div className="sm:col-span-2">
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Bitiş</label>
+                <label className="block text-sm font-semibold text-slate-600 mb-1">Bitiş</label>
                 <select
                   disabled={!startTime || tarihBelirsiz}
                   value={endTime}
@@ -723,7 +733,7 @@ export default function EditRecordModal({
 
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
               <div className="sm:col-span-6">
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Hasta Adı *</label>
+                <label className="block text-sm font-semibold text-slate-600 mb-1">Hasta Adı *</label>
                 <input
                   type="text"
                   value={hasta}
@@ -739,7 +749,7 @@ export default function EditRecordModal({
                     onChange={(e) => setTarihBelirsiz(e.target.checked)}
                     className="w-4 h-4 rounded text-amber-600"
                   />
-                  <span className="text-xs font-medium text-slate-700">Tarih Belirsiz</span>
+                  <span className="text-sm font-medium text-slate-700">Tarih Belirsiz</span>
                 </label>
                 <label className="inline-flex items-center gap-2 cursor-pointer">
                   <input
@@ -755,7 +765,7 @@ export default function EditRecordModal({
                     }}
                     className="w-4 h-4 rounded text-teal-600"
                   />
-                  <span className="text-xs font-medium text-slate-700">Anamnez</span>
+                  <span className="text-sm font-medium text-slate-700">Anamnez</span>
                 </label>
                 <label className="inline-flex items-center gap-2 cursor-pointer">
                   <input
@@ -768,7 +778,7 @@ export default function EditRecordModal({
                     }}
                     className="w-4 h-4 rounded text-teal-600"
                   />
-                  <span className="text-xs font-medium text-slate-700">Primsiz</span>
+                  <span className="text-sm font-medium text-slate-700">Primsiz</span>
                 </label>
               </div>
             </div>
@@ -781,13 +791,13 @@ export default function EditRecordModal({
               tarife={tarife}
               compact
               collapsible
-              listHeightClass="h-[420px] sm:h-[480px]"
+              listHeightClass="h-[420px] sm:h-[480px] xl:h-[52vh]"
               label="İşlem (Detaylı Kategorili Liste) *"
             />
 
             {procMeta.isImplantPlacement && (
               <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3 space-y-1.5">
-                <label className="block text-xs font-bold text-indigo-950">İmplant Markası</label>
+                <label className="block text-sm font-bold text-indigo-950">İmplant Markası</label>
                 <div className="flex flex-wrap gap-1.5">
                   {IMPLANT_BRANDS.map((brand) => {
                     const active = noteMeta.implantBrand === brand;
@@ -798,7 +808,7 @@ export default function EditRecordModal({
                         onClick={() =>
                           setNoteMeta((p) => ({ ...p, implantBrand: active ? '' : brand }))
                         }
-                        className={`py-1 px-2.5 rounded-lg border text-xs font-semibold transition ${
+                        className={`py-1 px-2.5 rounded-lg border text-sm font-semibold transition ${
                           active
                             ? 'border-indigo-600 bg-indigo-600 text-white'
                             : 'border-indigo-200 bg-white text-slate-700'
@@ -814,7 +824,7 @@ export default function EditRecordModal({
 
             {procMeta.isDeliveryStage && !noteMeta.isAnamnez && (
               <div className="rounded-xl border border-teal-200 bg-teal-50/50 p-3 space-y-1.5">
-                <label className="block text-xs font-bold text-teal-950">Teslim Durumu</label>
+                <label className="block text-sm font-bold text-teal-950">Teslim Durumu</label>
                 <div className="grid grid-cols-2 gap-2">
                   {['Teslim Edildi', 'Teslim Edilmedi (Beklemede)'].map((opt) => (
                     <button
@@ -824,7 +834,7 @@ export default function EditRecordModal({
                         setTeslimDurumu(opt);
                         setBirimPrim(computeUnitFor(islem, opt));
                       }}
-                      className={`py-1.5 px-3 rounded-lg border text-xs font-semibold transition ${
+                      className={`py-1.5 px-3 rounded-lg border text-sm font-semibold transition ${
                         teslimDurumu === opt
                           ? 'border-teal-600 bg-teal-600 text-white'
                           : 'border-teal-200 bg-white text-slate-700'
@@ -839,7 +849,7 @@ export default function EditRecordModal({
 
             {procMeta.needsSimanQuestion && !noteMeta.isAnamnez && (
               <div className="rounded-xl border border-sky-200 bg-sky-50/50 p-3 space-y-2">
-                <label className="block text-xs font-bold text-sky-950">Simantasyon</label>
+                <label className="block text-sm font-bold text-sky-950">Simantasyon</label>
                 <div className="grid grid-cols-2 gap-2">
                   {['Evet', 'Hayır'].map((ans) => (
                     <button
@@ -854,7 +864,7 @@ export default function EditRecordModal({
                           setSimLegacyText('');
                         }
                       }}
-                      className={`py-1.5 px-3 rounded-lg border text-xs font-semibold transition ${
+                      className={`py-1.5 px-3 rounded-lg border text-sm font-semibold transition ${
                         simAnswer === ans
                           ? 'border-sky-600 bg-sky-600 text-white'
                           : 'border-sky-200 bg-white text-slate-700'
@@ -876,7 +886,7 @@ export default function EditRecordModal({
                             setSimMaterial('');
                             setSimLegacyText('');
                           }}
-                          className={`py-1 px-2.5 rounded-lg border text-xs font-semibold ${
+                          className={`py-1 px-2.5 rounded-lg border text-sm font-semibold ${
                             simScope === sc
                               ? 'border-sky-600 bg-sky-600 text-white'
                               : 'border-sky-200 bg-white text-slate-700'
@@ -893,7 +903,7 @@ export default function EditRecordModal({
                             key={mat}
                             type="button"
                             onClick={() => setSimMaterial(mat)}
-                            className={`py-1 px-2.5 rounded-lg border text-xs font-semibold ${
+                            className={`py-1 px-2.5 rounded-lg border text-sm font-semibold ${
                               simMaterial === mat
                                 ? 'border-sky-700 bg-sky-700 text-white'
                                 : 'border-sky-200 bg-white text-slate-700'
@@ -910,14 +920,16 @@ export default function EditRecordModal({
                         value={customSiman}
                         onChange={(e) => setCustomSiman(e.target.value)}
                         placeholder="Siman adı..."
-                        className="w-full rounded-lg border border-sky-300 bg-white px-3 py-1.5 text-xs outline-none"
+                        className="w-full rounded-lg border border-sky-300 bg-white px-3 py-1.5 text-sm outline-none"
                       />
                     )}
                   </div>
                 )}
               </div>
             )}
+            </div>
 
+            <div className="space-y-4 min-w-0">
             {isKanalUstu && (
               <KanalUstuDolguBanner
                 hasPatient={Boolean(hasta.trim())}
@@ -954,7 +966,7 @@ export default function EditRecordModal({
                 onClearTeeth={handleClearTeeth}
               />
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                <label className="block text-sm font-semibold text-slate-600 mb-1">
                   Diş No / Bölge
                 </label>
                 <input
@@ -988,7 +1000,7 @@ export default function EditRecordModal({
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Adet *</label>
+                <label className="block text-sm font-semibold text-slate-600 mb-1">Adet *</label>
                 <input
                   type="number"
                   min={1}
@@ -998,7 +1010,7 @@ export default function EditRecordModal({
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                <label className="block text-sm font-semibold text-slate-600 mb-1">
                   Birim Prim (₺)
                 </label>
                 <input
@@ -1011,17 +1023,17 @@ export default function EditRecordModal({
                   className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm font-bold text-emerald-700 outline-none disabled:opacity-60"
                 />
                 {isKanalUstu && patientRecordsLoaded && kanalUstuEval?.primBlocked ? (
-                  <div className="text-[11px] text-amber-700 font-semibold mt-0.5">
+                  <div className="text-xs text-amber-700 font-semibold mt-0.5">
                     Kanal primi işlendiği için 0 ₺ sabit
                   </div>
                 ) : (
-                  <div className="text-[11px] text-emerald-700 font-semibold mt-0.5">
+                  <div className="text-xs text-emerald-700 font-semibold mt-0.5">
                     Toplam Prim: {formatTL(previewTotalPrim)}
                   </div>
                 )}
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                <label className="block text-sm font-semibold text-slate-600 mb-1">
                   Hasta Birim Ücreti (₺)
                 </label>
                 <input
@@ -1032,14 +1044,14 @@ export default function EditRecordModal({
                   onChange={(e) => setBirimUcret(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm font-bold text-sky-800 outline-none"
                 />
-                <div className="text-[11px] text-sky-700 font-semibold mt-0.5">
+                <div className="text-xs text-sky-700 font-semibold mt-0.5">
                   Toplam Ücret: {formatTL(previewTotalUcret)}
                 </div>
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Not</label>
+              <label className="block text-sm font-semibold text-slate-600 mb-1">Not</label>
               <input
                 type="text"
                 value={not}
@@ -1047,25 +1059,28 @@ export default function EditRecordModal({
                 className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm outline-none"
               />
             </div>
+            </div>
+            </div>
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            <div className="sticky bottom-0 -mx-3 sm:-mx-6 px-3 sm:px-6 py-3 bg-white/95 backdrop-blur border-t border-slate-200 flex justify-end gap-2">
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition"
+                className="px-5 py-2.5 text-sm sm:text-base font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition"
               >
                 Vazgeç
               </button>
               <button
                 type="button"
                 onClick={handleSubmitEdit}
-                className="px-5 py-2 text-sm font-semibold text-white bg-teal-600 hover:bg-teal-700 rounded-xl transition"
+                className="px-6 py-2.5 text-sm sm:text-base font-semibold text-white bg-teal-600 hover:bg-teal-700 rounded-xl transition"
               >
                 Değişiklikleri Kaydet
               </button>
             </div>
           </div>
         )}
+        </div>
       </div>
     </div>
   );

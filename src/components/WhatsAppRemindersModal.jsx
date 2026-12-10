@@ -66,12 +66,12 @@ const CHANNEL_LABELS = { baileys: 'Baileys', manuel: 'Manuel', cloud_api: 'Cloud
 
 const inputCls =
   'w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-teal-500 focus:ring-1 focus:ring-teal-500/30';
-const labelCls = 'block text-[11px] font-semibold text-slate-600 mb-1';
+const labelCls = 'block text-sm font-semibold text-slate-600 mb-1';
 
 function StatusBadge({ status }) {
   const meta = STATUS_BADGES[status] || STATUS_BADGES[''];
   return (
-    <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${meta.cls}`}>{meta.label}</span>
+    <span className={`px-2 py-0.5 rounded-md text-xs font-bold ${meta.cls}`}>{meta.label}</span>
   );
 }
 
@@ -406,18 +406,18 @@ export default function WhatsAppRemindersModal({
   const dailyLimit = Number(settings?.gunlukLimit) || DEFAULT_REMINDER_SETTINGS.gunlukLimit;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 px-3 sm:px-4 py-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-xl max-w-4xl w-full p-4 sm:p-5 border border-slate-100 space-y-4 my-auto max-h-[95vh] overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-1.5 sm:p-2.5 overflow-y-auto">
+      <div className="bg-white rounded-2xl shadow-2xl w-[96vw] max-w-[1800px] p-4 sm:p-6 border border-slate-200 space-y-4 my-auto max-h-[95vh] overflow-y-auto">
         {/* Başlık */}
         <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3">
           <div className="space-y-2 min-w-0">
-            <h3 className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
-              <MessageCircle className="w-5 h-5 text-emerald-600" />
+            <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 flex items-center gap-2">
+              <MessageCircle className="w-6 h-6 text-emerald-600" />
               WhatsApp Randevu Hatırlatma
             </h3>
             <div className="flex flex-wrap items-center gap-1.5">
               <span
-                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-bold ${bridge.cls}`}
+                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs sm:text-sm font-bold ${bridge.cls}`}
               >
                 <span className={`w-1.5 h-1.5 rounded-full ${bridge.dot}`} />
                 {bridge.label}
@@ -426,13 +426,13 @@ export default function WhatsAppRemindersModal({
                 )}
               </span>
               <span
-                className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${
+                className={`px-2 py-0.5 rounded-md text-xs sm:text-sm font-bold ${
                   settings?.aktif ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'
                 }`}
               >
                 Otomatik Mod: {settings?.aktif ? 'Açık' : 'Kapalı'}
               </span>
-              <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-teal-50 text-teal-800">
+              <span className="px-2 py-0.5 rounded-md text-xs sm:text-sm font-bold bg-teal-50 text-teal-800">
                 Bugün: {upcoming.sentTodayCount} / {dailyLimit}
               </span>
             </div>
@@ -442,24 +442,25 @@ export default function WhatsAppRemindersModal({
               type="button"
               onClick={() => load()}
               disabled={loading}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 disabled:opacity-50 text-xs font-semibold text-slate-700 transition"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 disabled:opacity-50 text-sm font-semibold text-slate-700 transition"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
               Yenile
             </button>
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition"
+              className="shrink-0 p-2 rounded-xl border border-slate-200 bg-white text-slate-500 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition"
               aria-label="Kapat"
+              title="Kapat"
             >
-              <X className="w-5 h-5" />
+              <X className="w-6 h-6" />
             </button>
           </div>
         </div>
 
         {!tableReady && (
-          <div className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+          <div className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
             <div className="space-y-0.5">
               <p className="font-bold">WhatsApp hatırlatma tabloları henüz oluşturulmamış.</p>
@@ -479,7 +480,7 @@ export default function WhatsAppRemindersModal({
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+              className={`px-4 py-1.5 rounded-lg text-sm font-semibold transition ${
                 tab === t.id ? 'bg-white text-teal-700 shadow-xs' : 'text-slate-600'
               }`}
             >
@@ -497,7 +498,7 @@ export default function WhatsAppRemindersModal({
                   key={f.id}
                   type="button"
                   onClick={() => setFilter(f.id)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-semibold transition ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-sm font-semibold transition ${
                     filter === f.id
                       ? 'bg-teal-600 border-teal-600 text-white'
                       : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
@@ -505,7 +506,7 @@ export default function WhatsAppRemindersModal({
                 >
                   {f.label}
                   <span
-                    className={`px-1.5 rounded-full text-[10px] font-bold ${
+                    className={`px-1.5 rounded-full text-xs font-bold ${
                       filter === f.id ? 'bg-white/25 text-white' : 'bg-slate-100 text-slate-600'
                     }`}
                   >
@@ -516,15 +517,15 @@ export default function WhatsAppRemindersModal({
             </div>
 
             {loading && (upcoming.items || []).length === 0 ? (
-              <div className="py-10 text-center text-xs text-slate-400">Yükleniyor...</div>
+              <div className="py-10 text-center text-sm text-slate-400">Yükleniyor...</div>
             ) : filteredItems.length === 0 ? (
-              <div className="py-10 text-center text-xs text-slate-400">
+              <div className="py-10 text-center text-sm text-slate-400">
                 {(upcoming.items || []).length === 0
                   ? 'Önümüzdeki 3 gün için planlanmış randevu bulunmuyor.'
                   : 'Bu filtreye uyan randevu yok.'}
               </div>
             ) : (
-              <div className="space-y-2">
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-2">
                 {filteredItems.map((item) => {
                   const { appointment: appt, phoneInfo } = item;
                   const isOpen = expanded.has(appt.id);
@@ -534,28 +535,28 @@ export default function WhatsAppRemindersModal({
                   return (
                     <div
                       key={appt.id}
-                      className="rounded-xl border border-slate-200 p-3 space-y-2 hover:bg-slate-50/50"
+                      className="rounded-xl border border-slate-200 px-3 py-2.5 space-y-1.5 hover:bg-slate-50/50 min-w-0"
                     >
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-xs font-bold text-teal-700 bg-teal-50 px-2 py-0.5 rounded-md">
+                        <span className="text-sm font-bold text-teal-700 bg-teal-50 px-2 py-0.5 rounded-md">
                           {formatTurkishAppointmentDate(appt.tarih)} • {appt.baslangicSaati}
                         </span>
                         <button
                           type="button"
                           onClick={() => onOpenPatient?.(appt.hasta)}
-                          className="text-sm font-bold text-slate-900 hover:text-teal-700"
+                          className="text-sm sm:text-[0.9375rem] font-bold text-slate-900 hover:text-teal-700"
                         >
                           {appt.hasta}
                         </button>
                         <StatusBadge status={item.status} />
                       </div>
 
-                      <div className="text-xs text-slate-600 flex flex-wrap gap-x-3 gap-y-0.5">
+                      <div className="text-xs sm:text-sm text-slate-600 flex flex-wrap gap-x-3 gap-y-0.5">
                         <span>Hekim: {item.doctorName || 'Atanmadı'}</span>
                         {appt.islem && <span>İşlem: {appt.islem}</span>}
                       </div>
 
-                      <div className="text-xs">
+                      <div className="text-xs sm:text-sm">
                         {phoneInfo.valid ? (
                           <span className="inline-flex items-center gap-1 text-slate-700 font-medium">
                             <Phone className="w-3.5 h-3.5 text-slate-400" />
@@ -579,13 +580,13 @@ export default function WhatsAppRemindersModal({
                       </div>
 
                       {item.latestLog?.hataMesaji && ['hata', 'atlandi', 'iptal'].includes(item.status) && (
-                        <div className="text-[11px] text-rose-700">{item.latestLog.hataMesaji}</div>
+                        <div className="text-xs text-rose-700">{item.latestLog.hataMesaji}</div>
                       )}
 
                       <button
                         type="button"
                         onClick={() => toggleExpanded(appt.id)}
-                        className="w-full text-left rounded-lg bg-slate-50 border border-slate-100 px-2.5 py-1.5 text-[11px] text-slate-600 whitespace-pre-wrap"
+                        className="w-full text-left rounded-lg bg-slate-50 border border-slate-100 px-2.5 py-1.5 text-xs sm:text-sm text-slate-600 whitespace-pre-wrap"
                       >
                         <span className="flex items-start justify-between gap-2">
                           <span className={isOpen ? '' : 'line-clamp-2'}>{item.previewText}</span>
@@ -613,7 +614,7 @@ export default function WhatsAppRemindersModal({
                               href={item.waMeUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs sm:text-sm font-semibold text-slate-700"
                             >
                               <ExternalLink className="w-3.5 h-3.5" />
                               wa.me ile Aç
@@ -622,7 +623,7 @@ export default function WhatsAppRemindersModal({
                               type="button"
                               disabled={busy || !tableReady}
                               onClick={() => handleManualSent(item)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-emerald-200 hover:bg-emerald-50 disabled:opacity-50 text-xs font-semibold text-emerald-700"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-emerald-200 hover:bg-emerald-50 disabled:opacity-50 text-xs sm:text-sm font-semibold text-emerald-700"
                             >
                               <Check className="w-3.5 h-3.5" />
                               Gönderildi İşaretle
@@ -631,7 +632,7 @@ export default function WhatsAppRemindersModal({
                               type="button"
                               disabled={busy || !tableReady}
                               onClick={() => handleSkip(item)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-50 text-xs font-semibold text-slate-600"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-50 text-xs sm:text-sm font-semibold text-slate-600"
                             >
                               <Ban className="w-3.5 h-3.5" />
                               Atla
@@ -643,7 +644,7 @@ export default function WhatsAppRemindersModal({
                             type="button"
                             disabled={busy}
                             onClick={() => handleDequeue(item)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 hover:bg-rose-50 disabled:opacity-50 text-xs font-semibold text-rose-700"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 hover:bg-rose-50 disabled:opacity-50 text-xs sm:text-sm font-semibold text-rose-700"
                           >
                             <X className="w-3.5 h-3.5" />
                             Kuyruktan Çıkar
@@ -660,12 +661,12 @@ export default function WhatsAppRemindersModal({
 
         {/* AYARLAR & TEST */}
         {tab === 'ayarlar' && (
-          <div className="space-y-4">
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
             <div className="rounded-xl border border-slate-200 p-3 sm:p-4 space-y-3">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <h4 className="text-sm font-bold text-slate-900">Otomatik Hatırlatma</h4>
-                  <p className="text-xs text-slate-500 mt-0.5">
+                  <h4 className="text-base font-bold text-slate-900">Otomatik Hatırlatma</h4>
+                  <p className="text-sm text-slate-500 mt-0.5">
                     Varsayılan kapalıdır. Randevudan {form.oncekiSaat || '24'} saat önce, belirlenen saat
                     aralığında tek tek ve rastgele gecikmeyle gönderir. WhatsApp hesabının engellenmemesi için
                     günlük limiti düşük tutun.
@@ -687,7 +688,7 @@ export default function WhatsAppRemindersModal({
                   />
                 </button>
               </div>
-              <div className="text-[11px] font-semibold text-slate-500">
+              <div className="text-xs font-semibold text-slate-500">
                 Şu an: {form.aktif ? 'Açık' : 'Kapalı'} (Kaydet&apos;e basınca geçerli olur)
               </div>
 
@@ -767,16 +768,16 @@ export default function WhatsAppRemindersModal({
             </div>
 
             {/* Şablonlar */}
-            <div className="rounded-xl border border-slate-200 p-3 sm:p-4 space-y-3">
+            <div className="rounded-xl border border-slate-200 p-3 sm:p-4 space-y-3 xl:row-span-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h4 className="text-sm font-bold text-slate-900">Mesaj Şablonları</h4>
-                  <p className="text-xs text-slate-500 mt-0.5">
+                  <h4 className="text-base font-bold text-slate-900">Mesaj Şablonları</h4>
+                  <p className="text-sm text-slate-500 mt-0.5">
                     Her randevu için şablonlardan biri seçilir. Değişkenler:{' '}
                     {['{hasta}', '{tarih}', '{saat}', '{doktor}', '{klinik}'].map((v) => (
                       <code
                         key={v}
-                        className="mx-0.5 px-1 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[11px]"
+                        className="mx-0.5 px-1 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-xs"
                       >
                         {v}
                       </code>
@@ -787,7 +788,7 @@ export default function WhatsAppRemindersModal({
                   <button
                     type="button"
                     onClick={() => updateForm({ sablonlar: [...form.sablonlar, ''] })}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 text-sm font-semibold text-slate-700"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     Yeni Şablon
@@ -798,7 +799,7 @@ export default function WhatsAppRemindersModal({
                       updateForm({ sablonlar: [...DEFAULT_REMINDER_TEMPLATES] });
                       setPreviewIdx(0);
                     }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 text-sm font-semibold text-slate-700"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     Varsayılanlara Dön
@@ -809,13 +810,13 @@ export default function WhatsAppRemindersModal({
               <div className="space-y-2">
                 {form.sablonlar.map((tpl, idx) => (
                   <div key={idx} className="flex items-start gap-2">
-                    <span className="mt-2 text-[11px] font-bold text-slate-400 w-4 shrink-0">{idx + 1}</span>
+                    <span className="mt-2 text-xs font-bold text-slate-400 w-4 shrink-0">{idx + 1}</span>
                     <textarea
                       rows={3}
                       value={tpl}
                       onChange={(e) => updateTemplate(idx, e.target.value)}
                       onFocus={() => setPreviewIdx(idx)}
-                      className={`${inputCls} text-xs`}
+                      className={`${inputCls} text-sm`}
                     />
                     <button
                       type="button"
@@ -834,10 +835,10 @@ export default function WhatsAppRemindersModal({
               </div>
 
               <div className="rounded-xl bg-emerald-50 border border-emerald-100 p-3 space-y-1">
-                <div className="text-[11px] font-bold text-emerald-800">
+                <div className="text-xs font-bold text-emerald-800">
                   Canlı Önizleme (Şablon {Math.min(previewIdx, form.sablonlar.length - 1) + 1})
                 </div>
-                <p className="text-xs text-slate-700 whitespace-pre-wrap">{previewText}</p>
+                <p className="text-sm text-slate-700 whitespace-pre-wrap">{previewText}</p>
               </div>
 
               <div className="flex justify-end">
@@ -845,7 +846,7 @@ export default function WhatsAppRemindersModal({
                   type="button"
                   disabled={saving || !tableReady}
                   onClick={handleSaveSettings}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-semibold shadow-xs transition"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-sm font-semibold shadow-xs transition"
                 >
                   <Check className="w-4 h-4" />
                   {saving ? 'Kaydediliyor...' : 'Ayarları Kaydet'}
@@ -856,8 +857,8 @@ export default function WhatsAppRemindersModal({
             {/* Test */}
             <div className="rounded-xl border border-slate-200 p-3 sm:p-4 space-y-3">
               <div>
-                <h4 className="text-sm font-bold text-slate-900">Güvenli Test Gönderimi</h4>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <h4 className="text-base font-bold text-slate-900">Güvenli Test Gönderimi</h4>
+                <p className="text-sm text-slate-500 mt-0.5">
                   Kendi numaranıza örnek mesaj gönderir. Otomatik gönderim kapalıyken de çalışır. Köprü çevrimdışıysa
                   mesaj kuyruğa alınır ve köprü açılınca gönderilir.
                 </p>
@@ -874,7 +875,7 @@ export default function WhatsAppRemindersModal({
                     value={testText}
                     onChange={(e) => setTestText(e.target.value)}
                     placeholder={previewText}
-                    className={`${inputCls} text-xs`}
+                    className={`${inputCls} text-sm`}
                   />
                 </div>
               </div>
@@ -883,7 +884,7 @@ export default function WhatsAppRemindersModal({
                   type="button"
                   disabled={testing || !tableReady}
                   onClick={handleSendTest}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold shadow-xs transition"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-semibold shadow-xs transition"
                 >
                   <Send className="w-4 h-4" />
                   {testing ? 'Kuyruğa alınıyor...' : 'Kendime Test Mesajı Gönder'}
@@ -895,26 +896,26 @@ export default function WhatsAppRemindersModal({
 
         {/* GEÇMİŞ */}
         {tab === 'gecmis' && (
-          <div className="space-y-2">
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-2">
             {logsState.logs.length === 0 ? (
-              <div className="py-10 text-center text-xs text-slate-400">Henüz gönderim kaydı yok.</div>
+              <div className="py-10 text-center text-sm text-slate-400 xl:col-span-2">Henüz gönderim kaydı yok.</div>
             ) : (
               logsState.logs.map((log) => {
                 const canRetry = ['hata', 'atlandi', 'iptal'].includes(log.durum);
                 const isOpen = expanded.has(log.id);
                 return (
-                  <div key={log.id} className="rounded-xl border border-slate-200 p-3 space-y-1.5">
+                  <div key={log.id} className="rounded-xl border border-slate-200 px-3 py-2.5 space-y-1.5 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-[11px] text-slate-500">
+                      <span className="text-xs text-slate-500">
                         {formatDateTimeLocal(log.gonderimZamani || log.createdAt)}
                       </span>
-                      <span className="text-sm font-bold text-slate-900">{log.hasta}</span>
+                      <span className="text-sm sm:text-[0.9375rem] font-bold text-slate-900">{log.hasta}</span>
                       <StatusBadge status={log.durum} />
-                      <span className="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-bold text-slate-600">
+                      <span className="px-1.5 py-0.5 rounded bg-slate-100 text-xs font-bold text-slate-600">
                         {CHANNEL_LABELS[log.kanal] || log.kanal}
                       </span>
                     </div>
-                    <div className="text-xs text-slate-600 flex flex-wrap gap-x-3 gap-y-0.5">
+                    <div className="text-xs sm:text-sm text-slate-600 flex flex-wrap gap-x-3 gap-y-0.5">
                       {log.telefon && (
                         <span>Tel: {normalizeTurkishPhoneToE164(log.telefon).display || log.telefon}</span>
                       )}
@@ -925,12 +926,12 @@ export default function WhatsAppRemindersModal({
                       )}
                       {log.doktorAdi && <span>Hekim: {log.doktorAdi}</span>}
                     </div>
-                    {log.hataMesaji && <div className="text-[11px] text-rose-700">{log.hataMesaji}</div>}
+                    {log.hataMesaji && <div className="text-xs text-rose-700">{log.hataMesaji}</div>}
                     {log.mesajMetni && (
                       <button
                         type="button"
                         onClick={() => toggleExpanded(log.id)}
-                        className="w-full text-left rounded-lg bg-slate-50 border border-slate-100 px-2.5 py-1.5 text-[11px] text-slate-600 whitespace-pre-wrap"
+                        className="w-full text-left rounded-lg bg-slate-50 border border-slate-100 px-2.5 py-1.5 text-xs sm:text-sm text-slate-600 whitespace-pre-wrap"
                       >
                         <span className={isOpen ? '' : 'line-clamp-2'}>{log.mesajMetni}</span>
                       </button>
@@ -941,7 +942,7 @@ export default function WhatsAppRemindersModal({
                           type="button"
                           disabled={Boolean(busyKey)}
                           onClick={() => handleRetry(log)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-50 text-xs font-semibold text-slate-700"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-50 text-xs sm:text-sm font-semibold text-slate-700"
                         >
                           <RotateCcw className="w-3.5 h-3.5" />
                           Tekrar Dene

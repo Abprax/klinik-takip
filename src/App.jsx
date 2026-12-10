@@ -3,6 +3,7 @@ import { Bell, CheckCircle2, X } from 'lucide-react';
 import { MONTHS_TR } from './lib/constants';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { APP_VERSION, checkForAppUpdate, isNativeUpdatable } from './lib/updater';
+import { DEFAULT_UI_ZOOM, applyUiZoom, readUiZoom, saveUiZoom, stepUiZoom } from './lib/uiZoom';
 import {
   addDaysIso,
   formatTL,
@@ -218,6 +219,16 @@ export default function App() {
   });
   const [loadingState, setLoadingState] = useState({ visible: false, message: '' });
   const [toasts, setToasts] = useState([]);
+  const [uiZoom, setUiZoom] = useState(() => readUiZoom());
+
+  useEffect(() => {
+    applyUiZoom(uiZoom);
+    saveUiZoom(uiZoom);
+  }, [uiZoom]);
+
+  const handleZoomIn = useCallback(() => setUiZoom((z) => stepUiZoom(z, 1)), []);
+  const handleZoomOut = useCallback(() => setUiZoom((z) => stepUiZoom(z, -1)), []);
+  const handleZoomReset = useCallback(() => setUiZoom(DEFAULT_UI_ZOOM), []);
 
   const showLoading = useCallback((message) => {
     setLoadingState({ visible: true, message: message || 'İşlem yapılıyor...' });
@@ -1027,11 +1038,15 @@ export default function App() {
         hasUpdateAvailable={Boolean(updateInfo?.hasUpdate)}
         onCheckUpdate={handleManualCheckUpdate}
         onSignOut={handleSignOut}
+        uiZoom={uiZoom}
+        onZoomIn={handleZoomIn}
+        onZoomOut={handleZoomOut}
+        onZoomReset={handleZoomReset}
       />
 
       {pendingFilms.length > 0 && !pendingBannerDismissed && (
-        <div className="bg-amber-50 border-b border-amber-200 px-3 sm:px-4 py-2.5 no-print">
-          <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
+        <div className="bg-amber-50 border-b border-amber-200 py-2.5 no-print">
+          <div className="max-w-[2200px] w-full mx-auto px-3 sm:px-5 xl:px-6 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs sm:text-sm text-amber-950 min-w-0">
               <Bell className="w-4 h-4 text-amber-600 shrink-0 animate-bounce" />
               <span className="truncate">
@@ -1062,13 +1077,7 @@ export default function App() {
         </div>
       )}
 
-      <main
-        className={
-          activeTab === 'ekle'
-            ? 'flex-1 max-w-[2200px] w-full mx-auto px-3 sm:px-4 xl:px-6 py-4 sm:py-6'
-            : 'flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 py-4 sm:py-6'
-        }
-      >
+      <main className="flex-1 max-w-[2200px] w-full mx-auto px-3 sm:px-5 xl:px-6 py-3 sm:py-5">
         {activeTab === 'bugun' && (
           <TodayTab
             dashboardData={todayDashboard}

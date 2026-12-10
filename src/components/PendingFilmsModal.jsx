@@ -202,15 +202,15 @@ export default function PendingFilmsModal({
     : '';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 px-3 sm:px-4 py-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-xl max-w-5xl w-full p-4 sm:p-5 border border-slate-100 space-y-4 my-auto max-h-[95vh] overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-1.5 sm:p-2.5 overflow-y-auto">
+      <div className="bg-white rounded-2xl shadow-2xl w-[96vw] max-w-[1900px] p-4 sm:p-6 border border-slate-200 space-y-4 my-auto max-h-[95vh] overflow-y-auto">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-          <div>
-            <h3 className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
-              <MessageSquare className="w-5 h-5 text-amber-600" />
+          <div className="min-w-0">
+            <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 flex items-center gap-2">
+              <MessageSquare className="w-6 h-6 text-amber-600" />
               WhatsApp Onay Bekleyen Filmler ({pendingFilms.length})
             </h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-sm text-slate-500">
               Sistemde otomatik eşleşmeyen veya yeni gelen hastaların filmlerini inceleyip kaydedin.
             </p>
           </div>
@@ -220,9 +220,9 @@ export default function PendingFilmsModal({
                 type="button"
                 disabled={Boolean(bulkProgress)}
                 onClick={handleBulkApprove}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-semibold shadow-xs transition"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-sm font-semibold shadow-xs transition"
               >
-                <Sparkles className="w-3.5 h-3.5" />
+                <Sparkles className="w-4 h-4" />
                 {bulkProgress
                   ? `Onaylanıyor (${bulkProgress.done}/${bulkProgress.total})...`
                   : `Tümünü Akıllı Toplu Onayla (${pendingFilms.length})`}
@@ -232,9 +232,10 @@ export default function PendingFilmsModal({
               type="button"
               disabled={Boolean(bulkProgress)}
               onClick={onClose}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition disabled:opacity-40"
+              title="Kapat"
+              className="shrink-0 p-2 rounded-xl border border-slate-200 bg-white text-slate-500 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition disabled:opacity-40"
             >
-              <X className="w-5 h-5" />
+              <X className="w-6 h-6" />
             </button>
           </div>
         </div>
@@ -251,13 +252,13 @@ export default function PendingFilmsModal({
             {/* Sol Kuyruk Listesi + Görsel Önizleme */}
             <div className="lg:col-span-5 space-y-3">
               {pendingFilms.length > 1 && (
-                <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-2 space-y-1 max-h-40 overflow-y-auto">
+                <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-2 space-y-1 max-h-40 xl:max-h-[24vh] overflow-y-auto">
                   <div className="px-1">
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-amber-900">
+                    <div className="text-xs font-bold uppercase tracking-wider text-amber-900">
                       Bekleyen Kuyruk ({pendingFilms.length})
                     </div>
                     {hasMultiDatePatients && (
-                      <div className="text-[10px] text-amber-800/90 leading-tight mt-0.5">
+                      <div className="text-xs text-amber-800/90 leading-tight mt-0.5">
                         Aynı hastanın farklı tarihlerdeki kontrol filmleri Akıllı Toplu Onay ile tek hasta kartında birleştirilir.
                       </div>
                     )}
@@ -274,7 +275,7 @@ export default function PendingFilmsModal({
                         key={item.id}
                         type="button"
                         onClick={() => setSelectedId(item.id)}
-                        className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs transition flex items-center justify-between gap-2 ${
+                        className={`w-full text-left px-2.5 py-1.5 rounded-lg text-sm transition flex items-center justify-between gap-2 ${
                           isSel
                             ? 'bg-amber-600 text-white font-semibold'
                             : 'bg-white text-slate-700 hover:bg-amber-100/70'
@@ -286,7 +287,7 @@ export default function PendingFilmsModal({
                         <span className="flex items-center gap-1.5 shrink-0">
                           {badgeLabel && (
                             <span
-                              className={`text-[9px] font-bold px-1.5 py-0.5 rounded max-w-[90px] truncate ${
+                              className={`text-xs font-bold px-1.5 py-0.5 rounded max-w-[8rem] truncate ${
                                 isSel
                                   ? 'bg-amber-500/80 text-white'
                                   : 'bg-amber-100 text-amber-900'
@@ -296,7 +297,7 @@ export default function PendingFilmsModal({
                               {badgeLabel}
                             </span>
                           )}
-                          <span className={`text-[10px] ${isSel ? 'text-amber-100' : 'text-slate-400'}`}>
+                          <span className={`text-xs ${isSel ? 'text-amber-100' : 'text-slate-400'}`}>
                             {formatDateTimeTR(item.filmTarihi, item.filmSaati)}
                           </span>
                         </span>
@@ -308,13 +309,13 @@ export default function PendingFilmsModal({
 
               <div className="rounded-2xl border border-slate-200 bg-slate-950 overflow-hidden">
                 <div className="px-3 py-2 bg-slate-900 border-b border-slate-800 flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-200 truncate">
+                  <span className="text-sm font-semibold text-slate-200 truncate">
                     {activeItem?.filmTuru} • {formatDateTimeTR(activeItem?.filmTarihi, activeItem?.filmSaati)}
                   </span>
                   <button
                     type="button"
                     onClick={() => setZoomed((z) => !z)}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-200"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200"
                   >
                     {zoomed ? <ZoomOut className="w-3.5 h-3.5" /> : <ZoomIn className="w-3.5 h-3.5" />}
                     {zoomed ? 'Küçült' : 'Yakınlaştır'}
@@ -322,7 +323,7 @@ export default function PendingFilmsModal({
                 </div>
                 <div
                   className={`flex items-center justify-center bg-slate-950 overflow-auto ${
-                    zoomed ? 'h-96' : 'h-64'
+                    zoomed ? 'h-96 xl:h-[62vh]' : 'h-64 xl:h-[46vh]'
                   }`}
                 >
                   {previewUrl ? (
@@ -337,7 +338,7 @@ export default function PendingFilmsModal({
                 </div>
               </div>
 
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1 text-xs text-slate-600">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1 text-sm text-slate-600">
                 <div>
                   <span className="font-semibold text-slate-800">WhatsApp Mesajı:</span>{' '}
                   {activeItem?.rawCaption || '(Açıklama yok)'}
@@ -356,7 +357,7 @@ export default function PendingFilmsModal({
 
               {Array.isArray(activeItem?.matchCandidates) && activeItem.matchCandidates.length > 0 && (
                 <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3 space-y-1.5">
-                  <div className="text-[11px] font-bold text-indigo-950">
+                  <div className="text-xs font-bold text-indigo-950">
                     Olası Mevcut Hasta Önerileri (Tıklayarak Seçin)
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -368,7 +369,7 @@ export default function PendingFilmsModal({
                           setMode('existing');
                           setExistingHasta(cand.hastaAdi);
                         }}
-                        className={`px-2.5 py-1 rounded-lg border text-xs font-semibold transition ${
+                        className={`px-2.5 py-1 rounded-lg border text-sm font-semibold transition ${
                           mode === 'existing' && existingHasta === cand.hastaAdi
                             ? 'border-indigo-600 bg-indigo-600 text-white'
                             : 'border-indigo-200 bg-white text-indigo-900 hover:bg-indigo-100'
@@ -388,7 +389,7 @@ export default function PendingFilmsModal({
                 <button
                   type="button"
                   onClick={() => setMode('new')}
-                  className={`py-2 px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition ${
+                  className={`py-2 px-3 rounded-lg text-sm font-bold inline-flex items-center justify-center gap-1.5 transition ${
                     mode === 'new'
                       ? 'bg-white text-teal-700 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
@@ -400,7 +401,7 @@ export default function PendingFilmsModal({
                 <button
                   type="button"
                   onClick={() => setMode('existing')}
-                  className={`py-2 px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition ${
+                  className={`py-2 px-3 rounded-lg text-sm font-bold inline-flex items-center justify-center gap-1.5 transition ${
                     mode === 'existing'
                       ? 'bg-white text-teal-700 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
@@ -434,7 +435,7 @@ export default function PendingFilmsModal({
                 <div className="rounded-xl border border-teal-200 bg-teal-50/35 p-3.5 space-y-3">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      <label className="block text-sm font-semibold text-slate-700 mb-1">
                         Hasta Adı Soyadı *
                       </label>
                       <input
@@ -457,7 +458,7 @@ export default function PendingFilmsModal({
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">Telefon</label>
+                      <label className="block text-sm font-semibold text-slate-600 mb-1">Telefon</label>
                       <PhoneInput
                         value={telefon}
                         onChange={setTelefon}
@@ -465,7 +466,7 @@ export default function PendingFilmsModal({
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">TC Kimlik No</label>
+                      <label className="block text-sm font-semibold text-slate-600 mb-1">TC Kimlik No</label>
                       <input
                         type="text"
                         maxLength={11}
@@ -476,7 +477,7 @@ export default function PendingFilmsModal({
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">Protokol No</label>
+                      <label className="block text-sm font-semibold text-slate-600 mb-1">Protokol No</label>
                       <input
                         type="text"
                         value={protokolNo}
@@ -488,7 +489,7 @@ export default function PendingFilmsModal({
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">Doğum Tarihi</label>
+                      <label className="block text-sm font-semibold text-slate-600 mb-1">Doğum Tarihi</label>
                       <input
                         type="date"
                         value={dogumTarihi}
@@ -497,7 +498,7 @@ export default function PendingFilmsModal({
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">Hasta Kart Notu</label>
+                      <label className="block text-sm font-semibold text-slate-600 mb-1">Hasta Kart Notu</label>
                       <input
                         type="text"
                         value={profileNot}
@@ -512,12 +513,12 @@ export default function PendingFilmsModal({
 
               {/* Film Bilgileri */}
               <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-3">
-                <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                <div className="text-sm font-bold uppercase tracking-wider text-slate-500">
                   Film Detayları
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">Film Türü</label>
+                    <label className="block text-sm font-semibold text-slate-600 mb-1">Film Türü</label>
                     <select
                       value={filmTuru}
                       onChange={(e) => setFilmTuru(e.target.value)}
@@ -531,7 +532,7 @@ export default function PendingFilmsModal({
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">Film Tarihi</label>
+                    <label className="block text-sm font-semibold text-slate-600 mb-1">Film Tarihi</label>
                     <input
                       type="date"
                       value={filmTarihi}
@@ -540,7 +541,7 @@ export default function PendingFilmsModal({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">Film Saati</label>
+                    <label className="block text-sm font-semibold text-slate-600 mb-1">Film Saati</label>
                     <input
                       type="time"
                       value={filmSaati}
@@ -549,7 +550,7 @@ export default function PendingFilmsModal({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">Diş No (Ops.)</label>
+                    <label className="block text-sm font-semibold text-slate-600 mb-1">Diş No (Ops.)</label>
                     <input
                       type="text"
                       value={disNo}
@@ -560,7 +561,7 @@ export default function PendingFilmsModal({
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Film Notu</label>
+                  <label className="block text-sm font-semibold text-slate-600 mb-1">Film Notu</label>
                   <input
                     type="text"
                     value={filmNot}
@@ -575,7 +576,7 @@ export default function PendingFilmsModal({
                 <button
                   type="button"
                   onClick={handleReject}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs sm:text-sm font-semibold transition"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-sm sm:text-base font-semibold transition"
                 >
                   <Trash2 className="w-4 h-4" />
                   Reddet &amp; Sil
@@ -584,13 +585,13 @@ export default function PendingFilmsModal({
                   <button
                     type="button"
                     onClick={onClose}
-                    className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs sm:text-sm font-medium hover:bg-slate-50"
+                    className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 text-sm sm:text-base font-medium hover:bg-slate-50"
                   >
                     Kapat
                   </button>
                   <button
                     type="submit"
-                    className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-semibold shadow-xs transition"
+                    className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm sm:text-base font-semibold shadow-xs transition"
                   >
                     <Check className="w-4 h-4" />
                     Onayla ve Kaydet

@@ -343,18 +343,18 @@ export default function PatientsTab({
               </button>
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-lg sm:text-xl font-bold text-slate-900">{d.hastaAdi}</h2>
+                  <h2 className="text-xl sm:text-2xl font-bold text-slate-900">{d.hastaAdi}</h2>
                   {profile.protokolNo && (
-                    <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs font-semibold">
+                    <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-sm font-semibold">
                       Protokol: {profile.protokolNo}
                     </span>
                   )}
-                  <DoctorBadge doktorId={profile.doktorId} doctors={doctors} />
+                  <DoctorBadge doktorId={profile.doktorId} doctors={doctors} size="md" />
                 </div>
-                <div className="text-xs text-slate-500 flex flex-wrap gap-x-3 gap-y-1">
+                <div className="text-sm text-slate-500 flex flex-wrap gap-x-4 gap-y-1">
                   {profile.telefon && (
-                    <span className="inline-flex items-center gap-1 text-slate-700 font-medium">
-                      <Phone className="w-3 h-3 text-teal-600" />
+                    <span className="inline-flex items-center gap-1.5 text-slate-700 font-semibold">
+                      <Phone className="w-4 h-4 text-teal-600" />
                       {profile.telefon}
                     </span>
                   )}
@@ -363,7 +363,7 @@ export default function PatientsTab({
                   <span>{d.records.length} işlem</span>
                   <span>{d.films.length} film</span>
                 </div>
-                {profile.not && <p className="text-xs text-slate-600 italic">{profile.not}</p>}
+                {profile.not && <p className="text-sm text-slate-600 italic">{profile.not}</p>}
               </div>
             </div>
 
@@ -374,15 +374,15 @@ export default function PatientsTab({
                   setEditingProfile({ ...profile, hastaAdi: d.hastaAdi });
                   setShowProfileModal(true);
                 }}
-                className="px-3 py-2 text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition inline-flex items-center gap-1.5"
+                className="px-3.5 py-2 text-sm font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition inline-flex items-center gap-1.5"
               >
-                <Pencil className="w-3.5 h-3.5" />
+                <Pencil className="w-4 h-4" />
                 Kartı Düzenle
               </button>
               <button
                 type="button"
                 onClick={() => setShowFilmModal(true)}
-                className="px-3 py-2 text-xs font-semibold bg-sky-600 hover:bg-sky-700 text-white rounded-xl transition inline-flex items-center gap-1.5"
+                className="px-3.5 py-2 text-sm font-semibold bg-sky-600 hover:bg-sky-700 text-white rounded-xl transition inline-flex items-center gap-1.5"
               >
                 <ImagePlus className="w-4 h-4" />
                 Film Ekle
@@ -390,7 +390,7 @@ export default function PatientsTab({
               <button
                 type="button"
                 onClick={() => setShowRecordModal(true)}
-                className="px-3 py-2 text-xs font-semibold bg-teal-600 hover:bg-teal-700 text-white rounded-xl transition"
+                className="px-3.5 py-2 text-sm font-semibold bg-teal-600 hover:bg-teal-700 text-white rounded-xl transition"
               >
                 + İşlem Ekle
               </button>
@@ -402,7 +402,7 @@ export default function PatientsTab({
                   setAnamnezAiResult(null);
                   setShowAnamnezModal(true);
                 }}
-                className="px-3 py-2 text-xs font-semibold bg-amber-600 hover:bg-amber-700 text-white rounded-xl transition inline-flex items-center gap-1.5"
+                className="px-3.5 py-2 text-sm font-semibold bg-amber-600 hover:bg-amber-700 text-white rounded-xl transition inline-flex items-center gap-1.5"
               >
                 <ClipboardList className="w-4 h-4" />
                 Anamnez
@@ -410,7 +410,7 @@ export default function PatientsTab({
               <button
                 type="button"
                 onClick={() => onDeletePatient?.(d.hastaAdi)}
-                className="px-3 py-2 text-xs font-semibold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl transition inline-flex items-center gap-1.5"
+                className="px-3.5 py-2 text-sm font-semibold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl transition inline-flex items-center gap-1.5"
               >
                 <Trash2 className="w-4 h-4" />
                 Sil
@@ -421,11 +421,11 @@ export default function PatientsTab({
           {/* Sorumlu Doktor Hızlı Değiştirme & Geçmiş */}
           <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-semibold text-slate-600">Sorumlu Doktor:</span>
+              <span className="text-sm font-semibold text-slate-600">Sorumlu Doktor:</span>
               <select
                 value={profile.doktorId || ''}
                 onChange={(e) => handleQuickChangeDoctor(d, e.target.value)}
-                className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-teal-500"
+                className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-sm font-semibold text-slate-800 outline-none focus:border-teal-500"
               >
                 <option value="">Doktor Atanmadı</option>
                 {doctors.map((doc) => (
@@ -440,16 +440,16 @@ export default function PatientsTab({
               <button
                 type="button"
                 onClick={() => setShowDoctorHistory((v) => !v)}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-teal-700"
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 hover:text-teal-700"
               >
-                <History className="w-3.5 h-3.5" />
+                <History className="w-4 h-4" />
                 Doktor Değişiklik Geçmişi ({profile.doktorGecmisi.length})
               </button>
             )}
           </div>
 
           {showDoctorHistory && Array.isArray(profile.doktorGecmisi) && (
-            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1.5 text-xs">
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1.5 text-sm">
               {profile.doktorGecmisi.map((h, idx) => (
                 <div key={idx} className="flex flex-wrap items-center justify-between gap-2 text-slate-600">
                   <span>
@@ -457,7 +457,7 @@ export default function PatientsTab({
                     <strong className="text-slate-900">{getDocNameById(h.doktorId)}</strong>
                     {h.not ? ` (${h.not})` : ''}
                   </span>
-                  <span className="text-[11px] text-slate-400">
+                  <span className="text-xs text-slate-400">
                     {h.tarih ? new Date(h.tarih).toLocaleString('tr-TR') : ''}
                   </span>
                 </div>
@@ -586,23 +586,24 @@ export default function PatientsTab({
         />
 
         {showFilmModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 px-4 py-6 overflow-y-auto">
-            <div className="bg-white rounded-2xl shadow-xl max-w-2xl w-full p-5 border border-slate-100 space-y-4 my-auto max-h-[92vh] overflow-y-auto">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-1.5 sm:p-2.5 overflow-y-auto">
+            <div className="bg-white rounded-2xl shadow-2xl w-[94vw] max-w-[1400px] max-h-[94vh] p-4 sm:p-6 border border-slate-200 space-y-4 my-auto overflow-y-auto">
+              <div className="flex items-center justify-between gap-4 border-b border-slate-100 pb-3">
+                <div className="min-w-0">
+                  <h3 className="text-lg sm:text-xl font-bold text-slate-900 truncate">
                     {d.hastaAdi} — Radyografi Filmi Ekle
                   </h3>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-sm text-slate-500">
                     Dosya seçebilir veya <strong>Ctrl+V</strong> ile panodan yapıştırabilirsiniz.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setShowFilmModal(false)}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition"
+                  title="Kapat"
+                  className="shrink-0 p-2 rounded-xl border border-slate-200 bg-white text-slate-500 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition"
                 >
-                  <X className="w-5 h-5" />
+                  <X className="w-6 h-6" />
                 </button>
               </div>
               <FilmUploadForm
@@ -626,8 +627,8 @@ export default function PatientsTab({
         <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-bold text-slate-900">Grafiksel Diş Şeması (FDI)</h3>
-              <p className="text-xs text-slate-500">
+              <h3 className="text-base font-bold text-slate-900">Grafiksel Diş Şeması (FDI)</h3>
+              <p className="text-sm text-slate-500">
                 İşlem veya film bulunan dişlere tıklayarak detayını görebilirsiniz.
               </p>
             </div>
@@ -635,7 +636,7 @@ export default function PatientsTab({
               <button
                 type="button"
                 onClick={() => setToothFilter(null)}
-                className="text-xs font-semibold text-teal-700 bg-teal-50 border border-teal-200 px-3 py-1.5 rounded-lg hover:bg-teal-100 transition"
+                className="text-sm font-semibold text-teal-700 bg-teal-50 border border-teal-200 px-3 py-1.5 rounded-lg hover:bg-teal-100 transition"
               >
                 Tüm Dişleri Göster
               </button>
@@ -644,6 +645,7 @@ export default function PatientsTab({
 
           <Odontogram
             mode="detail"
+            size="lg"
             odontogramMap={odoMap}
             filmToothCounts={filmToothCounts}
             activeToothFilter={toothFilter}
@@ -660,7 +662,7 @@ export default function PatientsTab({
               {Array.from(archSet).map((a) => (
                 <span
                   key={a}
-                  className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-teal-50 text-teal-800 border border-teal-200"
+                  className="px-2.5 py-1 rounded-lg text-sm font-semibold bg-teal-50 text-teal-800 border border-teal-200"
                 >
                   Bölge: {a}
                 </span>
@@ -671,19 +673,19 @@ export default function PatientsTab({
 
         {/* Kronolojik İşlem Geçmişi */}
         <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
-          <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          <div className="px-4 sm:px-5 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <h3 className="text-sm font-bold text-slate-800">
+              <h3 className="text-base font-bold text-slate-800">
                 {toothFilter !== null ? `Diş ${toothFilter} İşlem Geçmişi` : 'Kronolojik İşlem Geçmişi'}
               </h3>
-              <span className="text-xs font-medium text-slate-500">({filteredRecs.length} işlem)</span>
+              <span className="text-sm font-medium text-slate-500">({filteredRecs.length} işlem)</span>
             </div>
             <div className="flex items-center gap-1.5">
-              <span className="text-[11px] font-semibold text-slate-400 mr-0.5">Sırala:</span>
+              <span className="text-xs font-semibold text-slate-400 mr-0.5">Sırala:</span>
               <button
                 type="button"
                 onClick={() => setDetailSortOrder('desc')}
-                className={`px-2.5 py-1 rounded-lg border text-xs font-semibold transition ${
+                className={`px-2.5 py-1 rounded-lg border text-xs sm:text-sm font-semibold transition ${
                   detailSortOrder === 'desc'
                     ? 'border-teal-600 bg-teal-600 text-white'
                     : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-600'
@@ -694,7 +696,7 @@ export default function PatientsTab({
               <button
                 type="button"
                 onClick={() => setDetailSortOrder('asc')}
-                className={`px-2.5 py-1 rounded-lg border text-xs font-semibold transition ${
+                className={`px-2.5 py-1 rounded-lg border text-xs sm:text-sm font-semibold transition ${
                   detailSortOrder === 'asc'
                     ? 'border-teal-600 bg-teal-600 text-white'
                     : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-600'
@@ -726,10 +728,10 @@ export default function PatientsTab({
         {/* Hasta Filmleri */}
         <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-slate-900">Hastaya Ait Radyografiler</h3>
-            <span className="text-xs font-medium text-slate-500">{d.films.length} film</span>
+            <h3 className="text-base font-bold text-slate-900">Hastaya Ait Radyografiler</h3>
+            <span className="text-sm font-medium text-slate-500">{d.films.length} film</span>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4">
             {d.films.length === 0 ? (
               <div className="col-span-full py-6 text-center text-sm text-slate-400">
                 Bu hastaya ait yüklenmiş film bulunmuyor.
@@ -760,21 +762,21 @@ export default function PatientsTab({
                           <span>Yükleniyor</span>
                         </div>
                       )}
-                      <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-900/75 text-white">
+                      <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-900/75 text-white">
                         {f.filmTuru}
                         {f.disNo ? ` • ${f.disNo}` : ''}
                       </span>
-                      <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-teal-600/90 text-white">
+                      <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-md text-xs font-semibold bg-teal-600/90 text-white">
                         {formatDateTimeTR(f.filmTarihi, f.filmSaati)}
                       </span>
                     </div>
                     <div className="p-2.5 bg-white flex-1 flex flex-col justify-between gap-2">
-                      {f.not ? <div className="text-xs text-slate-600 truncate">{f.not}</div> : <div />}
+                      {f.not ? <div className="text-sm text-slate-600 truncate">{f.not}</div> : <div />}
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-100">
                         <button
                           type="button"
                           onClick={() => onOpenLightbox(f)}
-                          className="text-xs font-semibold text-teal-700 hover:underline"
+                          className="text-sm font-semibold text-teal-700 hover:underline"
                         >
                           Tam Ekran
                         </button>
@@ -784,9 +786,9 @@ export default function PatientsTab({
                             e.stopPropagation();
                             handleAnalyzeFilmForAnamnez(f);
                           }}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-semibold transition"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-semibold transition"
                         >
-                          <Sparkles className="w-3 h-3" />
+                          <Sparkles className="w-3.5 h-3.5" />
                           AI Dentogram
                         </button>
                         {onEditFilm && (
@@ -796,9 +798,9 @@ export default function PatientsTab({
                               e.stopPropagation();
                               onEditFilm(f);
                             }}
-                            className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-700 hover:underline"
+                            className="inline-flex items-center gap-1 text-sm font-semibold text-indigo-700 hover:underline"
                           >
-                            <Pencil className="w-3 h-3" />
+                            <Pencil className="w-3.5 h-3.5" />
                             Düzenle
                           </button>
                         )}
@@ -808,7 +810,7 @@ export default function PatientsTab({
                             e.stopPropagation();
                             onDeleteFilm(f);
                           }}
-                          className="text-xs font-semibold text-rose-600 hover:underline"
+                          className="text-sm font-semibold text-rose-600 hover:underline"
                         >
                           Sil
                         </button>
@@ -842,81 +844,96 @@ export default function PatientsTab({
   ];
 
   return (
-    <section className="space-y-4">
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base sm:text-lg font-bold text-slate-900">Klinik Hasta Listesi</h2>
-            <p className="text-xs text-slate-500">
-              Hastaların sorumlu hekimleri, cari bakiyeleri, tedavi planları ve röntgen arşivi.
-            </p>
+    <section className="space-y-3">
+      {/* Başlık + filtreler: geniş ekranda tek satır, dikey alanı listeye bırakır */}
+      <div className="bg-white border border-slate-200 rounded-2xl px-4 sm:px-5 py-3 shadow-sm">
+        <div className="flex flex-col xl:flex-row xl:items-center gap-3">
+          <div className="flex items-center justify-between gap-3 xl:w-auto xl:shrink-0">
+            <div className="min-w-0">
+              <h2 className="text-lg sm:text-xl font-bold text-slate-900">Klinik Hasta Listesi</h2>
+              <p className="text-sm text-slate-500 truncate">
+                Sorumlu hekim, cari bakiye, tedavi planı ve röntgen arşivi.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setEditingProfile(null);
+                setShowProfileModal(true);
+              }}
+              className="xl:hidden inline-flex items-center gap-1.5 bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold px-4 py-2.5 rounded-xl transition shrink-0"
+            >
+              <UserPlus className="w-4 h-4" />
+              Yeni Hasta Ekle
+            </button>
           </div>
+
+          <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
+            <div className="sm:col-span-6 xl:col-span-6 relative">
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Ad, telefon, protokol no veya TC ara..."
+                className="w-full rounded-xl border border-slate-300 bg-slate-50 pl-10 pr-3 py-2 text-sm sm:text-base text-slate-900 focus:bg-white focus:border-teal-500 outline-none"
+              />
+              <Search className="w-5 h-5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            </div>
+
+            <div className="sm:col-span-4 xl:col-span-3">
+              <DoctorSelect
+                id="patientListDoctorFilter"
+                label=""
+                value={doctorFilter}
+                onChange={setDoctorFilter}
+                doctors={doctors}
+                includeAllOption
+                allLabel="Tüm Hekimler"
+                onlyActive={false}
+              />
+            </div>
+
+            <div className="sm:col-span-2 xl:col-span-3">
+              <label className="inline-flex items-center gap-2 cursor-pointer select-none px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 w-full justify-center">
+                <input
+                  type="checkbox"
+                  checked={onlyDebtors}
+                  onChange={(e) => setOnlyDebtors(e.target.checked)}
+                  className="w-4 h-4 rounded text-rose-600"
+                />
+                <span className="text-sm font-semibold text-slate-700 whitespace-nowrap">Sadece Borçlu</span>
+              </label>
+            </div>
+          </div>
+
           <button
             type="button"
             onClick={() => {
               setEditingProfile(null);
               setShowProfileModal(true);
             }}
-            className="inline-flex items-center gap-1.5 bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-xl transition shrink-0"
+            className="hidden xl:inline-flex items-center gap-1.5 bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold px-4 py-2.5 rounded-xl transition shrink-0"
           >
             <UserPlus className="w-4 h-4" />
             Yeni Hasta Ekle
           </button>
         </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
-          <div className="sm:col-span-6 relative">
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Ad, telefon, protokol no veya TC ara..."
-              className="w-full rounded-xl border border-slate-300 bg-slate-50 pl-9 pr-3 py-2 text-sm text-slate-900 focus:bg-white focus:border-teal-500 outline-none"
-            />
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-          </div>
-
-          <div className="sm:col-span-4">
-            <DoctorSelect
-              id="patientListDoctorFilter"
-              label=""
-              value={doctorFilter}
-              onChange={setDoctorFilter}
-              doctors={doctors}
-              includeAllOption
-              allLabel="Tüm Hekimler"
-              onlyActive={false}
-            />
-          </div>
-
-          <div className="sm:col-span-2">
-            <label className="inline-flex items-center gap-2 cursor-pointer select-none px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 w-full justify-center">
-              <input
-                type="checkbox"
-                checked={onlyDebtors}
-                onChange={(e) => setOnlyDebtors(e.target.checked)}
-                className="w-4 h-4 rounded text-rose-600"
-              />
-              <span className="text-xs font-semibold text-slate-700">Sadece Borçlu</span>
-            </label>
-          </div>
-        </div>
       </div>
 
       <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
-        <div className="px-4 sm:px-5 py-3 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div className="px-4 sm:px-5 py-2.5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <h3 className="text-sm font-bold text-slate-800">Kayıtlı Hastalar</h3>
-            <span className="text-xs font-medium text-slate-500">{sortedPatients.length} hasta</span>
+            <h3 className="text-base font-bold text-slate-800">Kayıtlı Hastalar</h3>
+            <span className="text-sm font-medium text-slate-500">{sortedPatients.length} hasta</span>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] font-semibold text-slate-400 mr-0.5">Sırala:</span>
+            <span className="text-xs font-semibold text-slate-400 mr-0.5">Sırala:</span>
             {sortButtons.map((b) => (
               <button
                 key={b.id}
                 type="button"
                 onClick={() => setSortMode(b.id)}
-                className={`px-2.5 py-1 rounded-lg border text-xs font-semibold transition ${
+                className={`px-2.5 py-1 rounded-lg border text-xs sm:text-sm font-semibold transition ${
                   sortMode === b.id
                     ? 'border-teal-600 bg-teal-600 text-white'
                     : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-600'
@@ -928,71 +945,106 @@ export default function PatientsTab({
           </div>
         </div>
 
+        {/* Geniş ekran sütun başlıkları (tablo görünümü) */}
+        {patientsLoaded && sortedPatients.length > 0 && (
+          <div className="hidden lg:grid lg:grid-cols-[minmax(0,2.6fr)_minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,1.3fr)_minmax(15rem,auto)] gap-4 px-5 py-1.5 bg-slate-50 border-b border-slate-100 text-xs font-bold uppercase tracking-wide text-slate-500">
+            <span>Hasta / Hekim</span>
+            <span>Telefon</span>
+            <span>Kayıt</span>
+            <span>Son İşlem</span>
+            <span className="text-right">Cari Durum</span>
+          </div>
+        )}
+
         <div className="divide-y divide-slate-100">
           {!patientsLoaded ? (
-            <div className="p-8 text-center text-sm text-slate-400">Hastalar yükleniyor...</div>
+            <div className="p-8 text-center text-base text-slate-400">Hastalar yükleniyor...</div>
           ) : sortedPatients.length === 0 ? (
-            <div className="p-8 text-center text-sm text-slate-400">Kayıtlı hasta bulunamadı.</div>
+            <div className="p-8 text-center text-base text-slate-400">Kayıtlı hasta bulunamadı.</div>
           ) : (
-            sortedPatients.map((p) => (
-              <div
-                key={p.hastaAdi}
-                onClick={() => {
-                  setToothFilter(null);
-                  onOpenPatientDetail(p.hastaAdi);
-                }}
-                className="w-full text-left p-4 hover:bg-teal-50/40 transition flex items-center justify-between gap-3 cursor-pointer"
-              >
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm sm:text-base font-bold text-slate-900 truncate">
-                      {p.hastaAdi}
-                    </span>
-                    <DoctorBadge doktorId={p.doktorId} doctors={doctors} size="xs" />
-                    {p.protokolNo && (
-                      <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold">
-                        #{p.protokolNo}
+            sortedPatients.map((p) => {
+              const lastVisit = p.lastDate || p.sonTarih;
+              return (
+                <div
+                  key={p.hastaAdi}
+                  onClick={() => {
+                    setToothFilter(null);
+                    onOpenPatientDetail(p.hastaAdi);
+                  }}
+                  className="w-full text-left px-4 sm:px-5 py-2 lg:py-2.5 hover:bg-teal-50/50 transition flex items-center justify-between gap-3 lg:grid lg:grid-cols-[minmax(0,2.6fr)_minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,1.3fr)_minmax(15rem,auto)] lg:gap-4 cursor-pointer"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+                      <span className="text-sm sm:text-[0.9375rem] font-bold text-slate-900 truncate max-w-full">
+                        {p.hastaAdi}
                       </span>
+                      <DoctorBadge doktorId={p.doktorId} doctors={doctors} size="md" />
+                      {p.protokolNo && (
+                        <span className="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 text-xs font-semibold">
+                          #{p.protokolNo}
+                        </span>
+                      )}
+                    </div>
+                    {/* Dar ekran: ikincil bilgiler tek kompakt satırda */}
+                    <div className="lg:hidden mt-0.5 text-xs sm:text-sm text-slate-500 flex flex-wrap gap-x-3 gap-y-0.5">
+                      {p.telefon && <span>📞 {p.telefon}</span>}
+                      <span>{p.islemSayisi} işlem</span>
+                      <span>{p.filmSayisi} film</span>
+                      {lastVisit && <span>Son: {formatDateTimeTR(lastVisit, p.lastSaat)}</span>}
+                    </div>
+                  </div>
+
+                  <div className="hidden lg:flex items-center gap-1.5 min-w-0 text-sm text-slate-700 font-medium">
+                    {p.telefon ? (
+                      <>
+                        <Phone className="w-4 h-4 text-teal-600 shrink-0" />
+                        <span className="truncate tabular-nums">{p.telefon}</span>
+                      </>
+                    ) : (
+                      <span className="text-slate-300">—</span>
                     )}
                   </div>
-                  <div className="text-xs text-slate-500 flex flex-wrap gap-x-3 gap-y-0.5">
-                    {p.telefon && <span>📞 {p.telefon}</span>}
-                    <span>{p.islemSayisi} işlem</span>
-                    <span>{p.filmSayisi} film</span>
-                    {(p.lastDate || p.sonTarih) && (
-                      <span>Son: {formatDateTimeTR(p.lastDate || p.sonTarih, p.lastSaat)}</span>
-                    )}
+
+                  <div className="hidden lg:block min-w-0 text-sm text-slate-600 truncate">
+                    <strong className="text-slate-800">{p.islemSayisi}</strong> işlem
+                    <span className="text-slate-300 mx-1.5">•</span>
+                    <strong className="text-slate-800">{p.filmSayisi}</strong> film
+                  </div>
+
+                  <div className="hidden lg:block min-w-0 text-sm text-slate-600 truncate tabular-nums">
+                    {lastVisit ? formatDateTimeTR(lastVisit, p.lastSaat) : <span className="text-slate-300">—</span>}
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2 shrink-0">
+                    {p.bakiye > 0 ? (
+                      <span className="px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs sm:text-sm font-bold whitespace-nowrap">
+                        Kalan: {formatTL(p.bakiye)}
+                      </span>
+                    ) : p.bakiye < 0 ? (
+                      <span className="px-2.5 py-1 rounded-lg bg-sky-50 border border-sky-200 text-sky-700 text-xs sm:text-sm font-semibold whitespace-nowrap">
+                        Avans: {formatTL(Math.abs(p.bakiye))}
+                      </span>
+                    ) : (p.toplamTutar > 0 || p.toplamUcret > 0) ? (
+                      <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs sm:text-sm font-semibold">
+                        Ödendi
+                      </span>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDeletePatient?.(p.hastaAdi);
+                      }}
+                      title="Hastayı Sil"
+                      className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-600 transition"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                    <ChevronRight className="w-5 h-5 text-slate-400" />
                   </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  {p.bakiye > 0 ? (
-                    <span className="px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
-                      Kalan: {formatTL(p.bakiye)}
-                    </span>
-                  ) : p.bakiye < 0 ? (
-                    <span className="px-2.5 py-1 rounded-lg bg-sky-50 border border-sky-200 text-sky-700 text-xs font-semibold">
-                      Avans: {formatTL(Math.abs(p.bakiye))}
-                    </span>
-                  ) : (p.toplamTutar > 0 || p.toplamUcret > 0) ? (
-                    <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
-                      Ödendi
-                    </span>
-                  ) : null}
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDeletePatient?.(p.hastaAdi);
-                    }}
-                    title="Hastayı Sil"
-                    className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-600 transition"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                  <ChevronRight className="w-4 h-4 text-slate-400" />
-                </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
       </div>

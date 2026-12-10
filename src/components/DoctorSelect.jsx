@@ -5,13 +5,22 @@ export function DoctorBadge({ doktorId, doctors = [], size = 'sm' }) {
   const doc = (doctors || []).find((d) => d.id === doktorId);
   if (!doc) {
     return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 text-slate-500 border border-slate-200">
+      <span
+        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-medium bg-slate-100 text-slate-500 border border-slate-200 ${
+          size === 'md' ? 'text-xs' : 'text-[11px]'
+        }`}
+      >
         Hekim Atanmadı
       </span>
     );
   }
   const st = getDoctorColorStyles(doc.renk);
-  const pad = size === 'xs' ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[11px]';
+  const pad =
+    size === 'xs'
+      ? 'px-1.5 py-0.5 text-[10px]'
+      : size === 'md'
+      ? 'px-2 py-0.5 text-xs'
+      : 'px-2 py-0.5 text-[11px]';
   return (
     <span className={`inline-flex items-center gap-1.5 rounded-md font-semibold border ${pad} ${st.bg} ${st.text} ${st.border}`}>
       <span className={`w-2 h-2 rounded-full shrink-0 ${st.dot}`} />

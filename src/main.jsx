@@ -1,7 +1,11 @@
 import { Component, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import { applyUiZoom, readUiZoom } from './lib/uiZoom';
 import './index.css';
+
+// Apply the saved UI zoom before React mounts so there is no size "flash".
+applyUiZoom(readUiZoom());
 
 class ErrorBoundary extends Component {
   constructor(props) {
