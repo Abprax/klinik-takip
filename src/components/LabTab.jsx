@@ -167,8 +167,15 @@ export default function LabTab({
     () =>
       items
         .filter((i) => i.yon === 'gelen' && i.durum === 'bekleniyor' && matchesFilters(i))
-        .sort((a, b) => (sentDateOf(a) || '9').localeCompare(sentDateOf(b) || '9')),
-    [items, matchesFilters, sentDateOf]
+        .sort(
+          (a, b) =>
+            (sentDateOf(a) || '9').localeCompare(sentDateOf(b) || '9') ||
+            (byId.get(a.kaynakId)?.createdAt || a.createdAt).localeCompare(
+              byId.get(b.kaynakId)?.createdAt || b.createdAt
+            ) ||
+            a.createdAt.localeCompare(b.createdAt)
+        ),
+    [items, matchesFilters, sentDateOf, byId]
   );
   const giden = useMemo(
     () =>
@@ -180,7 +187,11 @@ export default function LabTab({
             inPeriod(i.tarih, year, month) &&
             matchesFilters(i)
         )
-        .sort((a, b) => b.tarih.localeCompare(a.tarih) || b.createdAt.localeCompare(a.createdAt)),
+        // Labdan Beklenen ile aynı sıra: en uzun süredir labda olan (en eski veriliş) en üstte.
+        .sort(
+          (a, b) =>
+            (a.tarih || '9').localeCompare(b.tarih || '9') || a.createdAt.localeCompare(b.createdAt)
+        ),
     [items, year, month, matchesFilters]
   );
   const gelenActive = useMemo(
@@ -343,6 +354,8 @@ export default function LabTab({
         disNo: item.disNo,
         renk: item.renk,
         isAdi: nextStep || '',
+        // RPT: varsayılan olarak az önce gelen aşama tekrar beklenir (modalda değiştirilebilir).
+        ...(forceRevision ? { beklenenler: item.isAdi ? [item.isAdi] : [] } : {}),
         not: meta.cleanNote,
         tarih: todayIso,
         sendTiming: 'waiting',
@@ -583,21 +596,23 @@ export default function LabTab({
       </div>
 
       <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
-        {loaded && activeList.length > 0 && (
-          <div className="hidden lg:grid lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1.75fr)_minmax(0,1.15fr)_minmax(0,1.65fr)_auto] gap-4 px-5 py-1.5 bg-slate-50 border-b border-slate-100 text-xs font-bold uppercase tracking-wide text-slate-500">
-            <span>Hasta / Hekim</span>
-            <span>İş &amp; Protez / Diş</span>
-            <span>Lab &amp; Tarih</span>
-            <span>Durum &amp; Not</span>
-            <span className="text-right">İşlemler</span>
-          </div>
-        )}
+        {/* Tüm satırlar tek ızgarayı paylaşır (subgrid) → sütunlar her satırda aynı hizada. */}
+        <div className="divide-y divide-slate-100 lg:grid lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1.8fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,1.3fr)_auto] lg:gap-x-4">
+          {loaded && activeList.length > 0 && (
+            <div className="hidden lg:grid lg:grid-cols-subgrid lg:col-span-6 px-5 py-1.5 bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-500">
+              <span>Hasta / Hekim</span>
+              <span>İş &amp; Protez / Diş</span>
+              <span>Lab &amp; Tarih</span>
+              <span>{section === 'giden' ? 'Labdan Beklenen' : 'Durum'}</span>
+              <span>Not</span>
+              <span className="text-right">İşlemler</span>
+            </div>
+          )}
 
-        <div className="divide-y divide-slate-100">
           {!loaded ? (
-            <div className="p-8 text-center text-sm text-slate-400">Yükleniyor...</div>
+            <div className="lg:col-span-6 p-8 text-center text-sm text-slate-400">Yükleniyor...</div>
           ) : activeList.length === 0 ? (
-            <div className="p-8 text-center text-sm text-slate-400">Kayıt bulunmuyor.</div>
+            <div className="lg:col-span-6 p-8 text-center text-sm text-slate-400">Kayıt bulunmuyor.</div>
           ) : (
             activeList.map((item) => {
               const meta = metaById.get(item.id) || parseLabNoteMetadata(item.not);
@@ -615,6 +630,8 @@ export default function LabTab({
               const nextStepName = isGelenActive
                 ? getNextOutgoingStepForGelen(item.protezTuru, item.isAdi)
                 : null;
+              const isRevisionChild =
+                item.yon === 'gelen' && byId.get(item.kaynakId)?.isAdi === REVIZYON_STEP_NAME;
               const datePrefix = isGidecek ? 'Hazırlık' : isGiden ? 'Veriliş' : 'Geliş';
               const formattedItemDate = item.tarih
                 ? isLabTarihBelirsiz(item.tarih)
@@ -625,7 +642,7 @@ export default function LabTab({
               return (
                 <div
                   key={item.id}
-                  className="px-4 sm:px-5 py-2 lg:py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 lg:grid lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1.75fr)_minmax(0,1.15fr)_minmax(0,1.65fr)_auto] lg:items-center lg:gap-4 hover:bg-slate-50/70 transition"
+                  className="px-4 sm:px-5 py-2 lg:py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 lg:grid lg:grid-cols-subgrid lg:col-span-6 lg:items-center lg:gap-y-0 hover:bg-slate-50/70 transition"
                 >
                   {/* Sütun 1: Hasta / Hekim (+ mobil için ikincil satır) */}
                   <div className="min-w-0">
@@ -641,6 +658,11 @@ export default function LabTab({
                     {/* Dar ekran (<lg): tüm detaylar 2. satırda */}
                     <div className="lg:hidden mt-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-1.5">
+                        {isRevisionChild && (
+                          <span className="px-2 py-0.5 rounded-md bg-violet-50 text-violet-700 border border-violet-200 text-xs font-bold">
+                            RPT
+                          </span>
+                        )}
                         <span className="px-2 py-0.5 rounded-md bg-teal-50 text-teal-800 text-xs font-bold">
                           {item.isAdi}
                         </span>
@@ -775,8 +797,24 @@ export default function LabTab({
                     )}
                   </div>
 
-                  {/* Sütun 4 (lg+): Durum & Not */}
+                  {/* Sütun 4 (lg+): Durum (Giden İşler'de: Labdan Beklenen) */}
                   <div className="hidden lg:flex flex-wrap items-center gap-1.5 min-w-0">
+                    {isRevisionChild && (
+                      <span
+                        className="px-2 py-0.5 rounded-md bg-violet-50 text-violet-700 border border-violet-200 text-xs font-bold"
+                        title="Revizyon / Tekrar Gönderim sonucu beklenen iş"
+                      >
+                        RPT
+                      </span>
+                    )}
+                    {isBeklenen && (
+                      <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold">
+                        ⏳ Labda
+                      </span>
+                    )}
+                    {isGiden && linkedChildren.length === 0 && (
+                      <span className="text-xs text-slate-400">—</span>
+                    )}
                     {isGidecek && (
                       <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 text-xs font-semibold">
                         Laba Verilecek
@@ -825,13 +863,19 @@ export default function LabTab({
                           : `✓ Teslim Edildi${meta.deliveredDate ? ` (${formatDateTR(meta.deliveredDate)})` : ''}`}
                       </span>
                     )}
-                    {meta.cleanNote && (
-                      <span
-                        className="text-xs sm:text-sm text-slate-600 truncate max-w-full"
+                  </div>
+
+                  {/* Sütun 5 (lg+): Not */}
+                  <div className="hidden lg:block min-w-0">
+                    {meta.cleanNote ? (
+                      <p
+                        className="text-xs sm:text-sm text-slate-600 line-clamp-2 break-words"
                         title={meta.cleanNote}
                       >
                         {meta.cleanNote}
-                      </span>
+                      </p>
+                    ) : (
+                      <span className="text-xs text-slate-300">—</span>
                     )}
                   </div>
 
@@ -911,7 +955,7 @@ export default function LabTab({
                           )}
                           {meta.patientNotified ? 'Haber Verildi' : 'Hastaya Haber Verildi'}
                         </button>
-                        {nextStepName ? (
+                        {nextStepName && (
                           <button
                             type="button"
                             onClick={() => openNextStageModal(item)}
@@ -921,16 +965,16 @@ export default function LabTab({
                             <span>Sonraki Aşamaya Geç</span>
                             <ArrowRight className="w-4 h-4" />
                           </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => openNextStageModal(item, { forceRevision: true })}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs sm:text-sm font-semibold transition"
-                          >
-                            <RotateCcw className="w-4 h-4" />
-                            Revizyon
-                          </button>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => openNextStageModal(item, { forceRevision: true })}
+                          title="Revizyon / Tekrar Gönderim — hangi aşamanın tekrar geleceğini seçersiniz"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-violet-200 bg-violet-50 hover:bg-violet-100 text-violet-800 text-xs sm:text-sm font-semibold transition"
+                        >
+                          <RotateCcw className="w-4 h-4" />
+                          RPT
+                        </button>
                         <button
                           type="button"
                           onClick={() =>

@@ -4,6 +4,7 @@ import {
   LAB_GROUPS,
   LAB_TARIH_BELIRSIZ,
   LABS,
+  REVIZYON_STEP_NAME,
   VITA_SHADES,
   isLabTarihBelirsiz,
   getDefaultExpectsForStep,
@@ -170,6 +171,7 @@ export default function LabFormModal({
   const isGidenRow = isOutgoingMode || (mode === 'edit' && initial?.yon === 'giden');
   const steps = flow?.steps || [];
   const step = isGidenRow ? steps.find((s) => s.name === isAdi) || null : null;
+  const isRevision = isGidenRow && isAdi === REVIZYON_STEP_NAME;
 
   const isOptions = useMemo(() => {
     const base = isGidenRow ? steps.map((s) => s.name) : flow?.gelenItems || [];
@@ -182,7 +184,9 @@ export default function LabFormModal({
   if (!open) return null;
 
   const title =
-    mode === 'advance'
+    mode === 'advance' && isRevision
+      ? 'Revizyon (RPT) — Tekrar Gönderim'
+      : mode === 'advance'
       ? 'Sonraki Aşamaya Geç'
       : mode === 'send'
       ? 'Yeni Lab İşi Oluştur'
@@ -274,6 +278,9 @@ export default function LabFormModal({
       return setError('Laba teslim ederken renk seçimi gerekli.');
     }
     if (renk === 'Diğer' && !finalRenk) return setError('Lütfen rengi yazınız.');
+    if (canEditExpects && isRevision && (flow?.gelenItems || []).length > 0 && beklenenler.length === 0) {
+      return setError('RPT için hangi aşamanın tekrar geleceğini seçiniz.');
+    }
     setError('');
 
     const fields = {
@@ -460,6 +467,33 @@ export default function LabFormModal({
                         className={chipCls(isAdi === name)}
                       >
                         {name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {canEditExpects && isRevision && (flow?.gelenItems || []).length > 0 && (
+                <div className="rounded-xl border border-violet-200 bg-violet-50/70 p-3 space-y-2">
+                  <div>
+                    <SectionLabel>RPT — Hangi Aşama Tekrar Gelecek? *</SectionLabel>
+                    <p className="text-xs text-violet-800">
+                      Revizyon sonrası labdan geri beklenecek aşamayı seçin. Seçilen aşama &quot;Labdan Beklenen&quot;
+                      listesine RPT etiketiyle düşer.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {flow.gelenItems.map((g) => (
+                      <button
+                        key={g}
+                        type="button"
+                        onClick={() => {
+                          setError('');
+                          setBeklenenler([g]);
+                        }}
+                        className={chipCls(beklenenler.length === 1 && beklenenler[0] === g)}
+                      >
+                        {g}
                       </button>
                     ))}
                   </div>
