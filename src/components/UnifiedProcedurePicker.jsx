@@ -718,68 +718,61 @@ export default function UnifiedProcedurePicker({
       : listHeightClass || WORKSPACE_LIST_HEIGHT;
 
     return (
-      <div className={fillHeight ? 'space-y-3 xl:h-full xl:flex xl:flex-col xl:min-h-0' : 'space-y-3'}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <label className="text-base sm:text-lg font-extrabold text-slate-900 flex items-center gap-2">
-            <Layers className="w-5 h-5 text-teal-600 shrink-0" />
+      <div className={fillHeight ? 'space-y-2 xl:h-full xl:flex xl:flex-col xl:min-h-0' : 'space-y-2'}>
+        {/* Kompakt başlık satırı (etiket + seçim yoksa kısa ipucu) */}
+        <div className="shrink-0 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <label className="text-sm font-bold text-slate-700 flex items-center gap-1.5">
+            <Layers className="w-4 h-4 text-teal-600 shrink-0" />
             {label}
           </label>
+          {!value && (
+            <span className="inline-flex items-center gap-1 text-xs sm:text-sm text-slate-400">
+              <MousePointerClick className="w-4 h-4 shrink-0" />
+              Listeden işlem seçin veya arayın
+            </span>
+          )}
           {collapsible && value && (
             <button
               type="button"
               onClick={() => setExpanded((e) => !e)}
-              className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-sm font-semibold text-slate-700 transition"
+              className="ml-auto px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-sm font-semibold text-slate-700 transition"
             >
               {expanded ? 'Listeyi Gizle' : 'Listeyi Aç'}
             </button>
           )}
         </div>
 
-        {/* Seçili işlem çubuğu */}
-        {value ? (
-          <div className="rounded-2xl border-2 border-teal-500 bg-teal-50/70 px-4 py-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-            <div className="flex items-start gap-2.5 min-w-0 flex-1">
-              <span className="mt-0.5 w-7 h-7 rounded-full bg-teal-600 text-white flex items-center justify-center shrink-0">
-                <Check className="w-4 h-4" />
+        {/* Seçili işlem — tek satırlık ince çubuk */}
+        {value && (
+          <div className="shrink-0 rounded-xl border border-teal-400 bg-teal-50/70 pl-3 pr-1.5 py-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <Check className="w-4 h-4 text-teal-600 shrink-0" />
+            <span className="min-w-0 flex-1 text-sm sm:text-[15px] font-extrabold text-teal-950 leading-snug break-words">
+              {value}
+            </span>
+            {selectedMeta?.kategori && (
+              <span className="px-2 py-0.5 rounded-md bg-white border border-teal-200 text-xs font-semibold text-teal-800">
+                {selectedMeta.kategori}
               </span>
-              <div className="min-w-0">
-                <div className="text-[11px] font-bold uppercase tracking-wide text-teal-700">Seçilen İşlem</div>
-                <div className="text-base sm:text-lg font-extrabold text-teal-950 leading-snug break-words">
-                  {value}
-                </div>
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {selectedMeta?.kategori && (
-                <span className="px-2.5 py-1 rounded-lg bg-white border border-teal-200 text-xs sm:text-sm font-semibold text-teal-800">
-                  {selectedMeta.kategori}
-                </span>
-              )}
-              {showPrices && selectedUnitFee > 0 && (
-                <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs sm:text-sm font-bold text-slate-800">
-                  Ücret {formatTL(selectedUnitFee)}
-                </span>
-              )}
-              {showPrices && selectedUnitPrim > 0 && (
-                <span className="px-2.5 py-1 rounded-lg bg-white border border-teal-200 text-xs sm:text-sm font-bold text-teal-800">
-                  Prim +{formatTL(selectedUnitPrim)}
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={clearSelection}
-                title="Seçimi Temizle"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-200 bg-white text-sm font-semibold text-rose-600 hover:bg-rose-50 transition"
-              >
-                <X className="w-4 h-4" />
-                Temizle
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/70 px-4 py-3 flex items-center gap-2.5 text-sm sm:text-base font-medium text-slate-600">
-            <MousePointerClick className="w-5 h-5 text-teal-600 shrink-0" />
-            Henüz işlem seçilmedi — soldan kategori seçip listedeki işleme tıklayın veya arayın.
+            )}
+            {showPrices && selectedUnitFee > 0 && (
+              <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-xs font-bold text-slate-800">
+                Ücret {formatTL(selectedUnitFee)}
+              </span>
+            )}
+            {showPrices && selectedUnitPrim > 0 && (
+              <span className="px-2 py-0.5 rounded-md bg-white border border-teal-200 text-xs font-bold text-teal-800">
+                Prim +{formatTL(selectedUnitPrim)}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={clearSelection}
+              title="Seçimi Temizle"
+              aria-label="Seçimi Temizle"
+              className="p-1 rounded-md text-rose-500 hover:text-rose-700 hover:bg-rose-50 transition"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
         )}
 
@@ -794,7 +787,7 @@ export default function UnifiedProcedurePicker({
             }
           >
             {/* Arama Kutusu */}
-            <div className="shrink-0 p-3 sm:p-4 border-b border-slate-200 bg-slate-50/80 space-y-3">
+            <div className="shrink-0 p-2.5 border-b border-slate-200 bg-slate-50/80 space-y-2.5">
               <div className="relative">
                 <Search className="w-5 h-5 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
@@ -802,7 +795,7 @@ export default function UnifiedProcedurePicker({
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="İşlem ara... (örn: dolgu, zirkon, gömülü, implant, kanal, beyazlatma)"
-                  className="w-full rounded-xl border border-slate-300 bg-white pl-12 pr-12 py-3 text-base text-slate-900 placeholder:text-slate-400 focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20 outline-none"
+                  className="w-full rounded-xl border border-slate-300 bg-white pl-12 pr-12 py-2.5 text-base text-slate-900 placeholder:text-slate-400 focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20 outline-none"
                 />
                 {search && (
                   <button
