@@ -61,6 +61,16 @@ const SECTIONS = [
 
 const ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+// Diğer büyük pencerelerle (randevu, lab işi) aynı: tam ekrana yakın
+const BIG_MODAL_CLS =
+  'bg-white rounded-2xl shadow-2xl border border-slate-200 w-[98vw] max-w-[2200px] h-[95vh] flex flex-col overflow-hidden';
+const BIG_MODAL_HEADER_CLS =
+  'shrink-0 flex items-center justify-between gap-4 px-4 sm:px-6 py-2.5 sm:py-3 border-b border-slate-200 bg-gradient-to-r from-teal-50/80 via-white to-white';
+const BIG_MODAL_BODY_CLS = 'flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 py-4 sm:py-6';
+const BIG_MODAL_INNER_CLS = 'w-full max-w-4xl mx-auto space-y-5';
+const BIG_MODAL_FOOTER_CLS =
+  'shrink-0 px-3 sm:px-6 py-3 border-t border-slate-200 bg-slate-50/80 flex justify-end gap-2.5';
+
 function daysBetween(fromIso, toIso) {
   if (!ISO_RE.test(fromIso || '') || !ISO_RE.test(toIso || '')) return null;
   return Math.round((parseIsoDateLocal(toIso) - parseIsoDateLocal(fromIso)) / 86400000);
@@ -1120,18 +1130,21 @@ export default function LabTab({
       {/* Laba Verildi Onay Modalı */}
       {gittiTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-1.5 sm:p-2.5">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-[94vw] max-w-xl p-5 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-              <h3 className="text-base sm:text-lg font-bold text-slate-900">Laba Verildi İşaretle</h3>
+          <div className={BIG_MODAL_CLS}>
+            <div className={BIG_MODAL_HEADER_CLS}>
+              <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 truncate">Laba Verildi İşaretle</h3>
               <button
                 type="button"
                 onClick={() => setGittiTarget(null)}
-                className="p-1.5 rounded-xl border border-slate-200 bg-white text-slate-500 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition"
+                title="Kapat"
+                className="shrink-0 p-2 rounded-xl border border-slate-200 bg-white text-slate-500 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition"
               >
-                <X className="w-5 h-5" />
+                <X className="w-6 h-6" />
               </button>
             </div>
-            <p className="text-sm text-slate-700">
+            <div className={BIG_MODAL_BODY_CLS}>
+            <div className={BIG_MODAL_INNER_CLS}>
+            <p className="text-base text-slate-700">
               <strong>{gittiTarget.hasta}</strong> — {gittiTarget.isAdi} ({gittiTarget.protezTuru})
             </p>
             <div>
@@ -1182,7 +1195,9 @@ export default function LabTab({
                 className="w-full rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-teal-500 px-3 py-2 text-sm outline-none"
               />
             </div>
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            </div>
+            </div>
+            <div className={BIG_MODAL_FOOTER_CLS}>
               <button
                 type="button"
                 onClick={() => setGittiTarget(null)}
@@ -1205,18 +1220,21 @@ export default function LabTab({
       {/* Geldi Onay Modalı */}
       {geldiTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-1.5 sm:p-2.5">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-[94vw] max-w-xl p-5 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-              <h3 className="text-base sm:text-lg font-bold text-slate-900">Labdan Geldi İşaretle</h3>
+          <div className={BIG_MODAL_CLS}>
+            <div className={BIG_MODAL_HEADER_CLS}>
+              <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 truncate">Labdan Geldi İşaretle</h3>
               <button
                 type="button"
                 onClick={() => setGeldiTarget(null)}
-                className="p-1.5 rounded-xl border border-slate-200 bg-white text-slate-500 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition"
+                title="Kapat"
+                className="shrink-0 p-2 rounded-xl border border-slate-200 bg-white text-slate-500 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition"
               >
-                <X className="w-5 h-5" />
+                <X className="w-6 h-6" />
               </button>
             </div>
-            <p className="text-sm text-slate-700">
+            <div className={BIG_MODAL_BODY_CLS}>
+            <div className={BIG_MODAL_INNER_CLS}>
+            <p className="text-base text-slate-700">
               <strong>{geldiTarget.hasta}</strong> — {geldiTarget.isAdi}
             </p>
             <div>
@@ -1248,7 +1266,9 @@ export default function LabTab({
                 className="w-full rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-teal-500 px-3 py-2 text-sm outline-none"
               />
             </div>
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            </div>
+            </div>
+            <div className={BIG_MODAL_FOOTER_CLS}>
               <button
                 type="button"
                 onClick={() => setGeldiTarget(null)}
