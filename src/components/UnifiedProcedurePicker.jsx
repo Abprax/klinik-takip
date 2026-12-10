@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Layers, ListChecks, MousePointerClick, Plus, Search, Sparkles, X } from 'lucide-react';
 import {
   buildUnifiedProcedureCatalog,
@@ -79,7 +79,11 @@ export default function UnifiedProcedurePicker({
   const isWs = variant === 'workspace';
   const [expanded, setExpanded] = useState(!collapsible || !value);
   const [activeCat, setActiveCat] = useState('ALL'); // 'ALL' | 'RECENT' | categoryId
+  // Seçili kategorinin alt başlığı (null = kategorinin tamamı).
+  // Protez: 'direct' | `mat:<materyal adı>` ; diğerleri: altKategori adı
+  const [activeSub, setActiveSub] = useState(null);
   const [search, setSearch] = useState('');
+  const listScrollRef = useRef(null);
   const [recentList, setRecentList] = useState(() => readRecentProcedures());
 
   const searchLower = search.trim().toLocaleLowerCase('tr-TR');
@@ -167,6 +171,9 @@ export default function UnifiedProcedurePicker({
         : PROCEDURE_CATEGORIES.filter((c) => c.id === activeCat);
 
     const sections = [];
+    // Alt başlık filtresi yalnızca tek kategori seçiliyken ve arama yokken uygulanır
+    const subFilter = !searchLower && activeCat !== 'ALL' && activeCat !== 'RECENT' ? activeSub : null;
+    const subOk = (it) => !subFilter || (it.altKategori || 'Genel') === subFilter;
 
     catsToShow.forEach((catMeta) => {
       const catMatch = Boolean(searchLower) && catMeta.label.toLocaleLowerCase('tr-TR').includes(searchLower);
@@ -174,11 +181,12 @@ export default function UnifiedProcedurePicker({
       if (catMeta.id === 'Endodonti') {
         const filtered = endoItems.filter(
           (it) =>
-            !searchLower ||
-            catMatch ||
-            it.label.toLocaleLowerCase('tr-TR').includes(searchLower) ||
-            it.val.toLocaleLowerCase('tr-TR').includes(searchLower) ||
-            it.altKategori.toLocaleLowerCase('tr-TR').includes(searchLower)
+            subOk(it) &&
+            (!searchLower ||
+              catMatch ||
+              it.label.toLocaleLowerCase('tr-TR').includes(searchLower) ||
+              it.val.toLocaleLowerCase('tr-TR').includes(searchLower) ||
+              it.altKategori.toLocaleLowerCase('tr-TR').includes(searchLower))
         );
         if (filtered.length > 0) {
           sections.push({ catMeta, type: 'flat', items: filtered });
@@ -187,14 +195,25 @@ export default function UnifiedProcedurePicker({
       }
 
       if (catMeta.id === 'Protez') {
-        const directFiltered = protezDirectItems.filter(
-          (it) =>
-            !searchLower ||
-            catMatch ||
-            it.label.toLocaleLowerCase('tr-TR').includes(searchLower) ||
-            it.altKategori.toLocaleLowerCase('tr-TR').includes(searchLower)
-        );
-        const treeFiltered = PROTEZ_3LEVEL.map((subSec) => {
+        const subMat = subFilter && subFilter.startsWith('mat:') ? subFilter.slice(4) : null;
+        const subAlt = subFilter && subFilter.startsWith('alt:') ? subFilter.slice(4) : null;
+        const directFiltered = subMat
+          ? []
+          : protezDirectItems.filter(
+              (it) =>
+                (!subAlt || (it.altKategori || 'Genel') === subAlt) &&
+                (!searchLower ||
+                  catMatch ||
+                  it.label.toLocaleLowerCase('tr-TR').includes(searchLower) ||
+                  it.altKategori.toLocaleLowerCase('tr-TR').includes(searchLower))
+            );
+        const treeSource =
+          subAlt
+            ? []
+            : subMat
+            ? PROTEZ_3LEVEL.map((s) => ({ ...s, materials: s.materials.filter((m) => m.name === subMat) }))
+            : PROTEZ_3LEVEL;
+        const treeFiltered = treeSource.map((subSec) => {
           const subMatch = Boolean(searchLower) && subSec.title.toLocaleLowerCase('tr-TR').includes(searchLower);
           const materials = subSec.materials
             .map((mat) => {
@@ -224,10 +243,11 @@ export default function UnifiedProcedurePicker({
       const items = catalogByCategory.get(catMeta.id) || [];
       const filtered = items.filter(
         (it) =>
-          !searchLower ||
-          catMatch ||
-          it.label.toLocaleLowerCase('tr-TR').includes(searchLower) ||
-          it.altKategori.toLocaleLowerCase('tr-TR').includes(searchLower)
+          subOk(it) &&
+          (!searchLower ||
+            catMatch ||
+            it.label.toLocaleLowerCase('tr-TR').includes(searchLower) ||
+            it.altKategori.toLocaleLowerCase('tr-TR').includes(searchLower))
       );
       if (filtered.length > 0) {
         sections.push({ catMeta, type: 'flat', items: filtered });
@@ -235,7 +255,44 @@ export default function UnifiedProcedurePicker({
     });
 
     return sections;
-  }, [activeCat, searchLower, catalogByCategory, endoItems, protezDirectItems]);
+  }, [activeCat, activeSub, searchLower, catalogByCategory, endoItems, protezDirectItems]);
+
+  // Seçili kategorinin alt başlıkları (kategori rayında kategorinin hemen altında açılır)
+  // [{ group?: string, subs: [{ key, label, count }] }]
+  const subNavGroups = useMemo(() => {
+    if (activeCat === 'ALL' || activeCat === 'RECENT') return [];
+    if (activeCat === 'Protez') {
+      const groups = PROTEZ_3LEVEL.map((subSec) => ({
+        group: subSec.title.replace(/^\d+\.\s*/, ''),
+        subs: subSec.materials.map((m) => ({ key: `mat:${m.name}`, label: m.name, count: m.stages.length })),
+      }));
+      const directCounts = new Map();
+      protezDirectItems.forEach((it) => {
+        const sub = it.altKategori || 'Genel';
+        directCounts.set(sub, (directCounts.get(sub) || 0) + 1);
+      });
+      if (directCounts.size > 0) {
+        groups.push({
+          group: 'Diğer Protez İşlemleri',
+          subs: Array.from(directCounts, ([name, count]) => ({ key: `alt:${name}`, label: name, count })),
+        });
+      }
+      return groups;
+    }
+    const items = activeCat === 'Endodonti' ? endoItems : catalogByCategory.get(activeCat) || [];
+    const counts = new Map();
+    items.forEach((it) => {
+      const sub = it.altKategori || 'Genel';
+      counts.set(sub, (counts.get(sub) || 0) + 1);
+    });
+    if (counts.size < 2) return [];
+    return [{ group: null, subs: Array.from(counts, ([key, count]) => ({ key, label: key, count })) }];
+  }, [activeCat, catalogByCategory, endoItems, protezDirectItems]);
+
+  // Kategori / alt başlık değişince listeyi en üste kaydır
+  useEffect(() => {
+    if (listScrollRef.current) listScrollRef.current.scrollTop = 0;
+  }, [activeCat, activeSub]);
 
   // Arama sırasında kategori başına eşleşme sayıları
   const searchCatCounts = useMemo(() => {
@@ -611,8 +668,46 @@ export default function UnifiedProcedurePicker({
       }`;
     const pickCategory = (id) => {
       setActiveCat(id);
+      setActiveSub(null);
       setSearch('');
     };
+    const pickSub = (key) => {
+      setActiveSub((prev) => (prev === key ? null : key));
+      setSearch('');
+    };
+    const subBtnCls = (active) =>
+      `w-full flex items-center gap-2 pl-3 pr-2 py-2 rounded-lg text-[13px] 2xl:text-sm font-semibold text-left leading-snug transition ${
+        active
+          ? 'bg-teal-100 text-teal-900 ring-1 ring-teal-300'
+          : 'text-slate-700 hover:bg-white hover:text-teal-800'
+      }`;
+    const renderSubNav = () =>
+      subNavGroups.length > 0 && (
+        <div className="ml-3 pl-2 border-l-2 border-teal-200 space-y-0.5 py-1">
+          {subNavGroups.map((g, gi) => (
+            <div key={g.group || `g${gi}`} className="space-y-0.5">
+              {g.group && (
+                <div className="px-2 pt-1.5 pb-0.5 text-[11px] font-bold uppercase tracking-wide text-slate-400">
+                  {g.group}
+                </div>
+              )}
+              {g.subs.map((s) => {
+                const on = activeSub === s.key;
+                return (
+                  <button key={s.key} type="button" onClick={() => pickSub(s.key)} className={subBtnCls(on)}>
+                    <span className="min-w-0 break-words">{s.label}</span>
+                    <span
+                      className={`ml-auto shrink-0 text-[11px] font-bold ${on ? 'text-teal-700' : 'text-slate-400'}`}
+                    >
+                      {s.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      );
     const isCatActive = (id) => !searchLower && activeCat === id;
     const totalBaseCount = Object.values(baseCatCounts).reduce((a, b) => a + b, 0);
     const totalSearchCount = searchCatCounts
@@ -764,11 +859,31 @@ export default function UnifiedProcedurePicker({
                   </button>
                 ))}
               </div>
+
+              {/* Küçük ekran: seçili kategorinin alt başlıkları */}
+              {!searchLower && subNavGroups.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 md:hidden pt-2 border-t border-slate-200">
+                  {subNavGroups.flatMap((g) => g.subs).map((s) => (
+                    <button
+                      key={s.key}
+                      type="button"
+                      onClick={() => pickSub(s.key)}
+                      className={`px-2.5 py-1.5 rounded-lg text-[13px] font-semibold transition ${
+                        activeSub === s.key
+                          ? 'bg-teal-100 text-teal-900 ring-1 ring-teal-300'
+                          : 'bg-white border border-slate-200 text-slate-700'
+                      }`}
+                    >
+                      {s.label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Master-Detail: kategori rayı + işlem listesi */}
             <div className={`flex ${paneHeight}`}>
-              <nav className="hidden md:flex md:flex-col w-48 lg:w-52 xl:w-48 2xl:w-56 shrink-0 border-r border-slate-200 bg-slate-50/80 overflow-y-auto p-2 space-y-1">
+              <nav className="hidden md:flex md:flex-col w-52 lg:w-56 2xl:w-64 shrink-0 border-r border-slate-200 bg-slate-50/80 overflow-y-auto p-2 space-y-1">
                 {searchLower && (
                   <div className="px-3 pt-1 pb-2 text-xs font-bold uppercase tracking-wide text-slate-500">
                     Arama sonuçları
@@ -806,25 +921,29 @@ export default function UnifiedProcedurePicker({
                   const count = searchCatCounts ? searchCatCounts[cat.id] || 0 : baseCatCounts[cat.id] || 0;
                   const dim = Boolean(searchCatCounts) && count === 0;
                   return (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => pickCategory(cat.id)}
-                      className={`${railBtnCls(active)} ${dim ? 'opacity-50' : ''}`}
-                    >
-                      <span
-                        className={`w-2.5 h-2.5 rounded-full shrink-0 ring-2 ${
-                          active ? 'ring-white/60' : 'ring-white'
-                        } ${CAT_DOT_COLORS[cat.color] || CAT_DOT_COLORS.slate}`}
-                      />
-                      <span className="min-w-0">{cat.label}</span>
-                      <span className={countBadgeCls(active, dim)}>{count}</span>
-                    </button>
+                    <div key={cat.id}>
+                      <button
+                        type="button"
+                        onClick={() => pickCategory(cat.id)}
+                        className={`${railBtnCls(active)} ${dim ? 'opacity-50' : ''}`}
+                      >
+                        <span
+                          className={`w-2.5 h-2.5 rounded-full shrink-0 ring-2 ${
+                            active ? 'ring-white/60' : 'ring-white'
+                          } ${CAT_DOT_COLORS[cat.color] || CAT_DOT_COLORS.slate}`}
+                        />
+                        <span className="min-w-0">{cat.label}</span>
+                        <span className={countBadgeCls(active, dim)}>{count}</span>
+                      </button>
+                      {active && renderSubNav()}
+                    </div>
                   );
                 })}
               </nav>
 
-              <div className="flex-1 min-w-0 overflow-y-auto">{renderListBody()}</div>
+              <div ref={listScrollRef} className="flex-1 min-w-0 overflow-y-auto">
+                {renderListBody()}
+              </div>
             </div>
           </div>
         )}
