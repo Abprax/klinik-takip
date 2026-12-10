@@ -210,6 +210,7 @@ export default function App() {
   const [updateInfo, setUpdateInfo] = useState(null);
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
   const autoPromptedVersionRef = useRef('');
+  const updateModalOpenRef = useRef(false);
   const [arrivalPrompt, setArrivalPrompt] = useState(null);
   const [confirmState, setConfirmState] = useState({
     open: false,
@@ -281,10 +282,16 @@ export default function App() {
   useEffect(() => {
     if (!isNativeUpdatable()) return undefined;
     let cancelled = false;
+    let inFlight = false;
+    let lastCheckAt = 0;
     const runCheck = async () => {
+      // Kullanıcı güncelleme penceresindeyken (indirme sürerken) bilgiyi ezme.
+      if (inFlight || updateModalOpenRef.current) return;
+      inFlight = true;
+      lastCheckAt = Date.now();
       try {
         const res = await checkForAppUpdate();
-        if (!cancelled && res?.hasUpdate) {
+        if (!cancelled && res?.hasUpdate && !updateModalOpenRef.current) {
           setUpdateInfo(res);
           const nextVer = String(res.latest?.version || '');
           if (autoPromptedVersionRef.current !== nextVer) {
@@ -294,16 +301,32 @@ export default function App() {
         }
       } catch {
         // Arka plan sürüm kontrolü sessiz geçilir
+      } finally {
+        inFlight = false;
       }
     };
+    // Uygulamaya geri dönüldüğünde (pencere odağı / Android'de ön plana gelme) hemen kontrol et.
+    const onResume = () => {
+      if (document.visibilityState === 'hidden') return;
+      if (Date.now() - lastCheckAt < 60 * 1000) return;
+      runCheck();
+    };
     const firstTimer = setTimeout(runCheck, 5000);
-    const intervalTimer = setInterval(runCheck, 6 * 60 * 60 * 1000);
+    const intervalTimer = setInterval(runCheck, 5 * 60 * 1000);
+    document.addEventListener('visibilitychange', onResume);
+    window.addEventListener('focus', onResume);
     return () => {
       cancelled = true;
       clearTimeout(firstTimer);
       clearInterval(intervalTimer);
+      document.removeEventListener('visibilitychange', onResume);
+      window.removeEventListener('focus', onResume);
     };
   }, []);
+
+  useEffect(() => {
+    updateModalOpenRef.current = updateModalOpen;
+  }, [updateModalOpen]);
 
   const handleManualCheckUpdate = useCallback(async () => {
     showLoading('Güncellemeler denetleniyor...');
