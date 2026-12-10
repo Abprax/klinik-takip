@@ -16,7 +16,9 @@ export default function LabActionChoice({ islem, value, onChange, compact = fals
       label: info.isDelivery ? 'Teslim Edildi' : 'İş Tamamlandı',
       hint: info.nextStep
         ? `Laba: ${info.nextStep}`
-        : 'Lab işi teslim edildi olarak kapanır',
+        : info.isDelivery
+        ? 'Lab işi teslim edildi olarak kapanır'
+        : 'Gelen iş kapanır, laba yeni iş gitmez',
     },
     ...(info.glazeStep
       ? [{ id: 'glaze', label: "Glaze'e Gönder", hint: `Laba: ${info.glazeStep}` }]

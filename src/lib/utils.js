@@ -217,7 +217,8 @@ export function getSelectedProtezMeta(islemName) {
     stage,
     isDentinProva,
     isHareketliTeslim,
-    isDeliveryStage: isDentinProva || stageLower.includes('teslim'),
+    // Teslim primi yalnızca teslim aşamasında; dentin provası teslim sayılmaz
+    isDeliveryStage: stageLower.includes('teslim'),
   };
 }
 

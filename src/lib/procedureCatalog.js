@@ -647,11 +647,8 @@ export function detectProcedureMeta(islemName, tarife = []) {
   const isProtezStage = clean.includes(' — ');
   const stagePart = isProtezStage ? clean.split(' — ')[1] || '' : '';
   const stageLower = stagePart.toLocaleLowerCase('tr-TR');
-  const isDentinProva =
-    stagePart === 'İmplant Üstü Dentin Prova' ||
-    stagePart === 'Dentin Prova' ||
-    stageLower.includes('dentin prova');
-  const isDeliveryStage = isDentinProva || stageLower.includes('teslim');
+  // Teslim primi yalnızca teslim / simantasyon aşamasında işlenir (dentin provası teslim sayılmaz)
+  const isDeliveryStage = stageLower.includes('teslim');
 
   const isImplantPlacement =
     lower === 'implant yerleştirme' || lower === 'immediat implant yerleştirme';
