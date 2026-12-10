@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Clock,
   FileSpreadsheet,
+  MessageCircle,
   Package,
   Pencil,
   Plus,
@@ -78,6 +79,7 @@ export default function LabTab({
   hideLoading,
   showToast,
   onChanged,
+  onOpenLabWhatsApp,
 }) {
   const now = new Date();
   const todayIso = toIsoDateLocal(now);
@@ -479,6 +481,17 @@ export default function LabTab({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 xl:shrink-0">
+            {onOpenLabWhatsApp && (
+              <button
+                type="button"
+                onClick={onOpenLabWhatsApp}
+                title="Lab'a WhatsApp iş listesi (otomatik / elle)"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-sm font-semibold text-emerald-800 transition"
+              >
+                <MessageCircle className="w-4 h-4" />
+                Laba WhatsApp
+              </button>
+            )}
             <button
               type="button"
               onClick={handleExportExcel}

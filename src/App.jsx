@@ -191,6 +191,7 @@ export default function App() {
   const [scheduleShifts, setScheduleShifts] = useState({});
   const [scheduleAppointments, setScheduleAppointments] = useState([]);
   const [waRemindersOpen, setWaRemindersOpen] = useState(false);
+  const [waRemindersTab, setWaRemindersTab] = useState('yaklasan');
   const [waReminderSummary, setWaReminderSummary] = useState(null);
   const [waReminderStatusByAppt, setWaReminderStatusByAppt] = useState({});
   const scheduleAppointmentsRef = useRef([]);
@@ -1283,7 +1284,10 @@ export default function App() {
             }}
             waReminderSummary={waReminderSummary}
             waReminderStatusByAppt={waReminderStatusByAppt}
-            onOpenWaReminders={() => setWaRemindersOpen(true)}
+            onOpenWaReminders={() => {
+              setWaRemindersTab('yaklasan');
+              setWaRemindersOpen(true);
+            }}
           />
         )}
 
@@ -1340,6 +1344,10 @@ export default function App() {
             hideLoading={hideLoading}
             showToast={showToast}
             onChanged={() => loadTodayDashboard({ silent: true })}
+            onOpenLabWhatsApp={() => {
+              setWaRemindersTab('lab');
+              setWaRemindersOpen(true);
+            }}
           />
         )}
 
@@ -1495,6 +1503,7 @@ export default function App() {
 
       <WhatsAppRemindersModal
         open={waRemindersOpen}
+        initialTab={waRemindersTab}
         onClose={() => setWaRemindersOpen(false)}
         onOpenPatient={(hastaAdi) => {
           setWaRemindersOpen(false);

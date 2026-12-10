@@ -68,6 +68,16 @@ import {
   pickTemplateForAppointment,
   renderReminderMessage,
 } from './whatsappReminderUtils';
+import {
+  LAB_DIGEST_DEFAULTS,
+  LAB_DIGEST_TUR_MANUEL,
+  buildLabDigestMessage,
+  getLabDigestLabNames,
+  groupLabDigestItems,
+  labDigestLogTitle,
+  normalizeLabDigestDays,
+  normalizeLabPhones,
+} from './labWhatsAppUtils';
 
 export { FILM_URL_TTL_SECONDS };
 
@@ -4398,6 +4408,10 @@ function waDefaultSettingsResult(tableReady) {
     kopruDurumu: 'bagli_degil',
     kopruSonGorulme: null,
     kopruQr: '',
+    labBildirimAktif: LAB_DIGEST_DEFAULTS.aktif,
+    labBildirimSaati: LAB_DIGEST_DEFAULTS.saat,
+    labBildirimGunleri: [...LAB_DIGEST_DEFAULTS.gunler],
+    labTelefonlari: {},
     tableReady,
   };
 }
@@ -4421,6 +4435,10 @@ function mapWaSettingsRow(row) {
     kopruDurumu: row.kopru_durumu || 'bagli_degil',
     kopruSonGorulme: row.kopru_son_gorulme || null,
     kopruQr: row.kopru_qr || '',
+    labBildirimAktif: row.lab_bildirim_aktif === true,
+    labBildirimSaati: row.lab_bildirim_saati || LAB_DIGEST_DEFAULTS.saat,
+    labBildirimGunleri: normalizeLabDigestDays(row.lab_bildirim_gunleri),
+    labTelefonlari: normalizeLabPhones(row.lab_telefonlari),
     updatedAt: row.updated_at || '',
     tableReady: true,
   };
@@ -4443,6 +4461,8 @@ function mapWaLogRow(row) {
     planlananZaman: row.planlanan_zaman || null,
     gonderimZamani: row.gonderim_zamani || null,
     createdAt: row.created_at || '',
+    tur: row.tur || 'randevu',
+    labAdi: row.lab_adi || '',
   };
 }
 
@@ -4604,6 +4624,7 @@ export async function getUpcomingAppointmentReminders({ daysAhead = 3 } = {}) {
       .from('wa_hatirlatma_loglari')
       .select('id', { count: 'exact', head: true })
       .eq('durum', 'gonderildi')
+      .not('tur', 'like', 'lab%')
       .gte('gonderim_zamani', startOfDay.toISOString());
     if (countErr && !isWaTableMissingError(countErr)) throw countErr;
     sentTodayCount = count || 0;
@@ -4717,6 +4738,7 @@ export async function sendTestWaReminder({ telefon, mesajMetni = '', klinikAdi =
       mesaj_metni: text,
       kanal: 'baileys',
       durum: 'bekliyor',
+      tur: 'test',
     })
     .select('*')
     .single();
@@ -4816,8 +4838,12 @@ export async function retryWaReminderLog(logItem) {
   if (!['hata', 'atlandi', 'iptal'].includes(logItem.durum)) {
     throw new Error('Yalnızca hatalı, atlanan veya iptal edilen kayıtlar tekrar denenebilir.');
   }
+  const isLabLog = String(logItem.tur || '').startsWith('lab');
+  if (isLabLog && !String(logItem.mesajMetni || '').trim()) {
+    throw new Error('Bu kayıtta gönderilecek iş listesi yok. Lab Bildirimi sekmesinden güncel listeyi gönderin.');
+  }
   let rawPhone = logItem.telefon;
-  if (!normalizeTurkishPhoneToE164(rawPhone).valid && logItem.hasta) {
+  if (!isLabLog && !normalizeTurkishPhoneToE164(rawPhone).valid && logItem.hasta) {
     try {
       const profile = await getPatientProfileByName(logItem.hasta);
       if (profile?.telefon) rawPhone = profile.telefon;
@@ -4839,6 +4865,9 @@ export async function retryWaReminderLog(logItem) {
       mesaj_metni: logItem.mesajMetni || '',
       kanal: 'baileys',
       durum: 'bekliyor',
+      // Otomatik lab listesi günde bir kayıtla sınırlı olduğundan tekrar deneme elle gönderim sayılır.
+      tur: isLabLog ? LAB_DIGEST_TUR_MANUEL : logItem.tur || 'randevu',
+      lab_adi: logItem.labAdi || '',
     })
     .select('*')
     .single();
@@ -4847,6 +4876,153 @@ export async function retryWaReminderLog(logItem) {
   return {
     success: true,
     message: `${logItem.hasta} için hatırlatma yeniden kuyruğa alındı.`,
+    log: mapWaLogRow(data),
+  };
+}
+
+// --- Lab WhatsApp iş listesi -------------------------------------------------
+
+export async function saveWaLabDigestSettings({ aktif, saat, gunler, telefonlar } = {}) {
+  const user = await getCurrentUser();
+  const phones = normalizeLabPhones(telefonlar);
+  for (const [lab, raw] of Object.entries(phones)) {
+    const info = normalizeTurkishPhoneToE164(raw);
+    if (!info.valid) throw new Error(`${lab} telefonu geçersiz: ${info.reason}`);
+    phones[lab] = info.normalized;
+  }
+  const days = normalizeLabDigestDays(gunler);
+  if (aktif === true && days.length === 0) throw new Error('En az bir gönderim günü seçiniz.');
+  if (aktif === true && Object.keys(phones).length === 0) {
+    throw new Error('Otomatik gönderim için en az bir lab telefonu giriniz.');
+  }
+
+  const patch = {
+    lab_bildirim_aktif: aktif === true,
+    lab_bildirim_saati: waCleanTime(saat, LAB_DIGEST_DEFAULTS.saat),
+    lab_bildirim_gunleri: days,
+    lab_telefonlari: phones,
+    updated_at: new Date().toISOString(),
+  };
+
+  // Satır varsa yalnızca lab alanları güncellenir (hatırlatma ayarlarına dokunulmaz).
+  let { data, error } = await supabase
+    .from('wa_hatirlatma_ayarlari')
+    .update(patch)
+    .eq('user_id', user.id)
+    .select('*');
+  waThrowIfFailed(error);
+  if (!data || data.length === 0) {
+    ({ data, error } = await supabase
+      .from('wa_hatirlatma_ayarlari')
+      .insert({ user_id: user.id, aktif: false, ...patch })
+      .select('*'));
+    waThrowIfFailed(error);
+  }
+
+  return {
+    success: true,
+    message: 'Lab bildirim ayarları kaydedildi.',
+    settings: mapWaSettingsRow(data[0]),
+  };
+}
+
+/** Her lab için güncel bekleyen işleri ve gönderilecek mesajın önizlemesini döner. */
+export async function getLabDigestPreview({ settings: givenSettings = null } = {}) {
+  const [labRes, doctorRes, settings] = await Promise.all([
+    fetchAllRows(() =>
+      supabase.from('lab_isleri').select('*').order('created_at', { ascending: true }).order('id')
+    ),
+    supabase.from('doktorlar').select('id, ad_soyad, unvan'),
+    givenSettings ? Promise.resolve(givenSettings) : getWaReminderSettings(),
+  ]);
+  if (labRes.error) throw labRes.error;
+  if (doctorRes.error) throw doctorRes.error;
+
+  const doctorNameById = new Map((doctorRes.data || []).map((d) => [d.id, waDoctorFullName(d)]));
+  const groups = groupLabDigestItems(labRes.data || []);
+  const todayIso = toIsoDateLocal(new Date());
+
+  let todayLogs = [];
+  if (settings.tableReady) {
+    const { data, error } = await supabase
+      .from('wa_hatirlatma_loglari')
+      .select('*')
+      .like('tur', 'lab%')
+      .gte('created_at', (() => {
+        const d = new Date();
+        d.setHours(0, 0, 0, 0);
+        return d.toISOString();
+      })())
+      .order('created_at', { ascending: false });
+    if (error && !isWaTableMissingError(error)) throw error;
+    todayLogs = (data || []).map(mapWaLogRow);
+  }
+
+  const labNames = getLabDigestLabNames(settings.labTelefonlari);
+  for (const lab of groups.keys()) if (!labNames.includes(lab)) labNames.push(lab);
+
+  const labs = labNames.map((lab) => {
+    const g = groups.get(lab) || { gidecek: [], beklenen: [] };
+    return {
+      lab,
+      gidecekCount: g.gidecek.length,
+      beklenenCount: g.beklenen.length,
+      message: buildLabDigestMessage({
+        lab,
+        klinik: settings.klinikAdi,
+        gidecek: g.gidecek,
+        beklenen: g.beklenen,
+        todayIso,
+        doctorNameById,
+      }),
+      todayLog: todayLogs.find((l) => l.labAdi === lab) || null,
+    };
+  });
+
+  return { labs, todayIso };
+}
+
+export async function queueLabDigestNow({ lab, telefon, mesajMetni } = {}) {
+  const labName = String(lab || '').trim();
+  if (!labName) throw new Error('Lab seçilmedi.');
+  const text = String(mesajMetni || '').trim();
+  if (!text) throw new Error(`${labName} için bildirilecek bekleyen iş yok.`);
+  const phone = waRequireValidPhone(telefon);
+
+  const { data: queued, error: findErr } = await supabase
+    .from('wa_hatirlatma_loglari')
+    .select('id')
+    .like('tur', 'lab%')
+    .eq('lab_adi', labName)
+    .in('durum', ['bekliyor', 'gonderiliyor'])
+    .limit(1);
+  waThrowIfFailed(findErr);
+  if (queued && queued.length > 0) {
+    throw new Error(`${labName} için zaten kuyrukta bekleyen bir mesaj var.`);
+  }
+
+  const { data, error } = await supabase
+    .from('wa_hatirlatma_loglari')
+    .insert({
+      randevu_id: null,
+      hasta: labDigestLogTitle(labName),
+      telefon: phone.normalized,
+      randevu_tarihi: toIsoDateLocal(new Date()),
+      randevu_saati: '',
+      doktor_adi: '',
+      mesaj_metni: text,
+      kanal: 'baileys',
+      durum: 'bekliyor',
+      tur: LAB_DIGEST_TUR_MANUEL,
+      lab_adi: labName,
+    })
+    .select('*')
+    .single();
+  waThrowIfFailed(error);
+
+  return {
+    success: true,
+    message: `${labName} iş listesi kuyruğa alındı. Köprü çalışıyorsa kısa süre içinde gönderilecek.`,
     log: mapWaLogRow(data),
   };
 }

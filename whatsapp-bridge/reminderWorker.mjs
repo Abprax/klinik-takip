@@ -15,6 +15,16 @@ import {
   pickTemplateForAppointment,
   renderReminderMessage,
 } from '../src/lib/whatsappReminderUtils.js';
+import {
+  LAB_DIGEST_EMPTY_MESSAGE,
+  LAB_DIGEST_TUR_GUNLUK,
+  buildLabDigestMessage,
+  groupLabDigestItems,
+  labDigestLogTitle,
+  labDigestTimeToMinutes,
+  normalizeLabDigestDays,
+  normalizeLabPhones,
+} from '../src/lib/labWhatsAppUtils.js';
 
 const SETTINGS_TABLE = 'wa_hatirlatma_ayarlari';
 const LOGS_TABLE = 'wa_hatirlatma_loglari';
@@ -257,6 +267,7 @@ export function createReminderWorker({ supabase, ensureSupabaseUser, pollInterva
       .select('id', { count: 'exact', head: true })
       .eq('user_id', userId)
       .eq('durum', 'gonderildi')
+      .not('tur', 'like', 'lab%') // lab listeleri hasta hatırlatma limitine sayılmaz
       .gte('gonderim_zamani', startOfDay.toISOString());
     if (res.error) throw res.error;
     return Number(res.count) || 0;
@@ -551,6 +562,106 @@ export function createReminderWorker({ supabase, ensureSupabaseUser, pollInterva
     }
   }
 
+  // --- Lab günlük iş listesi -----------------------------------------------
+  // Belirlenen gün/saatte her lab için tek bir mesaj kuyruğa alınır ('bekliyor');
+  // gönderimi manuel kuyruk yapar (tek tek, aralıklı). Köprü o saatte kapalıysa
+  // gün içinde gönderim bitiş saatine kadar telafi edilir.
+
+  let labDigestDoneKey = '';
+
+  async function processLabDigest(userId, settings) {
+    if (settings.lab_bildirim_aktif !== true) return;
+    const phones = normalizeLabPhones(settings.lab_telefonlari);
+    const targets = Object.entries(phones)
+      .map(([lab, raw]) => ({ lab, phone: normalizeTurkishPhoneToE164(raw) }))
+      .filter((t) => t.phone.valid);
+    if (targets.length === 0) return;
+
+    const now = new Date();
+    if (!normalizeLabDigestDays(settings.lab_bildirim_gunleri).includes(now.getDay())) return;
+    const startMin = labDigestTimeToMinutes(settings.lab_bildirim_saati, 9 * 60);
+    const endMin = Math.max(
+      startMin + 60,
+      labDigestTimeToMinutes(settings.gonderim_bitis_saati, 20 * 60 + 30)
+    );
+    const curMin = now.getHours() * 60 + now.getMinutes();
+    if (curMin < startMin || curMin > endMin) return;
+
+    const today = toLocalIsoDate(now);
+    const doneKey = `${today}|${JSON.stringify(phones)}`;
+    if (labDigestDoneKey === doneKey) return;
+
+    const existing = unwrap(
+      await supabase
+        .from(LOGS_TABLE)
+        .select('lab_adi')
+        .eq('user_id', userId)
+        .eq('tur', LAB_DIGEST_TUR_GUNLUK)
+        .eq('randevu_tarihi', today)
+    );
+    const doneLabs = new Set((existing || []).map((r) => r.lab_adi));
+    const pending = targets.filter((t) => !doneLabs.has(t.lab));
+    if (pending.length === 0) {
+      labDigestDoneKey = doneKey;
+      return;
+    }
+
+    const [labRows, doctorRes] = await Promise.all([
+      fetchAllRows(() =>
+        supabase
+          .from('lab_isleri')
+          .select('*')
+          .eq('user_id', userId)
+          .in('lab', pending.map((t) => t.lab))
+          .order('created_at', { ascending: true })
+          .order('id')
+      ),
+      supabase.from('doktorlar').select('id, ad_soyad, unvan').eq('user_id', userId),
+    ]);
+    if (doctorRes.error) throw doctorRes.error;
+    const doctorNameById = new Map(
+      (doctorRes.data || []).map((d) => [d.id, `${d.unvan || ''} ${d.ad_soyad || ''}`.trim()])
+    );
+    const groups = groupLabDigestItems(labRows);
+
+    for (const { lab, phone } of pending) {
+      const g = groups.get(lab) || { gidecek: [], beklenen: [] };
+      const text = buildLabDigestMessage({
+        lab,
+        klinik: settings.klinik_adi,
+        gidecek: g.gidecek,
+        beklenen: g.beklenen,
+        todayIso: today,
+        doctorNameById,
+      });
+      const row = {
+        user_id: userId,
+        randevu_id: null,
+        hasta: labDigestLogTitle(lab),
+        telefon: phone.normalized,
+        randevu_tarihi: today,
+        randevu_saati: '',
+        doktor_adi: '',
+        kanal: 'baileys',
+        tur: LAB_DIGEST_TUR_GUNLUK,
+        lab_adi: lab,
+        mesaj_metni: text,
+        durum: text ? 'bekliyor' : 'atlandi',
+        hata_mesaji: text ? '' : LAB_DIGEST_EMPTY_MESSAGE,
+        planlanan_zaman: now.toISOString(),
+      };
+      const { error } = await supabase.from(LOGS_TABLE).insert(row);
+      if (error && !isUniqueViolation(error)) throw error;
+      if (!error) {
+        console.log(
+          text
+            ? `[Lab] ${lab} için günlük iş listesi kuyruğa alındı (${g.gidecek.length} gönderilecek, ${g.beklenen.length} beklenen).`
+            : `[Lab] ${lab} için bugün bildirilecek iş yok.`
+        );
+      }
+    }
+  }
+
   // --- Ana döngü ------------------------------------------------------------
 
   async function tick() {
@@ -574,6 +685,14 @@ export function createReminderWorker({ supabase, ensureSupabaseUser, pollInterva
       const limit = Number(settings.gunluk_limit) || 20;
       const sentToday = await countSentToday(userId);
       const limitReached = sentToday >= limit;
+
+      // Lab günlük listesi: zamanı geldiyse kuyruğa eklenir (gönderimi manuel kuyruk yapar).
+      try {
+        await processLabDigest(userId, settings);
+      } catch (err) {
+        handleDbError(err, 'Lab iş listesi hazırlanamadı');
+      }
+      if (!isSocketUsable()) return;
 
       // Öncelik 1: manuel / test kuyruğu (aktif = false olsa bile çalışır).
       const handled = await processManualQueue(userId, settings, limitReached);

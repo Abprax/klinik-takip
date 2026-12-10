@@ -61,6 +61,15 @@ Aynı köprü, WhatsApp'a bağlıyken hastalara randevularından önce (varsayı
 - Geçerli cep telefonu olmayan hastalar atlanır ve nedeni kayda yazılır.
 - Hatalı denemeler en fazla 2 kez, en az 30 dk arayla tekrarlanır.
 
+### Lab iş listesi (Lab Bildirimi sekmesi)
+
+- Klinik Takip → **Lab** sekmesi → **Laba WhatsApp** (veya WhatsApp penceresi → **Lab Bildirimi**).
+- Her lab için telefon girilir; otomatik gönderim açılırsa seçilen günlerde, belirlenen saatte o laba ait
+  **Gönderim Bekleyen** ve **Labdan Beklenen** işlerin listesi tek mesaj olarak gider.
+- Her lab için günde en fazla bir otomatik mesaj oluşturulur; bekleyen işi olmayan laba mesaj gitmez.
+- Köprü o saatte kapalıysa, aynı gün gönderim bitiş saatine kadar açıldığında gönderilir.
+- **Şimdi Gönder** ile istenen an güncel liste elle gönderilebilir. Lab mesajları hasta günlük limitine sayılmaz.
+
 ### Ortam ayarları (`.env`)
 
 | Ayar | Varsayılan | Açıklama |

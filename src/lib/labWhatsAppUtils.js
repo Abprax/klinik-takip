@@ -1,0 +1,206 @@
+// Laboratuvara gönderilen günlük WhatsApp iş listesi (hem arayüz hem whatsapp-bridge kullanır).
+// Saf ESM; yalnızca labFlows.js'e bağımlıdır (Node köprüsü de içe aktarabilsin diye).
+
+import { LABS, isLabTarihBelirsiz, parseLabNoteMetadata } from './labFlows.js';
+
+export const LAB_DIGEST_DEFAULTS = {
+  aktif: false,
+  saat: '09:00',
+  // JS getDay(): 0 = Pazar ... 6 = Cumartesi. Varsayılan Pazartesi-Cumartesi.
+  gunler: [1, 2, 3, 4, 5, 6],
+};
+
+export const LAB_DIGEST_WEEKDAYS = [
+  { id: 1, short: 'Pzt' },
+  { id: 2, short: 'Sal' },
+  { id: 3, short: 'Çar' },
+  { id: 4, short: 'Per' },
+  { id: 5, short: 'Cum' },
+  { id: 6, short: 'Cmt' },
+  { id: 0, short: 'Paz' },
+];
+
+export const LAB_DIGEST_TUR_GUNLUK = 'lab_gunluk';
+export const LAB_DIGEST_TUR_MANUEL = 'lab_manuel';
+export const LAB_DIGEST_EMPTY_MESSAGE = 'Bu laba bildirilecek bekleyen iş yoktu; mesaj gönderilmedi.';
+
+const TR_WEEKDAY_NAMES = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
+const ISO_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+export function getLabDigestLabNames(phones = {}) {
+  const extra = Object.keys(phones || {}).filter((k) => !LABS.includes(k));
+  return [...LABS, ...extra];
+}
+
+export function normalizeLabDigestDays(raw) {
+  if (!Array.isArray(raw)) return [...LAB_DIGEST_DEFAULTS.gunler];
+  const days = [...new Set(raw.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6))];
+  return days.sort((a, b) => a - b);
+}
+
+export function normalizeLabPhones(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [lab, tel] of Object.entries(raw)) {
+    const key = String(lab || '').trim();
+    const val = String(tel ?? '').trim();
+    if (key && val) out[key] = val;
+  }
+  return out;
+}
+
+function formatDateDots(iso) {
+  const m = ISO_RE.exec(String(iso || ''));
+  if (!m) return '';
+  return `${m[3]}.${m[2]}.${m[1]}`;
+}
+
+function daysBetweenIso(fromIso, toIso) {
+  const a = ISO_RE.exec(String(fromIso || ''));
+  const b = ISO_RE.exec(String(toIso || ''));
+  if (!a || !b) return null;
+  const da = Date.UTC(+a[1], +a[2] - 1, +a[3]);
+  const db = Date.UTC(+b[1], +b[2] - 1, +b[3]);
+  return Math.round((db - da) / 86400000);
+}
+
+function weekdayName(iso) {
+  const m = ISO_RE.exec(String(iso || ''));
+  if (!m) return '';
+  return TR_WEEKDAY_NAMES[new Date(+m[1], +m[2] - 1, +m[3]).getDay()];
+}
+
+/** Supabase satırını (snake_case) veya arayüz nesnesini (camelCase) ortak biçime çevirir. */
+export function toLabDigestItem(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    hasta: String(row.hasta || '').trim(),
+    lab: String(row.lab || '').trim(),
+    yon: row.yon || '',
+    durum: row.durum || '',
+    isAdi: String(row.isAdi ?? row.is_adi ?? '').trim(),
+    protezTuru: String(row.protezTuru ?? row.protez_turu ?? '').trim(),
+    disNo: String(row.disNo ?? row.dis_no ?? '').trim(),
+    renk: String(row.renk || '').trim(),
+    not: String(row.not ?? row.not_text ?? ''),
+    tarih: String(row.tarih || ''),
+    kaynakId: row.kaynakId ?? row.kaynak_id ?? null,
+    doktorId: row.doktorId ?? row.doktor_id ?? null,
+    createdAt: String(row.createdAt ?? row.created_at ?? ''),
+  };
+}
+
+/**
+ * Lab bazında "Gönderilmeyi Bekleyen" (giden/bekleniyor) ve "Labdan Beklenen" (gelen/bekleniyor) işleri ayırır.
+ * @param items  toLabDigestItem biçiminde tüm lab kayıtları (kaynak kayıtlar dahil olabilir)
+ * @returns Map<lab, { gidecek: [], beklenen: [] }>
+ */
+export function groupLabDigestItems(items = []) {
+  const list = (items || []).map(toLabDigestItem).filter(Boolean);
+  const byId = new Map(list.map((i) => [i.id, i]));
+  const groups = new Map();
+  const get = (lab) => {
+    if (!groups.has(lab)) groups.set(lab, { gidecek: [], beklenen: [] });
+    return groups.get(lab);
+  };
+  for (const item of list) {
+    if (!item.lab || item.durum !== 'bekleniyor') continue;
+    if (item.yon === 'giden') get(item.lab).gidecek.push(item);
+    else if (item.yon === 'gelen') {
+      const source = item.kaynakId ? byId.get(item.kaynakId) : null;
+      get(item.lab).beklenen.push({ ...item, sentDate: source?.tarih || '' });
+    }
+  }
+  for (const g of groups.values()) {
+    g.gidecek.sort(
+      (a, b) =>
+        (a.tarih || '9999').localeCompare(b.tarih || '9999') || a.createdAt.localeCompare(b.createdAt)
+    );
+    g.beklenen.sort(
+      (a, b) =>
+        (a.sentDate || '9999').localeCompare(b.sentDate || '9999') || a.createdAt.localeCompare(b.createdAt)
+    );
+  }
+  return groups;
+}
+
+function itemDetailLine(item, doctorName, extra = []) {
+  const parts = [];
+  if (item.protezTuru) parts.push(item.protezTuru);
+  if (item.disNo) parts.push(`Diş: ${item.disNo}`);
+  if (item.renk) parts.push(`Renk: ${item.renk}`);
+  if (doctorName) parts.push(`Hekim: ${doctorName}`);
+  parts.push(...extra);
+  return parts.join(' • ');
+}
+
+/**
+ * Bir lab için WhatsApp mesaj metnini üretir. Hiç iş yoksa boş string döner.
+ */
+export function buildLabDigestMessage({
+  lab,
+  klinik = '',
+  gidecek = [],
+  beklenen = [],
+  todayIso,
+  doctorNameById = new Map(),
+} = {}) {
+  if (gidecek.length === 0 && beklenen.length === 0) return '';
+  const doctorOf = (id) => (id && doctorNameById.get(id)) || '';
+  const lines = [];
+  const clinic = String(klinik || '').trim();
+  const genericClinic = !clinic || clinic.toLocaleLowerCase('tr-TR') === 'kliniğimiz';
+  lines.push(genericClinic ? 'Merhaba, güncel iş listemiz:' : `Merhaba, *${clinic}* güncel iş listesi:`);
+  lines.push(`📅 ${formatDateDots(todayIso)} ${weekdayName(todayIso)}`.trim());
+
+  if (gidecek.length > 0) {
+    lines.push('');
+    lines.push(`📦 *Klinikte gönderilmeyi bekleyen işler (${gidecek.length})*`);
+    gidecek.forEach((item, idx) => {
+      lines.push(`${idx + 1}. *${item.hasta}* – ${item.isAdi}`);
+      const extra = [];
+      if (item.tarih && !isLabTarihBelirsiz(item.tarih) && formatDateDots(item.tarih)) {
+        extra.push(`Hazırlık: ${formatDateDots(item.tarih)}`);
+      }
+      const detail = itemDetailLine(item, doctorOf(item.doktorId), extra);
+      if (detail) lines.push(`   ${detail}`);
+      const note = parseLabNoteMetadata(item.not).cleanNote.replace(/\s*\n+\s*/g, ' ').trim();
+      if (note) lines.push(`   Not: ${note}`);
+    });
+  }
+
+  if (beklenen.length > 0) {
+    lines.push('');
+    lines.push(`⏳ *Sizden beklenen işler (${beklenen.length})*`);
+    beklenen.forEach((item, idx) => {
+      lines.push(`${idx + 1}. *${item.hasta}* – ${item.isAdi}`);
+      const extra = [];
+      if (item.sentDate && formatDateDots(item.sentDate)) {
+        const days = daysBetweenIso(item.sentDate, todayIso);
+        const ago = days === 0 ? ' (bugün)' : days > 0 ? ` (${days} gün)` : '';
+        extra.push(`Veriliş: ${formatDateDots(item.sentDate)}${ago}`);
+      }
+      const detail = itemDetailLine(item, doctorOf(item.doktorId), extra);
+      if (detail) lines.push(`   ${detail}`);
+    });
+  }
+
+  lines.push('');
+  lines.push('İyi çalışmalar.');
+  return lines.join('\n');
+}
+
+export function labDigestLogTitle(lab) {
+  return `Lab: ${lab}`;
+}
+
+/** "HH:MM" -> dakika; geçersizse fallback. */
+export function labDigestTimeToMinutes(value, fallback = 9 * 60) {
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(value ?? '').trim());
+  if (!m) return fallback;
+  const h = Number(m[1]);
+  const mi = Number(m[2]);
+  if (h > 23 || mi > 59) return fallback;
+  return h * 60 + mi;
+}

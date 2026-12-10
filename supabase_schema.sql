@@ -573,6 +573,13 @@ create table if not exists public.wa_hatirlatma_ayarlari (
 -- Köprü QR beklerken QR metnini yazar; arayüz bunu gösterir (arka planda çalışan köprü için).
 alter table public.wa_hatirlatma_ayarlari add column if not exists kopru_qr text;
 
+-- Laboratuvara günlük iş listesi (Gönderim Bekleyen + Labdan Beklenen). Varsayılan KAPALI.
+-- lab_telefonlari: {"Osman Abi": "0532...", ...}; lab_bildirim_gunleri: JS getDay() değerleri (0 = Pazar).
+alter table public.wa_hatirlatma_ayarlari add column if not exists lab_bildirim_aktif boolean not null default false;
+alter table public.wa_hatirlatma_ayarlari add column if not exists lab_bildirim_saati text not null default '09:00';
+alter table public.wa_hatirlatma_ayarlari add column if not exists lab_bildirim_gunleri jsonb not null default '[1,2,3,4,5,6]'::jsonb;
+alter table public.wa_hatirlatma_ayarlari add column if not exists lab_telefonlari jsonb not null default '{}'::jsonb;
+
 alter table public.wa_hatirlatma_ayarlari enable row level security;
 drop policy if exists "wa_hatirlatma_ayarlari_own_all" on public.wa_hatirlatma_ayarlari;
 create policy "wa_hatirlatma_ayarlari_own_all" on public.wa_hatirlatma_ayarlari
@@ -603,6 +610,13 @@ create table if not exists public.wa_hatirlatma_loglari (
 create unique index if not exists idx_wa_hatirlatma_unique_appt
   on public.wa_hatirlatma_loglari (user_id, randevu_id, randevu_tarihi, randevu_saati)
   where randevu_id is not null and durum in ('bekliyor', 'gonderiliyor', 'gonderildi');
+-- Mesaj türü: randevu | test | lab_gunluk (otomatik lab listesi) | lab_manuel (elle gönderilen lab listesi).
+alter table public.wa_hatirlatma_loglari add column if not exists tur text not null default 'randevu';
+alter table public.wa_hatirlatma_loglari add column if not exists lab_adi text not null default '';
+-- Otomatik lab listesi her lab için günde en fazla bir kez oluşturulur (randevu_tarihi = gün).
+create unique index if not exists idx_wa_lab_gunluk_unique
+  on public.wa_hatirlatma_loglari (user_id, lab_adi, randevu_tarihi)
+  where tur = 'lab_gunluk';
 create index if not exists idx_wa_hatirlatma_loglari_user_created
   on public.wa_hatirlatma_loglari (user_id, created_at desc);
 create index if not exists idx_wa_hatirlatma_loglari_user_durum

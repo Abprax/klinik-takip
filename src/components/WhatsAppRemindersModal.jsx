@@ -19,19 +19,24 @@ import QRCode from 'qrcode';
 import { supabase } from '../lib/supabase';
 import {
   cancelQueuedWaReminder,
+  getLabDigestPreview,
   getUpcomingAppointmentReminders,
   getWaReminderLogs,
   getWaReminderSettings,
   markWaReminderManualSent,
+  queueLabDigestNow,
   queueWaReminderForAppointment,
   retryWaReminderLog,
+  saveWaLabDigestSettings,
   saveWaReminderSettings,
   sendTestWaReminder,
   skipWaReminderForAppointment,
 } from '../lib/api';
+import { LAB_DIGEST_DEFAULTS, LAB_DIGEST_WEEKDAYS, getLabDigestLabNames } from '../lib/labWhatsAppUtils';
 import {
   DEFAULT_REMINDER_SETTINGS,
   DEFAULT_REMINDER_TEMPLATES,
+  buildWaMeUrl,
   formatTurkishAppointmentDate,
   isBridgeOnline,
   normalizeTurkishPhoneToE164,
@@ -42,6 +47,7 @@ import PhoneInput from './PhoneInput';
 
 const TABS = [
   { id: 'yaklasan', label: 'Yaklaşan Randevular' },
+  { id: 'lab', label: 'Lab Bildirimi' },
   { id: 'ayarlar', label: 'Ayarlar & Test' },
   { id: 'gecmis', label: 'Gönderim Geçmişi' },
 ];
@@ -106,12 +112,31 @@ function settingsToForm(settings) {
   };
 }
 
+function labSettingsToForm(settings) {
+  const phones = settings?.labTelefonlari || {};
+  const telefonlar = {};
+  getLabDigestLabNames(phones).forEach((lab) => {
+    const raw = phones[lab] || '';
+    const info = normalizeTurkishPhoneToE164(raw);
+    telefonlar[lab] = raw ? (info.valid ? info.display : raw) : '';
+  });
+  return {
+    aktif: settings?.labBildirimAktif === true,
+    saat: settings?.labBildirimSaati || LAB_DIGEST_DEFAULTS.saat,
+    gunler: Array.isArray(settings?.labBildirimGunleri)
+      ? [...settings.labBildirimGunleri]
+      : [...LAB_DIGEST_DEFAULTS.gunler],
+    telefonlar,
+  };
+}
+
 export default function WhatsAppRemindersModal({
   open,
   onClose,
   onOpenPatient,
   onChanged,
   showToast,
+  initialTab = 'yaklasan',
 }) {
   const [tab, setTab] = useState('yaklasan');
   const [loading, setLoading] = useState(false);
@@ -132,8 +157,12 @@ export default function WhatsAppRemindersModal({
   const [testText, setTestText] = useState('');
   const [testing, setTesting] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [labForm, setLabForm] = useState(() => labSettingsToForm(null));
+  const [labPreview, setLabPreview] = useState({ labs: [], todayIso: '', error: '' });
+  const [labSaving, setLabSaving] = useState(false);
 
   const formDirtyRef = useRef(false);
+  const labDirtyRef = useRef(false);
   const mountedRef = useRef(false);
 
   const settings = upcoming.settings;
@@ -156,6 +185,15 @@ export default function WhatsAppRemindersModal({
         setUpcoming(up);
         setLogsState(lg);
         if (up.settings && !formDirtyRef.current) setForm(settingsToForm(up.settings));
+        if (up.settings && !labDirtyRef.current) setLabForm(labSettingsToForm(up.settings));
+        try {
+          const lp = await getLabDigestPreview({ settings: up.settings });
+          if (mountedRef.current) setLabPreview({ ...lp, error: '' });
+        } catch (labErr) {
+          if (mountedRef.current) {
+            setLabPreview((prev) => ({ ...prev, error: labErr?.message || 'Lab işleri yüklenemedi.' }));
+          }
+        }
       } catch (err) {
         if (!silent) showToast?.(err?.message || 'WhatsApp hatırlatma verileri yüklenemedi.', 'error');
       } finally {
@@ -170,14 +208,15 @@ export default function WhatsAppRemindersModal({
     mountedRef.current = open;
     if (!open) return undefined;
     formDirtyRef.current = false;
-    setTab('yaklasan');
+    labDirtyRef.current = false;
+    setTab(initialTab || 'yaklasan');
     setFilter('all');
     setExpanded(new Set());
     load();
     return () => {
       mountedRef.current = false;
     };
-  }, [open, load]);
+  }, [open, load, initialTab]);
 
   // Köprü rozeti için dakikalık saat
   useEffect(() => {
@@ -206,6 +245,7 @@ export default function WhatsAppRemindersModal({
             if (!mountedRef.current) return;
             setUpcoming((prev) => ({ ...prev, settings: fresh, tableReady: fresh.tableReady }));
             if (!formDirtyRef.current) setForm(settingsToForm(fresh));
+            if (!labDirtyRef.current) setLabForm(labSettingsToForm(fresh));
           } catch {
             // sessiz
           }
@@ -427,6 +467,47 @@ export default function WhatsAppRemindersModal({
     }
   };
 
+  const updateLabForm = (patch) => {
+    labDirtyRef.current = true;
+    setLabForm((prev) => ({ ...prev, ...patch }));
+  };
+
+  const toggleLabDay = (dayId) => {
+    const has = labForm.gunler.includes(dayId);
+    updateLabForm({ gunler: has ? labForm.gunler.filter((d) => d !== dayId) : [...labForm.gunler, dayId] });
+  };
+
+  const handleSaveLab = async () => {
+    if (labSaving) return;
+    setLabSaving(true);
+    try {
+      const res = await saveWaLabDigestSettings(labForm);
+      labDirtyRef.current = false;
+      if (res.settings) {
+        setLabForm(labSettingsToForm(res.settings));
+        setUpcoming((prev) => ({ ...prev, settings: res.settings }));
+      }
+      showToast?.(res.message || 'Lab bildirim ayarları kaydedildi.', 'success');
+      await refreshAfterAction();
+    } catch (err) {
+      showToast?.(err?.message || 'Lab bildirim ayarları kaydedilemedi.', 'error');
+    } finally {
+      setLabSaving(false);
+    }
+  };
+
+  const handleSendLabNow = (labItem) =>
+    runAction(
+      `lab-${labItem.lab}`,
+      () =>
+        queueLabDigestNow({
+          lab: labItem.lab,
+          telefon: labForm.telefonlar[labItem.lab] || '',
+          mesajMetni: labItem.message,
+        }),
+      'Lab iş listesi kuyruğa alındı.'
+    );
+
   const updateTemplate = (idx, value) => {
     updateForm({ sablonlar: form.sablonlar.map((t, i) => (i === idx ? value : t)) });
   };
@@ -441,7 +522,7 @@ export default function WhatsAppRemindersModal({
           <div className="space-y-2 min-w-0">
             <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 flex items-center gap-2">
               <MessageCircle className="w-6 h-6 text-emerald-600" />
-              WhatsApp Randevu Hatırlatma
+              WhatsApp Hatırlatma &amp; Lab Bildirimi
             </h3>
             <div className="flex flex-wrap items-center gap-1.5">
               <span
@@ -710,6 +791,204 @@ export default function WhatsAppRemindersModal({
           </div>
         )}
 
+        {/* LAB BİLDİRİMİ */}
+        {tab === 'lab' && (
+          <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,420px)_minmax(0,1fr)] gap-4 items-start">
+            <div className="rounded-xl border border-slate-200 p-3 sm:p-4 space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h4 className="text-base font-bold text-slate-900">Otomatik Lab İş Listesi</h4>
+                  <p className="text-sm text-slate-500 mt-0.5">
+                    Seçilen günlerde belirlenen saatte her laba, o laba ait{' '}
+                    <strong>Gönderim Bekleyen</strong> ve <strong>Labdan Beklenen</strong> işlerin listesi
+                    WhatsApp&apos;tan gönderilir. Bekleyen işi olmayan laba mesaj gitmez.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={labForm.aktif}
+                  onClick={() => updateLabForm({ aktif: !labForm.aktif })}
+                  className={`relative shrink-0 w-12 h-7 rounded-full transition ${
+                    labForm.aktif ? 'bg-emerald-500' : 'bg-slate-300'
+                  }`}
+                >
+                  <span
+                    className={`absolute top-0.5 left-0.5 w-6 h-6 rounded-full bg-white shadow transition-transform ${
+                      labForm.aktif ? 'translate-x-5' : ''
+                    }`}
+                  />
+                </button>
+              </div>
+              <div className="text-xs font-semibold text-slate-500">
+                Şu an: {labForm.aktif ? 'Açık' : 'Kapalı'} (Kaydet&apos;e basınca geçerli olur)
+              </div>
+
+              <div>
+                <label className={labelCls}>Gönderim Saati</label>
+                <input
+                  type="time"
+                  value={labForm.saat}
+                  onChange={(e) => updateLabForm({ saat: e.target.value })}
+                  className={`${inputCls} max-w-[10rem]`}
+                />
+                <p className="mt-1 text-xs text-slate-500">
+                  Bilgisayar o saatte kapalıysa, gün içinde açıldığında (bitiş saati{' '}
+                  {settings?.gonderimBitisSaati || DEFAULT_REMINDER_SETTINGS.gonderimBitisSaati}&apos;e kadar)
+                  gönderilir.
+                </p>
+              </div>
+
+              <div>
+                <label className={labelCls}>Günler</label>
+                <div className="flex flex-wrap gap-1.5">
+                  {LAB_DIGEST_WEEKDAYS.map((d) => {
+                    const on = labForm.gunler.includes(d.id);
+                    return (
+                      <button
+                        key={d.id}
+                        type="button"
+                        onClick={() => toggleLabDay(d.id)}
+                        className={`px-3 py-1 rounded-lg border text-sm font-semibold transition ${
+                          on
+                            ? 'bg-teal-600 border-teal-600 text-white'
+                            : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        {d.short}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <label className={labelCls}>Lab Telefonları</label>
+                {Object.keys(labForm.telefonlar).map((lab) => (
+                  <div key={lab} className="grid grid-cols-[7rem_minmax(0,1fr)] items-start gap-2">
+                    <span className="pt-2 text-sm font-semibold text-slate-700 truncate">{lab}</span>
+                    <PhoneInput
+                      value={labForm.telefonlar[lab]}
+                      onChange={(v) => updateLabForm({ telefonlar: { ...labForm.telefonlar, [lab]: v } })}
+                      className={inputCls}
+                    />
+                  </div>
+                ))}
+                <p className="text-xs text-slate-500">Numarası boş bırakılan laba mesaj gönderilmez.</p>
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={labSaving || !tableReady}
+                  onClick={handleSaveLab}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-sm font-semibold shadow-xs transition"
+                >
+                  <Check className="w-4 h-4" />
+                  {labSaving ? 'Kaydediliyor...' : 'Lab Ayarlarını Kaydet'}
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              {labPreview.error && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
+                  {labPreview.error}
+                </div>
+              )}
+              {labPreview.labs.length === 0 && !labPreview.error && (
+                <div className="py-10 text-center text-sm text-slate-400">
+                  {loading ? 'Yükleniyor...' : 'Lab kaydı bulunamadı.'}
+                </div>
+              )}
+              {labPreview.labs.map((labItem) => {
+                const phoneInfo = normalizeTurkishPhoneToE164(labForm.telefonlar[labItem.lab] || '');
+                const hasWork = Boolean(labItem.message);
+                const todayLog = labItem.todayLog;
+                const queuedNow = todayLog && ['bekliyor', 'gonderiliyor'].includes(todayLog.durum);
+                const isOpen = expanded.has(`lab-${labItem.lab}`);
+                return (
+                  <div key={labItem.lab} className="rounded-xl border border-slate-200 px-3 py-2.5 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm sm:text-[0.9375rem] font-bold text-slate-900">{labItem.lab}</span>
+                      <span className="px-2 py-0.5 rounded-md text-xs font-bold bg-amber-50 text-amber-800">
+                        Gönderim bekleyen: {labItem.gidecekCount}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md text-xs font-bold bg-sky-50 text-sky-800">
+                        Labdan beklenen: {labItem.beklenenCount}
+                      </span>
+                      {todayLog && (
+                        <span className="inline-flex items-center gap-1 text-xs text-slate-500">
+                          Bugün: <StatusBadge status={todayLog.durum} />
+                          {todayLog.gonderimZamani && formatDateTimeLocal(todayLog.gonderimZamani).slice(-5)}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs sm:text-sm">
+                      {phoneInfo.valid ? (
+                        <span className="inline-flex items-center gap-1 text-slate-700 font-medium">
+                          <Phone className="w-3.5 h-3.5 text-slate-400" />
+                          {phoneInfo.display}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-rose-700 font-semibold">
+                          <AlertTriangle className="w-3.5 h-3.5" />
+                          Lab telefonu girilmemiş.
+                        </span>
+                      )}
+                    </div>
+                    {hasWork ? (
+                      <button
+                        type="button"
+                        onClick={() => toggleExpanded(`lab-${labItem.lab}`)}
+                        className="w-full text-left rounded-lg bg-slate-50 border border-slate-100 px-2.5 py-1.5 text-xs sm:text-sm text-slate-600 whitespace-pre-wrap"
+                      >
+                        <span className="flex items-start justify-between gap-2">
+                          <span className={isOpen ? '' : 'line-clamp-3'}>{labItem.message}</span>
+                          {isOpen ? (
+                            <ChevronUp className="w-3.5 h-3.5 shrink-0 text-slate-400 mt-0.5" />
+                          ) : (
+                            <ChevronDown className="w-3.5 h-3.5 shrink-0 text-slate-400 mt-0.5" />
+                          )}
+                        </span>
+                      </button>
+                    ) : (
+                      <div className="text-xs sm:text-sm text-slate-400">Bu labda bekleyen iş yok.</div>
+                    )}
+                    {hasWork && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={Boolean(busyKey) || !tableReady || !phoneInfo.valid || queuedNow}
+                          onClick={() => handleSendLabNow(labItem)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          {queuedNow ? 'Kuyrukta' : 'Şimdi Gönder'}
+                        </button>
+                        {phoneInfo.valid && (
+                          <a
+                            href={buildWaMeUrl(phoneInfo.normalized, labItem.message)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs sm:text-sm font-semibold text-slate-700"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            wa.me ile Aç
+                          </a>
+                        )}
+                        {labForm.telefonlar[labItem.lab] !== (labSettingsToForm(settings).telefonlar[labItem.lab] || '') && (
+                          <span className="text-xs text-amber-700">Telefon değişikliğini kaydetmeyi unutmayın.</span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* AYARLAR & TEST */}
         {tab === 'ayarlar' && (
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
@@ -952,7 +1231,9 @@ export default function WhatsAppRemindersModal({
               <div className="py-10 text-center text-sm text-slate-400 xl:col-span-2">Henüz gönderim kaydı yok.</div>
             ) : (
               logsState.logs.map((log) => {
-                const canRetry = ['hata', 'atlandi', 'iptal'].includes(log.durum);
+                const isLabLog = String(log.tur || '').startsWith('lab');
+                const canRetry =
+                  ['hata', 'atlandi', 'iptal'].includes(log.durum) && (!isLabLog || Boolean(log.mesajMetni));
                 const isOpen = expanded.has(log.id);
                 return (
                   <div key={log.id} className="rounded-xl border border-slate-200 px-3 py-2.5 space-y-1.5 min-w-0">
@@ -970,10 +1251,14 @@ export default function WhatsAppRemindersModal({
                       {log.telefon && (
                         <span>Tel: {normalizeTurkishPhoneToE164(log.telefon).display || log.telefon}</span>
                       )}
-                      {log.randevuTarihi && (
-                        <span>
-                          Randevu: {formatTurkishAppointmentDate(log.randevuTarihi)} {log.randevuSaati}
-                        </span>
+                      {isLabLog ? (
+                        <span>{log.tur === 'lab_gunluk' ? 'Otomatik lab iş listesi' : 'Elle gönderilen lab iş listesi'}</span>
+                      ) : (
+                        log.randevuTarihi && (
+                          <span>
+                            Randevu: {formatTurkishAppointmentDate(log.randevuTarihi)} {log.randevuSaati}
+                          </span>
+                        )
                       )}
                       {log.doktorAdi && <span>Hekim: {log.doktorAdi}</span>}
                     </div>
