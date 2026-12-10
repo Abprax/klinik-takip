@@ -69,6 +69,11 @@ import TodayTab from './components/TodayTab';
 import ToothDetailModal from './components/ToothDetailModal';
 import UpdateModal from './components/UpdateModal';
 import LabActionChoice, { hasLabAutomation } from './components/LabActionChoice';
+import DentinDeliveryChoice, {
+  getDentinDeliveryError,
+  resolveDentinLabAction,
+  TESLIM_EDILDI,
+} from './components/DentinDeliveryChoice';
 import WhatsAppRemindersModal from './components/WhatsAppRemindersModal';
 import WhatsAppZipImportModal from './components/WhatsAppZipImportModal';
 
@@ -951,6 +956,15 @@ export default function App() {
     }
   };
 
+  // Dentin provası randevusu: teslim / laba gidecek mi soruları tamamlanmadan tamamlanamaz
+  const arrivalDentinError = arrivalPrompt?.dentin ? getDentinDeliveryError(arrivalPrompt.dentin) : '';
+  const arrivalLabAction = arrivalPrompt?.dentin
+    ? resolveDentinLabAction(arrivalPrompt.dentin)
+    : arrivalPrompt?.labAction || '';
+  const arrivalPrimless = arrivalPrompt
+    ? arrivalPrompt.primless || Boolean(arrivalPrompt.dentin && arrivalPrompt.dentin.teslim !== TESLIM_EDILDI)
+    : true;
+
   const executeAppointmentArrival = async (appt, withPrim, labAction = '') => {
     setArrivalPrompt(null);
     showLoading('İşlem kaydediliyor...');
@@ -1020,6 +1034,7 @@ export default function App() {
       primless,
       labAction: needsLabQuestion ? 'done' : '',
       followUpIslem,
+      dentin: followUpIslem ? { teslim: '', labAction: '' } : null,
     });
   };
 
@@ -1592,24 +1607,24 @@ export default function App() {
                     {formatTL(arrivalPrompt.unitPrim)}
                   </p>
                 )}
-                {arrivalPrompt.followUpIslem && (
-                  <p className="text-xs text-slate-600 mt-1 leading-snug">
-                    {arrivalPrompt.labAction === 'rpt' || arrivalPrompt.labAction === 'glaze'
-                      ? 'Teslim edilmedi: yalnızca dentin provası primsiz kaydedilir.'
-                      : `Teslim edildi: dentin provasından hemen sonra "${
-                          arrivalPrompt.followUpIslem.split(' — ')[1] || 'Teslim'
-                        }" kaydı eklenir; prim o kayıtta görünür.`}
-                  </p>
-                )}
               </div>
             </div>
-            {arrivalPrompt.labAction && (
-              <LabActionChoice
-                islem={arrivalPrompt.appt.islem}
-                value={arrivalPrompt.labAction}
-                onChange={(v) => setArrivalPrompt((s) => (s ? { ...s, labAction: v } : s))}
+            {arrivalPrompt.dentin ? (
+              <DentinDeliveryChoice
+                value={arrivalPrompt.dentin}
+                followUpIslem={arrivalPrompt.followUpIslem}
+                onChange={(v) => setArrivalPrompt((s) => (s ? { ...s, dentin: v } : s))}
                 compact
               />
+            ) : (
+              arrivalPrompt.labAction && (
+                <LabActionChoice
+                  islem={arrivalPrompt.appt.islem}
+                  value={arrivalPrompt.labAction}
+                  onChange={(v) => setArrivalPrompt((s) => (s ? { ...s, labAction: v } : s))}
+                  compact
+                />
+              )
             )}
             <div className="flex flex-col sm:flex-row justify-end gap-2">
               <button
@@ -1619,33 +1634,38 @@ export default function App() {
               >
                 Vazgeç
               </button>
-              {arrivalPrompt.primless ? (
+              {arrivalPrimless ? (
                 <button
                   type="button"
-                  onClick={() => executeAppointmentArrival(arrivalPrompt.appt, false, arrivalPrompt.labAction)}
-                  className="px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl"
+                  disabled={Boolean(arrivalDentinError)}
+                  onClick={() => executeAppointmentArrival(arrivalPrompt.appt, false, arrivalLabAction)}
+                  className="px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  Tamamla
+                  {arrivalPrompt.dentin && arrivalLabAction === 'glaze'
+                    ? "Tamamla (Glaze'e)"
+                    : arrivalPrompt.dentin && arrivalLabAction === 'rpt'
+                    ? 'Tamamla (RPT)'
+                    : arrivalPrompt.dentin && arrivalLabAction === 'none'
+                    ? 'Tamamla (Teslim Edilmedi)'
+                    : 'Tamamla'}
                 </button>
               ) : (
                 <>
                   <button
                     type="button"
-                    onClick={() => executeAppointmentArrival(arrivalPrompt.appt, false, arrivalPrompt.labAction)}
-                    className="px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 bg-slate-200 hover:bg-slate-300 rounded-xl"
+                    disabled={Boolean(arrivalDentinError)}
+                    onClick={() => executeAppointmentArrival(arrivalPrompt.appt, false, arrivalLabAction)}
+                    className="px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 bg-slate-200 hover:bg-slate-300 rounded-xl disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     Primsiz Tamamla (0 ₺)
                   </button>
                   <button
                     type="button"
-                    onClick={() => executeAppointmentArrival(arrivalPrompt.appt, true, arrivalPrompt.labAction)}
-                    className="px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl"
+                    disabled={Boolean(arrivalDentinError)}
+                    onClick={() => executeAppointmentArrival(arrivalPrompt.appt, true, arrivalLabAction)}
+                    className="px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    {arrivalPrompt.labAction === 'rpt'
-                      ? 'Tamamla (RPT)'
-                      : arrivalPrompt.followUpIslem && arrivalPrompt.labAction === 'glaze'
-                      ? "Tamamla (Glaze'e)"
-                      : 'Primli Tamamla'}
+                    {arrivalLabAction === 'rpt' ? 'Tamamla (RPT)' : 'Primli Tamamla'}
                   </button>
                 </>
               )}

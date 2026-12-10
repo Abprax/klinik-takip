@@ -1452,10 +1452,11 @@ export async function addRecord(payload) {
   // Dentin provasında "Teslim Edildi": dentin kaydı primsiz/ücretsiz, teslim aşaması ayrı kayıt olarak hemen ardından eklenir
   const followUpIslem =
     !anamnez && meta.deliveryFollowUp && teslimDurumu === 'Teslim Edildi' ? meta.deliveryFollowUp : '';
+  // Teslim edilmediyse dentin kaydı "Teslim Edilmedi (Beklemede)" ibaresiyle kalır
   let followUpSiman = '';
   if (meta.deliveryFollowUp) {
     followUpSiman = simantasyonDurumu;
-    teslimDurumu = '';
+    if (followUpIslem) teslimDurumu = '';
   }
 
   let birimPrim = 0;
@@ -1695,10 +1696,37 @@ export async function updateRecord(payload) {
     primsiz: notMeta.isPrimsiz || birimPrim === 0,
     anamnez: notMeta.isAnamnez,
   });
-  const effectiveBirimPrim = kanalUstuEval?.primBlocked ? 0 : birimPrim;
+  let effectiveBirimPrim = kanalUstuEval?.primBlocked ? 0 : birimPrim;
 
-  const { data: oldRow } = await supabase.from('kayitlar').select('saat').eq('id', id).single();
+  const { data: oldRow } = await supabase
+    .from('kayitlar')
+    .select('saat, islem, teslim_durumu')
+    .eq('id', id)
+    .single();
   const existingSaat = oldRow?.saat || '';
+
+  // Dentin provası düzenlenirken "Teslim Edildi" seçildiyse teslim kaydı (yoksa) hemen ardından eklenir
+  const labAction = notMeta.isAnamnez ? '' : String(payload?.labAction || '').trim();
+  const deliveryFollowUp = notMeta.isAnamnez ? '' : detectProcedureMeta(islem).deliveryFollowUp;
+  let createFollowUp = false;
+  let followUpWarning = '';
+  let existingFollowUp = null;
+  if (deliveryFollowUp) {
+    existingFollowUp = await findDeliveryFollowUpRecord({ hasta, tarih, followUpIslem: deliveryFollowUp, excludeId: id });
+    const wasDelivered = String(oldRow?.teslim_durumu || '').trim() === 'Teslim Edildi' || Boolean(existingFollowUp);
+    if (teslimDurumu === 'Teslim Edildi') {
+      createFollowUp = !wasDelivered;
+    } else if (existingFollowUp) {
+      followUpWarning = ` Not: Bu dentin provasına ait "${deliveryFollowUp.split(' — ')[1] || 'Teslim'}" kaydı duruyor; gerekiyorsa onu ayrıca silin.`;
+    }
+  }
+  // Teslim ayrı kayıtta tutuluyorsa dentin kaydında teslim ibaresi tekrarlanmaz
+  // (eski, teslim kaydı olmayan dentin kayıtları olduğu gibi kalır)
+  const storedTeslim =
+    deliveryFollowUp && teslimDurumu === 'Teslim Edildi' && (createFollowUp || existingFollowUp)
+      ? ''
+      : teslimDurumu;
+  if (createFollowUp) effectiveBirimPrim = 0;
   const toplamPrim = roundCurrency(adet * effectiveBirimPrim);
   const toplamUcret = adet * birimUcret;
   const kategori = detectProcedureMeta(islem).kategori;
@@ -1719,8 +1747,8 @@ export async function updateRecord(payload) {
       birim_ucret: birimUcret,
       toplam_ucret: toplamUcret,
       not_text: not,
-      teslim_durumu: teslimDurumu,
-      simantasyon_durumu: simantasyonDurumu,
+      teslim_durumu: storedTeslim,
+      simantasyon_durumu: deliveryFollowUp && createFollowUp ? '' : simantasyonDurumu,
     })
     .eq('id', id)
     .select('*')
@@ -1736,11 +1764,54 @@ export async function updateRecord(payload) {
   };
   await syncRecordToAppointment(updatedRecord);
 
+  let followUpRecord = null;
+  if (createFollowUp) {
+    const tarifeList = await ensureDefaultTarife();
+    followUpRecord = await insertDeliveryFollowUpRecord({
+      islem: deliveryFollowUp,
+      tarih,
+      saat,
+      hasta,
+      doktorId,
+      disNo,
+      adet,
+      withPrim: !notMeta.isPrimsiz,
+      simantasyonDurumu,
+      tarifeList,
+    });
+  }
+
+  // Lab yanıtı yalnızca kullanıcı düzenlemede seçimi değiştirdiyse gönderilir
+  const labResult =
+    deliveryFollowUp && labAction && labAction !== 'none' && (labAction !== 'done' || createFollowUp)
+      ? await applyLabAutomationSafe({ hasta, doktorId, islem, disNo, tarih, action: labAction })
+      : null;
+
+  let message = followUpRecord
+    ? `Kayıt güncellendi ve teslim kaydı (${deliveryFollowUp.split(' — ')[1] || 'Teslim'}) eklendi.`
+    : 'Kayıt başarıyla güncellendi.';
+  if (labResult?.message) message += ` ${labResult.message}`;
+  if (followUpWarning) message += followUpWarning;
+
   return {
     success: true,
-    message: 'Kayıt başarıyla güncellendi.',
+    message,
     record: updatedRecord,
+    followUpRecord,
+    lab: labResult,
   };
+}
+
+/** Dentin provasıyla aynı gün eklenmiş teslim aşaması kaydını bulur */
+async function findDeliveryFollowUpRecord({ hasta, tarih, followUpIslem, excludeId = null }) {
+  if (!hasta || !tarih || !followUpIslem) return null;
+  const { data } = await supabase
+    .from('kayitlar')
+    .select('id, islem, tarih')
+    .ilike('hasta', escapeLikePattern(hasta))
+    .eq('tarih', tarih)
+    .eq('islem', followUpIslem);
+  return (data || []).find((r) => String(r.id) !== String(excludeId)) || null;
 }
 
 export async function reviseRecord(payload) {
@@ -2098,15 +2169,34 @@ export async function deleteTreatmentPlanItem(id) {
   return { success: true, message: 'Plan kalemi silindi.' };
 }
 
-export async function completeTreatmentPlanItem(planItem, { doktorId, tarih } = {}) {
+export async function completeTreatmentPlanItem(
+  planItem,
+  { doktorId, tarih, teslimDurumu: dentinTeslim = '', labAction = '' } = {}
+) {
   if (!planItem?.id) throw new Error('Plan kalemi bulunamadı.');
   const tarifeList = await ensureDefaultTarife();
   const meta = detectProcedureMeta(planItem.islem, tarifeList);
 
   let teslimDurumu = '';
   if (meta.isDeliveryStage) teslimDurumu = 'Teslim Edildi';
+  else if (meta.deliveryFollowUp) teslimDurumu = String(dentinTeslim || '').trim();
   else if (planItem.islem.toLocaleLowerCase('tr-TR').includes('kanal dolumu')) {
     teslimDurumu = 'Kanal Tamamlandı';
+  }
+
+  // Dentin provası teslim edildiyse: plandaki aynı malzemenin bekleyen teslim kalemi de tamamlanır,
+  // ücreti teslim kaydına taşınır
+  let followUpPlanItem = null;
+  if (meta.deliveryFollowUp && teslimDurumu === 'Teslim Edildi') {
+    const { data: planRows } = await supabase
+      .from('tedavi_planlari')
+      .select('*')
+      .ilike('hasta', escapeLikePattern(String(planItem.hasta || '').trim()))
+      .eq('islem', meta.deliveryFollowUp);
+    followUpPlanItem =
+      (planRows || [])
+        .map(mapTreatmentPlanRow)
+        .find((p) => p.id !== planItem.id && p.durum !== 'Tamamlandı' && p.durum !== 'İptal') || null;
   }
 
   const res = await addRecord({
@@ -2117,9 +2207,13 @@ export async function completeTreatmentPlanItem(planItem, { doktorId, tarih } = 
     disNo: planItem.disNo || '',
     islem: planItem.islem,
     adet: planItem.adet || 1,
-    birimUcret: planItem.birimUcret,
+    birimUcret:
+      followUpPlanItem && Number(followUpPlanItem.birimUcret) > 0
+        ? followUpPlanItem.birimUcret
+        : planItem.birimUcret,
     not: planItem.not || 'Tedavi planından tamamlandı',
     teslimDurumu,
+    labAction: meta.deliveryFollowUp ? labAction : '',
   });
 
   await supabase
@@ -2129,6 +2223,13 @@ export async function completeTreatmentPlanItem(planItem, { doktorId, tarih } = 
       tamamlanan_kayit_id: res.record?.id || null,
     })
     .eq('id', planItem.id);
+
+  if (followUpPlanItem && res.followUpRecord?.id) {
+    await supabase
+      .from('tedavi_planlari')
+      .update({ durum: 'Tamamlandı', tamamlanan_kayit_id: res.followUpRecord.id })
+      .eq('id', followUpPlanItem.id);
+  }
 
   return res;
 }
@@ -3039,9 +3140,9 @@ export async function completeAppointmentWithPrim(appt, { withPrim, labAction = 
   // RPT: teslim aşaması tamamlanmadı → teslim primi işlenmez
   const rptBlocksPrim = isRpt && Boolean(pMetaForRpt?.isDeliveryStage);
   const effectiveWithPrim = Boolean(withPrim) && !kanalUstuEval?.primBlocked && !rptBlocksPrim;
-  // Dentin provası teslim edildiyse (RPT / glaze değil) teslim aşaması ayrı kayıt olarak eklenir
+  // Dentin provası "Teslim Edildi" yanıtıyla tamamlandıysa teslim aşaması ayrı kayıt olarak eklenir
   const deliveryFollowUp = detectProcedureMeta(appt.islem, tarifeList).deliveryFollowUp;
-  const followUpIslem = deliveryFollowUp && !isRpt ? deliveryFollowUp : '';
+  const followUpIslem = deliveryFollowUp && labAction === 'done' ? deliveryFollowUp : '';
   const unitFee = deliveryFollowUp ? 0 : getProcedureDefaultFee(appt.islem, tarifeList);
 
   const teethCount = getSelectedToothCount(appt.disNo);
@@ -3058,6 +3159,7 @@ export async function completeAppointmentWithPrim(appt, { withPrim, labAction = 
   } else {
     const pMeta = getSelectedProtezMeta(appt.islem);
     if (pMeta?.isDeliveryStage && !isRpt) teslimDurumu = 'Teslim Edildi';
+    else if (deliveryFollowUp && !followUpIslem) teslimDurumu = 'Teslim Edilmedi (Beklemede)';
   }
 
   const { error: updErr } = await supabase

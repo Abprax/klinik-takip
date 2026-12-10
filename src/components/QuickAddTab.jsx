@@ -38,6 +38,7 @@ import { IslemSaglikUyarisi } from './SaglikUyari';
 import { KanalUstuDolguBanner } from './SharedUI';
 import UnifiedProcedurePicker from './UnifiedProcedurePicker';
 import LabActionChoice, { hasLabAutomation } from './LabActionChoice';
+import DentinDeliveryChoice, { getDentinDeliveryError, resolveDentinLabAction } from './DentinDeliveryChoice';
 
 export default function QuickAddTab({
   tarife = [],
@@ -325,7 +326,9 @@ export default function QuickAddTab({
     }
   }, [isKanalUstu, patientContextLoading, kanalUstuEval]);
 
-  const showLabQuestion = !anamnez && hasLabAutomation(selectedIslem);
+  const isDentinFlow = Boolean(procMeta.deliveryFollowUp) && !anamnez;
+  // Dentin provasında lab sorusu teslim sorusunun içinde (DentinDeliveryChoice) sorulur
+  const showLabQuestion = !anamnez && !isDentinFlow && hasLabAutomation(selectedIslem);
   // Dentin provası teslim edilmediyse siman sorusu sorulmaz (teslim kaydı eklenmez)
   const showSimanQuestion =
     procMeta.needsSimanQuestion && !(procMeta.deliveryFollowUp && teslimAnswer !== 'Teslim Edildi');
@@ -341,9 +344,6 @@ export default function QuickAddTab({
       );
     }
   };
-  const followUpStageLabel = procMeta.deliveryFollowUp
-    ? procMeta.deliveryFollowUp.split(' — ')[1] || 'Teslim'
-    : '';
 
   // Tam genişlik koşullu soru satırı için kaç bölüm görünür (yan yana dengeli yerleşim)
   const conditionalQuestionCount =
@@ -413,6 +413,13 @@ export default function QuickAddTab({
         return;
       }
     }
+    if (isDentinFlow) {
+      const dentinErr = getDentinDeliveryError({ teslim: teslimAnswer, labAction });
+      if (dentinErr) {
+        showToast(dentinErr, 'error');
+        return;
+      }
+    }
     if (procMeta.asksDelivery && !teslimAnswer && !anamnez) {
       showToast('Lütfen "Protez hastaya teslim edildi mi?" sorusunu yanıtlayınız.', 'error');
       return;
@@ -460,7 +467,11 @@ export default function QuickAddTab({
         anamnez,
         teslimDurumu: procMeta.asksDelivery ? teslimAnswer : '',
         simantasyonDurumu: simText,
-        labAction: showLabQuestion ? labAction : '',
+        labAction: isDentinFlow
+          ? resolveDentinLabAction({ teslim: teslimAnswer, labAction })
+          : showLabQuestion
+          ? labAction
+          : '',
       });
 
       const payVal = Number(paymentAmount) || 0;
@@ -825,7 +836,18 @@ export default function QuickAddTab({
             />
           )}
 
-          {procMeta.asksDelivery && !anamnez && (
+          {isDentinFlow && (
+            <DentinDeliveryChoice
+              value={{ teslim: teslimAnswer, labAction }}
+              followUpIslem={procMeta.deliveryFollowUp}
+              onChange={(v) => {
+                applyTeslimAnswer(v.teslim);
+                setLabAction(v.labAction);
+              }}
+            />
+          )}
+
+          {procMeta.asksDelivery && !isDentinFlow && !anamnez && (
             <div className="rounded-xl border border-teal-200 bg-teal-50/60 p-4 space-y-2.5">
               <span className="block text-sm font-bold text-teal-950">
                 Protez hastaya teslim edildi mi? *
@@ -846,13 +868,6 @@ export default function QuickAddTab({
                   </button>
                 ))}
               </div>
-              {procMeta.deliveryFollowUp && (
-                <p className="text-xs text-teal-800 leading-snug">
-                  {teslimAnswer === 'Teslim Edildi'
-                    ? `Dentin provasından hemen sonra "${followUpStageLabel}" kaydı otomatik eklenir; prim ve ücret o kayıtta görünür.`
-                    : 'Teslim edilmediyse yalnızca dentin provası (primsiz) kaydedilir.'}
-                </p>
-              )}
             </div>
           )}
 

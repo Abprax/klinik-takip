@@ -32,6 +32,7 @@ import DoctorSelect from './DoctorSelect';
 import Odontogram from './Odontogram';
 import { KanalUstuDolguBanner } from './SharedUI';
 import UnifiedProcedurePicker from './UnifiedProcedurePicker';
+import DentinDeliveryChoice, { getDentinDeliveryError, resolveDentinLabAction } from './DentinDeliveryChoice';
 
 function parseSimantasyon(text) {
   const raw = String(text || '').trim();
@@ -76,6 +77,9 @@ export default function EditRecordModal({
   const [birimPrim, setBirimPrim] = useState(0);
   const [birimUcret, setBirimUcret] = useState(0);
   const [teslimDurumu, setTeslimDurumu] = useState('');
+  // Dentin provası: lab yanıtı ve kullanıcının teslim/lab seçimini değiştirip değiştirmediği
+  const [dentinLab, setDentinLab] = useState('');
+  const [dentinTouched, setDentinTouched] = useState(false);
   const [simAnswer, setSimAnswer] = useState('');
   const [simScope, setSimScope] = useState('');
   const [simMaterial, setSimMaterial] = useState('');
@@ -132,6 +136,8 @@ export default function EditRecordModal({
     setBirimPrim(record.birimPrim || 0);
     setBirimUcret(record.birimUcret || 0);
     setTeslimDurumu(record.teslimDurumu || '');
+    setDentinLab('');
+    setDentinTouched(false);
     const sim = parseSimantasyon(record.simantasyonDurumu);
     setSimAnswer(sim.answer);
     setSimScope(sim.scope);
@@ -187,6 +193,23 @@ export default function EditRecordModal({
   const validEnds = useMemo(() => getValidEndSlots(startTime), [startTime]);
   const revValidEnds = useMemo(() => getValidEndSlots(revStartTime), [revStartTime]);
   const procMeta = useMemo(() => detectProcedureMeta(islem, tarife), [islem, tarife]);
+  const isDentinFlow = Boolean(procMeta.deliveryFollowUp) && !noteMeta.isAnamnez;
+  // Teslim ayrı kayıtta tutulduğundan dentin kaydında ibare boş olabilir: aynı gün teslim kaydı varsa "Teslim Edildi" sayılır
+  const hasDeliveryFollowUp = useMemo(
+    () =>
+      Boolean(procMeta.deliveryFollowUp) &&
+      patientRecords.some(
+        (r) =>
+          String(r.id) !== String(record?.id) &&
+          r.islem === procMeta.deliveryFollowUp &&
+          r.tarih === (record?.tarih || '')
+      ),
+    [procMeta.deliveryFollowUp, patientRecords, record]
+  );
+  const dentinValue = {
+    teslim: teslimDurumu || (hasDeliveryFollowUp ? 'Teslim Edildi' : ''),
+    labAction: dentinLab || (teslimDurumu === 'Teslim Edildi' || (!teslimDurumu && hasDeliveryFollowUp) ? 'done' : ''),
+  };
 
   const isKanalUstu = useMemo(() => isKanalUstuDolguProcedure(islem), [islem]);
   const kanalUstuEval = useMemo(
@@ -408,8 +431,17 @@ export default function EditRecordModal({
       }
     }
 
+    if (isDentinFlow && dentinTouched) {
+      const dentinErr = getDentinDeliveryError(dentinValue);
+      if (dentinErr) {
+        setFormError(dentinErr);
+        return;
+      }
+    }
+
     let finalSim = '';
-    if (procMeta.needsSimanQuestion && simAnswer === 'Evet') {
+    const simVisible = !(isDentinFlow && dentinValue.teslim !== 'Teslim Edildi');
+    if (procMeta.needsSimanQuestion && simVisible && simAnswer === 'Evet') {
       if (simLegacyText && !simScope && !simMaterial) {
         finalSim = simLegacyText;
       } else {
@@ -448,9 +480,10 @@ export default function EditRecordModal({
           ? 0
           : Math.max(0, Number(birimPrim) || 0),
       birimUcret: Math.max(0, Number(birimUcret) || 0),
-      teslimDurumu,
+      teslimDurumu: isDentinFlow ? dentinValue.teslim : teslimDurumu,
       simantasyonDurumu: finalSim,
       not: finalNot,
+      labAction: isDentinFlow && dentinTouched ? resolveDentinLabAction(dentinValue) : '',
     });
   };
 
@@ -835,6 +868,19 @@ export default function EditRecordModal({
               </div>
             )}
 
+            {isDentinFlow && (
+              <DentinDeliveryChoice
+                value={dentinValue}
+                followUpIslem={procMeta.deliveryFollowUp}
+                onChange={(v) => {
+                  setTeslimDurumu(v.teslim);
+                  setDentinLab(v.labAction);
+                  setDentinTouched(true);
+                }}
+                compact
+              />
+            )}
+
             {procMeta.isDeliveryStage && !noteMeta.isAnamnez && (
               <div className="rounded-xl border border-teal-200 bg-teal-50/50 p-3 space-y-1.5">
                 <label className="block text-sm font-bold text-teal-950">Teslim Durumu</label>
@@ -860,7 +906,9 @@ export default function EditRecordModal({
               </div>
             )}
 
-            {procMeta.needsSimanQuestion && !noteMeta.isAnamnez && (
+            {procMeta.needsSimanQuestion &&
+              !noteMeta.isAnamnez &&
+              !(isDentinFlow && dentinValue.teslim !== 'Teslim Edildi') && (
               <div className="rounded-xl border border-sky-200 bg-sky-50/50 p-3 space-y-2">
                 <label className="block text-sm font-bold text-sky-950">Simantasyon</label>
                 <div className="grid grid-cols-2 gap-2">

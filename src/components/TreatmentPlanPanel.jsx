@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { CheckCircle2, ClipboardCheck, Eye, EyeOff, Paintbrush, Plus, Trash2 } from 'lucide-react';
 import { FDI_PRIMARY_LOWER, FDI_PRIMARY_UPPER } from '../lib/constants';
-import { detectProcedureMeta, TOMOGRAFI_REFERRAL_NOTE } from '../lib/procedureCatalog';
+import { detectProcedureMeta, getDeliveryFollowUpIslem, TOMOGRAFI_REFERRAL_NOTE } from '../lib/procedureCatalog';
 import {
   addTreatmentPlanItem,
   completeTreatmentPlanItem,
@@ -21,6 +21,7 @@ import {
   parseRecordTeeth,
   toIsoDateLocal,
 } from '../lib/utils';
+import DentinDeliveryChoice, { getDentinDeliveryError, resolveDentinLabAction } from './DentinDeliveryChoice';
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
 import Odontogram from './Odontogram';
 import { KanalUstuDolguBanner } from './SharedUI';
@@ -57,6 +58,8 @@ export default function TreatmentPlanPanel({
   const [doktorId, setDoktorId] = useState(defaultDoktorId || '');
   const [durum, setDurum] = useState('Planlandı');
   const [not, setNot] = useState('');
+  // Dentin provası kalemi tamamlanırken teslim / lab soruları
+  const [dentinPrompt, setDentinPrompt] = useState(null);
 
   const isKanalUstu = useMemo(() => isKanalUstuDolguProcedure(islem), [islem]);
   const kanalUstuEval = useMemo(
@@ -128,10 +131,20 @@ export default function TreatmentPlanPanel({
     }
   };
 
-  const handleComplete = async (item) => {
+  const handleComplete = async (item, dentinValue = null) => {
+    const followUpIslem = getDeliveryFollowUpIslem(item.islem);
+    if (followUpIslem && !dentinValue) {
+      setDentinPrompt({ item, followUpIslem, value: { teslim: '', labAction: '' } });
+      return;
+    }
+    setDentinPrompt(null);
     showLoading('İşlem tamamlanıyor ve kayda alınıyor...');
     try {
-      const res = await completeTreatmentPlanItem(item, { doktorId: item.doktorId || defaultDoktorId });
+      const res = await completeTreatmentPlanItem(item, {
+        doktorId: item.doktorId || defaultDoktorId,
+        teslimDurumu: dentinValue?.teslim || '',
+        labAction: dentinValue ? resolveDentinLabAction(dentinValue) : '',
+      });
       showToast(
         res?.message && res.message !== 'İşlem başarıyla kaydedildi.'
           ? res.message
@@ -218,8 +231,43 @@ export default function TreatmentPlanPanel({
     };
   }, [activeToothPlans, includeExistingOnChart, patientRecords, hastaAdi]);
 
+  const dentinPromptError = dentinPrompt ? getDentinDeliveryError(dentinPrompt.value) : '';
+
   return (
     <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
+      {dentinPrompt && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 px-4">
+          <div className="bg-white rounded-2xl shadow-xl max-w-xl w-full p-5 border border-slate-100 space-y-4">
+            <div>
+              <h3 className="text-base font-bold text-slate-900">Plan Kalemini Tamamla</h3>
+              <p className="text-xs sm:text-sm text-slate-600 mt-1">{dentinPrompt.item.islem}</p>
+            </div>
+            <DentinDeliveryChoice
+              value={dentinPrompt.value}
+              followUpIslem={dentinPrompt.followUpIslem}
+              onChange={(v) => setDentinPrompt((s) => (s ? { ...s, value: v } : s))}
+              compact
+            />
+            <div className="flex flex-col sm:flex-row justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDentinPrompt(null)}
+                className="px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-slate-100 rounded-xl"
+              >
+                Vazgeç
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(dentinPromptError)}
+                onClick={() => handleComplete(dentinPrompt.item, dentinPrompt.value)}
+                className="px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                Tamamla
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <div className="flex items-center gap-2">
