@@ -90,7 +90,7 @@ export const PROTEZ_TYPES = {
 
 export const PROTEZ_3LEVEL = [
   {
-    title: 'a) Diş Destekli Sabit Protez',
+    title: 'a) Diş Destekli Sabit Protez (Kron / Köprü)',
     sub: 'sabit',
     materials: [
       {
@@ -133,7 +133,7 @@ export const PROTEZ_3LEVEL = [
       },
       {
         name: 'E-max / Tam Seramik Kron',
-        displayLabel: 'Tam Seramik Kron / Köprü',
+        displayLabel: 'E-max / Tam Seramik Kron',
         stages: [
           '1. Preparasyon (Diş Kesimi)',
           '2. Ölçü',
@@ -145,7 +145,7 @@ export const PROTEZ_3LEVEL = [
       },
       {
         name: 'Porselen Lamine Veneer',
-        displayLabel: 'Porselen Lamina Veneer',
+        displayLabel: 'Porselen Lamine Veneer',
         stages: [
           '1. Mock-up / Tasarım',
           '2. Preparasyon',
@@ -201,7 +201,7 @@ export const PROTEZ_3LEVEL = [
       },
       {
         name: 'İmplant Üstü Hibrit / All-on-4',
-        displayLabel: 'İmplant Üstü Hibrit',
+        displayLabel: 'İmplant Üstü Hibrit / All-on-4',
         stages: [
           '1. İyileşme Başlığı / Multi-Unit Açma',
           '2. İmplant Üstü 1. Ölçü (Ölçü Postu ile)',
@@ -243,7 +243,7 @@ export const PROTEZ_3LEVEL = [
       },
       {
         name: 'Parsiyel Protez',
-        displayLabel: 'Hareketli Bölümlü Protez (HBP)',
+        displayLabel: 'Parsiyel Protez',
         stages: [
           '1. 1. Ölçü (Metal Kaşık ile)',
           '2. 2. Ölçü (Kişisel Kaşık ile)',
@@ -256,7 +256,7 @@ export const PROTEZ_3LEVEL = [
       },
       {
         name: 'Hassas Tutuculu (Çıtçıtlı) Protez',
-        displayLabel: 'Hassas Tutuculu Protez',
+        displayLabel: 'Hassas Tutuculu (Çıtçıtlı) Protez',
         stages: [
           '1. 1. Ölçü (Metal Kaşık ile)',
           '2. 2. Ölçü (Kişisel Kaşık ile)',
@@ -269,7 +269,7 @@ export const PROTEZ_3LEVEL = [
     ],
   },
   {
-    title: 'd) Diğer',
+    title: 'd) Diğer Protez İşlemleri',
     sub: 'diger',
     // Bu gruptaki düz (aşamasız) alt başlıklar PROCEDURE_TREE → Protez altında tanımlıdır
     flatSubs: ['Tamir & Bakım', 'Kontrol & Bakım'],
