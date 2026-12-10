@@ -4371,6 +4371,7 @@ function waDefaultSettingsResult(tableReady) {
     sablonlar: [...DEFAULT_REMINDER_TEMPLATES],
     kopruDurumu: 'bagli_degil',
     kopruSonGorulme: null,
+    kopruQr: '',
     tableReady,
   };
 }
@@ -4393,6 +4394,7 @@ function mapWaSettingsRow(row) {
     sablonlar: templates.length > 0 ? templates : [...DEFAULT_REMINDER_TEMPLATES],
     kopruDurumu: row.kopru_durumu || 'bagli_degil',
     kopruSonGorulme: row.kopru_son_gorulme || null,
+    kopruQr: row.kopru_qr || '',
     updatedAt: row.updated_at || '',
     tableReady: true,
   };

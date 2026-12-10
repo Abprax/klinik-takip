@@ -108,6 +108,10 @@ export function createReminderWorker({ supabase, ensureSupabaseUser, pollInterva
   let stopped = false;
   let isTickRunning = false;
   let lastHeartbeatMs = 0;
+  let lastConnectedHeartbeatMs = 0;
+  let socketAttachedAtMs = 0;
+  let heartbeatTimer = null;
+  let qrColumnMissing = false;
   let lastSentAtMs = 0;
   let nextDelayMs = 0;
   let lastSentLoaded = false;
@@ -168,21 +172,30 @@ export function createReminderWorker({ supabase, ensureSupabaseUser, pollInterva
     return data || null;
   }
 
-  async function writeHeartbeat(status) {
+  async function updateBridgeFields(userId, patch) {
+    let res = await supabase.from(SETTINGS_TABLE).update(patch).eq('user_id', userId).select('id');
+    // kopru_qr sütunu henüz eklenmemişse (eski şema) QR'sız devam edilir.
+    if (res.error && 'kopru_qr' in patch && /kopru_qr/i.test(String(res.error.message || ''))) {
+      qrColumnMissing = true;
+      const { kopru_qr: _omit, ...rest } = patch;
+      res = await supabase.from(SETTINGS_TABLE).update(rest).eq('user_id', userId).select('id');
+    }
+    return unwrap(res);
+  }
+
+  async function writeHeartbeat(status, qr = null) {
     try {
       const user = await ensureSupabaseUser();
       const patch = { kopru_durumu: status, kopru_son_gorulme: new Date().toISOString() };
+      if (!qrColumnMissing) patch.kopru_qr = status === 'qr_bekliyor' && qr ? String(qr) : null;
       // Yalnızca köprü alanları güncellenir; kullanıcının aktif/şablon ayarlarına dokunulmaz.
-      let rows = unwrap(
-        await supabase.from(SETTINGS_TABLE).update(patch).eq('user_id', user.id).select('id')
-      );
+      let rows = await updateBridgeFields(user.id, patch);
       if (!Array.isArray(rows) || rows.length === 0) {
         await ensureSettingsRow(user.id);
-        rows = unwrap(
-          await supabase.from(SETTINGS_TABLE).update(patch).eq('user_id', user.id).select('id')
-        );
+        rows = await updateBridgeFields(user.id, patch);
       }
       lastHeartbeatMs = Date.now();
+      if (status === 'bagli') lastConnectedHeartbeatMs = lastHeartbeatMs;
       return user;
     } catch (err) {
       handleDbError(err, 'Köprü durumu güncellenemedi');
@@ -578,10 +591,20 @@ export function createReminderWorker({ supabase, ensureSupabaseUser, pollInterva
   }
 
   function ensureInterval() {
-    if (timer || stopped) return;
-    timer = setInterval(() => {
-      tick().catch((err) => console.warn('[Hatırlatma] Beklenmeyen hata:', errText(err)));
-    }, pollMs);
+    if (stopped) return;
+    if (!timer) {
+      timer = setInterval(() => {
+        tick().catch((err) => console.warn('[Hatırlatma] Beklenmeyen hata:', errText(err)));
+      }, pollMs);
+    }
+    // Bağımsız canlılık sinyali: tick uzun sürse/takılsa bile köprü durumu güncel kalır.
+    if (!heartbeatTimer) {
+      heartbeatTimer = setInterval(() => {
+        if (stopped || !isSocketUsable()) return;
+        if (Date.now() - lastHeartbeatMs < HEARTBEAT_MIN_GAP_MS) return;
+        void writeHeartbeat('bagli');
+      }, HEARTBEAT_MIN_GAP_MS + 10 * 1000);
+    }
   }
 
   // --- Dış API --------------------------------------------------------------
@@ -589,6 +612,7 @@ export function createReminderWorker({ supabase, ensureSupabaseUser, pollInterva
   function attachSocket(newSock) {
     if (stopped) return;
     sock = newSock;
+    socketAttachedAtMs = Date.now();
     ensureInterval();
     void writeHeartbeat('bagli');
     if (kickTimer) clearTimeout(kickTimer);
@@ -599,24 +623,36 @@ export function createReminderWorker({ supabase, ensureSupabaseUser, pollInterva
     }, 8000);
   }
 
-  function detachSocket(status = 'bagli_degil') {
+  function detachSocket(status = 'bagli_degil', qr = null) {
     sock = null;
+    socketAttachedAtMs = 0;
     if (kickTimer) {
       clearTimeout(kickTimer);
       kickTimer = null;
     }
-    if (stopped) return;
-    void writeHeartbeat(status);
+    if (stopped) return Promise.resolve(null);
+    return writeHeartbeat(status, qr);
+  }
+
+  // index.mjs bekçisi için: bağlıyken canlılık sinyali uzun süre yazılamıyorsa süreç yeniden başlatılır.
+  function getHealth() {
+    return {
+      connected: Boolean(sock) && isSocketUsable(),
+      socketAttachedAtMs,
+      lastConnectedHeartbeatMs,
+    };
   }
 
   function stop() {
     stopped = true;
     sock = null;
     if (timer) clearInterval(timer);
+    if (heartbeatTimer) clearInterval(heartbeatTimer);
     if (kickTimer) clearTimeout(kickTimer);
     timer = null;
+    heartbeatTimer = null;
     kickTimer = null;
   }
 
-  return { attachSocket, detachSocket, stop };
+  return { attachSocket, detachSocket, getHealth, stop };
 }

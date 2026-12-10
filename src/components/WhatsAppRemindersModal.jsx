@@ -15,6 +15,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import QRCode from 'qrcode';
 import { supabase } from '../lib/supabase';
 import {
   cancelQueuedWaReminder,
@@ -227,10 +228,37 @@ export default function WhatsAppRemindersModal({
     const fresh = Number.isFinite(ts) && nowMs - ts <= BRIDGE_STALE_MS;
     if (online) return { online: true, label: 'Köprü Bağlı', cls: 'bg-emerald-100 text-emerald-800', dot: 'bg-emerald-500', lastSeen };
     if (status === 'qr_bekliyor' && fresh) {
-      return { online: false, label: 'QR Bekliyor', cls: 'bg-amber-100 text-amber-800', dot: 'bg-amber-500', lastSeen };
+      return {
+        online: false,
+        label: 'QR Bekliyor',
+        cls: 'bg-amber-100 text-amber-800',
+        dot: 'bg-amber-500',
+        lastSeen,
+        qr: settings?.kopruQr || '',
+      };
     }
     return { online: false, label: 'Köprü Çevrimdışı', cls: 'bg-slate-200 text-slate-700', dot: 'bg-slate-400', lastSeen };
   }, [settings, nowMs]);
+
+  const bridgeQr = bridge.qr || '';
+  const [qrDataUrl, setQrDataUrl] = useState('');
+  useEffect(() => {
+    if (!bridgeQr) {
+      setQrDataUrl('');
+      return undefined;
+    }
+    let cancelled = false;
+    QRCode.toDataURL(bridgeQr, { margin: 2, width: 288, errorCorrectionLevel: 'L' })
+      .then((url) => {
+        if (!cancelled) setQrDataUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setQrDataUrl('');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [bridgeQr]);
 
   const stats = useMemo(() => {
     const items = upcoming.items || [];
@@ -458,6 +486,29 @@ export default function WhatsAppRemindersModal({
             </button>
           </div>
         </div>
+
+        {qrDataUrl && (
+          <div className="flex flex-col sm:flex-row items-center gap-4 rounded-xl border border-amber-300 bg-amber-50 p-4">
+            <img
+              src={qrDataUrl}
+              alt="WhatsApp bağlantı QR kodu"
+              className="w-56 h-56 sm:w-64 sm:h-64 rounded-lg bg-white p-1 shadow-sm shrink-0"
+            />
+            <div className="space-y-2 text-sm text-amber-900">
+              <p className="text-base font-extrabold">Köprü WhatsApp bağlantısı bekliyor</p>
+              <ol className="list-decimal pl-5 space-y-1">
+                <li>Kliniğin telefonunda WhatsApp&apos;ı açın.</li>
+                <li>
+                  <strong>Ayarlar → Bağlı Cihazlar → Cihaz Bağla</strong> adımlarını izleyin.
+                </li>
+                <li>Telefonu bu QR koduna tutun.</li>
+              </ol>
+              <p className="text-xs opacity-80">
+                QR kodu yaklaşık 20 saniyede bir kendiliğinden yenilenir; okutma başarılı olunca bu kutu kaybolur.
+              </p>
+            </div>
+          </div>
+        )}
 
         {!tableReady && (
           <div className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">

@@ -570,6 +570,9 @@ create table if not exists public.wa_hatirlatma_ayarlari (
   unique (user_id)
 );
 
+-- Köprü QR beklerken QR metnini yazar; arayüz bunu gösterir (arka planda çalışan köprü için).
+alter table public.wa_hatirlatma_ayarlari add column if not exists kopru_qr text;
+
 alter table public.wa_hatirlatma_ayarlari enable row level security;
 drop policy if exists "wa_hatirlatma_ayarlari_own_all" on public.wa_hatirlatma_ayarlari;
 create policy "wa_hatirlatma_ayarlari_own_all" on public.wa_hatirlatma_ayarlari

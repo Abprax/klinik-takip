@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as baileys from '@whiskeysockets/baileys';
@@ -15,6 +16,31 @@ import { createReminderWorker } from './reminderWorker.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const AUTH_DIR = path.join(__dirname, 'wa-auth');
+// Arka plan (Windows Görev Zamanlayıcı) modu: baslat.bat /arka ayarlar. Çıktı log dosyasına gider.
+const BACKGROUND_MODE = process.env.KT_ARKA === '1';
+// Aynı bilgisayarda ikinci köprü açılırsa WhatsApp oturumları birbirini düşürür; bu port kilit görevi görür.
+const SINGLE_INSTANCE_PORT = 47831;
+const EXIT_ALREADY_RUNNING = 75;
+const WATCHDOG_INTERVAL_MS = 60 * 1000;
+const WATCHDOG_STALE_HEARTBEAT_MS = 10 * 60 * 1000;
+const WATCHDOG_NOT_CONNECTED_MS = 20 * 60 * 1000;
+const PROCESS_START_MS = Date.now();
+let lastQrMs = 0;
+
+if (BACKGROUND_MODE) {
+  // Log dosyasında her satırın ne zaman yazıldığı görünsün.
+  const stamp = () => {
+    const d = new Date();
+    const p = (n) => String(n).padStart(2, '0');
+    return `[${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(
+      d.getSeconds()
+    )}]`;
+  };
+  for (const level of ['log', 'info', 'warn', 'error']) {
+    const original = console[level].bind(console);
+    console[level] = (...args) => original(stamp(), ...args);
+  }
+}
 const PAIR_WINDOW_MS = 60 * 1000;
 const BURST_DEDUP_WINDOW_MS = 120 * 1000;
 const recentFilmByKey = new Map();
@@ -491,9 +517,14 @@ async function startBridge() {
   sock.ev.on('connection.update', async (update) => {
     const { connection, lastDisconnect, qr } = update;
     if (qr) {
-      console.log('\n=== WHATSAPP BAĞLANTISI İÇİN QR KODUNU TELEFONDAN TARATIN ===');
-      qrcode.generate(qr, { small: true });
-      reminderWorker.detachSocket('qr_bekliyor');
+      lastQrMs = Date.now();
+      console.log(
+        '=== WHATSAPP BAĞLANTISI İÇİN QR KODUNU TELEFONDAN TARATIN ===\n' +
+          '(QR kodu Klinik Takip > Randevu & Vardiya > WhatsApp Hatırlatma ekranında da görünür.)'
+      );
+      // Zaman damgası eklenmesin diye QR doğrudan yazılır (aksi halde terminalde bozulur).
+      qrcode.generate(qr, { small: true }, (art) => process.stdout.write(`${art}\n`));
+      reminderWorker.detachSocket('qr_bekliyor', qr);
     }
     if (connection === 'open') {
       reminderWorker.attachSocket(sock);
@@ -601,6 +632,88 @@ async function startBridge() {
     }
   });
 }
+
+function acquireSingleInstanceLock() {
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.once('error', (err) => {
+      if (err?.code === 'EADDRINUSE') resolve(false);
+      else {
+        console.warn('Tek kopya kilidi alınamadı (devam ediliyor):', err?.message || err);
+        resolve(true);
+      }
+    });
+    server.listen(SINGLE_INSTANCE_PORT, '127.0.0.1', () => {
+      server.unref();
+      resolve(true);
+    });
+  });
+}
+
+// Bekçi: bağlantı sessizce takılırsa süreç kapanır, baslat.bat / Görev Zamanlayıcı yeniden başlatır.
+function startWatchdog() {
+  setInterval(() => {
+    const now = Date.now();
+    const health = reminderWorker.getHealth();
+    if (health.connected) {
+      const lastOk = Math.max(health.lastConnectedHeartbeatMs, health.socketAttachedAtMs);
+      if (now - lastOk > WATCHDOG_STALE_HEARTBEAT_MS) {
+        console.error('[Bekçi] 10 dakikadır Supabase\'e durum yazılamadı; köprü yeniden başlatılıyor.');
+        process.exit(1);
+      }
+      return;
+    }
+    const lastAlive = Math.max(health.lastConnectedHeartbeatMs, lastQrMs, PROCESS_START_MS);
+    if (now - lastAlive > WATCHDOG_NOT_CONNECTED_MS) {
+      console.error('[Bekçi] 20 dakikadır WhatsApp bağlantısı yok; köprü yeniden başlatılıyor.');
+      process.exit(1);
+    }
+  }, WATCHDOG_INTERVAL_MS).unref();
+}
+
+// Arka plan modunda her gece 04:00'te kapanır; baslat.bat güncellemeyi kontrol edip yeniden açar.
+function scheduleNightlyRestart() {
+  const next = new Date();
+  next.setHours(4, 0, 0, 0);
+  if (next.getTime() - Date.now() < 60 * 60 * 1000) next.setDate(next.getDate() + 1);
+  setTimeout(async () => {
+    console.log('Gece bakım yeniden başlatması (güncelleme kontrolü)...');
+    try {
+      await Promise.race([
+        reminderWorker.detachSocket('bagli_degil'),
+        new Promise((r) => setTimeout(r, 5000)),
+      ]);
+    } catch {
+      // sessiz
+    }
+    process.exit(0);
+  }, next.getTime() - Date.now()).unref();
+}
+
+async function shutdown(signal) {
+  console.log(`Köprü kapatılıyor (${signal})...`);
+  try {
+    await Promise.race([reminderWorker.detachSocket('bagli_degil'), new Promise((r) => setTimeout(r, 3000))]);
+  } catch {
+    // sessiz
+  }
+  process.exit(0);
+}
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGBREAK']) {
+  process.on(sig, () => void shutdown(sig));
+}
+
+const lockOk = await acquireSingleInstanceLock();
+if (!lockOk) {
+  console.error(
+    'Bu bilgisayarda köprü zaten çalışıyor (arka planda olabilir). İkinci kopya açılmadı; ' +
+      'iki kopya aynı anda çalışırsa WhatsApp bağlantısı sürekli kopar.'
+  );
+  process.exit(EXIT_ALREADY_RUNNING);
+}
+
+startWatchdog();
+if (BACKGROUND_MODE) scheduleNightlyRestart();
 
 startBridge().catch((err) => {
   console.error('WhatsApp köprüsü başlatılamadı:', err);

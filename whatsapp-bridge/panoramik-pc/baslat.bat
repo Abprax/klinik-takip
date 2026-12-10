@@ -1,16 +1,24 @@
 @echo off
 rem ======================================================================
 rem  Klinik Takip - WhatsApp Koprusu (Film + Randevu Hatirlatma)
-rem  Panoramik PC tek dosya kurulum ve otomatik guncelleme.
-rem  Bu dosyayi .env ile birlikte herhangi bir klasore koyup cift tiklayin.
-rem  Her acilista: Node.js'i kontrol eder (yoksa kurar), GitHub'da yeni
-rem  surum varsa projeyi QR oturumunu (wa-auth) silmeden gunceller, yeni
-rem  paket gerekiyorsa yukler, Windows acilisina ekler ve kopruyu baslatir.
-rem  Internet yoksa mevcut yerel kopya ile calismaya devam eder.
+rem  Panoramik PC kurulum + arka plan hizmeti.
+rem
+rem  Bu dosyayi .env ile ayni klasore koyup cift tiklayin (yonetici izni ister):
+rem   - Node.js'i kontrol eder (yoksa kurar), projeyi GitHub'dan indirir/gunceller
+rem     (QR oturumu wa-auth silinmez), gerekli paketleri yukler.
+rem   - Kopruyu Windows Gorev Zamanlayicisi'na "bilgisayar acilinca baslat"
+rem     olarak kaydeder. Kopru pencere olmadan ARKA PLANDA calisir; pencere
+rem     kapatilsa bile durmaz, cokerse kendini yeniden baslatir, yalnizca
+rem     bilgisayar kapaninca kapanir. Her gece 04:00'te guncelleme kontrol eder.
+rem   - Son olarak canli kayitlari gosterir; bu pencereyi kapatabilirsiniz.
+rem
+rem  Diger kullanimlar:
+rem    baslat.bat /durdur  -> arka plandaki kopruyu durdurur (acilista yine baslar)
+rem    baslat.bat /kaldir  -> kopruyu durdurur ve otomatik baslatmayi kaldirir
+rem    baslat.bat /arka    -> (Gorev Zamanlayici kullanir, elle calistirmayin)
 rem ======================================================================
 setlocal EnableExtensions
 chcp 65001 >nul
-title Klinik Takip - WhatsApp Koprusu
 cd /d "%~dp0"
 
 set "KT_BASE=%~dp0"
@@ -19,12 +27,37 @@ set "KT_APP=%KT_BASE%klinik-takip"
 set "KT_BRIDGE=%KT_APP%\whatsapp-bridge"
 set "KT_ZIP=https://github.com/Abprax/klinik-takip/archive/refs/heads/main.zip"
 set "KLINIK_ENV_FILE=%KT_BASE%.env"
+set "KT_LOG=%KT_BASE%kopru.log"
+set "KT_LOG_OLD=%KT_BASE%kopru-eski.log"
+set "KT_NODE_FILE=%KT_BASE%.kt-node-path"
+set "KT_TASK=KlinikTakipWhatsAppKoprusu"
 set "STARTUP_LNK=%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\Klinik Takip WhatsApp Koprusu.lnk"
+set "KT_ARG=%~1"
+
+if /i "%KT_ARG%"=="/arka" goto :arka
+
+title Klinik Takip - WhatsApp Koprusu Kurulum
+
+rem ------------------------------------------------------- Yonetici izni
+fltmc >nul 2>nul
+if not errorlevel 1 goto :is_admin
+echo Yonetici izni isteniyor. Acilan pencerede "Evet" deyin...
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$a=@{FilePath=$env:KT_SELF; Verb='RunAs'}; if ($env:KT_ARG) { $a.ArgumentList=$env:KT_ARG }; try { Start-Process @a -ErrorAction Stop } catch { exit 1 }"
+if not errorlevel 1 exit /b 0
+echo.
+echo HATA: Yonetici izni verilmedi. Kopru arka plan hizmeti olarak kurulamaz.
+echo baslat.bat dosyasini tekrar acip "Evet" deyin.
+pause
+exit /b 1
+
+:is_admin
+if /i "%KT_ARG%"=="/durdur" goto :do_stop
+if /i "%KT_ARG%"=="/kaldir" goto :do_remove
 
 if exist "%KLINIK_ENV_FILE%" goto :env_ok
 echo HATA: .env dosyasi bu klasorde bulunamadi:
 echo   %KT_BASE%
-echo baslat.bat ve .env ayni klasorde olmalidir.
+echo baslat.bat ve .env ayni klasorde olmalidir (zip'i once disari cikarin).
 pause
 exit /b 1
 :env_ok
@@ -33,14 +66,13 @@ rem ---------------------------------------------------------------- 1) Node.js
 call :find_node
 if defined NODE_EXE goto :node_ok
 
-echo [1/4] Node.js bulunamadi, kuruluyor. Bu islem birkac dakika surebilir...
-where winget >nul 2>nul && winget install --id OpenJS.NodeJS.LTS -e --silent --accept-package-agreements --accept-source-agreements
+echo [1/5] Node.js bulunamadi, kuruluyor. Bu islem birkac dakika surebilir...
+where winget >nul 2>nul && winget install --id OpenJS.NodeJS.LTS -e --silent --scope machine --accept-package-agreements --accept-source-agreements
 call :find_node
 if defined NODE_EXE goto :node_ok
 
 echo winget ile kurulamadi; Node.js dogrudan nodejs.org adresinden indiriliyor...
-echo Yonetici izni penceresi cikarsa "Evet" deyin.
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol='Tls12'; $v=(Invoke-RestMethod 'https://nodejs.org/dist/index.json' | Where-Object { $_.lts } | Select-Object -First 1).version; $f=Join-Path $env:PUBLIC ('node-'+$v+'-x64.msi'); Invoke-WebRequest ('https://nodejs.org/dist/'+$v+'/node-'+$v+'-x64.msi') -OutFile $f -UseBasicParsing; Start-Process msiexec.exe -ArgumentList '/i',$f,'/passive','/norestart' -Verb RunAs -Wait; Remove-Item $f -Force"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol='Tls12'; $v=(Invoke-RestMethod 'https://nodejs.org/dist/index.json' | Where-Object { $_.lts } | Select-Object -First 1).version; $f=Join-Path $env:PUBLIC ('node-'+$v+'-x64.msi'); Invoke-WebRequest ('https://nodejs.org/dist/'+$v+'/node-'+$v+'-x64.msi') -OutFile $f -UseBasicParsing; Start-Process msiexec.exe -ArgumentList '/i',$f,'/passive','/norestart' -Wait; Remove-Item $f -Force"
 call :find_node
 if defined NODE_EXE goto :node_ok
 
@@ -52,12 +84,19 @@ exit /b 1
 for %%d in ("%NODE_EXE%") do set "NODE_DIR=%%~dpd"
 set "PATH=%NODE_DIR%;%PATH%"
 set "NPM_CMD=%NODE_DIR%npm.cmd"
-echo [1/4] Node.js hazir: %NODE_EXE%
+rem Arka plan gorevi (SYSTEM hesabi) ayni Node.js'i kullansin diye yol kaydedilir.
+>"%KT_NODE_FILE%" echo %NODE_EXE%
+echo [1/5] Node.js hazir: %NODE_EXE%
 
-rem ------------------------------------------------------- 2) Proje dosyalari
+rem ------------------------------------------ 2) Calisan eski kopruleri durdur
+echo [2/5] Calisan kopru varsa durduruluyor...
+set "KT_MODE=STOP"
+call :run_ps
+if exist "%STARTUP_LNK%" del /f /q "%STARTUP_LNK%" >nul 2>nul
+
+rem ------------------------------------------------------- 3) Proje dosyalari
 rem Surum kontrolu + guvenli guncelleme (wa-auth / node_modules / .env korunur).
-rem Mantik bu dosyanin en altindaki PowerShell bolumunde (KT_MODE=SYNC).
-echo [2/4] Proje surumu kontrol ediliyor...
+echo [3/5] Proje surumu kontrol ediliyor...
 set "KT_MODE=SYNC"
 call :run_ps
 if exist "%KT_BRIDGE%\index.mjs" goto :app_ok
@@ -65,59 +104,152 @@ echo HATA: Proje dosyalari indirilemedi. Internet baglantisini kontrol edip tekr
 pause
 exit /b 1
 :app_ok
-echo [2/4] Proje dosyalari hazir.
+echo [3/5] Proje dosyalari hazir.
 
-rem ------------------------------------------------------------ 3) Paketler
-rem package-lock.json (yoksa package.json) degismediyse ve paketler varsa atlanir.
+rem ------------------------------------------------------------ 4) Paketler
+call :ensure_deps
+if errorlevel 1 (
+  echo HATA: Paketler yuklenemedi. Internet baglantisini kontrol edip tekrar deneyin.
+  pause
+  exit /b 1
+)
+echo [4/5] Paketler hazir.
+
+rem ------------------------------------- 5) Arka plan hizmeti (Gorev Zamanlayici)
+echo [5/5] Kopru arka plan hizmeti olarak kaydediliyor...
+set "KT_MODE=TASKREG"
+call :run_ps
+if errorlevel 1 (
+  echo HATA: Gorev Zamanlayici kaydi yapilamadi.
+  pause
+  exit /b 1
+)
+rem Fis takiliyken bilgisayarin uyku/hazirda bekletmeye gecmesini kapat (kopru surekli calismali).
+powercfg /change standby-timeout-ac 0 >nul 2>nul
+powercfg /change hibernate-timeout-ac 0 >nul 2>nul
+
+if not exist "%KT_LOG%" type nul >"%KT_LOG%"
+schtasks /run /tn "%KT_TASK%" >nul
+set "KT_MODE=TASKCHECK"
+call :run_ps
+if errorlevel 1 (
+  echo UYARI: Arka plan gorevi baslatilamadi. Bilgisayari yeniden baslatmayi deneyin.
+) else (
+  echo [5/5] Kopru arka planda calisiyor.
+)
+
+echo.
+echo ================================================================
+echo  KURULUM TAMAM. Kopru ARKA PLANDA calisiyor.
+echo  - Bu pencereyi KAPATABILIRSINIZ; kopru calismaya devam eder.
+echo  - Bilgisayar acildiginda kopru kendiliginden baslar.
+echo  - QR gerekirse asagida ve Klinik Takip ^> Randevu ^& Vardiya ^>
+echo    WhatsApp Hatirlatma ekraninda gorunur.
+echo  Asagida koprunun canli kayitlari akiyor:
+echo ================================================================
+echo.
+powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-Content -LiteralPath $env:KT_LOG -Tail 30 -Wait -Encoding UTF8"
+exit /b 0
+
+rem ------------------------------------------------------------ /durdur
+:do_stop
+set "KT_MODE=STOP"
+call :run_ps
+echo Kopru durduruldu. Bilgisayar yeniden acildiginda tekrar baslayacak.
+echo Hemen tekrar baslatmak icin baslat.bat dosyasini calistirin.
+pause
+exit /b 0
+
+rem ------------------------------------------------------------ /kaldir
+:do_remove
+set "KT_MODE=STOP"
+call :run_ps
+set "KT_MODE=TASKUNREG"
+call :run_ps
+if exist "%STARTUP_LNK%" del /f /q "%STARTUP_LNK%" >nul 2>nul
+echo Kopru durduruldu ve otomatik baslatma kaldirildi.
+echo (QR oturumu ve dosyalar silinmedi; tekrar kurmak icin baslat.bat'i calistirin.)
+pause
+exit /b 0
+
+rem ====================================================================
+rem  /arka : Gorev Zamanlayici tarafindan SYSTEM hesabiyla, pencere olmadan
+rem  calistirilir. Hic durmayan dongu: guncelle -> paketler -> kopru.
+rem  Tum cikti kopru.log dosyasina yazilir.
+rem ====================================================================
+:arka
+set "KT_ARKA=1"
+:arka_loop
+call :rotate_log
+call :arka_once >>"%KT_LOG%" 2>&1
+set "ARKA_EXIT=%errorlevel%"
+if "%ARKA_EXIT%"=="75" (
+  >>"%KT_LOG%" echo Baska bir kopru zaten calisiyor; 60 sn sonra tekrar denenecek.
+  ping -n 61 127.0.0.1 >nul
+  goto :arka_loop
+)
+>>"%KT_LOG%" echo Kopru durdu (kod %ARKA_EXIT%). 15 saniye sonra yeniden baslatilacak...
+ping -n 16 127.0.0.1 >nul
+goto :arka_loop
+
+:arka_once
+echo.
+echo ================ %date% %time% Kopru baslatiliyor (arka plan) ================
+set "NODE_EXE="
+if exist "%KT_NODE_FILE%" set /p NODE_EXE=<"%KT_NODE_FILE%"
+if defined NODE_EXE if not exist "%NODE_EXE%" set "NODE_EXE="
+if not defined NODE_EXE call :find_node
+if not defined NODE_EXE (
+  echo HATA: Node.js bulunamadi. baslat.bat dosyasini cift tiklayarak tekrar kurun.
+  exit /b 1
+)
+for %%d in ("%NODE_EXE%") do set "NODE_DIR=%%~dpd"
+set "PATH=%NODE_DIR%;%PATH%"
+set "NPM_CMD=%NODE_DIR%npm.cmd"
+set "KT_MODE=SYNC"
+call :run_ps
+if not exist "%KT_BRIDGE%\index.mjs" (
+  echo HATA: Proje dosyalari yok ve indirilemedi.
+  exit /b 1
+)
+call :ensure_deps
+if errorlevel 1 (
+  echo HATA: Paketler yuklenemedi.
+  exit /b 1
+)
+pushd "%KT_BRIDGE%"
+"%NODE_EXE%" "%KT_BRIDGE%\index.mjs"
+set "RUN_EXIT=%errorlevel%"
+popd
+exit /b %RUN_EXIT%
+
+rem ------------------------------------------------------------ Yardimci
+:rotate_log
+if not exist "%KT_LOG%" exit /b 0
+for %%F in ("%KT_LOG%") do if %%~zF GTR 5242880 move /y "%KT_LOG%" "%KT_LOG_OLD%" >nul 2>nul
+exit /b 0
+
+rem package-lock.json (yoksa package.json) degismediyse ve paketler varsa npm atlanir.
+:ensure_deps
 set "KT_MODE=DEPSCHECK"
 call :run_ps
-if not errorlevel 1 goto :deps_ok
-echo [3/4] Gerekli paketler yukleniyor (ilk seferde 1-3 dakika)...
+if not errorlevel 1 exit /b 0
+echo Gerekli paketler yukleniyor (ilk seferde 1-3 dakika)...
 pushd "%KT_BRIDGE%"
 call "%NPM_CMD%" install --omit=dev --no-audit --no-fund
 set "NPM_EXIT=%errorlevel%"
 popd
-if "%NPM_EXIT%"=="0" goto :deps_save
-if exist "%KT_BRIDGE%\node_modules\@whiskeysockets\baileys\package.json" if exist "%KT_BRIDGE%\node_modules\sharp\package.json" goto :deps_warn
-echo HATA: Paketler yuklenemedi. Internet baglantisini kontrol edip tekrar deneyin.
-pause
+if "%NPM_EXIT%"=="0" (
+  set "KT_MODE=DEPSSAVE"
+  call :run_ps
+  exit /b 0
+)
+if exist "%KT_BRIDGE%\node_modules\@whiskeysockets\baileys\package.json" if exist "%KT_BRIDGE%\node_modules\sharp\package.json" (
+  echo UYARI: Paketler guncellenemedi; mevcut paketlerle devam ediliyor.
+  exit /b 0
+)
 exit /b 1
-:deps_warn
-echo UYARI: Paketler guncellenemedi; mevcut paketlerle devam ediliyor.
-goto :deps_ok
-:deps_save
-set "KT_MODE=DEPSSAVE"
-call :run_ps
-:deps_ok
-echo [3/4] Paketler hazir.
 
-rem -------------------------------------- 4) Windows acilisi + uyku ayari
-if defined KT_TEST goto :startup_ok
-if exist "%STARTUP_LNK%" goto :startup_ok
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:STARTUP_LNK); $s.TargetPath=$env:KT_SELF; $s.WorkingDirectory=$env:KT_BASE; $s.WindowStyle=7; $s.Description='Klinik Takip WhatsApp Koprusu'; $s.Save()"
-if exist "%STARTUP_LNK%" echo [4/4] Bilgisayar acildiginda kopru otomatik baslayacak.
-rem Fis takiliyken bilgisayarin uykuya gecmesini kapat (kopru surekli calismali).
-powercfg /change standby-timeout-ac 0 >nul 2>nul
-:startup_ok
-
-rem ------------------------------------------------------------ Calistir
-:run
-echo.
-echo ================================================================
-echo  Klinik Takip WhatsApp Koprusu (Film + Randevu Hatirlatma) calisiyor.
-echo  Bu pencereyi KAPATMAYIN (simge durumuna kucultebilirsiniz).
-echo ================================================================
-pushd "%KT_BRIDGE%"
-"%NODE_EXE%" index.mjs
-set "RUN_EXIT=%errorlevel%"
-popd
-if defined KT_TEST exit /b %RUN_EXIT%
-echo.
-echo Kopru durdu (kod %RUN_EXIT%). 15 saniye sonra yeniden baslatilacak...
-timeout /t 15 /nobreak >nul
-goto :run
-
-rem ------------------------------------------------------------ Yardimci
 :find_node
 set "NODE_EXE="
 for /f "delims=" %%i in ('where node 2^>nul') do if not defined NODE_EXE set "NODE_EXE=%%i"
@@ -142,9 +274,14 @@ exit /b 0
 
 #KT_PS_BEGIN
 # ---------------------------------------------------------------------------
-# PowerShell bolumu. Modlar: SYNC (surum kontrolu + guvenli guncelleme),
-# DEPSCHECK (paket ozeti kontrolu: 0=atla, 3=npm install gerekli),
-# DEPSSAVE (npm sonrasi ozeti kaydet).
+# PowerShell bolumu. Modlar:
+#   SYNC      surum kontrolu + guvenli guncelleme
+#   DEPSCHECK paket ozeti kontrolu (0=atla, 3=npm install gerekli)
+#   DEPSSAVE  npm sonrasi ozeti kaydet
+#   STOP      arka plan gorevini ve calisan tum kopru sureclerini durdur
+#   TASKREG   Gorev Zamanlayici kaydi (acilista SYSTEM ile, penceresiz)
+#   TASKUNREG Gorev Zamanlayici kaydini sil
+#   TASKCHECK gorev calisiyor mu (0=evet)
 # ---------------------------------------------------------------------------
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -153,6 +290,7 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::
 $base     = $env:KT_BASE
 $app      = $env:KT_APP
 $bridge   = $env:KT_BRIDGE
+$taskName = $env:KT_TASK
 $verFile  = Join-Path $base '.kt-version'
 $depFile  = Join-Path $base '.kt-deps-hash'
 $preserve = Join-Path $base 'kt-preserve'
@@ -283,7 +421,7 @@ if ($mode -eq 'SYNC') {
     }
 
     if ($complete -and $remote -and ($remote -eq $local)) {
-        Write-Host '[2/4] Proje guncel.'
+        Write-Host 'Proje guncel.'
         exit 0
     }
     if ($complete -and -not $remote) {
@@ -291,8 +429,8 @@ if ($mode -eq 'SYNC') {
         exit 0
     }
 
-    if ($hasIndex) { Write-Host '[2/4] Yeni surum bulundu, guncelleniyor (WhatsApp oturumu korunur)...' }
-    else { Write-Host "[2/4] Proje dosyalari GitHub'dan indiriliyor..." }
+    if ($hasIndex) { Write-Host 'Yeni surum bulundu, guncelleniyor (WhatsApp oturumu korunur)...' }
+    else { Write-Host "Proje dosyalari GitHub'dan indiriliyor..." }
 
     try {
         Update-Project $remote
@@ -327,6 +465,79 @@ if ($mode -eq 'DEPSSAVE') {
         if ($cur) { Set-Content -LiteralPath $depFile -Value $cur -Encoding ASCII }
     } catch { }
     exit 0
+}
+
+if ($mode -eq 'STOP') {
+    $ErrorActionPreference = 'Continue'
+    try {
+        if (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue) {
+            Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+        }
+    } catch { }
+
+    # Bu pencerenin kendi surec zinciri (cmd -> powershell) korunur.
+    $all = @(Get-CimInstance Win32_Process)
+    $byId = @{}
+    foreach ($p in $all) { $byId[[int]$p.ProcessId] = $p }
+    $mine = New-Object 'System.Collections.Generic.HashSet[int]'
+    $cur = [int]$PID
+    for ($g = 0; $g -lt 20 -and $byId.ContainsKey($cur); $g++) {
+        if (-not $mine.Add($cur)) { break }
+        $cur = [int]$byId[$cur].ParentProcessId
+    }
+
+    # Once yeniden baslatma donguleri (eski/yeni baslat.bat), sonra node kopru surecleri.
+    $loops = @($all | Where-Object { $_.Name -eq 'cmd.exe' -and [string]$_.CommandLine -match 'baslat\.bat' -and -not $mine.Contains([int]$_.ProcessId) })
+    $nodes = @($all | Where-Object { $_.Name -eq 'node.exe' -and [string]$_.CommandLine -match 'index\.mjs' })
+    $count = 0
+    foreach ($p in ($loops + $nodes)) {
+        try { Stop-Process -Id $p.ProcessId -Force -ErrorAction Stop; $count++ } catch { }
+    }
+    if ($count -gt 0) {
+        Write-Host ('Durdurulan kopru sureci: ' + $count)
+        Start-Sleep -Seconds 3
+    }
+    exit 0
+}
+
+if ($mode -eq 'TASKREG') {
+    try {
+        $cmdExe = Join-Path $env:SystemRoot 'System32\cmd.exe'
+        $arg = '/c ""' + $env:KT_SELF + '" /arka"'
+        $action = New-ScheduledTaskAction -Execute $cmdExe -Argument $arg -WorkingDirectory $base
+        $trigger = New-ScheduledTaskTrigger -AtStartup
+        $trigger.Delay = 'PT30S'
+        $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+        $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
+            -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) `
+            -MultipleInstances IgnoreNew
+        Register-ScheduledTask -TaskName $taskName -Description 'Klinik Takip WhatsApp Koprusu (film + randevu hatirlatma). Bilgisayar acilinca arka planda baslar.' `
+            -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
+        exit 0
+    } catch {
+        Write-Host ('HATA: ' + $_.Exception.Message)
+        exit 4
+    }
+}
+
+if ($mode -eq 'TASKUNREG') {
+    try {
+        if (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue) {
+            Unregister-ScheduledTask -TaskName $taskName -Confirm:$false
+        }
+    } catch { Write-Host ('UYARI: ' + $_.Exception.Message) }
+    exit 0
+}
+
+if ($mode -eq 'TASKCHECK') {
+    for ($i = 0; $i -lt 10; $i++) {
+        try {
+            $t = Get-ScheduledTask -TaskName $taskName -ErrorAction Stop
+            if ([string]$t.State -eq 'Running') { exit 0 }
+        } catch { }
+        Start-Sleep -Seconds 1
+    }
+    exit 1
 }
 
 exit 0
