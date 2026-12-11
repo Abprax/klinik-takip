@@ -57,6 +57,8 @@ function isUnknownRecordDate(rec) {
 function getClinicalStageRank(islemName) {
   const lower = String(islemName || '').trim().toLocaleLowerCase('tr-TR');
   if (!lower) return 999;
+  // Aynı gün: önce eski kaplama / implant sökülür, sonra çekim, sonra yeni işlemler
+  if (lower === 'kron / köprü sökümü' || lower === 'implant sökümü') return 2;
   if (lower.includes('çekim')) return 5;
   if (isImplantPlacementProcedure(islemName)) return 10;
   if (lower.includes('kanal başlangıcı')) return 12;

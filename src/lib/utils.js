@@ -12,7 +12,9 @@ import {
   DEFAULT_TARIFE,
   detectProcedureMeta,
   getProtezMaterialLegacyKey,
+  isImplantSokumu,
   isKanalUstuDolguProcedure,
+  isKronKopruSokumu,
   KANAL_DOLUMU_RT_ISLEM,
   LEGACY_TARIFF_REPLACEMENTS,
   RENAMED_PROCEDURE_ALIASES,
@@ -491,7 +493,7 @@ export function isMuayeneProcedure(islemName, tarife = []) {
 
 export function isImplantBridgeStage(islemName) {
   const lower = String(islemName || '').trim().toLocaleLowerCase('tr-TR');
-  if (!lower) return false;
+  if (!lower || isKronKopruSokumu(lower) || isImplantSokumu(lower)) return false;
   if (lower.startsWith('implant üstü')) {
     return !(
       lower.includes('iyileşme') ||
@@ -873,6 +875,19 @@ export function isCompletedRootCanalProcedure(islemName) {
 }
 
 function sortRecordsChronologicalForOdontogram(records) {
+  // Tarihi belirsiz (anamnez) protez/implant normalde en sona alınır ki mevcut durumu yansıtsın.
+  // Ancak o dişler daha sonra tarihli bir sökümle kaldırıldıysa, söküm etkili olsun diye öne alınır.
+  const removedTeeth = new Set();
+  (records || []).forEach((r) => {
+    if (!isKronKopruSokumu(r.islem) && !isImplantSokumu(r.islem)) return;
+    const m = parseNoteMetadata(r.not ?? r.not_text);
+    if (r.tarih === 'Belirsiz' || m.isTarihBelirsiz || m.revisedTo) return;
+    parseRecordTeeth(r.disNo ?? r.dis_no ?? '').forEach((n) => removedTeeth.add(n));
+  });
+  const touchesRemoved = (r) =>
+    removedTeeth.size > 0 &&
+    parseRecordTeeth(r.disNo ?? r.dis_no ?? '').some((n) => removedTeeth.has(n));
+
   return [...(records || [])].sort((a, b) => {
     const aMeta = parseNoteMetadata(a.not ?? a.not_text);
     const bMeta = parseNoteMetadata(b.not ?? b.not_text);
@@ -899,8 +914,13 @@ function sortRecordsChronologicalForOdontogram(records) {
       bProc.includes('e-max') ||
       bProc.includes('lamine');
 
-    const aRank = aBel ? (aIsImplantOrProst ? 2 : 0) : 1;
-    const bRank = bBel ? (bIsImplantOrProst ? 2 : 0) : 1;
+    const belRank = (isBel, isProst, rec) => {
+      if (!isBel) return 1;
+      if (!isProst) return 0;
+      return touchesRemoved(rec) ? 0.5 : 2;
+    };
+    const aRank = belRank(aBel, aIsImplantOrProst, a);
+    const bRank = belRank(bBel, bIsImplantOrProst, b);
     if (aRank !== bRank) return aRank - bRank;
 
     const dateCmp = String(a.tarih || '').localeCompare(String(b.tarih || ''));
@@ -946,6 +966,15 @@ export function getToothRootCanalStatusMap(records = []) {
     if (teeth.length === 0) return;
 
     const isUnknownDate = r.tarih === 'Belirsiz' || meta.isTarihBelirsiz;
+
+    // Söküm: dişteki eski kron / köprü üyesi ya da implant artık yok
+    if (isKronKopruSokumu(r.islem) || isImplantSokumu(r.islem)) {
+      teeth.forEach((num) => {
+        ensureEntry(num).hasImplantOrCrown = false;
+      });
+      return;
+    }
+
     const isImplantPlace = isImplantPlacementProcedure(r.islem);
     const isImplantProsthetic = proc.startsWith('implant üstü');
     const isFixedProsthetic =
@@ -1085,6 +1114,37 @@ export function computePatientOdontogram(records) {
     const dateLabel = formatDateTR(r.tarih, r.not);
     const brandSuffix = meta.implantBrand ? ` • ${meta.implantBrand}` : '';
     const historyLine = `${dateLabel} — ${r.islem}${brandSuffix}${teslim ? ` (${teslim})` : ''}`;
+
+    // Söküm: önceki kron / köprü gruplarından bu dişler çıkarılır (köprünün kalan üyeleri durur);
+    // implant sökümünde diş yeri boş (çekilmiş) olarak işaretlenir.
+    const isCrownRemoval = isKronKopruSokumu(r.islem);
+    const isImplantRemoval = isImplantSokumu(r.islem);
+    if (isCrownRemoval || isImplantRemoval) {
+      const removed = new Set(teeth);
+      for (let i = bridgeGroups.length - 1; i >= 0; i -= 1) {
+        const g = bridgeGroups[i];
+        if (!g.teeth.some((t) => removed.has(t))) continue;
+        const rest = g.teeth.filter((t) => !removed.has(t));
+        if (rest.length > 0) bridgeGroups[i] = { ...g, teeth: rest };
+        else bridgeGroups.splice(i, 1);
+      }
+      teeth.forEach((num) => {
+        const st = ensureToothMapEntry(map, num);
+        st.history.push(historyLine);
+        st.crown = '';
+        st.pontic = false;
+        st.ponticType = '';
+        st.bridgeLeft = false;
+        st.bridgeRight = false;
+        if (isImplantRemoval) {
+          st.implant = false;
+          st.implantBrand = '';
+          st.implantDate = '';
+          st.extracted = true;
+        }
+      });
+      return;
+    }
 
     const isImplantPlace = isImplantPlacementProcedure(r.islem);
     const isImplantProsthetic = proc.startsWith('implant üstü');

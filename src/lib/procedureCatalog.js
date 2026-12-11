@@ -90,6 +90,18 @@ export const PROTEZ_TYPES = {
 
 // İmplant üstü protez abutment ile birlikte desimante olursa: laba gider, lab fırında
 // ayırır, geri gelince klinikte yeniden simante / vidalanır. Her iki işlem de primsizdir.
+// Söküm işlemleri (diş başına). Diş şemasında o dişteki eski kron / köprü üyesi ya da implant kaldırılır.
+export const KRON_KOPRU_SOKUMU_ISLEM = 'Kron / Köprü Sökümü';
+export const IMPLANT_SOKUMU_ISLEM = 'İmplant Sökümü';
+
+export function isKronKopruSokumu(islemName) {
+  return String(islemName || '').trim().toLocaleLowerCase('tr-TR') === 'kron / köprü sökümü';
+}
+
+export function isImplantSokumu(islemName) {
+  return String(islemName || '').trim().toLocaleLowerCase('tr-TR') === 'implant sökümü';
+}
+
 export const IMPLANT_DESIMANTASYON_ISLEM = 'İmplant Üstü Protez Desimantasyonu (Abutment ile Çıktı)';
 export const IMPLANT_RESIMANTASYON_ISLEM = 'İmplant Üstü Protez Resimantasyonu / Vidalama';
 
@@ -277,7 +289,7 @@ export const PROTEZ_3LEVEL = [
     title: 'd) Diğer Protez İşlemleri',
     sub: 'diger',
     // Bu gruptaki düz (aşamasız) alt başlıklar PROCEDURE_TREE → Protez altında tanımlıdır
-    flatSubs: ['Tamir & Bakım', 'Kontrol & Bakım'],
+    flatSubs: ['Söküm', 'Tamir & Bakım', 'Kontrol & Bakım'],
     materials: [
       {
         name: 'Gece Plağı / Bruksizm Splinti',
@@ -344,7 +356,7 @@ export const PROCEDURE_TREE = [
     category: 'Cerrahi & İmplantoloji',
     subs: [
       { name: 'Diş Çekimi', items: ['Çekim', 'Kök Artığı / Komplike Çekim', 'Gömülü Diş Çekimi (Mukoza Retansiyonlu)', 'Gömülü Diş Çekimi (Kemik Retansiyonlu)'] },
-      { name: 'İmplantoloji', items: ['İmplant Yerleştirme', 'İmmediat İmplant Yerleştirme', 'Kapalı Sinüs Lifting', 'Açık Sinüs Lifting', 'Kemik Grefti', 'Kemik Grefti ve Membran'] },
+      { name: 'İmplantoloji', items: ['İmplant Yerleştirme', 'İmmediat İmplant Yerleştirme', 'Kapalı Sinüs Lifting', 'Açık Sinüs Lifting', 'Kemik Grefti', 'Kemik Grefti ve Membran', IMPLANT_SOKUMU_ISLEM] },
       { name: 'Dikiş ve Kontrol', items: ['Sütür Atma', 'Alveolit Pansumanı / Sütür Alımı'] },
       { name: 'Diğer', items: ['Apikal Rezeksiyon', 'Kist Enükleasyonu', 'Frenektomi', 'Alveoloplasti / Kemik Düzeltme'] },
     ],
@@ -352,6 +364,7 @@ export const PROCEDURE_TREE = [
   {
     category: 'Protez',
     subs: [
+      { name: 'Söküm', items: [KRON_KOPRU_SOKUMU_ISLEM] },
       {
         name: 'Tamir & Bakım',
         items: [
@@ -471,6 +484,7 @@ const RAW_DEFAULT_TARIFE = [
   { islem_adi: 'Açık Sinüs Lifting', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İleri Cerrahi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
   { islem_adi: 'Kemik Grefti', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İleri Cerrahi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
   { islem_adi: 'Kemik Grefti ve Membran', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İleri Cerrahi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
+  { islem_adi: IMPLANT_SOKUMU_ISLEM, kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İmplantoloji', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
   { islem_adi: 'Apikal Rezeksiyon', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Ağız Cerrahisi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
   { islem_adi: 'Kist Enükleasyonu', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Ağız Cerrahisi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
   { islem_adi: 'Frenektomi', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Yumuşak Doku Cerrahisi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
@@ -489,6 +503,7 @@ const RAW_DEFAULT_TARIFE = [
   { islem_adi: 'Parsiyel', kategori: 'Protez', alt_kategori: 'Hareketli Protez', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
   { islem_adi: 'Gece Plağı', kategori: 'Protez', alt_kategori: 'Aparey', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
   { islem_adi: 'Simantasyon', kategori: 'Protez', alt_kategori: 'Simantasyon', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
+  { islem_adi: KRON_KOPRU_SOKUMU_ISLEM, kategori: 'Protez', alt_kategori: 'Söküm', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
   { islem_adi: 'Protez Tamiri / Kırık Onarımı', kategori: 'Protez', alt_kategori: 'Tamir & Bakım', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
   { islem_adi: 'Protez Besleme (Reline)', kategori: 'Protez', alt_kategori: 'Tamir & Bakım', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
   { islem_adi: IMPLANT_DESIMANTASYON_ISLEM, kategori: 'Protez', alt_kategori: 'Tamir & Bakım', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
