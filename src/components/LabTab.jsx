@@ -294,6 +294,26 @@ export default function LabTab({
         async () => {
           if (isNow) await addLabGiden(payload);
           else await addLabGidecek(payload);
+          // Yeni gönderim, hastanın klinikte hazır bekleyen bir işinin sonraki aşamasıysa o iş kapatılır
+          // ("Sonraki Aşama" yerine ayrı gönderim girilince eski iş açık kalıyordu).
+          if (mode === 'send') {
+            const hastaLower = String(payload.hasta || '').trim().toLocaleLowerCase('tr-TR');
+            const openSources = items.filter(
+              (i) =>
+                i.yon === 'gelen' &&
+                i.durum === 'geldi' &&
+                !metaById.get(i.id)?.isClosed &&
+                i.protezTuru === payload.protezTuru &&
+                String(i.hasta || '').trim().toLocaleLowerCase('tr-TR') === hastaLower &&
+                getNextOutgoingStepForGelen(i.protezTuru, i.isAdi) === payload.isAdi
+            );
+            for (const src of openSources) {
+              await closeLabGelen(src.id, { nextStageName: payload.isAdi, tarih: payload.tarih || todayIso });
+            }
+            if (openSources.length > 0) {
+              clinicMsg = `Klinikte hazır bekleyen "${openSources.map((s) => s.isAdi).join(', ')}" işi kapatıldı.`;
+            }
+          }
           if (mode === 'advance' && initial?.sourceGelenId) {
             const stageTarih = payload.tarih || todayIso;
             await closeLabGelen(initial.sourceGelenId, {
