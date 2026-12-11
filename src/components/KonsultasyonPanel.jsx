@@ -16,7 +16,6 @@ import {
   getKonsultasyonKagitlari,
   getKonsultasyonlar,
   getPatientProfileByName,
-  hasKonsultasyonCevap,
   linkKagitToKonsultasyon,
 } from '../lib/api';
 import { useRole } from '../lib/role';
@@ -125,49 +124,6 @@ export default function KonsultasyonPanel({
     () => papers.items.filter((p) => !p.konsultasyonId || !historyIds.has(p.konsultasyonId)),
     [papers.items, historyIds]
   );
-
-  // "Konsültasyon Cevabı ve Kağıdı" kartı: seçili hastanın konsültasyonlarından biri
-  // ('' = otomatik: cevabı henüz girilmemiş en yeni kayıt, 'new' = yeni kayıt)
-  const [cevapTargetId, setCevapTargetId] = useState('');
-  const cleanHastaName = String(hasta || '').trim();
-  const patientKons = useMemo(() => {
-    const key = cleanHastaName.toLocaleLowerCase('tr-TR');
-    if (!key) return [];
-    return history.filter(
-      (k) => !String(k.id).startsWith('local_') && k.hasta.toLocaleLowerCase('tr-TR') === key
-    );
-  }, [history, cleanHastaName]);
-
-  useEffect(() => {
-    setCevapTargetId('');
-  }, [cleanHastaName]);
-
-  const cevapTarget =
-    cevapTargetId === 'new'
-      ? null
-      : patientKons.find((k) => k.id === cevapTargetId) ||
-        patientKons.find((k) => !hasKonsultasyonCevap(k)) ||
-        patientKons[0] ||
-        null;
-
-  const ensureCevapKons = async () => {
-    if (!cleanHastaName) throw new Error('Lütfen önce hasta seçiniz.');
-    const bransText = brans.trim();
-    const res = await addKonsultasyon({
-      hasta: cleanHastaName,
-      doktorId,
-      tarih,
-      brans: bransText,
-      hastaliklar,
-      ilaclar,
-      islemler,
-      metin: `${bransText || 'Tıbbi'} konsültasyonu — istek formu program dışında hazırlandı; cevap ve kağıt sonradan işlendi.`,
-      not: ekBilgi.trim(),
-    });
-    if (res.localOnly) throw new Error('Konsültasyon buluta kaydedilemedi; cevap eklenemiyor.');
-    setCevapTargetId(res.item.id);
-    return res.item;
-  };
 
   const handleLinkPaper = async (filmId, konsId) => {
     if (!konsId) return;
@@ -377,69 +333,6 @@ export default function KonsultasyonPanel({
 
   return (
     <div className="space-y-3">
-      {/* Gelen konsültasyon cevabı ve kağıt fotoğrafı */}
-      <div className="bg-white border border-indigo-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-base font-bold text-slate-900">Konsültasyon Cevabı ve Kağıdı</h3>
-            <p className="text-xs sm:text-sm text-slate-500">
-              Hekimden gelen cevabı (tarih, hekim, kaşe, sonuç) girin ve konsültasyon kağıdının fotoğrafını yükleyin.
-            </p>
-          </div>
-          {cleanHastaName && (
-            <select
-              value={cevapTarget ? cevapTarget.id : 'new'}
-              onChange={(e) => setCevapTargetId(e.target.value)}
-              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-500 max-w-full"
-            >
-              {patientKons.map((k) => (
-                <option key={k.id} value={k.id}>
-                  {formatDateTR(k.tarih)}
-                  {k.brans ? ` — ${k.brans}` : ''}
-                  {hasKonsultasyonCevap(k) ? ' (cevaplı)' : ''}
-                </option>
-              ))}
-              <option value="new">
-                + Yeni konsültasyon kaydı{brans.trim() ? ` (${brans.trim()})` : ''}
-              </option>
-            </select>
-          )}
-        </div>
-        {!cleanHastaName ? (
-          <p className="text-sm text-slate-500 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
-            Cevap eklemek için aşağıdan hasta seçin.
-          </p>
-        ) : (
-          <>
-            {!cevapTarget && (
-              <p className="text-xs text-indigo-900/80">
-                {patientKons.length === 0
-                  ? 'Bu hastanın kayıtlı konsültasyonu yok. '
-                  : ''}
-                Cevabı kaydettiğinizde ya da kağıt yüklediğinizde, aşağıdaki branş ve hekim bilgisiyle bu hasta için konsültasyon kaydı da oluşturulur.
-              </p>
-            )}
-            <KonsultasyonCevapBolumu
-              key={cevapTarget ? cevapTarget.id : `new-${cleanHastaName}`}
-              kons={cevapTarget}
-              ensureKons={ensureCevapKons}
-              title={
-                cevapTarget
-                  ? `${formatDateTR(cevapTarget.tarih)}${cevapTarget.brans ? ` ${cevapTarget.brans}` : ''} konsültasyonunun cevabı`
-                  : 'Konsültasyon Cevabı'
-              }
-              papers={cevapTarget ? papers.items.filter((p) => p.konsultasyonId === cevapTarget.id) : []}
-              urls={papers.urls}
-              canEdit={role.canWrite(cevapTarget ? cevapTarget.doktorId : doktorId)}
-              onChanged={loadHistory}
-              showLoading={showLoading}
-              hideLoading={hideLoading}
-              showToast={showToast}
-            />
-          </>
-        )}
-      </div>
-
       <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
           <div className="flex items-center gap-2.5">
