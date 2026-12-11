@@ -60,7 +60,10 @@ export const SCHEDULE_TIME_SLOTS = (() => {
 
 export const HOUR_SLOTS = [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
 
-export const FILM_TYPES = ['Panoramik', 'Periapikal', 'Bitewing', 'CBCT', 'Fotoğraf'];
+// Bu türle yüklenen görsel, hastanın konsültasyon kaydına otomatik bağlanır.
+export const KONSULTASYON_KAGIDI = 'Konsültasyon Kağıdı';
+
+export const FILM_TYPES = ['Panoramik', 'Periapikal', 'Bitewing', 'CBCT', 'Fotoğraf', KONSULTASYON_KAGIDI];
 
 export const IMPLANT_BRANDS = ['OMNIcon', 'Venüs', 'Medigma', 'Straumann', 'Osstem', 'Nobel', 'Diğer'];
 

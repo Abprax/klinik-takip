@@ -1,6 +1,7 @@
 import {
   DEFAULT_TARIFE,
   EXTRA_CERRAHI_PROCEDURES,
+  KONSULTASYON_KAGIDI,
 } from './constants';
 import {
   buildCurrentTariffList,
@@ -270,6 +271,7 @@ function mapFilmRow(row) {
     storagePath: row.storage_path || '',
     thumbPath: row.thumb_path || '',
     driveFileId: row.drive_file_id || '',
+    konsultasyonId: row.konsultasyon_id || '',
     yuklemeZamani: row.created_at || '',
   };
 }
@@ -2504,6 +2506,7 @@ export async function uploadFilm({
   not,
   blob,
   fileName,
+  konsultasyonId = '',
 }) {
   const cleanHasta = String(hasta || '').trim();
   const cleanDate = String(filmTarihi || '').trim();
@@ -2517,6 +2520,14 @@ export async function uploadFilm({
   if (!cleanHasta) throw new Error('Hasta Adı boş bırakılamaz.');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) throw new Error('Geçerli bir film tarihi seçiniz.');
   if (!blob) throw new Error('Lütfen bir film/radyografi görseli seçiniz.');
+
+  // Konsültasyon kağıdı: belirtilmediyse hastanın en uygun konsültasyon kaydına otomatik bağla
+  let linkedKons = null;
+  if (cleanType === KONSULTASYON_KAGIDI) {
+    linkedKons = String(konsultasyonId || '').trim()
+      ? { id: String(konsultasyonId).trim() }
+      : await findKonsultasyonForPaper(cleanHasta);
+  }
 
   const user = await getCurrentUser();
   const safeBase = String(fileName || 'radyografi.jpg').replace(/[^a-zA-Z0-9._-]/g, '_');
@@ -2550,6 +2561,7 @@ export async function uploadFilm({
       storage_path: uploadRes.storagePath,
       thumb_path: thumbPath,
       drive_file_id: uploadRes.driveFileId || '',
+      ...(linkedKons ? { konsultasyon_id: linkedKons.id } : {}),
     })
     .select('*')
     .single();
@@ -2560,11 +2572,43 @@ export async function uploadFilm({
   }
 
   await ensurePatientExists(cleanHasta, { doktorId: cleanDoktorId || '' });
+  let message = 'Hasta filmi özel arşive kaydedildi.';
+  if (cleanType === KONSULTASYON_KAGIDI) {
+    message = linkedKons
+      ? `Konsültasyon kağıdı yüklendi ve ${
+          linkedKons.tarih ? `${formatDateTR(linkedKons.tarih)} tarihli ` : ''
+        }${linkedKons.brans ? `${linkedKons.brans} ` : ''}konsültasyonuna işlendi.`
+      : 'Konsültasyon kağıdı yüklendi. Hastanın kayıtlı konsültasyonu olmadığı için konsültasyon ekranında "bağlanmamış kağıt" olarak görünecek.';
+  }
   return {
     success: true,
-    message: 'Hasta filmi özel arşive kaydedildi.',
+    message,
     film: mapFilmRow(inserted),
   };
+}
+
+// Hastanın konsültasyonları arasından kağıdın bağlanacağı kaydı seçer:
+// henüz kağıdı olmayan en yeni konsültasyon; hepsinin kağıdı varsa en yenisi.
+async function findKonsultasyonForPaper(hasta) {
+  const name = String(hasta || '').trim();
+  if (!name) return null;
+  const { data, error } = await supabase
+    .from('konsultasyonlar')
+    .select('id, tarih, brans, created_at')
+    .ilike('hasta', escapeLikePattern(name))
+    .order('tarih', { ascending: false })
+    .order('created_at', { ascending: false })
+    .limit(20);
+  if (error || !data || data.length === 0) return null;
+  const { data: papers } = await supabase
+    .from('filmler')
+    .select('konsultasyon_id')
+    .in(
+      'konsultasyon_id',
+      data.map((k) => k.id)
+    );
+  const withPaper = new Set((papers || []).map((p) => p.konsultasyon_id));
+  return data.find((k) => !withPaper.has(k.id)) || data[0];
 }
 
 export async function updateFilm(
@@ -2592,6 +2636,21 @@ export async function updateFilm(
   if (!cleanHasta) throw new Error('Hasta Adı boş bırakılamaz.');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) throw new Error('Geçerli bir film tarihi seçiniz.');
 
+  // Konsültasyon kağıdı bağlantısı: tür değişirse kaldır; kağıda çevrildiyse ya da
+  // hasta değiştiyse hastanın uygun konsültasyonuna yeniden bağla.
+  let konsPatch = {};
+  const { data: current } = await supabase
+    .from('filmler')
+    .select('konsultasyon_id, hasta')
+    .eq('id', id)
+    .maybeSingle();
+  if (cleanType !== KONSULTASYON_KAGIDI) {
+    if (current?.konsultasyon_id) konsPatch = { konsultasyon_id: null };
+  } else if (!current?.konsultasyon_id || current.hasta !== cleanHasta) {
+    const kons = await findKonsultasyonForPaper(cleanHasta);
+    konsPatch = { konsultasyon_id: kons?.id || null };
+  }
+
   const { data: updated, error } = await supabase
     .from('filmler')
     .update({
@@ -2602,12 +2661,14 @@ export async function updateFilm(
       film_turu: cleanType,
       dis_no: cleanDisNo,
       not_text: cleanNot,
+      ...konsPatch,
     })
     .eq('id', id)
     .select('*')
-    .single();
+    .maybeSingle();
 
   if (error) throw error;
+  if (!updated) throw new Error(YETKI_YOK_MESAJI);
 
   await ensurePatientExists(cleanHasta, { doktorId: cleanDoktorId || '' });
   return {
@@ -2685,6 +2746,8 @@ export async function approvePendingFilm(
   const finalDisNo = String(disNo ?? inboxItem.disNo ?? '').trim();
   const baseNote = String(not ?? inboxItem.parsedNote ?? '').trim();
   const finalNote = baseNote;
+  const linkedKons =
+    finalType === KONSULTASYON_KAGIDI ? await findKonsultasyonForPaper(targetHasta) : null;
 
   const { data: insertedFilm, error: filmErr } = await supabase
     .from('filmler')
@@ -2700,6 +2763,7 @@ export async function approvePendingFilm(
       storage_path: inboxItem.storagePath,
       thumb_path: inboxItem.thumbPath || '',
       drive_file_id: '',
+      ...(linkedKons ? { konsultasyon_id: linkedKons.id } : {}),
     })
     .select('*')
     .single();
@@ -2893,6 +2957,8 @@ export async function importWhatsAppFilmItem({
       throw new Error('Doğrudan kayıt için hasta adı gereklidir.');
     }
     const finalNote = baseNote;
+    const linkedKons =
+      cleanType === KONSULTASYON_KAGIDI ? await findKonsultasyonForPaper(cleanHasta) : null;
 
     const { data: insertedFilm, error: filmErr } = await supabase
       .from('filmler')
@@ -2908,6 +2974,7 @@ export async function importWhatsAppFilmItem({
         storage_path: uploadRes.storagePath,
         thumb_path: thumbPath,
         drive_file_id: '',
+        ...(linkedKons ? { konsultasyon_id: linkedKons.id } : {}),
       })
       .select('*')
       .single();
@@ -4744,8 +4811,83 @@ function mapKonsultasyonRow(row) {
     islemler: Array.isArray(row.islemler) ? row.islemler : [],
     metin: row.metin || '',
     not: row.not_text ?? row.not ?? '',
+    cevap: {
+      metin: row.cevap_metni || '',
+      tarih: row.cevap_tarihi || '',
+      hekim: row.cevap_hekim || '',
+      kase: row.cevap_kase || '',
+      sonuc: row.cevap_sonuc || '',
+    },
     createdAt: row.created_at || row.createdAt || '',
   };
+}
+
+export const KONSULTASYON_CEVAP_SONUCLARI = [
+  'Uygun',
+  'Koşullu uygun',
+  'Uygun değil',
+  'Ek tetkik istendi',
+];
+
+export function hasKonsultasyonCevap(k) {
+  const c = k?.cevap || {};
+  return Boolean(c.metin || c.sonuc || c.hekim || c.kase);
+}
+
+export async function saveKonsultasyonCevap(id, { metin = '', tarih = '', hekim = '', kase = '', sonuc = '' } = {}) {
+  if (!id || String(id).startsWith('local_')) {
+    throw new Error('Bu konsültasyon yalnızca yerelde kayıtlı; önce buluta aktarılmalı.');
+  }
+  const cleanTarih = String(tarih || '').trim();
+  if (cleanTarih && !/^\d{4}-\d{2}-\d{2}$/.test(cleanTarih)) {
+    throw new Error('Geçerli bir cevap tarihi seçiniz.');
+  }
+  const { data, error } = await supabase
+    .from('konsultasyonlar')
+    .update({
+      cevap_metni: String(metin || '').trim(),
+      cevap_tarihi: cleanTarih,
+      cevap_hekim: String(hekim || '').trim(),
+      cevap_kase: String(kase || '').trim(),
+      cevap_sonuc: String(sonuc || '').trim(),
+    })
+    .eq('id', id)
+    .select('*')
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error(YETKI_YOK_MESAJI);
+  return { item: mapKonsultasyonRow(data) };
+}
+
+// Konsültasyon kağıdı fotoğrafları (filmler tablosunda "Konsültasyon Kağıdı" türünde tutulur)
+export async function getKonsultasyonKagitlari(hasta = '') {
+  const name = String(hasta || '').trim();
+  const { data, error } = await fetchAllRows(() => {
+    let q = supabase.from('filmler').select('*').eq('film_turu', KONSULTASYON_KAGIDI);
+    if (name) q = q.ilike('hasta', escapeLikePattern(name));
+    return q.order('film_tarihi', { ascending: false }).order('id');
+  });
+  if (error) {
+    if (isMissingColumnOrTableError(error)) return { items: [], urls: {} };
+    throw error;
+  }
+  const items = (data || []).map(mapFilmRow);
+  const urls = await getSignedFilmUrls(
+    items.flatMap((f) => [f.thumbPath, f.storagePath]).filter(Boolean)
+  ).catch(() => ({}));
+  return { items, urls };
+}
+
+export async function linkKagitToKonsultasyon(filmId, konsultasyonId) {
+  if (!filmId) throw new Error('Kağıt kaydı bulunamadı.');
+  const { data, error } = await supabase
+    .from('filmler')
+    .update({ konsultasyon_id: String(konsultasyonId || '').trim() || null })
+    .eq('id', filmId)
+    .select('id');
+  if (error) throw error;
+  if (!data || data.length === 0) throw new Error(YETKI_YOK_MESAJI);
+  return { success: true };
 }
 
 export async function getKonsultasyonlar() {
@@ -4791,6 +4933,17 @@ export async function addKonsultasyon(fields) {
     throw error;
   }
   await ensurePatientExists(row.hasta, { doktorId: row.doktor_id || '' }).catch(() => {});
+  // Daha önce yüklenip bağlanamamış konsültasyon kağıtlarını bu yeni kayda bağla
+  await supabase
+    .from('filmler')
+    .update({ konsultasyon_id: data.id })
+    .eq('film_turu', KONSULTASYON_KAGIDI)
+    .is('konsultasyon_id', null)
+    .ilike('hasta', escapeLikePattern(row.hasta))
+    .then(
+      () => {},
+      () => {}
+    );
   return { item: mapKonsultasyonRow(data), localOnly: false };
 }
 

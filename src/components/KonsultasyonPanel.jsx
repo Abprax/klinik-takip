@@ -13,9 +13,13 @@ import {
   addKonsultasyon,
   deleteKonsultasyon,
   getHastaSaglik,
+  getKonsultasyonKagitlari,
   getKonsultasyonlar,
   getPatientProfileByName,
+  linkKagitToKonsultasyon,
 } from '../lib/api';
+import { useRole } from '../lib/role';
+import KonsultasyonCevapBolumu, { KonsultasyonSonucRozeti } from './KonsultasyonCevapBolumu';
 import {
   ANESTEZI_SECENEKLERI,
   KONSULTASYON_BRANSLARI,
@@ -85,6 +89,8 @@ export default function KonsultasyonPanel({
   const [history, setHistory] = useState([]);
   const [localOnly, setLocalOnly] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [papers, setPapers] = useState({ items: [], urls: {} });
+  const role = useRole();
 
   useEffect(() => {
     if (lockedHasta) setHasta(lockedHasta);
@@ -95,6 +101,9 @@ export default function KonsultasyonPanel({
   }, [defaultDoktorId]);
 
   const loadHistory = useCallback(async () => {
+    const papersPromise = getKonsultasyonKagitlari(lockedHasta)
+      .then(setPapers)
+      .catch(() => setPapers({ items: [], urls: {} }));
     try {
       const res = await getKonsultasyonlar();
       const list = lockedHasta
@@ -107,7 +116,28 @@ export default function KonsultasyonPanel({
     } catch {
       setHistory([]);
     }
+    await papersPromise;
   }, [lockedHasta]);
+
+  const historyIds = useMemo(() => new Set(history.map((k) => k.id)), [history]);
+  const unlinkedPapers = useMemo(
+    () => papers.items.filter((p) => !p.konsultasyonId || !historyIds.has(p.konsultasyonId)),
+    [papers.items, historyIds]
+  );
+
+  const handleLinkPaper = async (filmId, konsId) => {
+    if (!konsId) return;
+    showLoading?.('Kağıt konsültasyona bağlanıyor...');
+    try {
+      await linkKagitToKonsultasyon(filmId, konsId);
+      await loadHistory();
+      showToast?.('Kağıt konsültasyona bağlandı.', 'success');
+    } catch (err) {
+      showToast?.(err?.message || 'Bağlanamadı.', 'error');
+    } finally {
+      hideLoading?.();
+    }
+  };
 
   useEffect(() => {
     loadHistory();
@@ -637,6 +667,7 @@ export default function KonsultasyonPanel({
                       </span>
                     )}
                     {k.doktorId && <DoctorBadge doktorId={k.doktorId} doctors={doctors} size="xs" />}
+                    <KonsultasyonSonucRozeti sonuc={k.cevap?.sonuc} />
                   </div>
                   <div className="flex items-center gap-1">
                     <button
@@ -661,6 +692,7 @@ export default function KonsultasyonPanel({
                       type="button"
                       onClick={() => setDeleteTarget(k)}
                       title="Sil"
+                      hidden={!role.canWrite(k.doktorId)}
                       className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -670,8 +702,85 @@ export default function KonsultasyonPanel({
                 <pre className="text-xs sm:text-sm text-slate-700 whitespace-pre-wrap font-sans bg-slate-50 rounded-xl px-3 py-2 border border-slate-100 max-h-[10rem] overflow-y-auto">
                   {k.metin}
                 </pre>
+                {!String(k.id).startsWith('local_') && (
+                  <KonsultasyonCevapBolumu
+                    kons={k}
+                    papers={papers.items.filter((p) => p.konsultasyonId === k.id)}
+                    urls={papers.urls}
+                    canEdit={role.canWrite(k.doktorId)}
+                    onChanged={loadHistory}
+                    showLoading={showLoading}
+                    hideLoading={hideLoading}
+                    showToast={showToast}
+                  />
+                )}
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* Film arşivinden yüklenip henüz bir konsültasyona bağlanmamış kağıtlar */}
+      {unlinkedPapers.length > 0 && (
+        <div className="bg-white border border-amber-200 rounded-2xl shadow-sm overflow-hidden">
+          <div className="px-4 sm:px-5 py-2.5 border-b border-amber-100 bg-amber-50/60">
+            <h4 className="text-base font-bold text-amber-950">
+              Bağlanmamış Konsültasyon Kağıtları ({unlinkedPapers.length})
+            </h4>
+            <p className="text-xs text-amber-900/80">
+              Hastanın o sırada kayıtlı konsültasyonu olmadığı için otomatik bağlanamadı. Uygun konsültasyonu seçerek bağlayabilirsiniz.
+            </p>
+          </div>
+          <div className="divide-y divide-slate-100">
+            {unlinkedPapers.map((p) => {
+              const options = history.filter(
+                (k) =>
+                  !String(k.id).startsWith('local_') &&
+                  k.hasta.toLocaleLowerCase('tr-TR') === p.hasta.toLocaleLowerCase('tr-TR')
+              );
+              const full = papers.urls[p.storagePath];
+              const thumb = papers.urls[p.thumbPath] || full;
+              return (
+                <div key={p.id} className="px-4 sm:px-5 py-2.5 flex flex-wrap items-center gap-3">
+                  <a
+                    href={full || undefined}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="block w-16 h-20 rounded-lg border border-slate-200 bg-slate-50 overflow-hidden shrink-0"
+                  >
+                    {thumb && <img src={thumb} alt="Konsültasyon kağıdı" className="w-full h-full object-cover" />}
+                  </a>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-bold text-slate-900">{p.hasta}</div>
+                    <div className="text-xs text-slate-500">
+                      {formatDateTR(p.filmTarihi)}
+                      {p.not ? ` · ${p.not}` : ''}
+                    </div>
+                  </div>
+                  {options.length > 0 && role.canWrite(p.doktorId) ? (
+                    <select
+                      defaultValue=""
+                      onChange={(e) => handleLinkPaper(p.id, e.target.value)}
+                      className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-teal-500"
+                    >
+                      <option value="" disabled>
+                        Konsültasyona bağla...
+                      </option>
+                      {options.map((k) => (
+                        <option key={k.id} value={k.id}>
+                          {formatDateTR(k.tarih)}
+                          {k.brans ? ` — ${k.brans}` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span className="text-xs text-slate-500">
+                      {options.length === 0 ? 'Bu hastanın kayıtlı konsültasyonu yok' : 'Başka hekime ait'}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
