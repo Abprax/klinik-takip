@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { Lock, Stethoscope } from 'lucide-react';
 import { useRole } from '../lib/role';
-import { formatDoctorName, getDoctorColorStyles } from '../lib/utils';
+import { formatDoctorName, getDoctorColorStyles, isUzmanHekim } from '../lib/utils';
 
 export function DoctorBadge({ doktorId, doctors = [], size = 'sm' }) {
   const doc = (doctors || []).find((d) => d.id === doktorId);
@@ -57,6 +57,14 @@ export default function DoctorSelect({
     : doctors || [];
   const list = lockedToSelf ? (doctors || []).filter((d) => d.id === role.doktorId) : baseList;
   const isLg = size === 'lg';
+  const uzmanlar = list.filter(isUzmanHekim);
+  const genel = list.filter((d) => !isUzmanHekim(d));
+  const secenek = (d) => (
+    <option key={d.id} value={d.id}>
+      {formatDoctorName(d)} {d.uzmanlik ? `— ${d.uzmanlik}` : ''}
+      {d.aktif === false ? ' (Pasif)' : ''}
+    </option>
+  );
 
   return (
     <div>
@@ -90,12 +98,12 @@ export default function DoctorSelect({
       >
         {includeAllOption && <option value="ALL">{allLabel}</option>}
         {includeEmptyOption && !includeAllOption && !lockedToSelf && <option value="">{emptyLabel}</option>}
-        {list.map((d) => (
-          <option key={d.id} value={d.id}>
-            {formatDoctorName(d)} {d.uzmanlik ? `— ${d.uzmanlik}` : ''}
-            {d.aktif === false ? ' (Pasif)' : ''}
-          </option>
-        ))}
+        {genel.map(secenek)}
+        {uzmanlar.length > 0 && genel.length > 0 ? (
+          <optgroup label="Uzman Hekimler">{uzmanlar.map(secenek)}</optgroup>
+        ) : (
+          uzmanlar.map(secenek)
+        )}
       </select>
     </div>
   );

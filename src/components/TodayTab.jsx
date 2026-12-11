@@ -12,7 +12,7 @@ import {
   UserX,
 } from 'lucide-react';
 import { DAYS_TR, MONTHS_TR } from '../lib/constants';
-import { formatDateTR, formatDoctorName, formatTL, getDoctorColorStyles, parseIsoDateLocal, parseNoteMetadata } from '../lib/utils';
+import { formatDateTR, formatDoctorName, formatTL, getDoctorColorStyles, isHekimGunde, parseIsoDateLocal, parseNoteMetadata } from '../lib/utils';
 import { DoctorBadge } from './DoctorSelect';
 
 export default function TodayTab({
@@ -58,7 +58,11 @@ export default function TodayTab({
     monthSummary.year || now.getFullYear()
   }`;
 
-  const activeDoctors = doctors.filter((d) => d.aktif !== false);
+  const activeDoctors = doctors.filter(
+    (d) =>
+      d.aktif !== false &&
+      isHekimGunde(d, todayShifts[d.id]?.vardiyaTipi, todayAppts.some((a) => a.doktorId === d.id))
+  );
 
   return (
     <section className="space-y-3">
@@ -143,7 +147,7 @@ export default function TodayTab({
               Doktor Takip Ekranı →
             </button>
           </div>
-          {activeDoctors.length === 0 ? (
+          {doctors.length === 0 ? (
             <p className="text-sm text-slate-400">
               Henüz doktor tanımlanmadı. &quot;Doktor Takip&quot; sekmesinden klinik hekimlerini ekleyebilirsiniz.
             </p>

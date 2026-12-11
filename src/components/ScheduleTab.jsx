@@ -14,7 +14,9 @@ import {
   formatDoctorName,
   getDoctorColorStyles,
   getMondayOfWeek,
+  isHekimGunde,
   isHourOffHours,
+  isUzmanHekim,
   parseIsoDateLocal,
   parseNoteMetadata,
   toIsoDateLocal,
@@ -23,6 +25,7 @@ import {
 function apptNote(appt) {
   return String(parseNoteMetadata(appt?.not || '').cleanNote || '').trim();
 }
+import { useRole } from '../lib/role';
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
 
 function ShiftPill({ tip }) {
@@ -124,6 +127,7 @@ export default function ScheduleTab({
   waReminderStatusByAppt = {},
   onOpenWaReminders,
 }) {
+  const { isAdmin } = useRole();
   const [doctorFilter, setDoctorFilter] = useState('ALL');
 
   const waDotClass =
@@ -180,10 +184,17 @@ export default function ScheduleTab({
     if (doctorFilter !== 'ALL') {
       return (doctors || []).filter((doc) => doc.id === doctorFilter);
     }
-    // Pasif hekimler yalnızca o gün randevuları varsa sütun olarak görünür (geçmiş kayıtlar).
+    // Pasif hekim yalnızca randevusu varsa, uzman hekim yalnızca geldiği gün sütun olarak görünür.
     const withAppts = new Set(dayAppts.map((a) => a.doktorId));
-    return (doctors || []).filter((doc) => doc.aktif !== false || withAppts.has(doc.id));
-  }, [doctors, doctorFilter, dayAppts]);
+    return (doctors || []).filter((doc) =>
+      isHekimGunde(doc, dayShifts[doc.id]?.vardiyaTipi, withAppts.has(doc.id))
+    );
+  }, [doctors, doctorFilter, dayAppts, dayShifts]);
+
+  const gelmeyenUzmanlar =
+    isAdmin && scheduleView === 'daily' && doctorFilter === 'ALL'
+      ? (doctors || []).filter((doc) => doc.aktif !== false && isUzmanHekim(doc) && !columnsToShow.includes(doc))
+      : [];
 
   const weekDays = useMemo(() => {
     const mon = getMondayOfWeek(scheduleDate);
@@ -309,6 +320,24 @@ export default function ScheduleTab({
             />
           </div>
 
+          {gelmeyenUzmanlar.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 sm:mr-auto">
+              <span className="text-sm text-slate-600">Bu gün gelecek uzman:</span>
+              {gelmeyenUzmanlar.map((doc) => (
+                <button
+                  key={doc.id}
+                  type="button"
+                  onClick={() => onSaveShift(scheduleDate, 'Tam Gün', doc.id)}
+                  title={`${doc.uzmanlik} — bu güne ekle`}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:border-teal-400 hover:bg-teal-50 text-sm font-semibold text-slate-700 transition"
+                >
+                  <Plus className="w-4 h-4" />
+                  {formatDoctorName(doc)}
+                </button>
+              ))}
+            </div>
+          )}
+
           {scheduleView === 'daily' && (
             <div className="inline-flex rounded-xl bg-slate-100 p-1">
               <button
@@ -369,7 +398,7 @@ export default function ScheduleTab({
                       onChange={(e) => onSaveShift(scheduleDate, e.target.value, doc.id)}
                       className="w-full xl:w-auto xl:max-w-[14rem] rounded-lg border border-slate-300/80 bg-white px-2 py-1 text-xs sm:text-sm font-semibold text-slate-700 outline-none"
                     >
-                      <option value="">Vardiya Seç...</option>
+                      <option value="">{isUzmanHekim(doc) && docShift ? 'Bu gün gelmiyor' : 'Vardiya Seç...'}</option>
                       {SHIFT_TYPES.map((t) => (
                         <option key={t} value={t}>
                           {SHIFT_SELECT_LABELS[t] || t}

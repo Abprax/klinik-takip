@@ -185,6 +185,19 @@ export function formatDoctorName(doc) {
   return [unvan, ad].filter(Boolean).join(' ') || 'Atanmadı';
 }
 
+/** Uzmanlığı olan hekim (ortodontist, cerrah vb.): her gün değil, yalnızca kendi günlerinde çalışır. */
+export function isUzmanHekim(doc) {
+  const uzmanlik = String(doc?.uzmanlik || '').trim();
+  return Boolean(uzmanlik) && uzmanlik !== 'Genel Diş Hekimi';
+}
+
+/** Hekim o gün klinikte mi? Uzman hekim ancak o güne vardiyası veya randevusu varsa sayılır. */
+export function isHekimGunde(doc, vardiyaTipi, randevuVar) {
+  if (randevuVar) return true;
+  if (doc?.aktif === false) return false;
+  return !isUzmanHekim(doc) || (Boolean(vardiyaTipi) && vardiyaTipi !== 'İzinli');
+}
+
 export function getSelectedProtezMeta(islemName) {
   if (!islemName || !islemName.includes(' — ')) return null;
   let protezKategori = '';

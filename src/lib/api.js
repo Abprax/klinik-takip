@@ -61,6 +61,7 @@ import {
   parseRecordTeeth,
   parseTimeRange,
   isKayitsizDisHasta,
+  isUzmanHekim,
   KAYITSIZ_DIS_HASTA,
   stripKayitsizKisiFromNote,
   sortRecordsByDateDesc,
@@ -369,7 +370,8 @@ export async function getDoctors() {
     supabase.from('doktorlar').select('*').order('ad_soyad', { ascending: true }).order('id')
   );
   if (error) throw error;
-  return (data || []).map(mapDoctorRow);
+  // Uzmanlar sonda: formlarda varsayılan hekim, her gün çalışan genel diş hekimlerinden seçilir.
+  return (data || []).map(mapDoctorRow).sort((a, b) => Number(isUzmanHekim(a)) - Number(isUzmanHekim(b)));
 }
 
 export async function saveDoctor(payload) {

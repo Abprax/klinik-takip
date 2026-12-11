@@ -71,7 +71,7 @@ export const PAYMENT_METHODS = ['Nakit', 'Kredi Kartı', 'Havale / EFT', 'Diğer
 
 export const SHIFT_TYPES = ['Sabahçı', 'Akşamcı', 'Tam Gün', 'İzinli'];
 
-export const DOCTOR_TITLES = ['Dt.', 'Uzm. Dt.', 'Dr. Dt.', 'Prof. Dr.', 'Doç. Dr.'];
+export const DOCTOR_TITLES = ['Dt.', 'Uzm. Dt.', 'Dr. Dt.', 'Dr. Öğr. Üyesi', 'Doç. Dr.', 'Prof. Dr.'];
 
 export const DOCTOR_SPECIALTIES = [
   'Genel Diş Hekimi',

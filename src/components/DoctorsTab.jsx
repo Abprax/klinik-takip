@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   ArrowLeft,
@@ -31,6 +31,7 @@ import {
   formatDoctorName,
   formatTL,
   getDoctorColorStyles,
+  isUzmanHekim,
   parseNoteMetadata,
   toIsoDateLocal,
 } from '../lib/utils';
@@ -352,7 +353,12 @@ export default function DoctorsTab({
 
     return rows
       .filter((r) => !role.isDoctor || r.doctor.id === role.doktorId)
-      .sort((a, b) => b.toplamPrim - a.toplamPrim || b.toplamAdet - a.toplamAdet);
+      .sort(
+        (a, b) =>
+          Number(isUzmanHekim(a.doctor)) - Number(isUzmanHekim(b.doctor)) ||
+          b.toplamPrim - a.toplamPrim ||
+          b.toplamAdet - a.toplamAdet
+      );
   }, [trackingData, doctorList, role.isDoctor, role.doktorId]);
 
   const kpiTotals = useMemo(() => {
@@ -465,6 +471,12 @@ export default function DoctorsTab({
       .filter((p) => p.doktorId === selectedDetail.doctor.id)
       .sort((a, b) => a.hastaAdi.localeCompare(b.hastaAdi, 'tr-TR'));
   }, [selectedDetail, trackingData]);
+
+  // Başlık ve satırlar ayrı ızgaralar: düğme sütunu sabit genişlikte olmazsa sütunlar kayar
+  const izgara = role.isAdmin
+    ? 'xl:grid-cols-[minmax(0,2.2fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,1.15fr)_minmax(0,1.15fr)_23rem]'
+    : 'xl:grid-cols-[minmax(0,2.2fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,1.15fr)_minmax(0,1.15fr)_7rem]';
+  const uzmanVar = enrichedRows.some((r) => isUzmanHekim(r.doctor));
 
   // Detay görünümü
   if (selectedDetail) {
@@ -1080,7 +1092,7 @@ export default function DoctorsTab({
             </h3>
           </div>
 
-          <div className="hidden lg:grid lg:grid-cols-[minmax(0,2.2fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,1.15fr)_minmax(0,1.15fr)_auto] gap-4 px-5 py-1.5 bg-slate-50 border-b border-slate-100 text-xs font-bold uppercase tracking-wide text-slate-500">
+          <div className={`hidden xl:grid ${izgara} gap-4 px-5 py-1.5 bg-slate-50 border-b border-slate-100 text-xs font-bold uppercase tracking-wide text-slate-500`}>
             <span>Hekim / Uzmanlık</span>
             <span className="text-right">Hasta</span>
             <span className="text-right">Muayene</span>
@@ -1091,14 +1103,25 @@ export default function DoctorsTab({
           </div>
 
           <div className="divide-y divide-slate-100">
-            {enrichedRows.map((row) => {
+            {enrichedRows.map((row, idx) => {
               const doc = row.doctor;
+              const uzman = isUzmanHekim(doc);
+              const grupBasi = uzmanVar && (idx === 0 || isUzmanHekim(enrichedRows[idx - 1].doctor) !== uzman);
               const st = getDoctorColorStyles(doc.renk);
               return (
+                <Fragment key={doc.id || 'unassigned'}>
+                {grupBasi && (
+                  <div
+                    className={`px-4 sm:px-5 py-2 bg-slate-100 text-sm font-bold text-slate-700 ${
+                      idx > 0 ? 'border-t-4 border-slate-200' : ''
+                    }`}
+                  >
+                    {uzman ? 'Uzman Hekimler' : 'Diş Hekimleri'}
+                  </div>
+                )}
                 <div
-                  key={doc.id || 'unassigned'}
                   onClick={() => setSelectedDoctorId(doc.id || '')}
-                  className={`px-4 sm:px-5 py-2 lg:py-2.5 hover:bg-teal-50/40 transition flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 lg:grid lg:grid-cols-[minmax(0,2.2fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,1.15fr)_minmax(0,1.15fr)_auto] lg:items-center lg:gap-4 cursor-pointer ${
+                  className={`px-4 sm:px-5 py-2 xl:py-2.5 hover:bg-teal-50/40 transition flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 xl:grid ${izgara} xl:items-center xl:gap-4 cursor-pointer ${
                     doc.id && doc.aktif === false ? 'opacity-65 bg-slate-50/40' : ''
                   }`}
                 >
@@ -1122,8 +1145,8 @@ export default function DoctorsTab({
                       )}
                     </div>
 
-                    {/* Dar ekran (<lg): metrik özeti 2. satırda */}
-                    <div className="lg:hidden mt-1 text-xs sm:text-sm text-slate-600 flex flex-wrap gap-x-3 gap-y-0.5 tabular-nums">
+                    {/* Dar ekran (<xl): metrik özeti 2. satırda */}
+                    <div className="xl:hidden mt-1 text-xs sm:text-sm text-slate-600 flex flex-wrap gap-x-3 gap-y-0.5 tabular-nums">
                       <span>
                         Hasta: <strong className="text-slate-800">{row.atanmisHastaSayisi}</strong>
                       </span>
@@ -1144,24 +1167,24 @@ export default function DoctorsTab({
                     </div>
                   </div>
 
-                  <div className="hidden lg:block text-right text-sm font-bold text-slate-800 tabular-nums">
+                  <div className="hidden xl:block text-right text-sm font-bold text-slate-800 tabular-nums">
                     {row.atanmisHastaSayisi}
                   </div>
-                  <div className="hidden lg:block text-right text-sm font-bold text-sky-900 tabular-nums">
+                  <div className="hidden xl:block text-right text-sm font-bold text-sky-900 tabular-nums">
                     {row.muayeneSayisi}
                   </div>
-                  <div className="hidden lg:block text-right text-sm font-bold text-teal-900 tabular-nums">
+                  <div className="hidden xl:block text-right text-sm font-bold text-teal-900 tabular-nums">
                     {row.toplamAdet}
                   </div>
-                  <div className="hidden lg:block text-right text-sm sm:text-[0.9375rem] font-extrabold text-emerald-700 tabular-nums">
+                  <div className="hidden xl:block text-right text-sm sm:text-[0.9375rem] font-extrabold text-emerald-700 tabular-nums">
                     {formatTL(row.toplamPrim)}
                   </div>
-                  <div className="hidden lg:block text-right text-sm font-bold text-indigo-900 tabular-nums">
+                  <div className="hidden xl:block text-right text-sm font-bold text-indigo-900 tabular-nums">
                     {formatTL(row.toplamUcret)}
                   </div>
 
                   <div
-                    className="flex flex-wrap items-center justify-end gap-1.5 shrink-0"
+                    className="flex flex-wrap xl:flex-nowrap items-center justify-end gap-1.5 shrink-0 whitespace-nowrap"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <button
@@ -1224,6 +1247,7 @@ export default function DoctorsTab({
                     )}
                   </div>
                 </div>
+                </Fragment>
               );
             })}
           </div>
