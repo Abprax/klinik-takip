@@ -380,7 +380,7 @@ export default function PatientsTab({
                   onClosePatientDetail();
                 }}
                 className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition mt-0.5"
-                title="Hasta Listesine Dön"
+                title="Listeye Dön"
               >
                 <ArrowLeft className="w-5 h-5" />
               </button>

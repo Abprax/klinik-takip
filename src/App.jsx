@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Bell, CheckCircle2, X } from 'lucide-react';
+import { Bell, CheckCircle2, Smile, Users, X } from 'lucide-react';
 import { MONTHS_TR } from './lib/constants';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { APP_VERSION, checkForAppUpdate, isNativeUpdatable } from './lib/updater';
@@ -138,6 +138,12 @@ const TAB_TO_PATH = {
   tarife: '/tarife-ayarlari',
 };
 
+// Hastalar sekmesinin alt sekmeleri
+const HASTA_ALT_SEKMELERI = [
+  { id: 'hastalar', label: 'Tüm Hastalar', Icon: Users },
+  { id: 'orto', label: 'Ortodonti', Icon: Smile },
+];
+
 const PATH_TO_TAB = {
   '/': 'bugun',
   '/bugun': 'bugun',
@@ -233,6 +239,8 @@ export default function App() {
   const [ortoSeans, setOrtoSeans] = useState({ item: null, randevu: null });
   const ortoLoadSeqRef = useRef(0);
   const ortoDirtyRef = useRef(false);
+  // Hasta kartı orto listesinden açıldıysa geri tuşu orto listesine döner
+  const ortodanAcildiRef = useRef(false);
 
   // Schedule state
   const [scheduleView, setScheduleView] = useState('daily');
@@ -813,6 +821,7 @@ export default function App() {
 
   const handleSwitchTab = useCallback(
     (tabId, { pushUrl = true } = {}) => {
+      ortodanAcildiRef.current = false;
       setActiveTab(tabId);
       if (pushUrl) {
         const targetPath = TAB_TO_PATH[tabId] || '/bugun';
@@ -845,6 +854,7 @@ export default function App() {
   useEffect(() => {
     const onPopState = () => {
       const { tab, hastaParam } = parseRouteFromLocation();
+      ortodanAcildiRef.current = false;
       setActiveTab(tab);
       if (tab === 'hastalar') {
         if (!patientsLoaded) loadPatientsOverview();
@@ -1417,7 +1427,7 @@ export default function App() {
       <SvgDefs />
 
       <HeaderNav
-        activeTab={visibleTab}
+        activeTab={visibleTab === 'orto' ? 'hastalar' : visibleTab}
         onSwitchTab={(id) => handleSwitchTab(id)}
         year={year}
         month={month}
@@ -1531,6 +1541,28 @@ export default function App() {
           />
         )}
 
+        {(visibleTab === 'orto' || (visibleTab === 'hastalar' && !currentPatientDetail)) && (
+          <div className="mb-3 flex gap-1 border-b border-slate-200 no-print">
+            {HASTA_ALT_SEKMELERI.map(({ id, label, Icon }) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={visibleTab === id}
+                onClick={() => {
+                  setCurrentPatientDetail(null);
+                  handleSwitchTab(id);
+                }}
+                className={`px-3.5 py-2 text-sm font-semibold transition flex items-center gap-1.5 rounded-t-lg whitespace-nowrap ${
+                  visibleTab === id ? 'tab-active' : 'text-slate-600 hover:text-teal-700'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+
         {visibleTab === 'orto' && (
           <OrtoTab
             ortoData={ortoData}
@@ -1540,6 +1572,7 @@ export default function App() {
             onRefresh={loadOrto}
             onOpenPatient={(hastaAdi) => {
               handleSwitchTab('hastalar');
+              ortodanAcildiRef.current = true;
               handleOpenPatientDetail(hastaAdi);
             }}
             onNewKart={(hasta) => setOrtoKart({ open: true, item: null, hasta: hasta || '' })}
@@ -1597,6 +1630,10 @@ export default function App() {
             onOpenPatientDetail={(name) => handleOpenPatientDetail(name)}
             onClosePatientDetail={() => {
               setCurrentPatientDetail(null);
+              if (ortodanAcildiRef.current) {
+                handleSwitchTab('orto');
+                return;
+              }
               if (window.location.search) window.history.pushState(null, '', '/hastalar');
               if (!patientsLoaded) loadPatientsOverview();
             }}
