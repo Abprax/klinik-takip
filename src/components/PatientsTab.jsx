@@ -26,6 +26,7 @@ import {
   formatDoctorName,
   formatTL,
   isImplantPlacementProcedure,
+  isKayitsizDisHasta,
   parseNoteMetadata,
   parseRecordTeeth,
   parseTimeRange,
@@ -35,6 +36,7 @@ import AnamnezModal from './AnamnezModal';
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
 import FilmUploadForm from './FilmUploadForm';
 import HastaSaglikVeRecete from './HastaSaglikVeRecete';
+import KayitsizHastaPanel from './KayitsizHastaPanel';
 import Odontogram from './Odontogram';
 import PatientPaymentsPanel from './PatientPaymentsPanel';
 import PatientProfileModal from './PatientProfileModal';
@@ -478,6 +480,22 @@ export default function PatientsTab({
             </div>
           )}
         </div>
+
+        {isKayitsizDisHasta(d.hastaAdi) && (
+          <KayitsizHastaPanel
+            records={d.records || []}
+            payments={d.payments || []}
+            patientNames={patients}
+            onTransferred={async (name) => {
+              await onRefreshOverview?.();
+              await onOpenPatientDetail(d.hastaAdi);
+              showToast(`Aktarım tamamlandı. "${name}" kartını Hastalar listesinden açabilirsiniz.`, 'success');
+            }}
+            showLoading={showLoading}
+            hideLoading={hideLoading}
+            showToast={showToast}
+          />
+        )}
 
         {/* Cari / Ödeme Kartı Paneli */}
         <PatientPaymentsPanel

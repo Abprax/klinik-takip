@@ -59,6 +59,9 @@ import {
   parseNoteMetadata,
   parseRecordTeeth,
   parseTimeRange,
+  isKayitsizDisHasta,
+  KAYITSIZ_DIS_HASTA,
+  stripKayitsizKisiFromNote,
   sortRecordsByDateDesc,
   stripPrimsizTag,
   toIsoDateLocal,
@@ -804,6 +807,55 @@ export async function ensurePatientExists(hastaAdi, { doktorId = '' } = {}) {
     .select('*')
     .maybeSingle();
   return data ? mapPatientRow(data) : null;
+}
+
+// Kayıtsız dış hasta kartındaki işlemleri / ödemeleri kayıtlı (veya yeni açılan) hastaya aktarır.
+// records: [{ id, not, tarih, saat, doktorId, kisiInfo }], payments: mapPaymentRow nesneleri (+ kisiSuffix)
+export async function transferKayitsizToPatient({ targetHasta, telefon = '', records = [], payments = [] }) {
+  const target = String(targetHasta || '').trim();
+  if (!target) throw new Error('Aktarılacak hasta adını giriniz.');
+  if (isKayitsizDisHasta(target)) throw new Error('Kayıtsız dış hasta kartının kendisine aktarılamaz.');
+  if (records.length === 0 && payments.length === 0) throw new Error('Aktarılacak işlem veya ödeme seçilmedi.');
+
+  const firstDoctor = records.find((r) => r.doktorId)?.doktorId || '';
+  const profile = await ensurePatientExists(target, { doktorId: firstDoctor });
+  const tel = String(telefon || '').trim();
+  if (profile?.id && tel && !String(profile.telefon || '').trim()) {
+    await supabase.from('hastalar').update({ telefon: tel }).eq('id', profile.id);
+  }
+
+  let movedRecords = 0;
+  for (const rec of records) {
+    const { error } = await supabase
+      .from('kayitlar')
+      .update({ hasta: target, not_text: stripKayitsizKisiFromNote(rec.not, rec.kisiInfo) })
+      .eq('id', rec.id);
+    if (error) throw error;
+    movedRecords += 1;
+
+    // İşlemle otomatik oluşan tamamlanmış randevu da hastayla birlikte taşınır
+    const start = parseTimeRange(rec.saat || '').start;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(String(rec.tarih || '')) && start) {
+      await supabase
+        .from('randevular')
+        .update({ hasta: target })
+        .eq('hasta', KAYITSIZ_DIS_HASTA)
+        .eq('tarih', rec.tarih)
+        .eq('baslangic_saati', start);
+    }
+  }
+
+  let movedPayments = 0;
+  for (const p of payments) {
+    const aciklama = p.kisiSuffix ? String(p.aciklama || '').replace(p.kisiSuffix, '').trim() : p.aciklama;
+    await updatePayment(p.id, { ...p, hasta: target, aciklama });
+    movedPayments += 1;
+  }
+
+  return {
+    success: true,
+    message: `${movedRecords} işlem${movedPayments ? ` ve ${movedPayments} ödeme` : ''} "${target}" hastasına aktarıldı.`,
+  };
 }
 
 export async function readUniquePatients() {

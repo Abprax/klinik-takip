@@ -249,6 +249,56 @@ export const PROTEZ_FEE_FALLBACK = {
 export const DIS_SIMANTASYON_ISLEM = 'Dış Hasta Simantasyonu';
 // Kliniğe kayıt açılmadan işlem yapılan dış hastaların ortak kartı (kişinin adı nota yazılır)
 export const KAYITSIZ_DIS_HASTA = 'Dış Hasta (Kayıtsız)';
+
+export function isKayitsizDisHasta(name) {
+  return (
+    String(name || '').trim().toLocaleLowerCase('tr-TR') ===
+    KAYITSIZ_DIS_HASTA.toLocaleLowerCase('tr-TR')
+  );
+}
+
+function splitKisiInfo(info) {
+  let ad = '';
+  let tel = '';
+  String(info || '')
+    .split('·')
+    .map((s) => s.trim())
+    .forEach((part) => {
+      const m = part.match(/^(Kişi|Tel):\s*(.*)$/i);
+      if (!m) return;
+      if (m[1].toLocaleLowerCase('tr-TR') === 'kişi') ad = m[2].trim();
+      else tel = m[2].trim();
+    });
+  return { ad, tel };
+}
+
+// Kayıtsız dış hasta kaydının notundaki "Kişi: … · Tel: …" bilgisini ayırır.
+// info: nottaki ham metin (aktarımda nottan çıkarılır), key: aynı kişinin kayıtlarını gruplamak için
+export function parseKayitsizKisi(notText) {
+  const raw = String(notText || '');
+  const m = raw.match(/((?:Kişi|Tel):[^—\]]*?)(?=\s+—\s+|\s*$)/i);
+  if (!m) return { ad: '', tel: '', info: '', key: '' };
+  const info = m[1].trim();
+  const { ad, tel } = splitKisiInfo(info);
+  const key = `${ad.toLocaleLowerCase('tr-TR')}|${tel.replace(/\D/g, '')}`;
+  return { ad, tel, info, key: ad || tel ? key : '' };
+}
+
+export function stripKayitsizKisiFromNote(notText, info) {
+  const raw = String(notText || '');
+  if (!info) return raw.trim();
+  return raw.replace(`${info} — `, '').replace(info, '').replace(/\s{2,}/g, ' ').trim();
+}
+
+// Ödeme açıklamasındaki "(Kişi: … · Tel: …)" eki
+export function parseKayitsizPaymentKisi(aciklama) {
+  const m = String(aciklama || '').match(/\s*\(((?:Kişi|Tel):[^)]*)\)\s*$/i);
+  if (!m) return { ad: '', tel: '', info: '', suffix: '', key: '' };
+  const info = m[1].trim();
+  const { ad, tel } = splitKisiInfo(info);
+  const key = `${ad.toLocaleLowerCase('tr-TR')}|${tel.replace(/\D/g, '')}`;
+  return { ad, tel, info, suffix: m[0], key: ad || tel ? key : '' };
+}
 export const DIS_SIMANTASYON_FALLBACK = 0;
 
 export function findTariffItem(tarife, islemAdi) {
