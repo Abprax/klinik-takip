@@ -34,7 +34,9 @@ export default function PatientProfileModal({
 
   if (!open) return null;
 
-  const isDoctorChanged = Boolean(initialProfile?.id) && doktorId !== (initialProfile?.doktorId || '');
+  // Doktorsuz hastaya ilk kez doktor eklemek değişiklik sayılmaz (neden sorulmaz).
+  const isDoctorChanged =
+    Boolean(initialProfile?.id) && Boolean(initialProfile?.doktorId) && doktorId !== initialProfile.doktorId;
 
   const handleSubmit = (e) => {
     e.preventDefault();

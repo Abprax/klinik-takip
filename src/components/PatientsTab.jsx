@@ -374,6 +374,12 @@ export default function PatientsTab({
         .filter((p) => p.ortoTur && ayniAd(p.hasta))
         .reduce((s, p) => s + (Number(p.toplamTutar) || 0), 0) !== 0;
 
+    // Yalnızca gerçek değişiklikler: önceden bir doktor varken başka doktora geçiş / kaldırma.
+    // Doktorsuz kaydedilen hastaya sonradan doktor atanması değişiklik sayılmaz.
+    const doctorChanges = (Array.isArray(profile.doktorGecmisi) ? profile.doktorGecmisi : []).filter(
+      (h) => h && h.fromDoktorId && h.fromDoktorId !== (h.doktorId || '')
+    );
+
     const activePlanTotal = (d.treatmentPlans || [])
       .filter(
         (p) => p.durum !== 'İptal' && !(ortoUcretVar && isOrtoKategori(detectProcedureMeta(p.islem).kategori))
@@ -514,21 +520,21 @@ export default function PatientsTab({
               </select>
             </div>
 
-            {Array.isArray(profile.doktorGecmisi) && profile.doktorGecmisi.length > 0 && (
+            {doctorChanges.length > 0 && (
               <button
                 type="button"
                 onClick={() => setShowDoctorHistory((v) => !v)}
                 className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 hover:text-teal-700"
               >
                 <History className="w-4 h-4" />
-                Doktor Değişiklik Geçmişi ({profile.doktorGecmisi.length})
+                Doktor Değişiklik Geçmişi ({doctorChanges.length})
               </button>
             )}
           </div>
 
-          {showDoctorHistory && Array.isArray(profile.doktorGecmisi) && (
+          {showDoctorHistory && doctorChanges.length > 0 && (
             <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1.5 text-sm">
-              {profile.doktorGecmisi.map((h, idx) => (
+              {doctorChanges.map((h, idx) => (
                 <div key={idx} className="flex flex-wrap items-center justify-between gap-2 text-slate-600">
                   <span>
                     {h.fromDoktorId ? `${getDocNameById(h.fromDoktorId)} → ` : ''}

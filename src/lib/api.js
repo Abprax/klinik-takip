@@ -796,17 +796,9 @@ export async function ensurePatientExists(hastaAdi, { doktorId = '' } = {}) {
     (p) => String(p.hasta_adi || '').trim().toLocaleLowerCase('tr-TR') === lower
   );
   if (found) {
+    // İlk doktor ataması değişiklik değildir; geçmişe yazılmaz.
     if (doktorId && !found.doktor_id) {
-      await supabase
-        .from('hastalar')
-        .update({
-          doktor_id: doktorId,
-          doktor_gecmisi: [
-            ...(Array.isArray(found.doktor_gecmisi) ? found.doktor_gecmisi : []),
-            { doktorId, tarih: new Date().toISOString(), not: 'İlk işlem/randevu ataması' },
-          ],
-        })
-        .eq('id', found.id);
+      await supabase.from('hastalar').update({ doktor_id: doktorId }).eq('id', found.id);
     }
     return mapPatientRow(found);
   }
@@ -814,9 +806,7 @@ export async function ensurePatientExists(hastaAdi, { doktorId = '' } = {}) {
   const insertRow = {
     hasta_adi: name,
     doktor_id: doktorId || null,
-    doktor_gecmisi: doktorId
-      ? [{ doktorId, tarih: new Date().toISOString(), not: 'İlk kayıt ataması' }]
-      : [],
+    doktor_gecmisi: [],
   };
   const { data } = await supabase
     .from('hastalar')
@@ -1393,12 +1383,14 @@ export async function savePatientProfile(payload) {
   let doktorGecmisi = Array.isArray(targetRow?.doktor_gecmisi) ? [...targetRow.doktor_gecmisi] : [];
   const oldDoktorId = targetRow?.doktor_id || null;
 
-  if (newDoktorId !== oldDoktorId) {
+  // Yalnızca gerçek değişiklik kaydedilir: önceden doktor varken başka doktora geçiş veya kaldırma.
+  // Doktorsuz hastaya sonradan doktor eklemek "değişiklik" değildir.
+  if (oldDoktorId && newDoktorId !== oldDoktorId) {
     doktorGecmisi.push({
-      fromDoktorId: oldDoktorId || '',
+      fromDoktorId: oldDoktorId,
       doktorId: newDoktorId || '',
       tarih: new Date().toISOString(),
-      not: String(payload?.doktorDegisiklikNotu || '').trim() || (oldDoktorId ? 'Doktor değiştirildi' : 'Doktor atandı'),
+      not: String(payload?.doktorDegisiklikNotu || '').trim() || (newDoktorId ? 'Doktor değiştirildi' : 'Doktor kaldırıldı'),
     });
   }
 
