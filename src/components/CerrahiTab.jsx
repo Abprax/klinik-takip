@@ -2,17 +2,18 @@ import { useMemo, useState } from 'react';
 import { ListPlus, RefreshCw, Search, Syringe, UserPlus } from 'lucide-react';
 import { useRole } from '../lib/role';
 import { formatDateTR } from '../lib/utils';
-import { BTN_SADE, CerrahiActions, CerrahiAsamaBadge, GorevBadge } from './CerrahiShared';
+import { BilgiButonu, BilgiEksikBadge, BTN_SADE, CerrahiActions, CerrahiAsamaBadge, GorevBadge } from './CerrahiShared';
 
 const acil = (turler) => (i) => i.acilGorevler.some((g) => turler.includes(g.tur));
 const FILTRELER = [
-  { id: 'bugun', label: 'İlgilenilecek', test: (i) => i.acilGorevler.length > 0 },
+  { id: 'bugun', label: 'İlgilenilecek', test: (i) => i.acilGorevler.length > 0 || i.bilgiEksik.length > 0 },
   { id: 'hazir', label: 'Ameliyat Bekleyen', test: (i) => i.asama === 'hazir' },
   { id: 'onhazirlik', label: 'Muayene / Tomo / Karar', test: (i) => ['muayene', 'tomo', 'karar'].includes(i.asama) },
   { id: 'dikis', label: 'Dikiş', test: acil(['dikis']) },
   { id: 'kontrol', label: 'Aylık Kontrol', test: acil(['kontrol']) },
   { id: 'ustyapi', label: 'Üst Yapı Zamanı', test: acil(['ust_yapi', 'implant', 'baslik']) },
   { id: 'iyilesen', label: 'İyileşme Bekleyen', test: (i) => i.gorevler.some((g) => ['ust_yapi', 'implant'].includes(g.tur)) },
+  { id: 'bilgi', label: 'Bilgilendirme Verilmedi', test: (i) => i.bilgiEksik.length > 0 },
   { id: 'olcu', label: 'Ölçüsü Eksik', test: (i) => i.olcuEksik > 0 },
   { id: 'biten', label: 'Tamamlanan / Vazgeçen', test: (i) => ['bitti', 'birakti'].includes(i.asama) },
   { id: 'tumu', label: 'Tümü', test: () => true },
@@ -182,6 +183,7 @@ export default function CerrahiTab({ cerrahiData, error = '', loading = false, o
                           Randevu {formatDateTR(i.randevu.tarih)} {i.randevu.baslangicSaati}
                         </span>
                       )}
+                      {i.bilgiEksik.length > 0 && <BilgiEksikBadge />}
                       {i.gorevler.map((g) => (
                         <GorevBadge key={`${g.tur}${g.kaynak}`} gorev={g} />
                       ))}
@@ -192,6 +194,9 @@ export default function CerrahiTab({ cerrahiData, error = '', loading = false, o
                       <div className="flex flex-wrap gap-1.5">
                         {(gorev || i.bekleyenAsama) && (
                           <CerrahiActions item={i} gorev={gorev} klinikAdi={cerrahiData.klinikAdi} onAction={onAction} />
+                        )}
+                        {i.bilgiEksik.length > 0 && (
+                          <BilgiButonu onClick={() => onAction('bilgi', i, { tarih: i.bilgiEksik[0] })} />
                         )}
                         {yazabilir && i.bekleyenAsama && (
                           <button type="button" onClick={() => onAction('ameliyat', i)} className={BTN_SADE}>

@@ -88,6 +88,10 @@ export const PANSUMAN_GUN = 5; // daha erken yapılan pansuman dikiş alma sayı
 const DIKIS_UNUTULDU = 30; // kaydı girilmemiş eski dikişler listeyi doldurmasın
 const BASLIK_UNUTULDU = 120;
 const UST_YAPI_HABER = 7;
+/** Bu kadar günden eski ameliyatta "bilgilendirme verilmedi" uyarısı çıkmaz */
+export const BILGI_GUN = 14;
+/** Köprüyle otomatik gönderilen bilgilendirme formunun WhatsApp kaydındaki türü */
+export const CERRAHI_BILGI_TUR = 'cerrahi_bilgi';
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 export function gunEkle(iso, n) {
@@ -109,7 +113,34 @@ const kesisir = (a, b) => a.length === 0 || b.length === 0 || a.some((d) => b.in
 const tarihAzalan = (a, b) => b.tarih.localeCompare(a.tarih);
 
 /** Bir hastanın kartı + kayıtlarından güncel cerrahi durumu */
-export function hesaplaCerrahiDurum({ hasta, kart = null, records = [], olculer = [], appointments = [], todayIso }) {
+/**
+ * Ameliyatın bilgilendirme formu: elle verildiyse (elden / WhatsApp) o kayıt,
+ * yoksa köprünün WhatsApp kaydı esas alınır.
+ *   teslim: verildi · sirada: köprü gönderecek · hata: otomatik gönderilemedi · yok: verilmedi
+ */
+export function bilgiDurumu(tarih, bilgiler = [], loglar = []) {
+  const elle = bilgiler.find((b) => b.ameliyatTarihi === tarih);
+  if (elle) return { durum: 'teslim', yontem: elle.yontem, tarih: elle.teslimTarihi || '' };
+  const ilgili = loglar.filter((l) => l.tarih === tarih).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const gonderilen = ilgili.find((l) => l.durum === 'gonderildi');
+  if (gonderilen) return { durum: 'teslim', yontem: 'otomatik', zaman: gonderilen.zaman || gonderilen.createdAt };
+  const aktif = ilgili.find((l) => l.durum === 'bekliyor' || l.durum === 'gonderiliyor');
+  if (aktif) return { durum: 'sirada', logId: aktif.id, gonderiliyor: aktif.durum === 'gonderiliyor' };
+  if (ilgili.length) return { durum: 'hata', hata: ilgili[0].hata || '', logDurum: ilgili[0].durum };
+  return { durum: 'yok' };
+}
+
+export function hesaplaCerrahiDurum({
+  hasta,
+  kart = null,
+  records = [],
+  olculer = [],
+  appointments = [],
+  bilgiler = [],
+  bilgiLoglari = [],
+  bilgiTakibi = false,
+  todayIso,
+}) {
   const kayitlar = records
     .map((r) => ({ ...r, ad: trLower(r.islem), meta: parseNoteMetadata(r.not), dis: disler(r.disNo) }))
     .filter((r) => ISO.test(r.tarih || '') && r.tarih <= todayIso && !r.meta.isAnamnez && !r.meta.isTarihBelirsiz);
@@ -160,6 +191,7 @@ export function hesaplaCerrahiDurum({ hasta, kart = null, records = [], olculer 
         doktorId: gun.find((r) => r.doktorId)?.doktorId || '',
         islemler: gun.map((r) => ({ id: r.id, islem: r.islem, disNo: r.disNo || '', not: r.meta.cleanNote })),
         implantlar: implantlar.filter((i) => i.tarih === tarih),
+        bilgi: bilgiTakibi ? bilgiDurumu(tarih, bilgiler, bilgiLoglari) : null,
       };
     })
     .sort(tarihAzalan);
@@ -293,6 +325,16 @@ export function hesaplaCerrahiDurum({ hasta, kart = null, records = [], olculer 
     ameliyatlar,
     implantlar,
     olcuEksik: implantlar.filter((i) => !i.sokuldu && i.olcuEksik).length,
+    // Son günlerdeki ameliyatlardan formu verilmeyenler (ameliyat tarihleri)
+    bilgiEksik: ameliyatlar
+      .filter(
+        (a) =>
+          a.bilgi &&
+          ['yok', 'hata'].includes(a.bilgi.durum) &&
+          acik(a.tarih) &&
+          gunFarki(a.tarih, todayIso) <= BILGI_GUN
+      )
+      .map((a) => a.tarih),
     gorevler,
     sonKontrol,
     sonAmeliyat: ameliyatlar[0]?.tarih || '',
@@ -305,13 +347,25 @@ export function hesaplaCerrahiDurum({ hasta, kart = null, records = [], olculer 
 
 const ACILIYET = { gecmis: 0, zamani: 1, yaklasan: 2 };
 const aciliyet = (i) => {
-  if (i.acilGorevler.length) return ACILIYET[i.acilGorevler[0].durum];
+  const bilgi = i.bilgiEksik.length ? ACILIYET.zamani : 9;
+  if (i.acilGorevler.length) return Math.min(ACILIYET[i.acilGorevler[0].durum], bilgi);
+  if (bilgi < 9) return bilgi;
   if (i.bekleyenAsama) return i.bekleyenAsama === 'hazir' && !i.randevu ? 3 : 4;
   return i.gorevler.length ? 5 : 6;
 };
 
 /** Kartı olan veya takip gerektiren kaydı bulunan bütün hastalar, en acil en üstte. */
-export function buildCerrahiListe({ kartlar = [], hastalar = [], records = [], olculer = [], appointments = [], todayIso }) {
+export function buildCerrahiListe({
+  kartlar = [],
+  hastalar = [],
+  records = [],
+  olculer = [],
+  appointments = [],
+  bilgiler = [],
+  bilgiLoglari = [],
+  bilgiTakibi = false,
+  todayIso,
+}) {
   const grupla = (rows) => {
     const map = new Map();
     rows.forEach((r) => {
@@ -324,6 +378,8 @@ export function buildCerrahiListe({ kartlar = [], hastalar = [], records = [], o
   };
   const rec = grupla(records);
   const apt = grupla(appointments);
+  const bilgiByName = grupla(bilgiler);
+  const bilgiLogByName = grupla(bilgiLoglari);
   const kartByName = new Map(kartlar.map((k) => [trLower(k.hasta), k]));
   const hastaByName = new Map(hastalar.map((h) => [trLower(h.hasta), h]));
   const olcuByKayit = new Map();
@@ -344,6 +400,9 @@ export function buildCerrahiListe({ kartlar = [], hastalar = [], records = [], o
           records: kayitlar,
           olculer: kayitlar.flatMap((r) => olcuByKayit.get(r.id) || []),
           appointments: apt.get(key) || [],
+          bilgiler: bilgiByName.get(key) || [],
+          bilgiLoglari: bilgiLogByName.get(key) || [],
+          bilgiTakibi,
           todayIso,
         }),
         hastaId: profil?.id || kart?.hastaId || '',

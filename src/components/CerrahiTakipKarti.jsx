@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Scissors } from 'lucide-react';
 import { useRole } from '../lib/role';
-import { CerrahiActions, GorevBadge } from './CerrahiShared';
+import { BilgiButonu, BilgiEksikBadge, CerrahiActions, GorevBadge } from './CerrahiShared';
 
 const ILK = 8;
 const BASLIKLAR = [
@@ -19,10 +19,12 @@ export default function CerrahiTakipKarti({ cerrahiData, onOpenPatient, onOpenTa
   const items = cerrahiData?.items || [];
   if (items.length === 0) return null;
 
-  const liste = items.filter((i) => i.acilGorevler.length > 0);
+  const liste = items.filter((i) => i.acilGorevler.length > 0 || i.bilgiEksik.length > 0);
   const bekleyen = items.filter((i) => i.asama === 'hazir' && !i.randevu).length;
-  const gecmis = liste.some((i) => i.acilGorevler[0].durum === 'gecmis');
+  const gecmis = liste.some((i) => i.acilGorevler[0]?.durum === 'gecmis');
+  const bilgisiz = liste.filter((i) => i.bilgiEksik.length > 0).length;
   const ozet = [
+    bilgisiz > 0 && `${bilgisiz} bilgilendirme verilmedi`,
     ...BASLIKLAR.map(([tur, ad]) => {
       const n = liste.filter((i) => i.acilGorevler.some((g) => g.tur === tur)).length;
       return n > 0 && `${n} ${ad}`;
@@ -66,14 +68,22 @@ export default function CerrahiTakipKarti({ cerrahiData, onOpenPatient, onOpenTa
                 >
                   {i.hasta}
                 </button>
+                {i.bilgiEksik.length > 0 && <BilgiEksikBadge />}
                 {i.acilGorevler.map((g) => (
                   <GorevBadge key={`${g.tur}${g.kaynak}`} gorev={g} />
                 ))}
-                {i.acilGorevler[0].dis && <span className="text-xs sm:text-sm text-slate-600">Diş: {i.acilGorevler[0].dis}</span>}
+                {i.acilGorevler[0]?.dis && <span className="text-xs sm:text-sm text-slate-600">Diş: {i.acilGorevler[0].dis}</span>}
                 {i.telefon && <span className="text-xs sm:text-sm text-slate-600 tabular-nums">{i.telefon}</span>}
               </div>
               {!isDoctor && (
-                <CerrahiActions item={i} gorev={i.acilGorevler[0]} klinikAdi={cerrahiData.klinikAdi} onAction={onAction} />
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {i.acilGorevler[0] && (
+                    <CerrahiActions item={i} gorev={i.acilGorevler[0]} klinikAdi={cerrahiData.klinikAdi} onAction={onAction} />
+                  )}
+                  {i.bilgiEksik.length > 0 && (
+                    <BilgiButonu onClick={() => onAction('bilgi', i, { tarih: i.bilgiEksik[0] })} />
+                  )}
+                </div>
               )}
             </div>
           ))}

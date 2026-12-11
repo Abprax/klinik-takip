@@ -79,6 +79,7 @@ async function run() {
     'hastalar',
     'orto_hastalar',
     'cerrahi_hastalar',
+    'cerrahi_bilgilendirmeler',
     'kayitlar',
     'implantlar',
     'odemeler',

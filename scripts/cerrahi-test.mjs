@@ -108,6 +108,37 @@ try {
   });
   assert.deepEqual(liste.map((i) => [i.hasta, i.hastaId]), [['Ayşe Işık', 'h1'], ['Can', 'h2']]);
 
+  // Bilgilendirme formu: elle teslim > köprünün gönderdiği > sırada > hata > verilmedi
+  const log = (durum, createdAt, x = {}) => ({ id: `l${createdAt}`, tarih: '2026-01-10', durum, hata: '', zaman: '', createdAt, ...x });
+  const bd = (bilgiler, loglar, gun = '2026-01-12', o = {}) =>
+    d(imp, gun, { bilgiTakibi: true, bilgiler, bilgiLoglari: loglar, ...o });
+  assert.equal(d(imp, '2026-01-12').ameliyatlar[0].bilgi, null); // tablo kurulmadıysa takip yok
+  assert.deepEqual(d(imp, '2026-01-12').bilgiEksik, []);
+  assert.equal(bd([], []).ameliyatlar[0].bilgi.durum, 'yok');
+  assert.deepEqual(bd([], []).bilgiEksik, ['2026-01-10']);
+  assert.deepEqual(bd([], [], '2026-01-25').bilgiEksik, []); // 14 günden eski ameliyatta uyarı yok
+  const elden = bd([{ ameliyatTarihi: '2026-01-10', yontem: 'elden', teslimTarihi: '2026-01-10' }], []);
+  assert.deepEqual([elden.ameliyatlar[0].bilgi.durum, elden.ameliyatlar[0].bilgi.yontem, elden.bilgiEksik], ['teslim', 'elden', []]);
+  const sirada = bd([], [log('bekliyor', '2026-01-10T10:00')]).ameliyatlar[0].bilgi;
+  assert.deepEqual([sirada.durum, sirada.logId], ['sirada', 'l2026-01-10T10:00']);
+  assert.deepEqual(bd([], [log('bekliyor', '2026-01-10T10:00')]).bilgiEksik, []);
+  const gitti = bd([], [log('hata', '2026-01-10T09:00'), log('gonderildi', '2026-01-10T10:00', { zaman: '2026-01-10T10:02' })]);
+  assert.deepEqual([gitti.ameliyatlar[0].bilgi.durum, gitti.ameliyatlar[0].bilgi.yontem, gitti.bilgiEksik], ['teslim', 'otomatik', []]);
+  const hatali = bd([], [log('hata', '2026-01-10T09:00', { hata: 'Bu numara WhatsApp hesabı kullanmıyor.' })]);
+  assert.deepEqual([hatali.ameliyatlar[0].bilgi.durum, hatali.bilgiEksik], ['hata', ['2026-01-10']]);
+  // Başka ameliyatın kaydı bu ameliyatı etkilemez; takipten çıkarılan ameliyat uyarı vermez
+  assert.equal(bd([], [log('gonderildi', 'x', { tarih: '2026-01-03' })]).ameliyatlar[0].bilgi.durum, 'yok');
+  assert.deepEqual(bd([], [], '2026-01-12', { kart: { id: 'c', asama: 'bitti', asamaTarihi: '2026-01-11' } }).bilgiEksik, []);
+  // Listede formu verilmeyen hasta öne çıkar ve kayıtlar adla eşleşir
+  const bilgiListe = buildCerrahiListe({
+    todayIso: '2026-01-12',
+    bilgiTakibi: true,
+    hastalar: [{ id: 'h1', hasta: 'Ayşe Işık' }],
+    records: imp,
+    bilgiLoglari: [{ ...log('gonderildi', '2026-01-10T10:00'), hasta: 'AYŞE IŞIK' }],
+  });
+  assert.equal(bilgiListe[0].ameliyatlar[0].bilgi.durum, 'teslim');
+
   // Randevu taslağı: ameliyat cumartesiye ve cerraha
   const taslak = C.cerrahiRandevuTaslagi(liste[1], null, { todayIso: '2026-01-21', cerrahId: 'cerrah' });
   assert.deepEqual([taslak.tarih, taslak.doktorId, taslak.islem], ['2026-01-24', 'cerrah', I.implant]);

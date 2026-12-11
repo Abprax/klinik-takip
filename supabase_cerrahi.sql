@@ -9,6 +9,7 @@
 --  * implantlar: her implantın markası, çapı, boyu (kayıt + diş başına tek satır). İşlem kaydı silinirse silinir.
 --  * Ücret ayrılmaz: cerrahi ve üst yapı hastanın genel ödeme kartındaki toplam tutardadır.
 --  * Prim bilgisi içermez; kliniğin bütün hesapları okur, yalnızca yönetici yazar.
+--  * cerrahi_bilgilendirmeler: ameliyat sonrası bilgilendirme formunun elden / elle WhatsApp teslimi.
 -- =====================================================================
 
 create table if not exists public.cerrahi_hastalar (
@@ -98,5 +99,53 @@ create policy implantlar_sil on public.implantlar for delete to authenticated
 
 revoke all on public.cerrahi_hastalar, public.implantlar from anon, authenticated;
 grant select, insert, update, delete on public.cerrahi_hastalar, public.implantlar to authenticated, service_role;
+
+-- ---------------------------------------------------------------------
+-- Ameliyat sonrası bilgilendirme formunun hastaya teslimi (ameliyat başına bir kayıt)
+--  * Elden veya elle WhatsApp'tan verildiyse burada tutulur ("teslim edildi" düğmesi).
+--  * Köprüyle otomatik gönderim wa_hatirlatma_loglari'nda tur = 'cerrahi_bilgi',
+--    randevu_tarihi = ameliyat tarihi olarak tutulur; köprü gönderince teslim sayılır.
+-- ---------------------------------------------------------------------
+create table if not exists public.cerrahi_bilgilendirmeler (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default public.current_klinik_id() references auth.users(id) on delete cascade,
+  hasta_id uuid not null references public.hastalar(id) on delete cascade,
+  ameliyat_tarihi text not null check (ameliyat_tarihi ~ '^\d{4}-\d{2}-\d{2}$'),
+  yontem text not null check (yontem in ('elden', 'whatsapp')),
+  teslim_tarihi text not null default '',
+  olusturan_id uuid default auth.uid() references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  unique (hasta_id, ameliyat_tarihi)
+);
+create index if not exists idx_cerrahi_bilgilendirmeler_user on public.cerrahi_bilgilendirmeler (user_id);
+
+alter table public.cerrahi_bilgilendirmeler enable row level security;
+drop policy if exists cerrahi_bilgilendirmeler_sec on public.cerrahi_bilgilendirmeler;
+drop policy if exists cerrahi_bilgilendirmeler_ekle on public.cerrahi_bilgilendirmeler;
+drop policy if exists cerrahi_bilgilendirmeler_guncelle on public.cerrahi_bilgilendirmeler;
+drop policy if exists cerrahi_bilgilendirmeler_sil on public.cerrahi_bilgilendirmeler;
+create policy cerrahi_bilgilendirmeler_sec on public.cerrahi_bilgilendirmeler for select to authenticated
+  using (user_id = (select public.current_klinik_id()));
+create policy cerrahi_bilgilendirmeler_ekle on public.cerrahi_bilgilendirmeler for insert to authenticated
+  with check (
+    user_id = (select public.current_klinik_id()) and (select public.is_yonetici())
+    and exists (select 1 from public.hastalar h where h.id = hasta_id and h.user_id = (select public.current_klinik_id()))
+  );
+create policy cerrahi_bilgilendirmeler_guncelle on public.cerrahi_bilgilendirmeler for update to authenticated
+  using (user_id = (select public.current_klinik_id()) and (select public.is_yonetici()))
+  with check (
+    user_id = (select public.current_klinik_id()) and (select public.is_yonetici())
+    and exists (select 1 from public.hastalar h where h.id = hasta_id and h.user_id = (select public.current_klinik_id()))
+  );
+create policy cerrahi_bilgilendirmeler_sil on public.cerrahi_bilgilendirmeler for delete to authenticated
+  using (user_id = (select public.current_klinik_id()) and (select public.is_yonetici()));
+
+revoke all on public.cerrahi_bilgilendirmeler from anon, authenticated;
+grant select, insert, update, delete on public.cerrahi_bilgilendirmeler to authenticated, service_role;
+
+-- Aynı ameliyatın formu köprüyle ikinci kez gönderilemez
+create unique index if not exists idx_wa_cerrahi_bilgi_unique
+  on public.wa_hatirlatma_loglari (user_id, hasta, randevu_tarihi)
+  where tur = 'cerrahi_bilgi' and durum in ('bekliyor', 'gonderiliyor', 'gonderildi');
 
 notify pgrst, 'reload schema';

@@ -2,7 +2,7 @@ import { FileText, Pencil, Ruler, Syringe, Trash2 } from 'lucide-react';
 import { implantOlcuMetni } from '../lib/cerrahi';
 import { useRole } from '../lib/role';
 import { formatDateTR, isImplantPlacementProcedure } from '../lib/utils';
-import { BTN_ANA, BTN_SADE, CerrahiActions, CerrahiAsamaBadge, GorevBadge } from './CerrahiShared';
+import { BilgiBadge, BTN_ANA, BTN_SADE, CerrahiActions, CerrahiAsamaBadge, GorevBadge } from './CerrahiShared';
 
 const TOMO = { istendi: 'Tomo istendi', var: 'Tomo var' };
 
@@ -110,8 +110,9 @@ export default function CerrahiPanel({ item, klinikAdi, tabloHazir = true, onAct
 
       {item.ameliyatlar.map((a) => (
         <div key={a.tarih} className="rounded-xl border border-slate-200 overflow-hidden">
-          <div className="px-3.5 py-2 bg-slate-50 text-sm flex flex-wrap gap-x-3">
+          <div className="px-3.5 py-2 bg-slate-50 text-sm flex flex-wrap items-center gap-x-3 gap-y-1">
             <b className="text-slate-900 tabular-nums">{formatDateTR(a.tarih)}</b>
+            <BilgiBadge bilgi={a.bilgi} onClick={isDoctor ? null : () => onAction('bilgi', item, { tarih: a.tarih })} />
             <span className="text-slate-600">
               {a.islemler
                 .filter((i) => a.implantlar.length === 0 || !isImplantPlacementProcedure(i.islem))

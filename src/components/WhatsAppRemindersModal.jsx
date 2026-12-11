@@ -1254,6 +1254,11 @@ export default function WhatsAppRemindersModal({
                       )}
                       {isLabLog ? (
                         <span>{log.tur === 'lab_gunluk' ? 'Otomatik lab iş listesi' : 'Elle gönderilen lab iş listesi'}</span>
+                      ) : log.tur === 'cerrahi_bilgi' ? (
+                        <span>
+                          Ameliyat sonrası bilgilendirme
+                          {log.randevuTarihi ? ` · ameliyat ${formatTurkishAppointmentDate(log.randevuTarihi)}` : ''}
+                        </span>
                       ) : (
                         log.randevuTarihi && (
                           <span>

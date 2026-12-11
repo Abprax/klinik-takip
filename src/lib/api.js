@@ -35,6 +35,7 @@ import {
 import {
   AMELIYAT_ONCESI,
   buildCerrahiListe,
+  CERRAHI_BILGI_TUR,
   CERRAHI_ISLEM,
   CERRAHI_KATEGORI,
   gunEkle,
@@ -5889,7 +5890,8 @@ export async function getCerrahiData() {
   const todayIso = toIsoDateLocal(new Date());
   const kayitSorgu = (suz) => () =>
     suz(supabase.from(kayitOkumaTablosu()).select('id, hasta, tarih, islem, dis_no, doktor_id, not_text')).order('id');
-  const [doctors, hastaRes, kartRes, olcuRes, cerrahiRes, implantRes, digerRes, randevuRes, waAyar] = await Promise.all([
+  const [doctors, hastaRes, kartRes, olcuRes, cerrahiRes, implantRes, digerRes, randevuRes, waAyar, bilgiRes, bilgiLogRes] =
+    await Promise.all([
     getDoctors(),
     fetchAllRows(() => supabase.from('hastalar').select('id, hasta_adi, telefon').order('id')),
     fetchAllRows(() => supabase.from('cerrahi_hastalar').select('*').order('id')),
@@ -5904,6 +5906,16 @@ export async function getCerrahiData() {
       supabase.from('randevular').select('*').gte('tarih', todayIso).eq('durum', 'Planlandı').order('id')
     ),
     isDoctorRole() ? null : getWaReminderSettings().catch(() => null),
+    fetchAllRows(() =>
+      supabase.from('cerrahi_bilgilendirmeler').select('hasta_id, ameliyat_tarihi, yontem, teslim_tarihi').order('id')
+    ),
+    fetchAllRows(() =>
+      supabase
+        .from('wa_hatirlatma_loglari')
+        .select('id, hasta, randevu_tarihi, durum, hata_mesaji, gonderim_zamani, created_at')
+        .eq('tur', CERRAHI_BILGI_TUR)
+        .order('id')
+    ),
   ]);
   const err = [hastaRes, cerrahiRes, implantRes, digerRes, randevuRes].find((r) => r.error)?.error;
   if (err) throw err;
@@ -5911,6 +5923,9 @@ export async function getCerrahiData() {
   const tabloHazir = ![kartRes, olcuRes].some((r) => r.error && isMissingColumnOrTableError(r.error));
   const tabloErr = [kartRes, olcuRes].find((r) => r.error)?.error;
   if (tabloHazir && tabloErr) throw tabloErr;
+  // Bilgilendirme formu tablosu kurulmamışsa "form verilmedi" uyarısı hiç çıkmaz
+  const bilgiTakibi = tabloHazir && !(bilgiRes.error && isMissingColumnOrTableError(bilgiRes.error));
+  if (bilgiTakibi && bilgiRes.error) throw bilgiRes.error;
 
   const hastalar = (hastaRes.data || []).map((h) => ({ id: h.id, hasta: h.hasta_adi || '', telefon: h.telefon || '' }));
   const hastaById = new Map(hastalar.map((h) => [h.id, h]));
@@ -5958,10 +5973,29 @@ export async function getCerrahiData() {
     })),
     records: [...records.values()],
     appointments,
+    bilgiTakibi,
+    bilgiler: (bilgiRes.data || []).map((b) => ({
+      hasta: hastaById.get(b.hasta_id)?.hasta || '',
+      ameliyatTarihi: b.ameliyat_tarihi,
+      yontem: b.yontem,
+      teslimTarihi: b.teslim_tarihi || '',
+    })),
+    // WhatsApp kayıt tablosu okunamazsa otomatik gönderimler "verilmedi" görünür, yanlış "gönderildi" çıkmaz
+    bilgiLoglari: (bilgiLogRes.error ? [] : bilgiLogRes.data || []).map((l) => ({
+      id: l.id,
+      hasta: l.hasta || '',
+      tarih: l.randevu_tarihi || '',
+      durum: l.durum,
+      hata: l.hata_mesaji || '',
+      zaman: l.gonderim_zamani || '',
+      createdAt: l.created_at || '',
+    })),
   });
   return {
     todayIso,
     tabloHazir,
+    bilgiTakibi,
+    kopruBagli: Boolean(waAyar && isBridgeOnline(waAyar.kopruDurumu, waAyar.kopruSonGorulme)),
     klinikAdi: waAyar?.klinikAdi || 'Kliniğimiz',
     cerrahId: doctors.find((d) => d.aktif !== false && cerrahlar.has(d.id))?.id || '',
     items,
@@ -6190,6 +6224,109 @@ export async function saveAmeliyat({ item, randevu = null, tarih, doktorId, impl
   return { success: true, message: `${item.hasta}: ameliyat kaydedildi.` };
 }
 
+// --- Ameliyat sonrası bilgilendirme formunun teslimi ---------------------------
+// Elden / elle WhatsApp: cerrahi_bilgilendirmeler tablosuna yazılır.
+// Otomatik: WhatsApp köprüsünün kuyruğuna (tur = cerrahi_bilgi) girer; köprü gönderince "teslim edildi" sayılır.
+// Aynı ameliyatın formu köprüyle ikinci kez gönderilemez (veritabanındaki tekil indeks).
+
+async function cerrahiHastaId(item) {
+  if (item.hastaId) return item.hastaId;
+  const row = await findPatientRowByName(item.hasta);
+  if (!row?.id) throw new Error(`"${item.hasta}" hasta kaydı bulunamadı.`);
+  return row.id;
+}
+
+async function cerrahiBilgiLoglari(hasta, ameliyatTarihi) {
+  const { data, error } = await supabase
+    .from('wa_hatirlatma_loglari')
+    .select('id, durum')
+    .eq('tur', CERRAHI_BILGI_TUR)
+    .eq('hasta', hasta)
+    .eq('randevu_tarihi', ameliyatTarihi);
+  if (error && !isWaTableMissingError(error)) throw error;
+  return data || [];
+}
+
+async function cerrahiBilgiElleVerildi(hastaId, ameliyatTarihi) {
+  const { data, error } = await supabase
+    .from('cerrahi_bilgilendirmeler')
+    .select('id')
+    .eq('hasta_id', hastaId)
+    .eq('ameliyat_tarihi', ameliyatTarihi)
+    .limit(1);
+  if (error) throw cerrahiHatasi(error);
+  return (data || []).length > 0;
+}
+
+export async function cerrahiBilgiTeslimEt({ item, ameliyatTarihi, yontem }) {
+  if (!['elden', 'whatsapp'].includes(yontem)) throw new Error('Teslim şekli seçiniz.');
+  if (!ISO_DATE_RE.test(ameliyatTarihi || '')) throw new Error('Ameliyat tarihi geçersiz.');
+  const loglar = await cerrahiBilgiLoglari(item.hasta, ameliyatTarihi);
+  if (loglar.some((l) => l.durum === 'gonderildi')) throw new Error('Bu form WhatsApp ile zaten otomatik gönderilmiş.');
+  if (loglar.some((l) => l.durum === 'bekliyor' || l.durum === 'gonderiliyor')) {
+    throw new Error('Form şu an otomatik gönderim sırasında. Elle verdiyseniz önce sıradan çıkarın.');
+  }
+  const hastaId = await cerrahiHastaId(item);
+  const { error } = await supabase.from('cerrahi_bilgilendirmeler').insert({
+    hasta_id: hastaId,
+    ameliyat_tarihi: ameliyatTarihi,
+    yontem,
+    teslim_tarihi: toIsoDateLocal(new Date()),
+  });
+  if (error) {
+    if (isDuplicateKeyError(error)) throw new Error('Bu ameliyatın formu zaten teslim edildi olarak işaretli.');
+    throw cerrahiHatasi(error);
+  }
+  return {
+    success: true,
+    message: yontem === 'elden' ? 'Form elden verildi olarak işaretlendi.' : "Form WhatsApp'tan gönderildi olarak işaretlendi.",
+  };
+}
+
+export async function cerrahiBilgiTeslimGeriAl({ item, ameliyatTarihi }) {
+  const hastaId = await cerrahiHastaId(item);
+  const { data, error } = await supabase
+    .from('cerrahi_bilgilendirmeler')
+    .delete()
+    .eq('hasta_id', hastaId)
+    .eq('ameliyat_tarihi', ameliyatTarihi)
+    .select('id');
+  if (error) throw cerrahiHatasi(error);
+  if (!data || data.length === 0) throw new Error(YETKI_YOK_MESAJI);
+  return { success: true, message: 'Teslim işareti kaldırıldı.' };
+}
+
+export async function cerrahiBilgiOtomatikGonder({ item, ameliyatTarihi, metin }) {
+  const text = String(metin || '').trim();
+  if (!text) throw new Error('Gönderilecek metin boş.');
+  if (!ISO_DATE_RE.test(ameliyatTarihi || '')) throw new Error('Ameliyat tarihi geçersiz.');
+  const phone = waRequireValidPhone(item.telefon);
+  if (await cerrahiBilgiElleVerildi(await cerrahiHastaId(item), ameliyatTarihi)) {
+    throw new Error('Bu ameliyatın formu zaten teslim edildi olarak işaretli; tekrar gönderilmez.');
+  }
+  const { error } = await supabase.from('wa_hatirlatma_loglari').insert({
+    randevu_id: null,
+    hasta: item.hasta,
+    telefon: phone.normalized,
+    randevu_tarihi: ameliyatTarihi,
+    randevu_saati: '',
+    doktor_adi: '',
+    mesaj_metni: text,
+    kanal: 'baileys',
+    durum: 'bekliyor',
+    tur: CERRAHI_BILGI_TUR,
+  });
+  waThrowIfFailed(error, 'Bu ameliyatın formu zaten WhatsApp sırasında ya da gönderilmiş.');
+  const ayar = await getWaReminderSettings().catch(() => null);
+  const bagli = Boolean(ayar && isBridgeOnline(ayar.kopruDurumu, ayar.kopruSonGorulme));
+  return {
+    success: true,
+    message: bagli
+      ? 'Form WhatsApp sırasına alındı; birkaç dakika içinde gönderilir.'
+      : 'Form sıraya alındı ama WhatsApp köprüsü şu an çevrimdışı; köprü açılınca gönderilir.',
+  };
+}
+
 // Dikiş alımı veya kontrol: normal işlem kaydıdır, o günkü planlı randevusunu da tamamlar
 export async function saveCerrahiKontrol({ item, islem, tarih, doktorId, disNo = '', not = '', sonrakiKontrol = '' }) {
   if (!ISO_DATE_RE.test(tarih || '')) throw new Error('Geçerli bir tarih seçiniz.');
@@ -6236,6 +6373,7 @@ const BACKUP_TABLES = [
   { name: 'hastalar', order: 'created_at' },
   { name: 'orto_hastalar', order: 'created_at' },
   { name: 'cerrahi_hastalar', order: 'created_at' },
+  { name: 'cerrahi_bilgilendirmeler', order: 'created_at' },
   { name: 'kayitlar', order: 'created_at' },
   { name: 'implantlar', order: 'created_at' },
   { name: 'odemeler', order: 'created_at' },
@@ -6346,7 +6484,11 @@ export async function restoreBackupData(backupJson) {
     stats.hastalar = toInsert.length;
   }
 
-  for (const kartTablosu of ['orto_hastalar', 'cerrahi_hastalar']) {
+  for (const [kartTablosu, cakisma] of [
+    ['orto_hastalar', 'hasta_id'],
+    ['cerrahi_hastalar', 'hasta_id'],
+    ['cerrahi_bilgilendirmeler', 'hasta_id,ameliyat_tarihi'],
+  ]) {
     const kartRows = rowsOf(kartTablosu);
     if (kartRows.length === 0) continue;
     // Aynı adlı hasta farklı id ile kayıtlıysa kart mevcut hastaya bağlanır.
@@ -6364,7 +6506,7 @@ export async function restoreBackupData(backupJson) {
         hasta_id: ids.has(r.hasta_id) ? r.hasta_id : idByName.get(nameByOldId.get(r.hasta_id)) || '',
       }))
       .filter((r) => r.hasta_id);
-    if (rows.length > 0) await upsertInChunks(kartTablosu, withUser(rows), { onConflict: 'hasta_id' });
+    if (rows.length > 0) await upsertInChunks(kartTablosu, withUser(rows), { onConflict: cakisma });
     stats[kartTablosu] = rows.length;
   }
 
@@ -6923,6 +7065,13 @@ export async function retryWaReminderLog(logItem) {
     }
   }
   const phone = waRequireValidPhone(rawPhone);
+  // Elle verilmiş bilgilendirme formu tekrar gönderilmez
+  if (logItem.tur === CERRAHI_BILGI_TUR) {
+    const hasta = await findPatientRowByName(logItem.hasta);
+    if (hasta?.id && (await cerrahiBilgiElleVerildi(hasta.id, logItem.randevuTarihi))) {
+      throw new Error('Bu ameliyatın formu hastaya zaten elle verilmiş; tekrar gönderilmez.');
+    }
+  }
 
   const { data, error } = await supabase
     .from('wa_hatirlatma_loglari')

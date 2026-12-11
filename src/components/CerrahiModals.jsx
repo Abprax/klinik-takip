@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Copy, MessageCircle, Printer, X } from 'lucide-react';
+import { Check, Copy, MessageCircle, Printer, X } from 'lucide-react';
 import {
+  cancelQueuedWaReminder,
+  cerrahiBilgiOtomatikGonder,
+  cerrahiBilgiTeslimEt,
+  cerrahiBilgiTeslimGeriAl,
   getCerrahiAdaylari,
   saveAmeliyat,
   saveCerrahiKart,
@@ -28,6 +32,7 @@ import {
 } from '../lib/utils';
 import { buildWaMeUrl, normalizeTurkishPhoneToE164 } from '../lib/whatsappReminderUtils';
 import AutocompleteInput from './AutocompleteInput';
+import { bilgiDurumGorunumu } from './CerrahiShared';
 import DoctorSelect from './DoctorSelect';
 import { ChipGroup, Field, ORTO_INPUT as INPUT, OrtoModal as Modal } from './OrtoShared';
 import PhoneInput from './PhoneInput';
@@ -736,11 +741,146 @@ function TopluModal({ doctors, cerrahId, onClose, onSaved, showToast }) {
 // Hasta bilgilendirme metni
 // ---------------------------------------------------------------------------
 
-function BilgiModal({ item, tarih: ilkTarih = '', klinikAdi, onClose, showToast }) {
+const TESLIM_BTN =
+  'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-sm font-semibold transition disabled:opacity-50';
+
+/** Formun teslim durumu ve teslim düğmeleri. Köprüyle gönderilen form, köprü gönderince kendiliğinden "teslim edildi" olur. */
+function TeslimBolumu({ item, ameliyat, metin, tel, kopruBagli, onListeYenile, showToast }) {
+  const [onay, setOnay] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const bilgi = ameliyat?.bilgi;
+  const sirada = bilgi?.durum === 'sirada';
+
+  // Sıradaki form gönderilince durum kendiliğinden güncellensin
+  useEffect(() => {
+    if (!sirada) return undefined;
+    const t = setInterval(onListeYenile, 15000);
+    return () => clearInterval(t);
+  }, [sirada, onListeYenile]);
+
+  if (!bilgi) return null;
+  const g = bilgiDurumGorunumu(bilgi);
+  const teslim = bilgi.durum === 'teslim';
+  const yap = async (is) => {
+    setBusy(true);
+    try {
+      const res = await is();
+      showToast(res.message, 'success');
+      setOnay(false);
+      await onListeYenile();
+    } catch (err) {
+      showToast(err.message || 'İşlem yapılamadı.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const hedef = { item, ameliyatTarihi: ameliyat.tarih };
+
+  return (
+    <div className={`rounded-xl border px-3.5 py-2.5 space-y-2 ${g.cls}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-sm font-bold">
+          {teslim ? '✓ Hastaya teslim edildi: ' : 'Bilgilendirme formu: '}
+          {g.metin}
+        </span>
+        {teslim && bilgi.yontem !== 'otomatik' && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => yap(() => cerrahiBilgiTeslimGeriAl(hedef))}
+            className="text-xs font-semibold underline disabled:opacity-50"
+          >
+            Yanlışlıkla işaretlendiyse geri al
+          </button>
+        )}
+        {sirada && !bilgi.gonderiliyor && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => yap(() => cancelQueuedWaReminder(bilgi.logId))}
+            className="text-xs font-semibold underline disabled:opacity-50"
+          >
+            Sıradan çıkar
+          </button>
+        )}
+      </div>
+      {sirada && (
+        <p className="text-xs">
+          Köprü mesajı gönderince &quot;teslim edildi&quot; kendiliğinden işaretlenir.
+          {!kopruBagli && ' WhatsApp köprüsü şu an çevrimdışı; köprü açılınca gönderilir.'}
+        </p>
+      )}
+      {bilgi.durum === 'hata' && bilgi.hata && <p className="text-xs">{bilgi.hata}</p>}
+      {!teslim && !sirada && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {tel.valid &&
+            (onay ? (
+              <>
+                <span className="text-sm">
+                  Form <b className="tabular-nums">{tel.display || tel.normalized}</b> numarasına WhatsApp ile gönderilsin mi?
+                </span>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => yap(() => cerrahiBilgiOtomatikGonder({ ...hedef, metin }))}
+                  className={`${TESLIM_BTN} border-emerald-600 bg-emerald-600 hover:bg-emerald-700 text-white`}
+                >
+                  Evet, gönder
+                </button>
+                <button type="button" onClick={() => setOnay(false)} className={`${TESLIM_BTN} border-slate-300 bg-white text-slate-700`}>
+                  Vazgeç
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setOnay(true)}
+                className={`${TESLIM_BTN} border-emerald-600 bg-emerald-600 hover:bg-emerald-700 text-white`}
+              >
+                <MessageCircle className="w-4 h-4" />
+                WhatsApp ile Otomatik Gönder
+              </button>
+            ))}
+          {!onay && (
+            <>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => yap(() => cerrahiBilgiTeslimEt({ ...hedef, yontem: 'elden' }))}
+                className={`${TESLIM_BTN} border-slate-300 bg-white hover:bg-slate-50 text-slate-800`}
+              >
+                <Check className="w-4 h-4" />
+                Elden Verildi
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => yap(() => cerrahiBilgiTeslimEt({ ...hedef, yontem: 'whatsapp' }))}
+                className={`${TESLIM_BTN} border-slate-300 bg-white hover:bg-slate-50 text-slate-800`}
+              >
+                <Check className="w-4 h-4" />
+                WhatsApp&apos;tan Elle Gönderdim
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      {!teslim && !sirada && tel.valid && !kopruBagli && !onay && (
+        <p className="text-xs">WhatsApp köprüsü şu an çevrimdışı; otomatik gönderim köprü açılınca yapılır.</p>
+      )}
+    </div>
+  );
+}
+
+function BilgiModal({ item: acilanItem, tarih: ilkTarih = '', items, klinikAdi, kopruBagli, onClose, onListeYenile, showToast }) {
+  // Teslim durumu değişince güncel hali listeden okunur
+  const item = items.find((i) => key(i.hasta) === key(acilanItem.hasta)) || acilanItem;
   const metinUret = (t) => cerrahiBilgiMetni({ item, ameliyatTarihi: t, klinik: klinikAdi });
   const [tarih, setTarih] = useState(ilkTarih || item.ameliyatlar[0].tarih);
   const [metin, setMetin] = useState(() => metinUret(ilkTarih || item.ameliyatlar[0].tarih));
   const tel = normalizeTurkishPhoneToE164(item.telefon);
+  const ameliyat = item.ameliyatlar.find((a) => a.tarih === tarih);
+  const kapali = ['teslim', 'sirada'].includes(ameliyat?.bilgi?.durum);
 
   return (
     <Modal
@@ -765,7 +905,7 @@ function BilgiModal({ item, tarih: ilkTarih = '', klinikAdi, onClose, showToast 
             <Copy className="w-4 h-4" />
             Kopyala
           </button>
-          {tel.valid ? (
+          {kapali ? null : tel.valid ? (
             <a
               href={buildWaMeUrl(tel.normalized, metin)}
               target="_blank"
@@ -813,6 +953,16 @@ function BilgiModal({ item, tarih: ilkTarih = '', klinikAdi, onClose, showToast 
           </Field>
         )}
       </div>
+      <TeslimBolumu
+        key={tarih}
+        item={item}
+        ameliyat={ameliyat}
+        metin={metin}
+        tel={tel}
+        kopruBagli={kopruBagli}
+        onListeYenile={onListeYenile}
+        showToast={showToast}
+      />
       <textarea
         aria-label="Bilgilendirme metni"
         value={metin}
@@ -845,6 +995,7 @@ export default function CerrahiModals({ acik, cerrahiData, ...props }) {
       items={cerrahiData?.items || []}
       cerrahId={cerrahiData?.cerrahId || ''}
       klinikAdi={cerrahiData?.klinikAdi}
+      kopruBagli={Boolean(cerrahiData?.kopruBagli)}
       {...props}
     />
   );

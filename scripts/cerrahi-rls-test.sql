@@ -83,6 +83,66 @@ begin
 exception when others then insert into _sonuc (test, beklenen, gercek) values ('A: anonim', 'engel', 'engel'); end $$;
 reset role;
 
+-- BİLGİLENDİRME FORMU TESLİMİ
+select set_config('request.jwt.claims', json_build_object('sub', (select v from _ctx where k = 'klinik'), 'role', 'authenticated')::text, true);
+set local role authenticated;
+do $$
+begin
+  insert into public.cerrahi_bilgilendirmeler (hasta_id, ameliyat_tarihi, yontem, teslim_tarihi)
+    values ((select v::uuid from _ctx where k = 'h1'), '2000-01-01', 'elden', '2000-01-01');
+  insert into _sonuc (test, beklenen, gercek) values ('Y: teslim işaretler', '1',
+    (select count(*)::text from public.cerrahi_bilgilendirmeler where ameliyat_tarihi = '2000-01-01'));
+  begin
+    insert into public.cerrahi_bilgilendirmeler (hasta_id, ameliyat_tarihi, yontem)
+      values ((select v::uuid from _ctx where k = 'h1'), '2000-01-01', 'whatsapp');
+    insert into _sonuc (test, beklenen, gercek) values ('Y: aynı ameliyata ikinci teslim', 'engel', 'İZİN');
+  exception when unique_violation then insert into _sonuc (test, beklenen, gercek) values ('Y: aynı ameliyata ikinci teslim', 'engel', 'engel'); end;
+  insert into public.wa_hatirlatma_loglari (hasta, randevu_tarihi, mesaj_metni, durum, tur)
+    values ('__CERRAHI_TEST__', '2000-01-01', 'x', 'bekliyor', 'cerrahi_bilgi');
+  begin
+    insert into public.wa_hatirlatma_loglari (hasta, randevu_tarihi, mesaj_metni, durum, tur)
+      values ('__CERRAHI_TEST__', '2000-01-01', 'x', 'bekliyor', 'cerrahi_bilgi');
+    insert into _sonuc (test, beklenen, gercek) values ('Y: form WhatsApp ile ikinci kez sıraya giremez', 'engel', 'İZİN');
+  exception when unique_violation then insert into _sonuc (test, beklenen, gercek) values ('Y: form WhatsApp ile ikinci kez sıraya giremez', 'engel', 'engel'); end;
+  update public.wa_hatirlatma_loglari set durum = 'hata' where hasta = '__CERRAHI_TEST__';
+  insert into public.wa_hatirlatma_loglari (hasta, randevu_tarihi, mesaj_metni, durum, tur)
+    values ('__CERRAHI_TEST__', '2000-01-01', 'x', 'bekliyor', 'cerrahi_bilgi');
+  insert into _sonuc (test, beklenen, gercek) values ('Y: gönderilemeyen form tekrar sıraya girer', '2',
+    (select count(*)::text from public.wa_hatirlatma_loglari where hasta = '__CERRAHI_TEST__'));
+end $$;
+reset role;
+
+select set_config('request.jwt.claims', json_build_object('sub', (select v from _ctx where k = 'uid'), 'role', 'authenticated')::text, true);
+set local role authenticated;
+do $$
+declare n int;
+begin
+  insert into _sonuc (test, beklenen, gercek) values ('D: teslimi görür', '1',
+    (select count(*)::text from public.cerrahi_bilgilendirmeler where ameliyat_tarihi = '2000-01-01'));
+  delete from public.cerrahi_bilgilendirmeler; get diagnostics n = row_count;
+  insert into _sonuc (test, beklenen, gercek) values ('D: teslim silemez', '0', n::text);
+  begin
+    insert into public.cerrahi_bilgilendirmeler (hasta_id, ameliyat_tarihi, yontem)
+      values ((select v::uuid from _ctx where k = 'h1'), '2000-01-02', 'elden');
+    insert into _sonuc (test, beklenen, gercek) values ('D: teslim işaretleyemez', 'engel', 'İZİN');
+  exception when others then insert into _sonuc (test, beklenen, gercek) values ('D: teslim işaretleyemez', 'engel', 'engel'); end;
+end $$;
+reset role;
+
+select set_config('request.jwt.claims', json_build_object('sub', (select v from _ctx where k = 'yabanci'), 'role', 'authenticated')::text, true);
+set local role authenticated;
+do $$
+begin
+  insert into _sonuc (test, beklenen, gercek) values ('X: teslimi göremez', '0',
+    (select count(*)::text from public.cerrahi_bilgilendirmeler));
+  begin
+    insert into public.cerrahi_bilgilendirmeler (hasta_id, ameliyat_tarihi, yontem)
+      values ((select v::uuid from _ctx where k = 'h1'), '2000-01-03', 'elden');
+    insert into _sonuc (test, beklenen, gercek) values ('X: başka kliniğin hastasına teslim', 'engel', 'İZİN');
+  exception when others then insert into _sonuc (test, beklenen, gercek) values ('X: başka kliniğin hastasına teslim', 'engel', 'engel'); end;
+end $$;
+reset role;
+
 -- Kayıt silinince implant ölçüsü de silinir
 delete from public.kayitlar where id = (select v::uuid from _ctx where k = 'kayit');
 insert into _sonuc (test, beklenen, gercek) values ('Kayıt silinince implant silinir', '0', (select count(*)::text from public.implantlar where dis_no = '__T__'));

@@ -1,4 +1,4 @@
-import { CalendarPlus, ClipboardCheck, MessageCircle } from 'lucide-react';
+import { CalendarPlus, ClipboardCheck, FileText, MessageCircle } from 'lucide-react';
 import { cerrahiAsama, cerrahiMesaji, GOREV_TURLERI } from '../lib/cerrahi';
 import { formatDateTR } from '../lib/utils';
 import { buildWaMeUrl, normalizeTurkishPhoneToE164 } from '../lib/whatsappReminderUtils';
@@ -39,6 +39,62 @@ function gorevDurumu(g) {
   }
   if (g.durum === 'yaklasan') return [`${g.kalanGun} gün kaldı`, 'bg-amber-50 text-amber-900 border-amber-200'];
   return [formatDateTR(g.tarih), 'bg-slate-100 text-slate-600 border-slate-200'];
+}
+
+const zamanTR = (z) => (z ? new Date(z).toLocaleDateString('tr-TR') : '');
+
+/** Ameliyat sonrası bilgilendirme formunun durumu: metin + renk */
+export function bilgiDurumGorunumu(bilgi) {
+  if (!bilgi) return null;
+  if (bilgi.durum === 'teslim') {
+    const nasil = {
+      otomatik: 'WhatsApp ile otomatik gönderildi',
+      whatsapp: "WhatsApp'tan elle gönderildi",
+      elden: 'Elden verildi',
+    }[bilgi.yontem];
+    const tarih = bilgi.yontem === 'otomatik' ? zamanTR(bilgi.zaman) : formatDateTR(bilgi.tarih);
+    return { metin: `${nasil}${tarih ? ` (${tarih})` : ''}`, cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' };
+  }
+  if (bilgi.durum === 'sirada') {
+    return {
+      metin: bilgi.gonderiliyor ? 'WhatsApp ile gönderiliyor' : 'WhatsApp sırasında',
+      cls: 'bg-sky-50 text-sky-800 border-sky-200',
+    };
+  }
+  if (bilgi.durum === 'hata') return { metin: 'Otomatik gönderilemedi', cls: 'bg-rose-50 text-rose-800 border-rose-200' };
+  return { metin: 'Verilmedi', cls: 'bg-amber-50 text-amber-900 border-amber-200' };
+}
+
+/** "Bilgilendirme: Elden verildi (12.12.2026)". onClick verilirse formu açar. */
+export function BilgiBadge({ bilgi, onClick = null }) {
+  const g = bilgiDurumGorunumu(bilgi);
+  if (!g) return null;
+  const cls = `inline-flex px-2 py-0.5 rounded-md border text-xs font-bold whitespace-nowrap ${g.cls}`;
+  const metin = `Bilgilendirme: ${g.metin}`;
+  return onClick ? (
+    <button type="button" onClick={onClick} title="Bilgilendirme formunu aç" className={`${cls} hover:underline`}>
+      {metin}
+    </button>
+  ) : (
+    <span className={cls}>{metin}</span>
+  );
+}
+
+export function BilgiEksikBadge() {
+  return (
+    <span className="inline-flex px-2 py-0.5 rounded-md border border-amber-300 bg-amber-100 text-amber-900 text-xs font-bold whitespace-nowrap">
+      Bilgilendirme verilmedi
+    </span>
+  );
+}
+
+export function BilgiButonu({ onClick }) {
+  return (
+    <button type="button" onClick={onClick} className={BTN_SADE}>
+      <FileText className="w-4 h-4" />
+      Bilgilendirme
+    </button>
+  );
 }
 
 /** "Dikiş Alımı: zamanı geldi" */
