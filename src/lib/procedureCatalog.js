@@ -104,6 +104,8 @@ export function isImplantSokumu(islemName) {
 
 export const IMPLANT_DESIMANTASYON_ISLEM = 'İmplant Üstü Protez Desimantasyonu (Abutment ile Çıktı)';
 export const IMPLANT_RESIMANTASYON_ISLEM = 'İmplant Üstü Protez Resimantasyonu / Vidalama';
+// Düşen kron / köprünün yeniden simante edilmesi (diş bazlı)
+export const SABIT_PROTEZ_RESIMANTASYON_ISLEM = 'Diş Destekli Sabit Protez Resimantasyonu';
 
 export const PROTEZ_3LEVEL = [
   {
@@ -372,6 +374,7 @@ export const PROCEDURE_TREE = [
           'Protez Besleme (Reline)',
           IMPLANT_DESIMANTASYON_ISLEM,
           IMPLANT_RESIMANTASYON_ISLEM,
+          SABIT_PROTEZ_RESIMANTASYON_ISLEM,
         ],
       },
       { name: 'Kontrol & Bakım', items: ['Protez Yükseklik Kontrolü / Oklüzal Uyumlama'] },
@@ -508,6 +511,7 @@ const RAW_DEFAULT_TARIFE = [
   { islem_adi: 'Protez Besleme (Reline)', kategori: 'Protez', alt_kategori: 'Tamir & Bakım', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
   { islem_adi: IMPLANT_DESIMANTASYON_ISLEM, kategori: 'Protez', alt_kategori: 'Tamir & Bakım', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
   { islem_adi: IMPLANT_RESIMANTASYON_ISLEM, kategori: 'Protez', alt_kategori: 'Tamir & Bakım', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
+  { islem_adi: SABIT_PROTEZ_RESIMANTASYON_ISLEM, kategori: 'Protez', alt_kategori: 'Tamir & Bakım', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
   { islem_adi: 'Protez Yükseklik Kontrolü / Oklüzal Uyumlama', kategori: 'Protez', alt_kategori: 'Kontrol & Bakım', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
 
   // 8. Ortodonti (8)
@@ -788,6 +792,7 @@ export function detectProcedureMeta(islemName, tarife = []) {
     (asksDelivery && isSabitOrImplantStage) ||
     (isSabitOrImplantStage && stageLower.includes('simantasyon') && !stageLower.includes('geçici')) ||
     lower === 'dış hasta simantasyonu' ||
+    lower === SABIT_PROTEZ_RESIMANTASYON_ISLEM.toLocaleLowerCase('tr-TR') ||
     lower === 'simantasyon';
 
   return {
