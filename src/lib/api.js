@@ -3560,6 +3560,7 @@ export async function saveAppointment(payload) {
   let undoneRecCount = 0;
   let labUndo = null;
   let wasCompleted = false;
+  let newApptId = '';
   if (id) {
     const { data: oldAppt } = await supabase
       .from('randevular')
@@ -3672,21 +3673,50 @@ export async function saveAppointment(payload) {
       }
     }
   } else {
-    const { error } = await supabase.from('randevular').insert({
-      tarih,
-      baslangic_saati: baslangic,
-      bitis_saati: bitis,
-      hasta,
-      doktor_id: doktorId,
-      dis_no: disNo,
-      islem,
-      durum,
-      not_text: not,
-    });
+    const { data: insRow, error } = await supabase
+      .from('randevular')
+      .insert({
+        tarih,
+        baslangic_saati: baslangic,
+        bitis_saati: bitis,
+        hasta,
+        doktor_id: doktorId,
+        dis_no: disNo,
+        islem,
+        durum,
+        not_text: not,
+      })
+      .select('id')
+      .single();
     if (error) throw error;
+    newApptId = insRow?.id || '';
   }
 
   await ensurePatientExists(hasta, { doktorId: doktorId || '' });
+
+  // Randevu bu kayıtta "Tamamlandı"ya çekildiyse "Geldi" ile aynı yoldan tamamlanır: primli işlemin
+  // kaydı tarifedeki primle eklenir (önceden yalnızca primsiz işlemler kayda dönüşüyordu).
+  if (durum === 'Tamamlandı' && !wasCompleted && (id || newApptId)) {
+    const done = await completeAppointmentWithPrim(
+      {
+        id: id || newApptId,
+        tarih,
+        baslangicSaati: baslangic,
+        bitisSaati: bitis,
+        hasta,
+        doktorId: doktorId || '',
+        disNo,
+        islem,
+        not,
+      },
+      {
+        withPrim: !hasPrimsizTag(not) && !kanalUstuEval?.primBlocked,
+        labAction: labAction || getAutoLabAction(islem),
+      }
+    );
+    const baseMsg = id ? 'Randevu güncellendi.' : 'Randevu çizelgeye eklendi.';
+    return { success: true, message: `${baseMsg} ${done.message}`, lab: done.lab, undoneRecCount, labUndo };
+  }
 
   if (durum === 'Tamamlandı') {
     const tarifeList = await ensureDefaultTarife();

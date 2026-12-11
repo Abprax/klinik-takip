@@ -30,6 +30,7 @@ import {
 import {
   checkKanalUstuDolguEligibility,
   completeAppointmentWithPrim,
+  ensureDefaultTarife,
   createRecordChangeRequest,
   getPendingChangeRequestCount,
   migrateLegacyProtezStageNames,
@@ -1364,13 +1365,25 @@ export default function App() {
       setCerrahiModal({ tur: 'ameliyat', item: cerrahiItem, randevu: appt });
       return;
     }
+    // Prim kararı güncel tarifeden verilir. Bellekteki tarife boşsa (veriler yüklenmeden / yükleme
+    // hatasında) varsayılan tarifenin 0 ₺ primine düşülüp randevu sessizce primsiz tamamlanıyordu.
+    let tarifeNow = tarife;
+    try {
+      tarifeNow = await ensureDefaultTarife();
+      setTarife(tarifeNow);
+    } catch {
+      if (!tarife.length) {
+        showToast('Tarife okunamadı; prim hesaplanamadığı için randevu tamamlanmadı. Tekrar deneyin.', 'error');
+        return;
+      }
+    }
     // Dentin provasında prim, teslim edildiyse otomatik eklenen teslim kaydına işlenir
     const followUpIslem = getDeliveryFollowUpIslem(appt.islem);
     const rawUnit = getToothBasedUnitPrim(
       followUpIslem || appt.islem,
       appt.disNo,
       getSelectedToothCount(appt.disNo) || 1,
-      tarife
+      tarifeNow
     );
     const needsLabQuestion = hasLabAutomation(appt.islem);
 
