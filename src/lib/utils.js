@@ -602,6 +602,9 @@ export function parseNoteMetadata(notText) {
   const implantBrand = brandMatch ? brandMatch[1].trim() : '';
   const revMatch = raw.match(/\[Revize Edildi\s*→\s*([^\]]+)\]/i);
   const revisedTo = revMatch ? revMatch[1].trim() : '';
+  const formMatch = raw.match(/\[Teslim Formu (Verildi|Verilmedi)\]/i);
+  // Etiketi olmayan eski teslim kayıtları ekranda "verilmedi" sayılır (bkz. getTeslimFormuDurumu)
+  const teslimFormu = formMatch ? (formMatch[1].toLocaleLowerCase('tr-TR') === 'verildi' ? 'Verildi' : 'Verilmedi') : '';
 
   const cleanNote = raw
     .replace(/\[Primsiz\]\s*/gi, '')
@@ -609,6 +612,7 @@ export function parseNoteMetadata(notText) {
     .replace(/\[Anamnez\]\s*/gi, '')
     .replace(/\[Marka:\s*[^\]]+\]\s*/gi, '')
     .replace(/\[Revize Edildi\s*→\s*[^\]]+\]\s*/gi, '')
+    .replace(/\[Teslim Formu (?:Verildi|Verilmedi)\]\s*/gi, '')
     .trim();
 
   return {
@@ -617,6 +621,7 @@ export function parseNoteMetadata(notText) {
     isAnamnez,
     implantBrand,
     revisedTo,
+    teslimFormu,
     cleanNote,
   };
 }
@@ -628,6 +633,7 @@ export function buildNoteWithTags({
   implantBrand = '',
   isTarihBelirsiz = false,
   revisedTo = '',
+  teslimFormu = '',
 } = {}) {
   const { cleanNote } = parseNoteMetadata(not);
   const tags = [];
@@ -636,7 +642,23 @@ export function buildNoteWithTags({
   if (isPrimsiz) tags.push('[Primsiz]');
   if (implantBrand) tags.push(`[Marka: ${implantBrand}]`);
   if (isTarihBelirsiz) tags.push('[Tarih Belirsiz]');
+  if (teslimFormu === 'Verildi' || teslimFormu === 'Verilmedi') tags.push(`[Teslim Formu ${teslimFormu}]`);
   return [...tags, cleanNote].filter(Boolean).join(' ').trim();
+}
+
+// Teslim formu: yalnızca "Teslim Edildi" kayıtlarında anlamlıdır.
+// Etiketsiz (form uygulamasından önceki) teslimler "Verilmedi" sayılır.
+export function getTeslimFormuDurumu(rec) {
+  if (!rec || String(rec.teslimDurumu || '').trim() !== 'Teslim Edildi') return '';
+  const meta = parseNoteMetadata(rec.not);
+  if (meta.isAnamnez) return '';
+  return meta.teslimFormu === 'Verildi' ? 'Verildi' : 'Verilmedi';
+}
+
+export function setTeslimFormuTag(notText, teslimFormu) {
+  const raw = String(notText || '').replace(/\[Teslim Formu (?:Verildi|Verilmedi)\]\s*/gi, '').trim();
+  if (teslimFormu !== 'Verildi' && teslimFormu !== 'Verilmedi') return raw;
+  return [`[Teslim Formu ${teslimFormu}]`, raw].filter(Boolean).join(' ');
 }
 
 export function isNonClinicalRecord(rec) {
@@ -658,6 +680,7 @@ export function addPrimsizTag(notText) {
     implantBrand: meta.implantBrand,
     isTarihBelirsiz: meta.isTarihBelirsiz,
     revisedTo: meta.revisedTo,
+    teslimFormu: meta.teslimFormu,
   });
 }
 

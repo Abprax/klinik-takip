@@ -96,12 +96,13 @@ import TodayTab from './components/TodayTab';
 import ToothDetailModal from './components/ToothDetailModal';
 import UpdateModal from './components/UpdateModal';
 import LabActionChoice, { hasLabAutomation } from './components/LabActionChoice';
-import { getRptStageError, isRptAction } from './lib/labFlows';
+import { getRptStageError, isLabActionNotDelivered, isRptAction } from './lib/labFlows';
 import DentinDeliveryChoice, {
   getDentinDeliveryError,
   resolveDentinLabAction,
   TESLIM_EDILDI,
 } from './components/DentinDeliveryChoice';
+import TeslimFormuChoice, { getTeslimFormuError } from './components/TeslimFormuChoice';
 import WhatsAppRemindersModal from './components/WhatsAppRemindersModal';
 import WhatsAppZipImportModal from './components/WhatsAppZipImportModal';
 
@@ -1217,8 +1218,17 @@ export default function App() {
       ? getRptStageError(arrivalPrompt.followUpIslem, arrivalPrompt.dentin.labAction)
       : getRptStageError(arrivalPrompt.appt.islem, arrivalPrompt.labAction)
     : '';
+  // Protez teslim edildiyse teslim formu sorusu yanıtlanmadan tamamlanamaz
+  const arrivalShowTeslimFormu = Boolean(
+    arrivalPrompt &&
+      (arrivalPrompt.dentin
+        ? arrivalPrompt.dentin.teslim === TESLIM_EDILDI
+        : arrivalPrompt.isDeliveryStage && !isLabActionNotDelivered(arrivalPrompt.labAction))
+  );
   const arrivalDentinError =
-    (arrivalPrompt?.dentin ? getDentinDeliveryError(arrivalPrompt.dentin) : '') || arrivalRptError;
+    (arrivalPrompt?.dentin ? getDentinDeliveryError(arrivalPrompt.dentin) : '') ||
+    arrivalRptError ||
+    (arrivalShowTeslimFormu ? getTeslimFormuError(arrivalPrompt.teslimFormu) : '');
   const arrivalPrimless = arrivalPrompt
     ? arrivalPrompt.primless || Boolean(arrivalPrompt.dentin && arrivalPrompt.dentin.teslim !== TESLIM_EDILDI)
     : true;
@@ -1227,7 +1237,11 @@ export default function App() {
     setArrivalPrompt(null);
     showLoading('İşlem kaydediliyor...');
     try {
-      const res = await completeAppointmentWithPrim(appt, { withPrim, labAction });
+      const res = await completeAppointmentWithPrim(appt, {
+        withPrim,
+        labAction,
+        teslimFormu: arrivalShowTeslimFormu ? arrivalPrompt?.teslimFormu || '' : '',
+      });
       setScheduleAppointments((prev) =>
         prev.map((a) => (a.id === appt.id ? { ...a, durum: 'Tamamlandı' } : a))
       );
@@ -1386,6 +1400,8 @@ export default function App() {
       tarifeNow
     );
     const needsLabQuestion = hasLabAutomation(appt.islem);
+    // Teslim aşamasında teslim formu sorulacağı için pencere her zaman açılır
+    const isDeliveryStage = !followUpIslem && detectProcedureMeta(appt.islem, tarifeNow).isDeliveryStage;
 
     if (isKanalUstuDolguProcedure(appt.islem)) {
       showLoading('Kanal tedavisi uygunluğu kontrol ediliyor...');
@@ -1415,7 +1431,7 @@ export default function App() {
     }
 
     const primless = hasPrimsizTag(appt.not) || rawUnit === 0;
-    if (primless && !needsLabQuestion) {
+    if (primless && !needsLabQuestion && !isDeliveryStage) {
       executeAppointmentArrival(appt, false);
       return;
     }
@@ -1426,6 +1442,8 @@ export default function App() {
       labAction: needsLabQuestion ? 'done' : '',
       followUpIslem,
       dentin: followUpIslem ? { teslim: '', labAction: '' } : null,
+      isDeliveryStage,
+      teslimFormu: '',
     });
   };
 
@@ -2227,6 +2245,13 @@ export default function App() {
                   compact
                 />
               )
+            )}
+            {arrivalShowTeslimFormu && (
+              <TeslimFormuChoice
+                value={arrivalPrompt.teslimFormu}
+                onChange={(v) => setArrivalPrompt((s) => (s ? { ...s, teslimFormu: v } : s))}
+                compact
+              />
             )}
             {arrivalRptError && (
               <p className="text-xs font-semibold text-amber-800">{arrivalRptError}</p>

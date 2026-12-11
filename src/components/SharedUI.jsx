@@ -1,5 +1,5 @@
 import { AlertCircle, CheckCircle2, Info, Pencil, Trash2 } from 'lucide-react';
-import { formatDateTR, formatTL, parseNoteMetadata } from '../lib/utils';
+import { formatDateTR, formatTL, getTeslimFormuDurumu, parseNoteMetadata } from '../lib/utils';
 import { DoctorBadge } from './DoctorSelect';
 
 export function SvgDefs() {
@@ -195,6 +195,7 @@ export function RecordItemCard({ rec, doctors = [], onEdit, onDelete, onOpenPati
   const showTeslim =
     rec.teslimDurumu === 'Teslim Edildi' || rec.teslimDurumu === 'Kanal Tamamlandı';
   const meta = parseNoteMetadata(rec.not);
+  const teslimFormu = getTeslimFormuDurumu(rec);
   const isRevised = Boolean(meta.revisedTo);
   const dateDisplay = formatDateTR(rec.tarih, rec.not);
   const isUnknownDate = dateDisplay === 'Tarih Belirsiz';
@@ -256,6 +257,17 @@ export function RecordItemCard({ rec, doctors = [], onEdit, onDelete, onOpenPati
           {showTeslim && (
             <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-100 text-emerald-800">
               {rec.teslimDurumu}
+            </span>
+          )}
+          {teslimFormu && (
+            <span
+              className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
+                teslimFormu === 'Verildi'
+                  ? 'bg-violet-50 text-violet-800 border-violet-200'
+                  : 'bg-orange-50 text-orange-800 border-orange-200'
+              }`}
+            >
+              {teslimFormu === 'Verildi' ? 'Teslim formu verildi' : 'Teslim formu verilmedi'}
             </span>
           )}
           {rec.simantasyonDurumu && (

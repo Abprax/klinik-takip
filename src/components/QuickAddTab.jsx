@@ -43,6 +43,7 @@ import UnifiedProcedurePicker from './UnifiedProcedurePicker';
 import LabActionChoice, { hasLabAutomation } from './LabActionChoice';
 import { getRptStageError, isRptAction } from '../lib/labFlows';
 import DentinDeliveryChoice, { getDentinDeliveryError, resolveDentinLabAction } from './DentinDeliveryChoice';
+import TeslimFormuChoice, { getTeslimFormuError } from './TeslimFormuChoice';
 
 export default function QuickAddTab({
   tarife = [],
@@ -82,6 +83,7 @@ export default function QuickAddTab({
   const [implantBrand, setImplantBrand] = useState('');
 
   const [teslimAnswer, setTeslimAnswer] = useState('');
+  const [teslimFormu, setTeslimFormu] = useState('');
   const [labAction, setLabAction] = useState('done');
   const [simantasyonAnswer, setSimantasyonAnswer] = useState('');
   const [simScope, setSimScope] = useState('');
@@ -356,9 +358,13 @@ export default function QuickAddTab({
   const showSimanQuestion =
     procMeta.needsSimanQuestion && !(procMeta.deliveryFollowUp && teslimAnswer !== 'Teslim Edildi');
 
+  // Protez teslim edildiyse teslim formu sorulur (simantasyon tipinden bağımsız)
+  const showTeslimFormu = procMeta.asksDelivery && !anamnez && teslimAnswer === 'Teslim Edildi';
+
   // Dentin provasında teslim yanıtı, ücreti otomatik eklenecek teslim kaydının ücretine çevirir
   const applyTeslimAnswer = (ans) => {
     setTeslimAnswer(ans);
+    if (ans !== 'Teslim Edildi') setTeslimFormu('');
     if (procMeta.deliveryFollowUp) {
       setBirimUcret(
         ans === 'Teslim Edildi'
@@ -373,6 +379,7 @@ export default function QuickAddTab({
     (procMeta.isImplantPlacement ? 1 : 0) +
     (procMeta.asksDelivery && !anamnez ? 1 : 0) +
     (showSimanQuestion && !anamnez ? 1 : 0) +
+    (showTeslimFormu ? 1 : 0) +
     (showLabQuestion ? 1 : 0);
   const conditionalCount = conditionalQuestionCount + (isKanalUstu ? 1 : 0);
 
@@ -458,6 +465,13 @@ export default function QuickAddTab({
       showToast('Lütfen "Protez hastaya teslim edildi mi?" sorusunu yanıtlayınız.', 'error');
       return;
     }
+    if (showTeslimFormu) {
+      const formErr = getTeslimFormuError(teslimFormu);
+      if (formErr) {
+        showToast(formErr, 'error');
+        return;
+      }
+    }
     if (showSimanQuestion && !simantasyonAnswer && !anamnez) {
       showToast('Lütfen "Simante edildi mi?" sorusunu yanıtlayınız.', 'error');
       return;
@@ -505,6 +519,7 @@ export default function QuickAddTab({
         primsiz,
         anamnez,
         teslimDurumu: procMeta.asksDelivery ? teslimAnswer : '',
+        teslimFormu: showTeslimFormu ? teslimFormu : '',
         simantasyonDurumu: simText,
         labAction: isDentinFlow
           ? resolveDentinLabAction({ teslim: teslimAnswer, labAction })
@@ -546,6 +561,7 @@ export default function QuickAddTab({
       setTarihBelirsiz(false);
       setImplantBrand('');
       setTeslimAnswer('');
+      setTeslimFormu('');
       setLabAction('done');
       setSimantasyonAnswer('');
       setSimScope('');
@@ -953,6 +969,8 @@ export default function QuickAddTab({
               </div>
             </div>
           )}
+
+          {showTeslimFormu && <TeslimFormuChoice value={teslimFormu} onChange={setTeslimFormu} />}
 
           {showSimanQuestion && !anamnez && (
             <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-4 space-y-3">

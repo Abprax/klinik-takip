@@ -71,6 +71,7 @@ import {
   parseNoteMetadata,
   parseRecordTeeth,
   parseTimeRange,
+  setTeslimFormuTag,
   isKayitsizDisHasta,
   isUzmanHekim,
   KAYITSIZ_DIS_HASTA,
@@ -1725,6 +1726,8 @@ export async function addRecord(payload) {
   }
   let teslimDurumu = String(payload?.teslimDurumu || '').trim();
   const simantasyonDurumu = String(payload?.simantasyonDurumu || '').trim();
+  // Teslim formu: 'Verildi' | 'Verilmedi' | '' (sorulmadıysa etiket yazılmaz)
+  const teslimFormu = String(payload?.teslimFormu || '').trim();
   // Desimante protez gibi otomatik laba giden işlemler (geçmiş / anamnez kaydı hariç)
   const labAction =
     anamnez
@@ -1761,6 +1764,10 @@ export async function addRecord(payload) {
   if (meta.deliveryFollowUp) {
     followUpSiman = simantasyonDurumu;
     if (followUpIslem) teslimDurumu = '';
+  }
+  // Teslim formu etiketi teslim edilen kayda yazılır (dentin akışında ayrı eklenen teslim kaydına)
+  if (!anamnez && !followUpIslem && teslimDurumu === 'Teslim Edildi' && teslimFormu) {
+    not = setTeslimFormuTag(not, teslimFormu);
   }
 
   let birimPrim = 0;
@@ -1845,6 +1852,7 @@ export async function addRecord(payload) {
       withPrim: !primsiz && !kanalUstuEval?.primBlocked,
       birimUcret: hasPayloadFee ? Math.max(0, Number(payload.birimUcret)) : null,
       simantasyonDurumu: followUpSiman,
+      teslimFormu,
       tarifeList,
     });
   }
@@ -1887,6 +1895,7 @@ async function insertDeliveryFollowUpRecord({
   withPrim,
   birimUcret = null,
   simantasyonDurumu = '',
+  teslimFormu = '',
   tarifeList,
 }) {
   const qty = Math.max(1, Number(adet) || 1);
@@ -1911,7 +1920,11 @@ async function insertDeliveryFollowUpRecord({
       toplam_prim: roundCurrency(qty * unitPrim),
       birim_ucret: unitFee,
       toplam_ucret: qty * unitFee,
-      not_text: buildNoteWithTags({ not: 'Dentin provası sonrası teslim edildi', isPrimsiz: !withPrim }),
+      not_text: buildNoteWithTags({
+        not: 'Dentin provası sonrası teslim edildi',
+        isPrimsiz: !withPrim,
+        teslimFormu,
+      }),
       teslim_durumu: 'Teslim Edildi',
       simantasyon_durumu: simantasyonDurumu || '',
     })
@@ -2031,6 +2044,14 @@ export async function updateRecord(payload) {
       ? ''
       : teslimDurumu;
   if (createFollowUp) effectiveBirimPrim = 0;
+  // Teslim formu etiketi yalnızca teslim edilen kayıtta durur; teslim geri alındıysa etiket silinir
+  const teslimFormuPayload = String(payload?.teslimFormu || '').trim();
+  let storedNot = not;
+  if (storedTeslim === 'Teslim Edildi') {
+    if (teslimFormuPayload) storedNot = setTeslimFormuTag(not, teslimFormuPayload);
+  } else {
+    storedNot = setTeslimFormuTag(not, '');
+  }
   const toplamPrim = roundCurrency(adet * effectiveBirimPrim);
   const toplamUcret = adet * birimUcret;
   const kategori = detectProcedureMeta(islem).kategori;
@@ -2050,7 +2071,7 @@ export async function updateRecord(payload) {
       toplam_prim: toplamPrim,
       birim_ucret: birimUcret,
       toplam_ucret: toplamUcret,
-      not_text: not,
+      not_text: storedNot,
       teslim_durumu: storedTeslim,
       simantasyon_durumu: deliveryFollowUp && createFollowUp ? '' : simantasyonDurumu,
     })
@@ -2081,8 +2102,15 @@ export async function updateRecord(payload) {
       adet,
       withPrim: !notMeta.isPrimsiz,
       simantasyonDurumu,
+      teslimFormu: String(payload?.teslimFormu || '').trim(),
       tarifeList,
     });
+  } else if (existingFollowUp && teslimDurumu === 'Teslim Edildi' && String(payload?.teslimFormu || '').trim()) {
+    // Dentin düzenlenirken teslim formu yanıtı mevcut teslim kaydına yazılır
+    await supabase
+      .from('kayitlar')
+      .update({ not_text: setTeslimFormuTag(existingFollowUp.not_text, String(payload.teslimFormu).trim()) })
+      .eq('id', existingFollowUp.id);
   }
 
   // Lab yanıtı yalnızca kullanıcı düzenlemede seçimi değiştirdiyse gönderilir
@@ -2111,7 +2139,7 @@ async function findDeliveryFollowUpRecord({ hasta, tarih, followUpIslem, exclude
   if (!hasta || !tarih || !followUpIslem) return null;
   const { data } = await supabase
     .from(kayitOkumaTablosu())
-    .select('id, islem, tarih')
+    .select('id, islem, tarih, not_text')
     .ilike('hasta', escapeLikePattern(hasta))
     .eq('tarih', tarih)
     .eq('islem', followUpIslem);
@@ -2150,6 +2178,7 @@ export async function reviseRecord(payload) {
     isPrimsiz: oldMeta.isPrimsiz,
     implantBrand: oldMeta.implantBrand,
     isTarihBelirsiz: oldMeta.isTarihBelirsiz,
+    teslimFormu: oldMeta.teslimFormu,
     revisedTo: newIslem,
   });
 
@@ -2717,7 +2746,7 @@ export async function deleteTreatmentPlanItem(id) {
 
 export async function completeTreatmentPlanItem(
   planItem,
-  { doktorId, tarih, teslimDurumu: dentinTeslim = '', labAction = '' } = {}
+  { doktorId, tarih, teslimDurumu: dentinTeslim = '', labAction = '', teslimFormu = '' } = {}
 ) {
   if (!planItem?.id) throw new Error('Plan kalemi bulunamadı.');
   const tarifeList = await ensureDefaultTarife();
@@ -2759,6 +2788,7 @@ export async function completeTreatmentPlanItem(
         : planItem.birimUcret,
     not: planItem.not || 'Tedavi planından tamamlandı',
     teslimDurumu,
+    teslimFormu,
     labAction: meta.deliveryFollowUp ? labAction : '',
   });
 
@@ -3787,7 +3817,7 @@ export async function saveAppointment(payload) {
   };
 }
 
-export async function completeAppointmentWithPrim(appt, { withPrim, labAction = '' }) {
+export async function completeAppointmentWithPrim(appt, { withPrim, labAction = '', teslimFormu = '' }) {
   if (!appt || !appt.id) throw new Error('Randevu bilgisi eksik.');
   const isRpt = isLabActionNotDelivered(labAction);
 
@@ -3865,7 +3895,10 @@ export async function completeAppointmentWithPrim(appt, { withPrim, labAction = 
       toplam_prim: toplamPrim,
       birim_ucret: unitFee,
       toplam_ucret: toplamUcret,
-      not_text: stripPrimsizTag(appt.not),
+      not_text:
+        teslimDurumu === 'Teslim Edildi' && teslimFormu
+          ? setTeslimFormuTag(stripPrimsizTag(appt.not), teslimFormu)
+          : stripPrimsizTag(appt.not),
       teslim_durumu: teslimDurumu,
       simantasyon_durumu: '',
     });
@@ -3883,6 +3916,7 @@ export async function completeAppointmentWithPrim(appt, { withPrim, labAction = 
       disNo: appt.disNo || '',
       adet,
       withPrim: effectiveWithPrim,
+      teslimFormu,
       tarifeList,
     });
   }

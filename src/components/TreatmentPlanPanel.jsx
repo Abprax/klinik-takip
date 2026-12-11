@@ -21,7 +21,12 @@ import {
   parseRecordTeeth,
   toIsoDateLocal,
 } from '../lib/utils';
-import DentinDeliveryChoice, { getDentinDeliveryError, resolveDentinLabAction } from './DentinDeliveryChoice';
+import DentinDeliveryChoice, {
+  getDentinDeliveryError,
+  resolveDentinLabAction,
+  TESLIM_EDILDI,
+} from './DentinDeliveryChoice';
+import TeslimFormuChoice, { getTeslimFormuError } from './TeslimFormuChoice';
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
 import Odontogram from './Odontogram';
 import { KanalUstuDolguBanner } from './SharedUI';
@@ -131,12 +136,21 @@ export default function TreatmentPlanPanel({
     }
   };
 
-  const handleComplete = async (item, dentinValue = null) => {
+  // prompt: { value (dentin yanıtı), teslimFormu } — dentin provası ve teslim aşamalarında pencereden gelir
+  const handleComplete = async (item, prompt = null) => {
     const followUpIslem = getDeliveryFollowUpIslem(item.islem);
-    if (followUpIslem && !dentinValue) {
-      setDentinPrompt({ item, followUpIslem, value: { teslim: '', labAction: '' } });
+    const isDelivery = !followUpIslem && detectProcedureMeta(item.islem).isDeliveryStage;
+    if ((followUpIslem || isDelivery) && !prompt) {
+      setDentinPrompt({
+        item,
+        followUpIslem,
+        isDelivery,
+        value: followUpIslem ? { teslim: '', labAction: '' } : null,
+        teslimFormu: '',
+      });
       return;
     }
+    const dentinValue = prompt?.value || null;
     setDentinPrompt(null);
     showLoading('İşlem tamamlanıyor ve kayda alınıyor...');
     try {
@@ -144,6 +158,7 @@ export default function TreatmentPlanPanel({
         doktorId: item.doktorId || defaultDoktorId,
         teslimDurumu: dentinValue?.teslim || '',
         labAction: dentinValue ? resolveDentinLabAction(dentinValue) : '',
+        teslimFormu: prompt?.teslimFormu || '',
       });
       showToast(
         res?.message && res.message !== 'İşlem başarıyla kaydedildi.'
@@ -231,8 +246,12 @@ export default function TreatmentPlanPanel({
     };
   }, [activeToothPlans, includeExistingOnChart, patientRecords, hastaAdi]);
 
+  const promptShowsTeslimFormu = Boolean(
+    dentinPrompt && (dentinPrompt.isDelivery || dentinPrompt.value?.teslim === TESLIM_EDILDI)
+  );
   const dentinPromptError = dentinPrompt
-    ? getDentinDeliveryError(dentinPrompt.value, dentinPrompt.followUpIslem)
+    ? (dentinPrompt.value ? getDentinDeliveryError(dentinPrompt.value, dentinPrompt.followUpIslem) : '') ||
+      (promptShowsTeslimFormu ? getTeslimFormuError(dentinPrompt.teslimFormu) : '')
     : '';
 
   return (
@@ -244,12 +263,21 @@ export default function TreatmentPlanPanel({
               <h3 className="text-base font-bold text-slate-900">Plan Kalemini Tamamla</h3>
               <p className="text-xs sm:text-sm text-slate-600 mt-1">{dentinPrompt.item.islem}</p>
             </div>
-            <DentinDeliveryChoice
-              value={dentinPrompt.value}
-              followUpIslem={dentinPrompt.followUpIslem}
-              onChange={(v) => setDentinPrompt((s) => (s ? { ...s, value: v } : s))}
-              compact
-            />
+            {dentinPrompt.value && (
+              <DentinDeliveryChoice
+                value={dentinPrompt.value}
+                followUpIslem={dentinPrompt.followUpIslem}
+                onChange={(v) => setDentinPrompt((s) => (s ? { ...s, value: v } : s))}
+                compact
+              />
+            )}
+            {promptShowsTeslimFormu && (
+              <TeslimFormuChoice
+                value={dentinPrompt.teslimFormu}
+                onChange={(v) => setDentinPrompt((s) => (s ? { ...s, teslimFormu: v } : s))}
+                compact
+              />
+            )}
             <div className="flex flex-col sm:flex-row justify-end gap-2">
               <button
                 type="button"
@@ -261,7 +289,12 @@ export default function TreatmentPlanPanel({
               <button
                 type="button"
                 disabled={Boolean(dentinPromptError)}
-                onClick={() => handleComplete(dentinPrompt.item, dentinPrompt.value)}
+                onClick={() =>
+                  handleComplete(dentinPrompt.item, {
+                    value: dentinPrompt.value,
+                    teslimFormu: promptShowsTeslimFormu ? dentinPrompt.teslimFormu : '',
+                  })
+                }
                 className="px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Tamamla

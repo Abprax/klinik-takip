@@ -33,6 +33,7 @@ import Odontogram from './Odontogram';
 import { KanalUstuDolguBanner } from './SharedUI';
 import UnifiedProcedurePicker from './UnifiedProcedurePicker';
 import DentinDeliveryChoice, { getDentinDeliveryError, resolveDentinLabAction } from './DentinDeliveryChoice';
+import TeslimFormuChoice, { getTeslimFormuError } from './TeslimFormuChoice';
 
 function parseSimantasyon(text) {
   const raw = String(text || '').trim();
@@ -80,6 +81,8 @@ export default function EditRecordModal({
   // Dentin provası: lab yanıtı ve kullanıcının teslim/lab seçimini değiştirip değiştirmediği
   const [dentinLab, setDentinLab] = useState('');
   const [dentinTouched, setDentinTouched] = useState(false);
+  // Teslim formu: kullanıcı yanıtlamadıysa kayıttaki etiketten okunur
+  const [teslimFormuSel, setTeslimFormuSel] = useState('');
   const [simAnswer, setSimAnswer] = useState('');
   const [simScope, setSimScope] = useState('');
   const [simMaterial, setSimMaterial] = useState('');
@@ -138,6 +141,7 @@ export default function EditRecordModal({
     setTeslimDurumu(record.teslimDurumu || '');
     setDentinLab('');
     setDentinTouched(false);
+    setTeslimFormuSel('');
     const sim = parseSimantasyon(record.simantasyonDurumu);
     setSimAnswer(sim.answer);
     setSimScope(sim.scope);
@@ -206,10 +210,36 @@ export default function EditRecordModal({
       ),
     [procMeta.deliveryFollowUp, patientRecords, record]
   );
+  const followUpRec = useMemo(
+    () =>
+      procMeta.deliveryFollowUp
+        ? patientRecords.find(
+            (r) =>
+              String(r.id) !== String(record?.id) &&
+              r.islem === procMeta.deliveryFollowUp &&
+              r.tarih === (record?.tarih || '')
+          ) || null
+        : null,
+    [procMeta.deliveryFollowUp, patientRecords, record]
+  );
   const dentinValue = {
     teslim: teslimDurumu || (hasDeliveryFollowUp ? 'Teslim Edildi' : ''),
     labAction: dentinLab || (teslimDurumu === 'Teslim Edildi' || (!teslimDurumu && hasDeliveryFollowUp) ? 'done' : ''),
   };
+
+  // Teslim formu sorusu yalnızca protez teslim edildiyse görünür
+  const showTeslimFormu = isDentinFlow
+    ? dentinValue.teslim === 'Teslim Edildi'
+    : procMeta.isDeliveryStage && !noteMeta.isAnamnez && teslimDurumu === 'Teslim Edildi';
+  // Dentin akışında etiket ayrı teslim kaydındadır
+  const storedTeslimFormu = parseNoteMetadata(
+    isDentinFlow && followUpRec ? followUpRec.not : record?.not
+  ).teslimFormu;
+  const teslimFormuValue = teslimFormuSel || storedTeslimFormu;
+  // Önceden teslim edilmiş (eski) kayıtlarda soru zorunlu değil; yeni teslimde yanıt istenir
+  const wasDeliveredBefore =
+    record?.teslimDurumu === 'Teslim Edildi' || (isDentinFlow && Boolean(followUpRec));
+  const mustAnswerTeslimFormu = !wasDeliveredBefore;
 
   const isKanalUstu = useMemo(() => isKanalUstuDolguProcedure(islem), [islem]);
   const kanalUstuEval = useMemo(
@@ -440,6 +470,14 @@ export default function EditRecordModal({
     }
 
     let finalSim = '';
+    if (showTeslimFormu && mustAnswerTeslimFormu) {
+      const formErr = getTeslimFormuError(teslimFormuValue);
+      if (formErr) {
+        setFormError(formErr);
+        return;
+      }
+    }
+
     const simVisible = !(isDentinFlow && dentinValue.teslim !== 'Teslim Edildi');
     if (procMeta.needsSimanQuestion && simVisible && simAnswer === 'Evet') {
       if (simLegacyText && !simScope && !simMaterial) {
@@ -484,6 +522,7 @@ export default function EditRecordModal({
       simantasyonDurumu: finalSim,
       not: finalNot,
       labAction: isDentinFlow && dentinTouched ? resolveDentinLabAction(dentinValue) : '',
+      teslimFormu: showTeslimFormu ? teslimFormuValue : '',
     });
   };
 
@@ -904,6 +943,10 @@ export default function EditRecordModal({
                   ))}
                 </div>
               </div>
+            )}
+
+            {showTeslimFormu && (
+              <TeslimFormuChoice value={teslimFormuValue} onChange={setTeslimFormuSel} compact />
             )}
 
             {procMeta.needsSimanQuestion &&
