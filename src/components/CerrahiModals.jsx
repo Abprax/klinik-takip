@@ -745,7 +745,7 @@ const TESLIM_BTN =
   'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-sm font-semibold transition disabled:opacity-50';
 
 /** Formun teslim durumu ve teslim düğmeleri. Köprüyle gönderilen form, köprü gönderince kendiliğinden "teslim edildi" olur. */
-function TeslimBolumu({ item, ameliyat, metin, tel, kopruBagli, onListeYenile, showToast }) {
+function TeslimBolumu({ item, ameliyat, metin, tel, kopruBagli, waAcildi = false, onListeYenile, showToast }) {
   const [onay, setOnay] = useState(false);
   const [busy, setBusy] = useState(false);
   const bilgi = ameliyat?.bilgi;
@@ -865,6 +865,12 @@ function TeslimBolumu({ item, ameliyat, metin, tel, kopruBagli, onListeYenile, s
           )}
         </div>
       )}
+      {waAcildi && !teslim && !sirada && (
+        <p role="status" className="rounded-lg bg-amber-100 border border-amber-300 px-2.5 py-1.5 text-sm font-semibold text-amber-900">
+          WhatsApp açıldı. Mesajı gönderdiyseniz &quot;WhatsApp&apos;tan Elle Gönderdim&quot; butonuna basın; basılmazsa form
+          verilmemiş sayılır.
+        </p>
+      )}
       {!teslim && !sirada && tel.valid && !kopruBagli && !onay && (
         <p className="text-xs">WhatsApp köprüsü şu an çevrimdışı; otomatik gönderim köprü açılınca yapılır.</p>
       )}
@@ -881,6 +887,8 @@ function BilgiModal({ item: acilanItem, tarih: ilkTarih = '', items, klinikAdi, 
   const tel = normalizeTurkishPhoneToE164(item.telefon);
   const ameliyat = item.ameliyatlar.find((a) => a.tarih === tarih);
   const kapali = ['teslim', 'sirada'].includes(ameliyat?.bilgi?.durum);
+  // wa.me yalnızca WhatsApp'ı açar; gönderilip gönderilmediği bilinemez, elle işaretlenmesi hatırlatılır
+  const [waAcildi, setWaAcildi] = useState('');
 
   return (
     <Modal
@@ -908,6 +916,7 @@ function BilgiModal({ item: acilanItem, tarih: ilkTarih = '', items, klinikAdi, 
           {kapali ? null : tel.valid ? (
             <a
               href={buildWaMeUrl(tel.normalized, metin)}
+              onClick={() => setWaAcildi(tarih)}
               target="_blank"
               rel="noopener noreferrer"
               title="WhatsApp'ı hazır metinle açar; gönder tuşuna siz basarsınız"
@@ -955,6 +964,7 @@ function BilgiModal({ item: acilanItem, tarih: ilkTarih = '', items, klinikAdi, 
       </div>
       <TeslimBolumu
         key={tarih}
+        waAcildi={waAcildi === tarih}
         item={item}
         ameliyat={ameliyat}
         metin={metin}
