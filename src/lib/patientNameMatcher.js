@@ -185,33 +185,104 @@ function detectFilmType(normText) {
   return 'Panoramik';
 }
 
+const TR_MONTHS = {
+  ocak: 1, subat: 2, mart: 3, nisan: 4, mayis: 5, haziran: 6,
+  temmuz: 7, agustos: 8, eylul: 9, ekim: 10, kasim: 11, aralik: 12,
+};
+
+function toValidIsoDate(day, month, year) {
+  const d = Number(day);
+  const m = Number(month);
+  let y = Number(year);
+  if (String(year).length === 2) y += 2000;
+  if (!Number.isInteger(d) || !Number.isInteger(m) || !Number.isInteger(y)) return '';
+  if (y < 2000 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return '';
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return '';
+  return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+// Açıklamadaki "12.09.2026 13:49", "12/09/26 13.49", "12 Eylül 2026 saat 13:49" gibi
+// tarih-saat ifadelerini çıkarır; kalan metin ad/not/diş ayrıştırmasına gider.
+export function extractCaptionDateTime(text) {
+  let rest = String(text || '');
+  let filmTarihi = '';
+  let filmSaati = '';
+
+  const numericDate = /(?<![\d.:/-])(\d{1,2})\s*[./-]\s*(\d{1,2})\s*[./-]\s*(\d{4}|\d{2})(?![\d:])/;
+  const m1 = rest.match(numericDate);
+  if (m1) {
+    const iso = toValidIsoDate(m1[1], m1[2], m1[3]);
+    if (iso) {
+      filmTarihi = iso;
+      rest = `${rest.slice(0, m1.index)} ${rest.slice(m1.index + m1[0].length)}`;
+    }
+  }
+
+  if (!filmTarihi) {
+    const wordRe = /(?<!\d)(\d{1,2})\s+([A-Za-zÇĞİÖŞÜçğıöşü]+)(?:\s+(\d{4}))?/g;
+    let m2;
+    while ((m2 = wordRe.exec(rest))) {
+      const month = TR_MONTHS[normalizeTurkishForMatch(m2[2])];
+      if (!month) continue;
+      const year = m2[3] || String(new Date().getFullYear());
+      const iso = toValidIsoDate(m2[1], month, year);
+      if (iso) {
+        filmTarihi = iso;
+        rest = `${rest.slice(0, m2.index)} ${rest.slice(m2.index + m2[0].length)}`;
+      }
+      break;
+    }
+  }
+
+  // "13:49" öncelikli; yoksa "13.49" de saat kabul edilir (yılsız "12.09" tarih olarak okunmaz).
+  const colonTime = /(?:\bsaat\s*:?\s*)?(?<![\d.:])([01]?\d|2[0-3])\s*:\s*([0-5]\d)(?![\d:])/i;
+  const dotTime = /(?:\bsaat\s*:?\s*)?(?<![\d.:])([01]?\d|2[0-3])\.([0-5]\d)(?![\d.])/i;
+  const t = rest.match(colonTime) || rest.match(dotTime);
+  if (t) {
+    filmSaati = `${String(t[1]).padStart(2, '0')}:${t[2]}`;
+    rest = `${rest.slice(0, t.index)} ${rest.slice(t.index + t[0].length)}`;
+  }
+
+  if (filmTarihi || filmSaati) {
+    rest = rest.replace(/(^|\s)(?:tarih|tarihi|saat)\s*:?(?=\s|$)/gi, ' ');
+  }
+
+  return { text: rest.replace(/\s+/g, ' ').trim(), filmTarihi, filmSaati };
+}
+
 export function parseWhatsAppFilmCaption(rawCaption) {
-  const cleanedRaw = String(rawCaption || '')
+  const preCleaned = String(rawCaption || '')
     .replace(/[\u200e\u200f\u202a-\u202e]/g, '')
     .replace(/<görsel dahil edilmedi>|<gorsel dahil edilmedi>|<media omitted>|<image omitted>/gi, ' ')
     .replace(/\(\s*(?:dosya\s+ekli|dosya\s+eklendi|file\s+attached)\s*\)/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+  const { text: cleanedRaw, filmTarihi, filmSaati } = extractCaptionDateTime(preCleaned);
 
   const normAll = normalizeTurkishForMatch(cleanedRaw);
   const filmTuru = detectFilmType(normAll);
 
   if (!cleanedRaw || NOISE_EXACT.has(normAll) || normAll.replace(/[0-9\s]/g, '').length < 2) {
     return {
-      rawCaption: cleanedRaw,
+      rawCaption: preCleaned,
       parsedName: '',
       parsedNote: '',
       filmTuru,
       disNo: '',
+      filmTarihi,
+      filmSaati,
       isLikelyNoise: true,
     };
   }
 
   const origWords = cleanedRaw.split(' ').filter(Boolean);
-  const wordMeta = origWords.map((orig) => ({
-    orig,
-    norm: normalizeTurkishForMatch(orig),
-  }));
+  const wordMeta = origWords
+    .map((orig) => ({
+      orig,
+      norm: normalizeTurkishForMatch(orig),
+    }))
+    .filter((w) => w.norm);
 
   const keptNameWords = [];
   const extractedNotes = [];
@@ -271,11 +342,13 @@ export function parseWhatsAppFilmCaption(rawCaption) {
   const uniqueTeeth = [...new Set(extractedTeeth)].sort((a, b) => a - b);
 
   return {
-    rawCaption: cleanedRaw,
+    rawCaption: preCleaned,
     parsedName,
     parsedNote,
     filmTuru,
     disNo: uniqueTeeth.join(', '),
+    filmTarihi,
+    filmSaati,
     isLikelyNoise: !parsedName || normalizeTurkishForMatch(parsedName).replace(/[0-9\s]/g, '').length < 2,
   };
 }

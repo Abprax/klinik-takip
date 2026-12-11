@@ -322,9 +322,11 @@ async function processIncomingFilm({ sock, msg, rawCaption, groupName }) {
       reviewThreshold: REVIEW_THRESHOLD,
     });
 
-    const filmTarihi = toLocalIsoDateFromTimestamp(msg?.messageTimestamp);
-    const filmSaati = toLocalTimeHHMMFromTimestamp(msg?.messageTimestamp);
     const { parsed } = matchRes;
+    // Açıklamada tarih/saat yazıldıysa o kullanılır; yalnız tarih yazıldıysa saat boş bırakılır.
+    const filmTarihi = parsed.filmTarihi || toLocalIsoDateFromTimestamp(msg?.messageTimestamp);
+    const filmSaati =
+      parsed.filmSaati || (parsed.filmTarihi ? '' : toLocalTimeHHMMFromTimestamp(msg?.messageTimestamp));
 
     if (matchRes.action === 'auto_match' && matchRes.matchedPatient) {
       const finalNote = parsed.parsedNote || '';

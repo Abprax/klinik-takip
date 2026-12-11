@@ -393,8 +393,10 @@ export async function parseWhatsAppZipFile(file, existingPatients = []) {
       fileName: img.relPath.split('/').pop() || img.relPath,
       relPath: img.relPath,
       blob,
-      filmTarihi: meta?.filmTarihi || guessDateFromFileName(img.relPath),
-      filmSaati: meta?.filmSaati || guessTimeFromFileName(img.relPath),
+      filmTarihi: parsed.filmTarihi || meta?.filmTarihi || guessDateFromFileName(img.relPath),
+      filmSaati:
+        parsed.filmSaati ||
+        (parsed.filmTarihi ? '' : meta?.filmSaati || guessTimeFromFileName(img.relPath)),
       tsMs: meta?.tsMs || 0,
       sender: meta?.sender || '',
       rawCaption,
