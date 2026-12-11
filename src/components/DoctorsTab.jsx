@@ -335,13 +335,12 @@ export default function DoctorsTab({
     });
 
     const unassigned = byId.get('unassigned');
-    // Hekimi belirsiz işlemler ve tahsilatlar ayrı satırda; klinik toplamına dahil edilir.
-    if (unassigned && (unassigned.records.length > 0 || unassigned.tahsilat > 0)) {
+    // Hekimi belirsiz işlemler ayrı satırda; klinik toplamına dahil edilir.
+    if (unassigned && unassigned.records.length > 0) {
       rows.push({
         doctor: {
           id: '',
-          adSoyad:
-            unassigned.records.length > 0 ? 'Hekim Atanmamış İşlemler / Tahsilat' : 'Hekimi Belirsiz Tahsilat',
+          adSoyad: 'Hekim Atanmamış İşlemler',
           unvan: '',
           uzmanlik: '',
           renk: 'slate',
@@ -364,12 +363,12 @@ export default function DoctorsTab({
         acc.adet += r.toplamAdet;
         acc.prim += r.toplamPrim;
         acc.ucret += r.toplamUcret;
-        acc.tahsilat += r.tahsilat;
         return acc;
       },
-      { activeDocs: 0, muayene: 0, adet: 0, prim: 0, ucret: 0, tahsilat: 0 }
+      // Ödemeler hekime bağlı değil: tahsilat klinik toplamıdır (hekim hesabında gösterilmez).
+      { activeDocs: 0, muayene: 0, adet: 0, prim: 0, ucret: 0, tahsilat: trackingData?.toplamTahsilat || 0 }
     );
-  }, [enrichedRows]);
+  }, [enrichedRows, trackingData]);
 
   const handleSaveDoctor = async (payload) => {
     setModalOpen(false);
@@ -428,7 +427,6 @@ export default function DoctorsTab({
       'Toplam İşlem Adedi': r.toplamAdet,
       'Toplam Prim (₺)': r.toplamPrim,
       'Üretilen Hasta Ücreti (₺)': r.toplamUcret,
-      'Tahsilat (₺)': r.tahsilat,
     }));
 
     const wb = XLSX.utils.book_new();
@@ -1037,13 +1035,17 @@ export default function DoctorsTab({
             </div>
           </div>
           <div className="rounded-xl bg-indigo-50 border border-indigo-200 px-3.5 py-2.5 col-span-2 lg:col-span-1">
-            <div className="text-xs font-semibold text-indigo-700">Hasta Ücreti / Tahsilat</div>
+            <div className="text-xs font-semibold text-indigo-700">
+              {role.isDoctor ? 'Hasta Ücreti' : 'Hasta Ücreti / Tahsilat'}
+            </div>
             <div className="text-2xl sm:text-3xl font-extrabold text-indigo-900 tabular-nums mt-0.5">
               {formatTL(kpiTotals.ucret)}
             </div>
-            <div className="text-xs font-semibold text-indigo-700 tabular-nums mt-0.5">
-              Tahsilat: {formatTL(kpiTotals.tahsilat)}
-            </div>
+            {!role.isDoctor && (
+              <div className="text-xs font-semibold text-indigo-700 tabular-nums mt-0.5">
+                Klinik tahsilatı: {formatTL(kpiTotals.tahsilat)}
+              </div>
+            )}
           </div>
         </div>
       </div>

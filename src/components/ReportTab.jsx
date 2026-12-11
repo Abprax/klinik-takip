@@ -129,7 +129,6 @@ export default function ReportTab({
       const payRows = payments.map((p) => ({
         Tarih: isApproxPaymentDate(p) ? `~ ${formatPaymentDateLabel(p)}` : formatDateTR(p.tarih),
         Hasta: p.hasta,
-        Hekim: p.doktorId ? getDocName(p.doktorId) : 'Belirsiz',
         'Kart Toplamı (₺)': p.toplamTutar || '',
         'Ödenen (₺)': p.tutar,
         Yöntem: p.tutar > 0 ? p.odemeYontemi : '-',

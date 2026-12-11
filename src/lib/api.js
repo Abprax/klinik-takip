@@ -182,6 +182,7 @@ function mapPatientRow(row) {
     doktorId: row.doktor_id || '',
     doktorGecmisi: Array.isArray(row.doktor_gecmisi) ? row.doktor_gecmisi : [],
     not: row.not_text || '',
+    ortakHesap: row.ortak_hesap || '',
     createdAt: row.created_at || '',
   };
 }
@@ -512,10 +513,8 @@ export async function getDoctorTrackingData(startDate, endDate) {
     st.byProcedure[rec.islem].toplamUcret += rec.toplamUcret;
   });
 
-  payments.forEach((pay) => {
-    const st = ensureStat(pay.doktorId || '');
-    st.tahsilat += pay.tutar;
-  });
+  // Ödemeler hekime bağlı değildir; tahsilat yalnızca klinik toplamı olarak verilir.
+  const toplamTahsilat = roundCurrency(payments.reduce((s, pay) => s + (Number(pay.tutar) || 0), 0));
 
   const doctorSummaries = Array.from(statsMap.values()).map((st) => ({
     ...st,
@@ -529,6 +528,7 @@ export async function getDoctorTrackingData(startDate, endDate) {
     patients: patientsList,
     records,
     payments,
+    toplamTahsilat,
     doctorSummaries,
   };
 }
@@ -910,6 +910,7 @@ export async function getPatientsOverview() {
     entry.dogumTarihi = r.dogum_tarihi || '';
     entry.doktorId = r.doktor_id || '';
     entry.not = r.not_text || '';
+    entry.ortakHesap = r.ortak_hesap || '';
     if (!entry.lastCreatedAt && r.created_at) {
       entry.lastCreatedAt = r.created_at;
     }
@@ -962,12 +963,37 @@ export async function getPatientsOverview() {
     }
   });
 
+  // Ortak hesaplar (eşler / aile): üyelerin kartı tek kart gibi hesaplanır.
+  const accounts = new Map();
+  map.forEach((item) => {
+    if (!item.ortakHesap) return;
+    if (!accounts.has(item.ortakHesap)) accounts.set(item.ortakHesap, []);
+    accounts.get(item.ortakHesap).push(item);
+  });
+  const accountTotals = new Map();
+  accounts.forEach((members, key) => {
+    if (members.length < 2) return;
+    const kartVar = members.some((m) => m.kartVar);
+    const total = members.reduce((s, m) => s + (kartVar ? m.kartToplam : m.islemToplam), 0);
+    const odenen = members.reduce((s, m) => s + m.toplamOdenen, 0);
+    accountTotals.set(key, {
+      total: roundCurrency(total),
+      odenen: roundCurrency(odenen),
+      names: members.map((m) => m.hastaAdi).sort((a, b) => a.localeCompare(b, 'tr-TR')),
+    });
+  });
+
   const list = Array.from(map.values())
     .map((item) => {
-      const effectiveTotal = roundCurrency(item.kartVar ? item.kartToplam : item.islemToplam);
-      const totalOdenen = roundCurrency(item.toplamOdenen);
+      const shared = item.ortakHesap ? accountTotals.get(item.ortakHesap) : null;
+      const effectiveTotal = shared
+        ? shared.total
+        : roundCurrency(item.kartVar ? item.kartToplam : item.islemToplam);
+      const totalOdenen = shared ? shared.odenen : roundCurrency(item.toplamOdenen);
       return {
         ...item,
+        ortakHesap: shared ? item.ortakHesap : '',
+        ortakUyeler: shared ? shared.names.filter((n) => n !== item.hastaAdi) : [],
         kartToplam: roundCurrency(item.kartToplam),
         islemToplam: roundCurrency(item.islemToplam),
         toplamTutar: effectiveTotal,
@@ -1050,11 +1076,9 @@ export async function getPatientDetail(hastaAdi) {
     .map(mapRecordRow)
     .sort(sortRecordsByDateDesc);
 
-  const payments = sortPaymentsChronologicalAsc(
-    (oRows || [])
-      .filter((r) => String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') === targetLower)
-      .map(mapPaymentRow)
-  );
+  const ownPayments = (oRows || [])
+    .filter((r) => String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') === targetLower)
+    .map(mapPaymentRow);
 
   const treatmentPlans = (tpRows || [])
     .filter((r) => String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') === targetLower)
@@ -1062,7 +1086,14 @@ export async function getPatientDetail(hastaAdi) {
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
   const totalPrim = records.reduce((sum, r) => sum + r.toplamPrim, 0);
-  const recordsTotalUcret = records.reduce((sum, r) => sum + r.toplamUcret, 0);
+  const ownRecordsTotalUcret = records.reduce((sum, r) => sum + r.toplamUcret, 0);
+
+  // Ortak hesap: diğer üyelerin kart satırları, işlem ücretleri ve plan toplamları da karta katılır.
+  const account = await loadSharedAccountExtras(profile, targetLower);
+  const payments = sortPaymentsChronologicalAsc(
+    account ? [...ownPayments, ...account.payments] : ownPayments
+  );
+  const recordsTotalUcret = ownRecordsTotalUcret + (account ? account.recordsTotalUcret : 0);
   const ledger = computePaymentCardLedger({ payments, recordsTotalUcret });
 
   const films = (fRows || [])
@@ -1087,7 +1118,130 @@ export async function getPatientDetail(hastaAdi) {
     payments: ledger.rows,
     treatmentPlans,
     films,
+    account: account
+      ? { key: account.key, members: account.members, otherPlanTotal: account.planTotal }
+      : null,
   };
+}
+
+async function loadSharedAccountExtras(profile, targetLower) {
+  const key = String(profile?.ortakHesap || '').trim();
+  if (!key) return null;
+  const { data: memberRows, error } = await supabase
+    .from('hastalar')
+    .select('hasta_adi')
+    .eq('ortak_hesap', key);
+  if (error) return null;
+  const members = Array.from(
+    new Set((memberRows || []).map((r) => String(r.hasta_adi || '').trim()).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b, 'tr-TR'));
+  const others = members.filter((n) => n.toLocaleLowerCase('tr-TR') !== targetLower);
+  if (others.length === 0) return null;
+
+  const perMember = await Promise.all(
+    others.map(async (name) => {
+      const lower = name.toLocaleLowerCase('tr-TR');
+      const pattern = escapeLikePattern(name);
+      const same = (r) => String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') === lower;
+      const [{ data: o, error: oE }, { data: k, error: kE }, { data: tp, error: tpE }] = await Promise.all([
+        fetchAllRows(() => supabase.from('odemeler').select('*').ilike('hasta', pattern).order('id')),
+        fetchAllRows(() =>
+          supabase.from(kayitOkumaTablosu()).select('hasta, toplam_ucret').ilike('hasta', pattern).order('id')
+        ),
+        fetchAllRows(() => supabase.from('tedavi_planlari').select('*').ilike('hasta', pattern).order('id')),
+      ]);
+      if (oE) throw oE;
+      if (kE) throw kE;
+      if (tpE) throw tpE;
+      return {
+        payments: (o || []).filter(same).map(mapPaymentRow),
+        recordsTotalUcret: (k || []).filter(same).reduce((s, r) => s + (Number(r.toplam_ucret) || 0), 0),
+        planTotal: (tp || [])
+          .filter(same)
+          .map(mapTreatmentPlanRow)
+          .filter((p) => p.durum !== 'İptal')
+          .reduce((s, p) => s + (Number(p.toplamUcret) || 0), 0),
+      };
+    })
+  );
+
+  return {
+    key,
+    members,
+    payments: perMember.flatMap((m) => m.payments),
+    recordsTotalUcret: perMember.reduce((s, m) => s + m.recordsTotalUcret, 0),
+    planTotal: perMember.reduce((s, m) => s + m.planTotal, 0),
+  };
+}
+
+// Hastayı başka bir hastanın ortak hesabına (eşler / aile) bağlar; tek ödeme kartını paylaşırlar.
+export async function linkSharedAccount(hastaAdi, otherHastaAdi) {
+  const a = String(hastaAdi || '').trim();
+  const b = String(otherHastaAdi || '').trim();
+  if (!a || !b) throw new Error('Bağlanacak hasta seçiniz.');
+  if (a.toLocaleLowerCase('tr-TR') === b.toLocaleLowerCase('tr-TR')) {
+    throw new Error('Hasta kendisiyle ortak hesap yapılamaz.');
+  }
+  await ensurePatientExists(a).catch(() => {});
+  await ensurePatientExists(b).catch(() => {});
+  const [rowA, rowB] = await Promise.all([findPatientRowByName(a), findPatientRowByName(b)]);
+  if (!rowA) throw new Error(`"${a}" hasta kaydı bulunamadı.`);
+  if (!rowB) throw new Error(`"${b}" hasta kaydı bulunamadı.`);
+
+  const keyA = rowA.ortak_hesap || '';
+  const keyB = rowB.ortak_hesap || '';
+  const key = keyA || keyB || (globalThis.crypto?.randomUUID?.() ?? `oh-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+
+  const setKey = async (query) => {
+    const { error } = await query;
+    if (error) {
+      if (isMissingColumnOrTableError(error, 'ortak_hesap')) {
+        throw new Error('Veritabanında "ortak_hesap" sütunu yok. supabase_ortak_hesap.sql çalıştırılmalı.');
+      }
+      throw error;
+    }
+  };
+  // İki farklı hesap varsa B'nin hesabındaki herkes A'nın hesabına taşınır.
+  if (keyA && keyB && keyA !== keyB) {
+    await setKey(supabase.from('hastalar').update({ ortak_hesap: key }).eq('ortak_hesap', keyB));
+  }
+  if (rowA.ortak_hesap !== key) {
+    await setKey(supabase.from('hastalar').update({ ortak_hesap: key }).eq('id', rowA.id));
+  }
+  if (rowB.ortak_hesap !== key) {
+    await setKey(supabase.from('hastalar').update({ ortak_hesap: key }).eq('id', rowB.id));
+  }
+  return { success: true, message: `${a} ve ${b} artık ortak ödeme kartını kullanıyor.` };
+}
+
+// Hastayı ortak hesaptan çıkarır; hesapta tek kişi kalırsa hesap kapanır.
+export async function unlinkSharedAccount(hastaAdi) {
+  const row = await findPatientRowByName(hastaAdi);
+  if (!row || !row.ortak_hesap) return { success: true, message: 'Hasta ortak hesapta değil.' };
+  const key = row.ortak_hesap;
+  const { error } = await supabase.from('hastalar').update({ ortak_hesap: '' }).eq('id', row.id);
+  if (error) throw error;
+  const { data: rest } = await supabase.from('hastalar').select('id').eq('ortak_hesap', key);
+  if ((rest || []).length === 1) {
+    await supabase.from('hastalar').update({ ortak_hesap: '' }).eq('id', rest[0].id);
+  }
+  return {
+    success: true,
+    message: `${row.hasta_adi} ortak hesaptan çıkarıldı. Kendi adına girilen satırlar kendi kartında kalır.`,
+  };
+}
+
+async function findPatientRowByName(name) {
+  const target = String(name || '').trim();
+  const lower = target.toLocaleLowerCase('tr-TR');
+  const { data, error } = await supabase
+    .from('hastalar')
+    .select('*')
+    .ilike('hasta_adi', escapeLikePattern(target));
+  if (error) throw error;
+  return (
+    (data || []).find((r) => String(r.hasta_adi || '').trim().toLocaleLowerCase('tr-TR') === lower) || null
+  );
 }
 
 export async function savePatientProfile(payload) {
@@ -2131,7 +2285,8 @@ export async function deleteDoctorAccount({ authUserId }) {
 // ---------------------------------------------------------------------------
 
 function parsePaymentFields(payload, defaultTarih = '') {
-  const doktorId = String(payload?.doktorId || '').trim() || null;
+  // Ödemeler hekime bağlanmaz (klinik kararı); doktor_id her zaman boş yazılır.
+  const doktorId = null;
   const tarih = String(payload?.tarih || '').trim() || defaultTarih;
   const rawToplam =
     payload?.toplamTutar === '' || payload?.toplamTutar === undefined || payload?.toplamTutar === null
@@ -2227,7 +2382,7 @@ export async function addPayment(payload) {
 
   if (error) throw error;
 
-  await ensurePatientExists(hasta, { doktorId: doktorId || '' }).catch(() => {});
+  await ensurePatientExists(hasta).catch(() => {});
 
   let message;
   if (toplamTutar < 0) {
@@ -2254,6 +2409,8 @@ export async function updatePayment(id, payload) {
 
   const basePayload = {
     doktor_id: doktorId,
+    // Ortak hesapta satır başka üyeye aktarılabilir.
+    ...(String(payload?.hasta || '').trim() ? { hasta: String(payload.hasta).trim() } : {}),
     tarih,
     tarih_bitis: tarihBitis,
     tutar,

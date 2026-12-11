@@ -489,7 +489,6 @@ export default function QuickAddTab({
       if (takePayment && (payVal > 0 || totalCardVal > 0) && !anamnez) {
         await addPayment({
           hasta: hasta.trim(),
-          doktorId,
           tarih: tarihBelirsiz ? toIsoDateLocal(new Date()) : tarih,
           toplamTutar: totalCardVal,
           tutar: payVal,

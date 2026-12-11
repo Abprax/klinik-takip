@@ -153,6 +153,16 @@ export default function PatientsTab({
   const [anamnezXrayUrl, setAnamnezXrayUrl] = useState('');
   const [anamnezAiResult, setAnamnezAiResult] = useState(null);
 
+  // Ortak hesaba bağlanabilecek kayıtlı hasta adları
+  const patientNameOptions = useMemo(
+    () =>
+      (patientsOverview || [])
+        .filter((p) => p.id)
+        .map((p) => p.hastaAdi)
+        .sort((a, b) => a.localeCompare(b, 'tr-TR')),
+    [patientsOverview]
+  );
+
   const sortedPatients = useMemo(() => {
     const q = searchQuery.trim().toLocaleLowerCase('tr-TR');
     const list = (patientsOverview || []).filter((p) => {
@@ -473,12 +483,13 @@ export default function PatientsTab({
         <PatientPaymentsPanel
           hastaAdi={d.hastaAdi}
           protokolNo={profile.protokolNo || ''}
-          defaultDoktorId={profile.doktorId || ''}
-          doctors={doctors}
+          account={d.account || null}
+          patientNames={patientNameOptions}
+          onOpenPatient={(name) => onOpenPatientDetail(name)}
           totalUcret={d.totalUcret || 0}
           cardTotal={d.cardTotal || 0}
           recordsTotalUcret={d.recordsTotalUcret || 0}
-          treatmentPlanTotal={activePlanTotal}
+          treatmentPlanTotal={activePlanTotal + (Number(d.account?.otherPlanTotal) || 0)}
           totalOdenen={d.totalOdenen || 0}
           bakiye={d.bakiye || 0}
           payments={d.payments || []}
@@ -992,6 +1003,14 @@ export default function PatientsTab({
                         {p.hastaAdi}
                       </span>
                       <DoctorBadge doktorId={p.doktorId} doctors={doctors} size="md" />
+                      {p.ortakHesap && p.ortakUyeler?.length > 0 && (
+                        <span
+                          title={`Ortak ödeme kartı: ${p.ortakUyeler.join(', ')}`}
+                          className="px-1.5 py-0.5 rounded-md bg-violet-50 border border-violet-200 text-violet-700 text-xs font-semibold"
+                        >
+                          Ortak hesap: {p.ortakUyeler.join(', ')}
+                        </span>
+                      )}
                       {p.protokolNo && (
                         <span className="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 text-xs font-semibold">
                           #{p.protokolNo}

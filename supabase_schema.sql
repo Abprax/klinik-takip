@@ -72,6 +72,8 @@ alter table public.hastalar add column if not exists dogum_tarihi text not null 
 alter table public.hastalar add column if not exists doktor_id uuid references public.doktorlar(id) on delete set null;
 alter table public.hastalar add column if not exists doktor_gecmisi jsonb not null default '[]'::jsonb;
 alter table public.hastalar add column if not exists not_text text not null default '';
+-- Ortak hesap (aile / eşler): aynı anahtarı taşıyan hastalar tek ödeme kartını paylaşır.
+alter table public.hastalar add column if not exists ortak_hesap text not null default '';
 
 create unique index if not exists idx_hastalar_user_name_lower
   on public.hastalar (user_id, lower(hasta_adi));

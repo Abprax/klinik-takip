@@ -3,15 +3,24 @@ import {
   AlertTriangle,
   CreditCard,
   Info,
+  Link2,
   MinusCircle,
   Pencil,
   Plus,
   Printer,
   Trash2,
+  Unlink,
+  Users,
   X,
 } from 'lucide-react';
 import { PAYMENT_METHODS } from '../lib/constants';
-import { addPayment, deletePayment, updatePayment } from '../lib/api';
+import {
+  addPayment,
+  deletePayment,
+  linkSharedAccount,
+  unlinkSharedAccount,
+  updatePayment,
+} from '../lib/api';
 import {
   computePaymentCardLedger,
   formatPaymentDateLabel,
@@ -20,14 +29,16 @@ import {
   printPaymentCardDocument,
 } from '../lib/paymentCard';
 import { formatDateTR, formatTL, toIsoDateLocal } from '../lib/utils';
-import DoctorSelect, { DoctorBadge } from './DoctorSelect';
 import { useRole } from '../lib/role';
 
+// Ödeme kartı hekimden bağımsızdır: satırlara hekim yazılmaz.
+// Ortak hesapta (eşler / aile) üyelerin satırları tek kartta toplanır.
 export default function PatientPaymentsPanel({
   hastaAdi,
   protokolNo = '',
-  defaultDoktorId = '',
-  doctors = [],
+  account = null,
+  patientNames = [],
+  onOpenPatient,
   totalUcret: _totalUcret = 0,
   cardTotal: _cardTotal = 0,
   recordsTotalUcret = 0,
@@ -51,8 +62,16 @@ export default function PatientPaymentsPanel({
   const [toplamTutar, setToplamTutar] = useState('');
   const [tutar, setTutar] = useState('');
   const [odemeYontemi, setOdemeYontemi] = useState('Nakit');
-  const [doktorId, setDoktorId] = useState(defaultDoktorId || '');
+  // Ortak hesapta satırın kime ait olduğu (tedavi / ödeme kimin adına)
+  const [rowHasta, setRowHasta] = useState(hastaAdi);
   const [aciklama, setAciklama] = useState('');
+  const [showLink, setShowLink] = useState(false);
+  const [linkName, setLinkName] = useState('');
+
+  const isShared = Boolean(account && account.members?.length > 1);
+  const accountMembers = isShared ? account.members : [hastaAdi];
+  const cardTitle = isShared ? accountMembers.join(' – ') : hastaAdi;
+  const firstName = (n) => String(n || '').trim().split(/\s+/)[0] || n;
   // 'normal' = toplam ve/veya ödeme; 'reduction' = vazgeçilen tedavi / indirim (toplamı düşürür)
   const [entryType, setEntryType] = useState('normal');
   // Tarihi tam bilinmeyen ödeme: başlangıç–bitiş aralığı (ay veya gün olarak)
@@ -78,10 +97,12 @@ export default function PatientPaymentsPanel({
     setToplamTutar('');
     setTutar('');
     setOdemeYontemi('Nakit');
-    setDoktorId(defaultDoktorId || '');
+    setRowHasta(hastaAdi);
     setAciklama('');
     setEntryType('normal');
-  }, [hastaAdi, defaultDoktorId]);
+    setShowLink(false);
+    setLinkName('');
+  }, [hastaAdi]);
 
   const ledger = useMemo(
     () => computePaymentCardLedger({ payments, recordsTotalUcret }),
@@ -138,7 +159,7 @@ export default function PatientPaymentsPanel({
     setToplamTutar('');
     setTutar(prefillOdenen);
     setOdemeYontemi('Nakit');
-    setDoktorId(defaultDoktorId || '');
+    setRowHasta(hastaAdi);
     setAciklama('');
     setEntryType(type);
     setShowForm(true);
@@ -163,8 +184,7 @@ export default function PatientPaymentsPanel({
     setToplamTutar(row.toplamTutar !== 0 ? String(Math.abs(row.toplamTutar)) : '');
     setTutar(row.tutar > 0 ? String(row.tutar) : '');
     setOdemeYontemi(row.odemeYontemi || 'Nakit');
-    // Boş doktor = "Belirsiz"; düzenlerken varsayılan hekimle doldurulmaz.
-    setDoktorId(row.doktorId || '');
+    setRowHasta(row.hasta || hastaAdi);
     setAciklama(row.aciklama || '');
   };
 
@@ -186,7 +206,6 @@ export default function PatientPaymentsPanel({
       if (!ledger.hasCardTotal && ledger.rows.length > 0) {
         const firstRow = ledger.rows[0];
         await updatePayment(firstRow.id, {
-          doktorId: firstRow.doktorId || '',
           tarih: firstRow.tarih,
           tarihBitis: firstRow.tarihBitis || '',
           toplamTutar: val,
@@ -197,7 +216,6 @@ export default function PatientPaymentsPanel({
       } else {
         await addPayment({
           hasta: hastaAdi,
-          doktorId: defaultDoktorId || '',
           tarih: toIsoDateLocal(new Date()),
           toplamTutar: val,
           tutar: 0,
@@ -236,7 +254,6 @@ export default function PatientPaymentsPanel({
     try {
       await addPayment({
         hasta: hastaAdi,
-        doktorId: defaultDoktorId || '',
         tarih: toIsoDateLocal(new Date()),
         toplamTutar: -amount,
         tutar: 0,
@@ -259,7 +276,6 @@ export default function PatientPaymentsPanel({
     try {
       await addPayment({
         hasta: hastaAdi,
-        doktorId: defaultDoktorId || '',
         tarih: toIsoDateLocal(new Date()),
         toplamTutar: planDiff,
         tutar: 0,
@@ -308,8 +324,7 @@ export default function PatientPaymentsPanel({
     }
 
     const fields = {
-      // Boş = hekim belirsiz (varsayılan hekime düşmez).
-      doktorId: doktorId || '',
+      hasta: isShared ? rowHasta || hastaAdi : hastaAdi,
       tarih: effectiveTarih,
       tarihBitis: effectiveTarihBitis,
       toplamTutar: topVal,
@@ -324,7 +339,7 @@ export default function PatientPaymentsPanel({
         const res = await updatePayment(editingRow.id, fields);
         showToast(res.message || 'Ödeme kartı satırı güncellendi.', 'success');
       } else {
-        const res = await addPayment({ hasta: hastaAdi, ...fields });
+        const res = await addPayment(fields);
         showToast(res.message || 'Ödeme kartı satırı kaydedildi.', 'success');
       }
       closeForm();
@@ -366,8 +381,56 @@ export default function PatientPaymentsPanel({
     }
   };
 
+  const handleLink = async (e) => {
+    e.preventDefault();
+    const other = linkName.trim();
+    const match = patientNames.find(
+      (n) => n.toLocaleLowerCase('tr-TR') === other.toLocaleLowerCase('tr-TR')
+    );
+    if (!match) {
+      showToast('Listeden kayıtlı bir hasta seçiniz.', 'error');
+      return;
+    }
+    showLoading('Ortak hesap oluşturuluyor...');
+    try {
+      const res = await linkSharedAccount(hastaAdi, match);
+      showToast(res.message, 'success');
+      setShowLink(false);
+      setLinkName('');
+      await onChanged?.();
+    } catch (err) {
+      showToast(err.message || 'Ortak hesap oluşturulamadı.', 'error');
+    } finally {
+      hideLoading();
+    }
+  };
+
+  const handleUnlink = async () => {
+    if (
+      !window.confirm(
+        `${hastaAdi} ortak hesaptan çıkarılsın mı? ${hastaAdi} adına girilmiş satırlar onun kendi kartına geçer; diğer üyelerin satırları onlarda kalır.`
+      )
+    )
+      return;
+    showLoading('Ortak hesaptan çıkarılıyor...');
+    try {
+      const res = await unlinkSharedAccount(hastaAdi);
+      showToast(res.message, 'success');
+      await onChanged?.();
+    } catch (err) {
+      showToast(err.message || 'İşlem yapılamadı.', 'error');
+    } finally {
+      hideLoading();
+    }
+  };
+
+  const linkCandidates = useMemo(() => {
+    const exclude = new Set(accountMembers.map((n) => n.toLocaleLowerCase('tr-TR')));
+    return patientNames.filter((n) => !exclude.has(n.toLocaleLowerCase('tr-TR')));
+  }, [patientNames, accountMembers]);
+
   const handlePrint = () => {
-    const ok = printPaymentCardDocument({ hastaAdi, protokolNo, ledger });
+    const ok = printPaymentCardDocument({ hastaAdi: cardTitle, protokolNo, ledger });
     if (!ok) {
       showToast?.('Yazdırma penceresi tarayıcı tarafından engellendi. Lütfen açılır pencerelere izin verin.', 'error');
     }
@@ -420,6 +483,107 @@ export default function PatientPaymentsPanel({
           </button>
         </div>
       </div>
+
+      {/* Ortak Hesap (eşler / aile) */}
+      {isShared ? (
+        <div className="rounded-xl border border-violet-200 bg-violet-50/70 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-violet-900">
+            <Users className="w-4 h-4 text-violet-600 shrink-0" />
+            <span className="font-semibold">Ortak hesap:</span>
+            {accountMembers.map((n, i) => (
+              <span key={n} className="inline-flex items-center gap-1">
+                {i > 0 && <span className="text-violet-400">+</span>}
+                {n === hastaAdi || !onOpenPatient ? (
+                  <b>{n}</b>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onOpenPatient(n)}
+                    className="font-bold underline decoration-violet-300 hover:text-violet-700"
+                  >
+                    {n}
+                  </button>
+                )}
+              </span>
+            ))}
+            <span className="text-xs text-violet-700">· Toplam, ödenen ve kalan hepsinin ortak toplamıdır.</span>
+          </div>
+          <div className="flex items-center gap-2" hidden={readOnly}>
+            <button
+              type="button"
+              onClick={() => setShowLink((v) => !v)}
+              className="text-xs font-bold text-violet-700 hover:text-violet-900 bg-white border border-violet-200 px-2 py-1 rounded-md transition"
+            >
+              + Kişi Ekle
+            </button>
+            <button
+              type="button"
+              onClick={handleUnlink}
+              className="inline-flex items-center gap-1 text-xs font-bold text-slate-600 hover:text-rose-700 bg-white border border-slate-200 px-2 py-1 rounded-md transition"
+            >
+              <Unlink className="w-3.5 h-3.5" />
+              Hesaptan Çıkar
+            </button>
+          </div>
+        </div>
+      ) : (
+        !readOnly &&
+        !showLink && (
+          <div className="-mt-1 flex justify-end">
+            <button
+              type="button"
+              onClick={() => setShowLink(true)}
+              title="Eşler / aile üyeleri tek ödeme kartını paylaşsın"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-violet-700 hover:text-violet-900 hover:underline"
+            >
+              <Link2 className="w-3.5 h-3.5" />
+              Ortak hesaba bağla (eş / aile)
+            </button>
+          </div>
+        )
+      )}
+
+      {showLink && !readOnly && (
+        <form
+          onSubmit={handleLink}
+          className="rounded-xl border border-violet-200 bg-violet-50/50 p-3 flex flex-col sm:flex-row sm:items-center gap-2"
+        >
+          <span className="text-sm font-semibold text-violet-900 shrink-0">
+            {isShared ? 'Ortak hesaba ekle:' : `${hastaAdi} ile ortak kart:`}
+          </span>
+          <input
+            list="ortak-hesap-hastalar"
+            autoFocus
+            value={linkName}
+            onChange={(e) => setLinkName(e.target.value)}
+            placeholder="Hasta adı yazın ve listeden seçin"
+            className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-violet-500"
+          />
+          <datalist id="ortak-hesap-hastalar">
+            {linkCandidates.map((n) => (
+              <option key={n} value={n} />
+            ))}
+          </datalist>
+          <div className="flex gap-2 shrink-0">
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold transition"
+            >
+              Bağla
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowLink(false);
+                setLinkName('');
+              }}
+              className="px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-sm font-semibold transition"
+            >
+              Vazgeç
+            </button>
+          </div>
+        </form>
+      )}
 
       {/* 3 Özet Kutusu */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -492,9 +656,6 @@ export default function PatientPaymentsPanel({
           </div>
           <div className="text-xs text-emerald-700">
             {ledger.paidRowCount} ödeme
-            {ledger.unassignedPaidCount > 0 && (
-              <span className="text-slate-500"> · {ledger.unassignedPaidCount} tanesi hekimi belirsiz</span>
-            )}
           </div>
         </div>
 
@@ -962,14 +1123,22 @@ export default function PatientPaymentsPanel({
               </select>
             </div>
 
-            <DoctorSelect
-              id="paymentDoctor"
-              label="İlgili Hekim"
-              value={doktorId}
-              onChange={setDoktorId}
-              doctors={doctors}
-              emptyLabel="Belirsiz / Atanmamış"
-            />
+            {isShared && (
+              <div>
+                <label className="block text-sm font-semibold text-slate-600 mb-1">Kimin Adına</label>
+                <select
+                  value={rowHasta}
+                  onChange={(e) => setRowHasta(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-teal-500"
+                >
+                  {accountMembers.map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
 
           {!ledger.hasCardTotal && !isReductionEntry && !isEditing && (treatmentPlanTotal > 0 || recordsTotalUcret > 0) && (
@@ -1039,7 +1208,7 @@ export default function PatientPaymentsPanel({
         <div className="bg-slate-50 border-b-2 border-slate-300 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-x-6 gap-y-1">
           <div className="text-sm sm:text-base text-slate-700 flex items-baseline gap-1.5 min-w-0">
             <span className="font-semibold text-slate-500 shrink-0">Adı Soyadı:</span>
-            <span className="font-bold text-slate-900 truncate">{hastaAdi}</span>
+            <span className="font-bold text-slate-900 truncate">{cardTitle}</span>
           </div>
           <div className="text-sm sm:text-base text-slate-700 flex items-baseline gap-1.5">
             <span className="font-semibold text-slate-500">Protokol No:</span>
@@ -1116,21 +1285,20 @@ export default function PatientPaymentsPanel({
                           </span>
                         )}
                       </div>
-                      {(row.tutar > 0 || row.doktorId || row.aciklama) && (
+                      {(row.tutar > 0 || isShared || row.aciklama) && (
                         <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                          {isShared && row.hasta && (
+                            <span
+                              title={row.hasta}
+                              className="text-xs font-semibold text-violet-700 bg-violet-50 border border-violet-200 px-1.5 py-0.5 rounded"
+                            >
+                              {firstName(row.hasta)}
+                            </span>
+                          )}
                           {row.tutar > 0 && (
                             <span className="text-xs font-semibold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded">
                               {row.odemeYontemi}
                             </span>
-                          )}
-                          {row.doktorId ? (
-                            <DoctorBadge doktorId={row.doktorId} doctors={doctors} size="xs" />
-                          ) : (
-                            row.tutar > 0 && (
-                              <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded">
-                                Hekim belirsiz
-                              </span>
-                            )
                           )}
                           {row.aciklama && (
                             <span className={`text-xs ${row.isReduction ? 'text-rose-700 font-medium' : 'text-slate-500'}`}>
