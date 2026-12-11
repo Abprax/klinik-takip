@@ -27,6 +27,8 @@ import {
   isImplantBridgeStage,
   isKanalUstuDolguProcedure,
   isSessionOnlyProcedure,
+  DIS_SIMANTASYON_ISLEM,
+  KAYITSIZ_DIS_HASTA,
   resolvePatientOdontogram,
   toIsoDateLocal,
 } from '../lib/utils';
@@ -60,6 +62,10 @@ export default function QuickAddTab({
   const [startTime, setStartTime] = useState(() => getNearest15MinSlot(new Date()));
   const [endTime, setEndTime] = useState(() => getDefaultEndForStart(getNearest15MinSlot(new Date())));
   const [hasta, setHasta] = useState(lockedPatient || '');
+  // Kayıt açılmadan işlem: kayıt ortak "Dış Hasta (Kayıtsız)" kartına, kişi bilgisi nota yazılır
+  const [kayitsiz, setKayitsiz] = useState(false);
+  const [kayitsizAd, setKayitsizAd] = useState('');
+  const [kayitsizTel, setKayitsizTel] = useState('');
   const [doktorId, setDoktorId] = useState(lockedDoktorId || '');
   const [disNo, setDisNo] = useState('');
   const [selectedTeeth, setSelectedTeeth] = useState([]);
@@ -315,6 +321,21 @@ export default function QuickAddTab({
     setBirimUcret(defaultFee);
   };
 
+  const toggleKayitsiz = (on) => {
+    setKayitsiz(on);
+    if (on) {
+      // Yazılmış ad kişi adına taşınır; hasta alanı boşalınca hasta bağlamı (diş şeması) temizlenir
+      if (hasta.trim() && !kayitsizAd.trim()) setKayitsizAd(hasta.trim());
+      setHasta('');
+      setAnamnez(false);
+      if (!selectedIslem) handleProcedureChange(DIS_SIMANTASYON_ISLEM);
+    } else {
+      if (kayitsizAd.trim() && !hasta.trim()) setHasta(kayitsizAd.trim());
+      setKayitsizAd('');
+      setKayitsizTel('');
+    }
+  };
+
   const isKanalUstu = useMemo(() => isKanalUstuDolguProcedure(selectedIslem), [selectedIslem]);
   const kanalUstuEval = useMemo(
     () => (isKanalUstu ? evaluateKanalUstuDolgu(disNo, activePatientRecords) : null),
@@ -393,7 +414,9 @@ export default function QuickAddTab({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!hasta.trim()) {
+    const isKayitsiz = kayitsiz && !lockedPatient;
+    const targetHasta = isKayitsiz ? KAYITSIZ_DIS_HASTA : hasta.trim();
+    if (!targetHasta) {
       showToast('Lütfen hasta adı veya protokol no giriniz.', 'error');
       return;
     }
@@ -453,8 +476,13 @@ export default function QuickAddTab({
     const effectiveSaat =
       !tarihBelirsiz && startTime ? (endTime ? `${startTime} - ${endTime}` : startTime) : '';
 
+    const kisiBilgisi = isKayitsiz
+      ? [kayitsizAd.trim() && `Kişi: ${kayitsizAd.trim()}`, kayitsizTel.trim() && `Tel: ${kayitsizTel.trim()}`]
+          .filter(Boolean)
+          .join(' · ')
+      : '';
     const finalNot = buildNoteWithTags({
-      not,
+      not: [kisiBilgisi, not.trim()].filter(Boolean).join(' — '),
       isPrimsiz: primsiz,
       isAnamnez: anamnez,
       implantBrand: procMeta.isImplantPlacement ? implantBrand : '',
@@ -466,7 +494,7 @@ export default function QuickAddTab({
       const res = await addRecord({
         tarih: effectiveTarih,
         saat: effectiveSaat,
-        hasta: hasta.trim(),
+        hasta: targetHasta,
         doktorId,
         disNo: disNo.trim(),
         islem: selectedIslem,
@@ -488,12 +516,12 @@ export default function QuickAddTab({
       const totalCardVal = Number(paymentTotalAmount) || 0;
       if (takePayment && (payVal > 0 || totalCardVal > 0) && !anamnez) {
         await addPayment({
-          hasta: hasta.trim(),
+          hasta: targetHasta,
           tarih: tarihBelirsiz ? toIsoDateLocal(new Date()) : tarih,
           toplamTutar: totalCardVal,
           tutar: payVal,
           odemeYontemi: paymentMethod,
-          aciklama: `${selectedIslem} işlemi ile birlikte alınan ödeme`,
+          aciklama: `${selectedIslem} işlemi ile birlikte alınan ödeme${kisiBilgisi ? ` (${kisiBilgisi})` : ''}`,
         });
       }
 
@@ -501,6 +529,9 @@ export default function QuickAddTab({
 
       // Reset form fields while preserving date & doctor
       if (!lockedPatient) setHasta('');
+      setKayitsiz(false);
+      setKayitsizAd('');
+      setKayitsizTel('');
       setDisNo('');
       setSelectedTeeth([]);
       setSelectedArch('');
@@ -629,9 +660,43 @@ export default function QuickAddTab({
           </div>
 
           <div className="sm:col-span-6 xl:col-span-3">
-            <label htmlFor="hastaInput" className="block text-sm font-semibold text-slate-700 mb-1.5">
-              Hasta Adı / Protokol No *
-            </label>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <label htmlFor={kayitsiz ? 'kayitsizAdInput' : 'hastaInput'} className="block text-sm font-semibold text-slate-700">
+                {kayitsiz ? 'Kişi Adı (isteğe bağlı)' : 'Hasta Adı / Protokol No *'}
+              </label>
+              {!lockedPatient && (
+                <label
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800 cursor-pointer select-none"
+                  title="Hasta kaydı açmadan işlem ekler. İşlem ortak 'Dış Hasta (Kayıtsız)' kartına, kişinin adı nota yazılır."
+                >
+                  <input
+                    type="checkbox"
+                    checked={kayitsiz}
+                    onChange={(e) => toggleKayitsiz(e.target.checked)}
+                    className="w-4 h-4 rounded text-amber-600 focus:ring-amber-500 border-slate-300"
+                  />
+                  Kayıtsız dış hasta
+                </label>
+              )}
+            </div>
+            {kayitsiz ? (
+              <div className="flex gap-2">
+                <input
+                  id="kayitsizAdInput"
+                  value={kayitsizAd}
+                  onChange={(e) => setKayitsizAd(e.target.value)}
+                  placeholder="Örn: Ahmet Y."
+                  className="min-w-0 flex-1 rounded-xl border border-amber-300 bg-amber-50/40 px-3.5 py-2.5 text-base text-slate-900 focus:border-amber-500 outline-none"
+                />
+                <input
+                  value={kayitsizTel}
+                  onChange={(e) => setKayitsizTel(e.target.value)}
+                  placeholder="Tel (isteğe bağlı)"
+                  inputMode="tel"
+                  className="w-36 rounded-xl border border-amber-300 bg-amber-50/40 px-3 py-2.5 text-base text-slate-900 focus:border-amber-500 outline-none"
+                />
+              </div>
+            ) : (
             <AutocompleteInput
               inputRef={hastaInputRef}
               id="hastaInput"
@@ -642,6 +707,12 @@ export default function QuickAddTab({
               placeholder="Örn: Ahmet Yılmaz"
               className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base text-slate-900 focus:border-teal-500 outline-none disabled:bg-slate-100 disabled:text-slate-700 disabled:font-semibold"
             />
+            )}
+            {kayitsiz && (
+              <p className="mt-1 text-xs text-amber-800">
+                Hasta kaydı açılmaz; işlem “{KAYITSIZ_DIS_HASTA}” kartına yazılır.
+              </p>
+            )}
           </div>
         </div>
 
@@ -659,6 +730,7 @@ export default function QuickAddTab({
               <input
                 type="checkbox"
                 checked={anamnez}
+                disabled={kayitsiz}
                 onChange={(e) => setAnamnez(e.target.checked)}
                 className="w-5 h-5 rounded text-teal-600 focus:ring-teal-500 border-slate-300"
               />
@@ -679,7 +751,7 @@ export default function QuickAddTab({
         </div>
 
         <div className="shrink-0 empty:hidden">
-          <IslemSaglikUyarisi hasta={hasta} islem={selectedIslem} />
+          <IslemSaglikUyarisi hasta={kayitsiz ? '' : hasta} islem={selectedIslem} />
         </div>
 
         {/* ÇALIŞMA ALANI — xl+: SOL detaylı işlem listesi (5/12) | SAĞ büyük odontogram + ücret/kayıt (7/12) */}

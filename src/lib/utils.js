@@ -247,6 +247,8 @@ export const PROTEZ_FEE_FALLBACK = {
 };
 
 export const DIS_SIMANTASYON_ISLEM = 'Dış Hasta Simantasyonu';
+// Kliniğe kayıt açılmadan işlem yapılan dış hastaların ortak kartı (kişinin adı nota yazılır)
+export const KAYITSIZ_DIS_HASTA = 'Dış Hasta (Kayıtsız)';
 export const DIS_SIMANTASYON_FALLBACK = 0;
 
 export function findTariffItem(tarife, islemAdi) {
