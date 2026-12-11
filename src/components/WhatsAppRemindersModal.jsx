@@ -33,6 +33,7 @@ import {
   skipWaReminderForAppointment,
 } from '../lib/api';
 import { LAB_DIGEST_DEFAULTS, LAB_DIGEST_WEEKDAYS, getLabDigestLabNames } from '../lib/labWhatsAppUtils';
+import { LABS } from '../lib/labFlows';
 import {
   DEFAULT_REMINDER_SETTINGS,
   DEFAULT_REMINDER_TEMPLATES,
@@ -115,7 +116,7 @@ function settingsToForm(settings) {
 function labSettingsToForm(settings) {
   const phones = settings?.labTelefonlari || {};
   const telefonlar = {};
-  getLabDigestLabNames(phones).forEach((lab) => {
+  getLabDigestLabNames(phones, LABS).forEach((lab) => {
     const raw = phones[lab] || '';
     const info = normalizeTurkishPhoneToE164(raw);
     telefonlar[lab] = raw ? (info.valid ? info.display : raw) : '';

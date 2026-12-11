@@ -70,6 +70,7 @@ import {
   getRptStage,
   isLabActionNotDelivered,
   isRptAction,
+  LABS,
   parseLabNoteMetadata,
   planClinicRecordsForLabClose,
   REVIZYON_STEP_NAME,
@@ -5984,7 +5985,7 @@ export async function getLabDigestPreview({ settings: givenSettings = null } = {
     todayLogs = (data || []).map(mapWaLogRow);
   }
 
-  const labNames = getLabDigestLabNames(settings.labTelefonlari);
+  const labNames = getLabDigestLabNames(settings.labTelefonlari, LABS);
   for (const lab of groups.keys()) if (!labNames.includes(lab)) labNames.push(lab);
 
   const labs = labNames.map((lab) => {

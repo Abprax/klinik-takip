@@ -1,7 +1,18 @@
 // Laboratuvara gönderilen günlük WhatsApp iş listesi (hem arayüz hem whatsapp-bridge kullanır).
-// Saf ESM; yalnızca labFlows.js'e bağımlıdır (Node köprüsü de içe aktarabilsin diye).
+// BAĞIMSIZ saf ESM: hiçbir dosyayı içe aktarmaz. whatsapp-bridge (Node) bu dosyayı doğrudan yükler;
+// uzantısız içe aktarmalar (ör. labFlows -> './procedureCatalog') Node'da köprüyü çökertir.
 
-import { LABS, isLabTarihBelirsiz, parseLabNoteMetadata } from './labFlows.js';
+const LAB_TARIH_BELIRSIZ = 'Belirsiz';
+const isLabTarihBelirsiz = (tarih) => tarih === LAB_TARIH_BELIRSIZ;
+// labFlows.js'teki LAB_NOTE_TAG_RE ile aynı: lab notundaki sistem etiketlerini temizler.
+const LAB_NOTE_TAG_RE = /\s*\[(?:LabBeklenen|HastaBilgilendirildi|SonrakiAsama|TeslimEdildi)(?::[^\]]*)?\]/gi;
+
+function cleanLabNote(rawNot) {
+  return String(rawNot || '')
+    .replace(LAB_NOTE_TAG_RE, '')
+    .replace(/\s*\n+\s*/g, ' ')
+    .trim();
+}
 
 export const LAB_DIGEST_DEFAULTS = {
   aktif: false,
@@ -27,9 +38,11 @@ export const LAB_DIGEST_EMPTY_MESSAGE = 'Bu laba bildirilecek bekleyen iş yoktu
 const TR_WEEKDAY_NAMES = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
 const ISO_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-export function getLabDigestLabNames(phones = {}) {
-  const extra = Object.keys(phones || {}).filter((k) => !LABS.includes(k));
-  return [...LABS, ...extra];
+/** baseLabs: arayüzde labFlows.LABS verilir; telefon kaydı olan diğer labler sona eklenir. */
+export function getLabDigestLabNames(phones = {}, baseLabs = []) {
+  const base = [...baseLabs];
+  const extra = Object.keys(phones || {}).filter((k) => !base.includes(k));
+  return [...base, ...extra];
 }
 
 export function normalizeLabDigestDays(raw) {
@@ -180,7 +193,7 @@ export function buildLabDigestMessage({
       }
       const detail = itemDetailLine(item, doctorOf(item.doktorId), extra);
       if (detail) lines.push(`   ${detail}`);
-      const note = parseLabNoteMetadata(item.not).cleanNote.replace(/\s*\n+\s*/g, ' ').trim();
+      const note = cleanLabNote(item.not);
       if (note) lines.push(`   Not: ${note}`);
     });
   }
