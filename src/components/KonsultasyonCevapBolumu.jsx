@@ -36,8 +36,10 @@ export function KonsultasyonSonucRozeti({ sonuc }) {
 
 // Kayıtlı bir konsültasyonun altındaki "Cevap" bölümü: dış hekimin cevabı, kaşe bilgisi
 // ve konsültasyon kağıdının fotoğrafları.
+// kons boşsa (hastanın kayıtlı konsültasyonu yok) ensureKons ile ilk kayıtta oluşturulur.
 export default function KonsultasyonCevapBolumu({
-  kons,
+  kons = null,
+  ensureKons,
   papers = [],
   urls = {},
   canEdit = true,
@@ -45,8 +47,9 @@ export default function KonsultasyonCevapBolumu({
   showLoading,
   hideLoading,
   showToast,
+  title = 'Konsültasyon Cevabı',
 }) {
-  const cevap = kons.cevap || {};
+  const cevap = kons?.cevap || {};
   const hasCevap = hasKonsultasyonCevap(kons);
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState(cevap);
@@ -54,8 +57,14 @@ export default function KonsultasyonCevapBolumu({
   const fileRef = useRef(null);
 
   useEffect(() => {
-    if (!editing) setForm(kons.cevap || {});
+    if (!editing) setForm(kons?.cevap || {});
   }, [kons, editing]);
+
+  const resolveTarget = async () => {
+    if (kons) return kons;
+    if (!ensureKons) throw new Error('Konsültasyon kaydı bulunamadı.');
+    return ensureKons();
+  };
 
   const startEdit = () => {
     setForm({
@@ -70,7 +79,8 @@ export default function KonsultasyonCevapBolumu({
   const handleSave = async () => {
     showLoading?.('Konsültasyon cevabı kaydediliyor...');
     try {
-      await saveKonsultasyonCevap(kons.id, form);
+      const target = await resolveTarget();
+      await saveKonsultasyonCevap(target.id, form);
       setEditing(false);
       await onChanged?.();
       showToast?.('Konsültasyon cevabı kaydedildi.', 'success');
@@ -86,17 +96,18 @@ export default function KonsultasyonCevapBolumu({
     showLoading?.('Konsültasyon kağıdı yükleniyor...');
     try {
       const img = await compressImageToJpeg(file, file.name || 'konsultasyon_kagidi.jpg');
+      const target = await resolveTarget();
       const now = new Date();
       await uploadFilm({
-        hasta: kons.hasta,
-        doktorId: kons.doktorId,
+        hasta: target.hasta,
+        doktorId: target.doktorId,
         filmTarihi: toIsoDateLocal(now),
         filmSaati: toTimeHHMM(now),
         filmTuru: KONSULTASYON_KAGIDI,
-        not: kons.brans ? `${kons.brans} konsültasyonu` : '',
+        not: target.brans ? `${target.brans} konsültasyonu` : '',
         blob: img.blob,
         fileName: img.fileName,
-        konsultasyonId: kons.id,
+        konsultasyonId: target.id,
       });
       await onChanged?.();
       showToast?.('Konsültasyon kağıdı yüklendi.', 'success');
@@ -130,7 +141,7 @@ export default function KonsultasyonCevapBolumu({
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1.5 text-sm font-bold text-indigo-950">
             <MessageSquareReply className="w-4 h-4 text-indigo-700" />
-            Konsültasyon Cevabı
+            {title}
           </span>
           {hasCevap ? (
             <>

@@ -18,10 +18,14 @@ import {
   groupContiguousBridgeTeeth,
   toIsoDateLocal,
 } from '../lib/utils';
+import { IMPLANT_SOKUMU_ISLEM, KRON_KOPRU_SOKUMU_ISLEM } from '../lib/procedureCatalog';
 import DoctorSelect from './DoctorSelect';
 import Odontogram from './Odontogram';
 
+// Sıra = plan kalemlerinin sırası: önce eski protez / implant sökülür, sonra çekim ve yeni tedaviler.
 export const TREATMENT_PLAN_BRUSHES = [
+  { id: 'kron_sokum', label: 'Kron / Köprü Sökümü', islem: KRON_KOPRU_SOKUMU_ISLEM, badge: 'Sök', colorCls: 'border-stone-300 bg-stone-50 text-stone-800', activeCls: 'border-stone-700 bg-stone-700 text-white ring-2 ring-stone-500/30' },
+  { id: 'implant_sokum', label: 'İmplant Sökümü', islem: IMPLANT_SOKUMU_ISLEM, badge: 'İSk', colorCls: 'border-zinc-300 bg-zinc-50 text-zinc-800', activeCls: 'border-zinc-700 bg-zinc-700 text-white ring-2 ring-zinc-500/30' },
   { id: 'cekim', label: 'Çekim', islem: 'Çekim', badge: 'X', colorCls: 'border-rose-300 bg-rose-50 text-rose-800', activeCls: 'border-rose-600 bg-rose-600 text-white ring-2 ring-rose-500/30' },
   { id: 'gomulu_cekim', label: 'Gömülü Çekim', islem: 'Gömülü Diş Çekimi (Kemik Retansiyonlu)', badge: 'GÇ', colorCls: 'border-purple-300 bg-purple-50 text-purple-800', activeCls: 'border-purple-600 bg-purple-600 text-white ring-2 ring-purple-500/30' },
   { id: 'radix_cekim', label: 'Kök Artığı Çekimi', islem: 'Kök Artığı / Komplike Çekim', badge: 'KÇ', colorCls: 'border-amber-300 bg-amber-50 text-amber-800', activeCls: 'border-amber-700 bg-amber-700 text-white ring-2 ring-amber-500/30' },
@@ -176,7 +180,8 @@ export default function TreatmentPlanBrushModal({
       }));
 
     const syntheticDraftRecords = resolvedPlanItems.map((it, idx) => ({
-      id: `draft-plan-${idx}-${it.itemKey}`,
+      // Sıfır dolgulu sıra: önizlemede söküm, aynı günkü yeni protezden önce işlensin
+      id: `draft-plan-${String(idx).padStart(3, '0')}-${it.itemKey}`,
       tarih: today,
       saat: '',
       hasta: hastaAdi,
