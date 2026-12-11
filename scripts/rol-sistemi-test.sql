@@ -15,6 +15,8 @@ insert into _ctx
 select 'D', k.doktor_id::text from public.kayitlar k
 where k.user_id = (select v::uuid from _ctx where k = 'klinik') and k.doktor_id is not null
   and k.tarih ~ '^\d{4}-\d{2}-\d{2}$' and k.tarih < public.klinik_bugun()
+  -- Gerçek giriş hesabı olan hekime ikinci üyelik eklenemez
+  and not exists (select 1 from public.klinik_uyeleri u where u.doktor_id = k.doktor_id)
 group by k.doktor_id order by count(*) desc limit 1;
 insert into _ctx
 select 'O', d.id::text from public.doktorlar d
@@ -39,6 +41,7 @@ insert into _ctx select 'n_hasta', count(*)::text from public.hastalar where use
 insert into _ctx select 'n_randevu', count(*)::text from public.randevular where user_id = (select v::uuid from _ctx where k = 'klinik');
 insert into _ctx select 'n_odeme', count(*)::text from public.odemeler where user_id = (select v::uuid from _ctx where k = 'klinik');
 insert into _ctx select 'n_film', count(*)::text from public.filmler where user_id = (select v::uuid from _ctx where k = 'klinik');
+insert into _ctx select 'n_uye', (count(*) + 1)::text from public.klinik_uyeleri where klinik_id = (select v::uuid from _ctx where k = 'klinik');
 insert into _ctx select 'n_obj', count(*)::text from storage.objects where bucket_id = 'hasta-filmleri' and (storage.foldername(name))[1] = (select v from _ctx where k = 'klinik');
 
 -- Geçici doktor giriş hesabı
@@ -64,7 +67,7 @@ insert into _sonuc (test, beklenen, gercek) values
   ('Y: storage dosyaları', (select v from _ctx where k = 'n_obj'), (select count(*)::text from storage.objects where bucket_id = 'hasta-filmleri')),
   ('Y: film gelen kutusu görünür', 'evet', case when (select count(*) from public.film_gelen_kutusu) > 0 then 'evet' else 'hayır' end),
   ('Y: WA ayarları görünür', 'evet', case when (select count(*) from public.wa_hatirlatma_ayarlari) > 0 then 'evet' else 'hayır' end),
-  ('Y: üyeler (kendisi + test doktoru)', '2', (select count(*)::text from public.klinik_uyeleri));
+  ('Y: üyeler (mevcut + test doktoru)', (select v from _ctx where k = 'n_uye'), (select count(*)::text from public.klinik_uyeleri));
 
 do $$
 declare n int;

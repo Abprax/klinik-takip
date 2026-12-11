@@ -11,6 +11,7 @@ import {
   PAYMENT_METHODS,
   SIMAN_OPTIONS,
 } from '../lib/constants';
+import { isOrtoKategori } from '../lib/orto';
 import { detectProcedureMeta, TOMOGRAFI_REFERRAL_NOTE } from '../lib/procedureCatalog';
 import {
   applyBridgeAndCantileverGroup,
@@ -521,6 +522,7 @@ export default function QuickAddTab({
           toplamTutar: totalCardVal,
           tutar: payVal,
           odemeYontemi: paymentMethod,
+          ortoTur: isOrtoKategori(procMeta.kategori) ? 'orto' : '',
           aciklama: `${selectedIslem} işlemi ile birlikte alınan ödeme${kisiBilgisi ? ` (${kisiBilgisi})` : ''}`,
         });
       }

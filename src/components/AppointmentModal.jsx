@@ -31,6 +31,9 @@ export default function AppointmentModal({
   defaultDate,
   defaultStart,
   defaultDoktorId = '',
+  defaultHasta = '',
+  defaultIslem = '',
+  defaultDisNo = '',
   tarife = [],
   doctors = [],
   patients = [],
@@ -98,13 +101,12 @@ export default function AppointmentModal({
       setBaslangicSaati(st);
       setDuration(30);
       setBitisSaati(addMinutesToTime(st, 30));
-      setHasta('');
+      setHasta(defaultHasta);
       const fallbackDoc = defaultDoktorId || doctors.find((d) => d.aktif !== false)?.id || '';
       setDoktorId(fallbackDoc);
-      setDisNo('');
-      setSelectedTeeth([]);
-      setSelectedArch('');
-      setIslem('');
+      setDisNo(defaultDisNo);
+      syncFromDisNo(defaultDisNo);
+      setIslem(defaultIslem);
       setImplantBrand('');
       setTarihBelirsiz(false);
       setPrimsiz(false);
@@ -114,7 +116,7 @@ export default function AppointmentModal({
       setPatientRecords([]);
       setPatientRecordsLoading(false);
     }
-  }, [open, editingAppt, defaultDate, defaultStart, defaultDoktorId, doctors]);
+  }, [open, editingAppt, defaultDate, defaultStart, defaultDoktorId, defaultHasta, defaultIslem, defaultDisNo, doctors]);
 
   useEffect(() => {
     if (!open) return;

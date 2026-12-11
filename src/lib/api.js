@@ -32,6 +32,7 @@ import {
   sortPaymentsChronologicalAsc,
   unpackPaymentRowFields,
 } from './paymentCard';
+import { buildOrtoListe, isOrtoKategori, ORTO_CENELER, ORTO_KATEGORI, varsayilanAralik } from './orto';
 import {
   addDaysIso,
   addMinutesToTime,
@@ -224,6 +225,7 @@ function mapPaymentRow(row) {
     toplamTutar,
     tutar: Number(row.tutar) || 0,
     odemeYontemi: row.odeme_yontemi || 'Nakit',
+    ortoTur: row.orto_tur || '',
     aciklama,
     createdAt: row.created_at || '',
   };
@@ -891,7 +893,7 @@ export async function getPatientsOverview() {
     fetchAllRows(() =>
       supabase
         .from(kayitOkumaTablosu())
-        .select('id, hasta, doktor_id, tarih, saat, created_at, toplam_prim, toplam_ucret, not_text')
+        .select('id, hasta, doktor_id, tarih, saat, created_at, kategori, toplam_prim, toplam_ucret, not_text')
         .order('id')
     ),
     fetchAllRows(() => supabase.from('filmler').select('hasta, film_tarihi, film_saati, created_at').order('id')),
@@ -919,7 +921,10 @@ export async function getPatientsOverview() {
         islemSayisi: 0,
         toplamPrim: 0,
         islemToplam: 0,
+        ortoIslemToplam: 0,
         kartToplam: 0,
+        ortoToplam: 0,
+        sonOdeme: '',
         toplamTutar: 0,
         toplamUcret: 0,
         toplamOdenen: 0,
@@ -984,6 +989,7 @@ export async function getPatientsOverview() {
     entry.islemSayisi += 1;
     entry.toplamPrim += Number(r.toplam_prim) || 0;
     entry.islemToplam += Number(r.toplam_ucret) || 0;
+    if (isOrtoKategori(r.kategori)) entry.ortoIslemToplam += Number(r.toplam_ucret) || 0;
     considerActivityDate(entry, candidate, isBel);
   });
 
@@ -992,9 +998,16 @@ export async function getPatientsOverview() {
     if (!hasta) return;
     const entry = getOrCreate(hasta);
     const { toplamTutar } = unpackPaymentRowFields(r);
-    entry.kartToplam += toplamTutar;
-    if (toplamTutar !== 0) entry.kartVar = true;
+    if (r.orto_tur) {
+      entry.ortoToplam += toplamTutar;
+    } else {
+      entry.kartToplam += toplamTutar;
+      if (toplamTutar !== 0) entry.kartVar = true;
+    }
     entry.toplamOdenen += Number(r.tutar) || 0;
+    if (Number(r.tutar) > 0 && r.orto_tur !== 'orto_devir' && String(r.tarih || '') > entry.sonOdeme) {
+      entry.sonOdeme = String(r.tarih);
+    }
   });
 
   (fRows || []).forEach((r) => {
@@ -1015,6 +1028,9 @@ export async function getPatientsOverview() {
     }
   });
 
+  // Anlaşılan orto ücreti karta yazıldıysa orto işlem ücretleri ayrıca borca eklenmez.
+  const islemBorcu = (m) => m.islemToplam - (roundCurrency(m.ortoToplam) !== 0 ? m.ortoIslemToplam : 0);
+
   // Ortak hesaplar (eşler / aile): üyelerin kartı tek kart gibi hesaplanır.
   const accounts = new Map();
   map.forEach((item) => {
@@ -1026,7 +1042,7 @@ export async function getPatientsOverview() {
   accounts.forEach((members, key) => {
     if (members.length < 2) return;
     const kartVar = members.some((m) => m.kartVar);
-    const total = members.reduce((s, m) => s + (kartVar ? m.kartToplam : m.islemToplam), 0);
+    const total = members.reduce((s, m) => s + (kartVar ? m.kartToplam : islemBorcu(m)) + m.ortoToplam, 0);
     const odenen = members.reduce((s, m) => s + m.toplamOdenen, 0);
     accountTotals.set(key, {
       total: roundCurrency(total),
@@ -1040,7 +1056,7 @@ export async function getPatientsOverview() {
       const shared = item.ortakHesap ? accountTotals.get(item.ortakHesap) : null;
       const effectiveTotal = shared
         ? shared.total
-        : roundCurrency(item.kartVar ? item.kartToplam : item.islemToplam);
+        : roundCurrency((item.kartVar ? item.kartToplam : islemBorcu(item)) + item.ortoToplam);
       const totalOdenen = shared ? shared.odenen : roundCurrency(item.toplamOdenen);
       return {
         ...item,
@@ -1138,7 +1154,7 @@ export async function getPatientDetail(hastaAdi) {
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
   const totalPrim = records.reduce((sum, r) => sum + r.toplamPrim, 0);
-  const ownRecordsTotalUcret = records.reduce((sum, r) => sum + r.toplamUcret, 0);
+  const ownRecordsTotalUcret = sumIslemBorcu(records, ownPayments);
 
   // Ortak hesap: diğer üyelerin kart satırları, işlem ücretleri ve plan toplamları da karta katılır.
   const account = await loadSharedAccountExtras(profile, targetLower);
@@ -1176,6 +1192,20 @@ export async function getPatientDetail(hastaAdi) {
   };
 }
 
+// Kart toplamına esas işlem ücretleri. Anlaşılan orto ücreti karta yazıldıysa orto işlemleri sayılmaz.
+function ortoAnlasmasi(payments) {
+  return roundCurrency(payments.filter((p) => p.ortoTur).reduce((s, p) => s + p.toplamTutar, 0));
+}
+
+const isOrtoIslem = (islem) => isOrtoKategori(detectProcedureMeta(islem).kategori);
+
+function sumIslemBorcu(records, payments) {
+  const ortoAnlasma = ortoAnlasmasi(payments);
+  return records
+    .filter((r) => ortoAnlasma === 0 || !isOrtoKategori(r.kategori))
+    .reduce((s, r) => s + r.toplamUcret, 0);
+}
+
 async function loadSharedAccountExtras(profile, targetLower) {
   const key = String(profile?.ortakHesap || '').trim();
   if (!key) return null;
@@ -1198,20 +1228,21 @@ async function loadSharedAccountExtras(profile, targetLower) {
       const [{ data: o, error: oE }, { data: k, error: kE }, { data: tp, error: tpE }] = await Promise.all([
         fetchAllRows(() => supabase.from('odemeler').select('*').ilike('hasta', pattern).order('id')),
         fetchAllRows(() =>
-          supabase.from(kayitOkumaTablosu()).select('hasta, toplam_ucret').ilike('hasta', pattern).order('id')
+          supabase.from(kayitOkumaTablosu()).select('hasta, kategori, toplam_ucret').ilike('hasta', pattern).order('id')
         ),
         fetchAllRows(() => supabase.from('tedavi_planlari').select('*').ilike('hasta', pattern).order('id')),
       ]);
       if (oE) throw oE;
       if (kE) throw kE;
       if (tpE) throw tpE;
+      const payments = (o || []).filter(same).map(mapPaymentRow);
       return {
-        payments: (o || []).filter(same).map(mapPaymentRow),
-        recordsTotalUcret: (k || []).filter(same).reduce((s, r) => s + (Number(r.toplam_ucret) || 0), 0),
+        payments,
+        recordsTotalUcret: sumIslemBorcu((k || []).filter(same).map(mapRecordRow), payments),
         planTotal: (tp || [])
           .filter(same)
           .map(mapTreatmentPlanRow)
-          .filter((p) => p.durum !== 'İptal')
+          .filter((p) => p.durum !== 'İptal' && !(ortoAnlasmasi(payments) !== 0 && isOrtoIslem(p.islem)))
           .reduce((s, p) => s + (Number(p.toplamUcret) || 0), 0),
       };
     })
@@ -2410,6 +2441,7 @@ export async function addPayment(payload) {
   };
   // Sütun henüz yoksa aralıksız kayıtlar eski şemayla da kaydedilebilsin.
   if (tarihBitis) basePayload.tarih_bitis = tarihBitis;
+  if (payload?.ortoTur) basePayload.orto_tur = payload.ortoTur;
 
   let { data, error } = await supabase
     .from('odemeler')
@@ -2468,6 +2500,7 @@ export async function updatePayment(id, payload) {
     tutar,
     odeme_yontemi: odemeYontemi,
     aciklama,
+    ...(payload?.ortoTur !== undefined ? { orto_tur: payload.ortoTur } : {}),
   };
 
   let { data, error } = await supabase
@@ -5510,6 +5543,294 @@ export async function getTodayDashboardData({ implantWaitDays = 90, labWarnDays 
 }
 
 // ---------------------------------------------------------------------------
+// ORTODONTİ
+// ---------------------------------------------------------------------------
+
+function mapOrtoRow(row) {
+  return {
+    id: row.id,
+    hastaId: row.hasta_id,
+    hasta: row.hasta_adi || '',
+    telefon: row.telefon || '',
+    doktorId: row.doktor_id || '',
+    asama: row.asama || 'ilk_muayene',
+    tedaviTuru: row.tedavi_turu || '',
+    cene: row.cene || '',
+    baslangicTarihi: row.baslangic_tarihi || '',
+    sonKontrol: row.son_kontrol || '',
+    sonrakiKontrol: row.sonraki_kontrol || '',
+    sonrakiKontrolBaz: row.sonraki_kontrol_baz || '',
+    kontrolAraligi: row.kontrol_araligi || '1a',
+    // Başka hekimin yüzdesi doktor hesabına NULL gelir
+    primYuzde: row.prim_yuzde === null || row.prim_yuzde === undefined ? null : Number(row.prim_yuzde),
+    not: row.not_text || '',
+  };
+}
+
+// Orto takip listesi: kartlar + orto işlemleri + ileri tarihli randevular + orto ödemeleri
+export async function getOrtoData() {
+  const todayIso = toIsoDateLocal(new Date());
+  const [doctors, kartRes, kayitRes, randevuRes, odemeRes, waAyar] = await Promise.all([
+    getDoctors(),
+    fetchAllRows(() => supabase.from('orto_gorunum').select('*').order('id')),
+    fetchAllRows(() =>
+      supabase
+        .from(kayitOkumaTablosu())
+        .select('id, hasta, tarih, islem, kategori, not_text')
+        .eq('kategori', ORTO_KATEGORI)
+        .order('id')
+    ),
+    fetchAllRows(() =>
+      supabase.from('randevular').select('*').gte('tarih', todayIso).eq('durum', 'Planlandı').order('id')
+    ),
+    fetchAllRows(() => supabase.from('odemeler').select('*').neq('orto_tur', '').order('id')),
+    isDoctorRole() ? null : getWaReminderSettings().catch(() => null),
+  ]);
+  const err = [kartRes, kayitRes, randevuRes, odemeRes].find((r) => r.error)?.error;
+  if (err) throw err;
+
+  const ortoHekimleri = new Set(doctors.filter((d) => isOrtoKategori(d.uzmanlik)).map((d) => d.id));
+  const appointments = (randevuRes.data || [])
+    .map(mapAppointmentRow)
+    .map((a) => ({ ...a, kategori: detectProcedureMeta(a.islem).kategori }))
+    .filter((a) => isOrtoKategori(a.kategori) || ortoHekimleri.has(a.doktorId));
+
+  const liste = buildOrtoListe({
+    todayIso,
+    kartlar: (kartRes.data || []).map(mapOrtoRow),
+    records: (kayitRes.data || []).map((r) => ({
+      hasta: r.hasta || '',
+      tarih: r.tarih || '',
+      islem: r.islem || '',
+      kategori: r.kategori || '',
+      not: r.not_text || '',
+    })),
+    appointments,
+    payments: (odemeRes.data || []).map(mapPaymentRow),
+  });
+  return { todayIso, klinikAdi: waAyar?.klinikAdi || 'Kliniğimiz', ...liste };
+}
+
+function buildOrtoRow(p) {
+  const tarihAlani = (v, ad) => {
+    const t = String(v || '').trim();
+    if (t && !ISO_DATE_RE.test(t)) throw new Error(`Geçerli bir ${ad} giriniz.`);
+    return t;
+  };
+  const yuzde = Number(p.primYuzde);
+  if (p.primYuzde === '' || !Number.isFinite(yuzde) || yuzde < 0 || yuzde > 100) {
+    throw new Error('Hekim payı 0 ile 100 arasında olmalıdır.');
+  }
+  const bugun = toIsoDateLocal(new Date());
+  const baslangic = tarihAlani(p.baslangicTarihi, 'başlangıç tarihi');
+  const sonKontrol = tarihAlani(p.sonKontrol, 'son kontrol tarihi');
+  if (baslangic > bugun) throw new Error('Başlangıç tarihi ileri bir tarih olamaz.');
+  if (sonKontrol > bugun) throw new Error('Son kontrol tarihi ileri bir tarih olamaz.');
+  return {
+    doktor_id: p.doktorId || null,
+    asama: p.asama,
+    tedavi_turu: p.tedaviTuru || '',
+    cene: p.cene || '',
+    baslangic_tarihi: baslangic,
+    son_kontrol: sonKontrol,
+    sonraki_kontrol: tarihAlani(p.sonrakiKontrol, 'sonraki kontrol tarihi'),
+    sonraki_kontrol_baz: p.sonrakiKontrol
+      ? [baslangic, sonKontrol, p.sonrakiKontrolBaz || ''].sort().pop()
+      : '',
+    kontrol_araligi: p.kontrolAraligi || varsayilanAralik(p.tedaviTuru, p.asama),
+    prim_yuzde: yuzde,
+    not_text: String(p.not || '').trim(),
+    updated_at: new Date().toISOString(),
+  };
+}
+
+// Anlaşılan orto ücretini ödeme kartına yazar. Tek ücret satırı varsa o güncellenir; ek ücret /
+// indirim satırları girilmişse geçmişi bozmamak için fark yeni satır olarak eklenir.
+export async function setOrtoAnlasilanUcret(hasta, tutar, tarih = '') {
+  const hedef = roundCurrency(Number(tutar) || 0);
+  if (hedef < 0) throw new Error('Anlaşılan ücret eksi olamaz.');
+  const target = String(hasta || '').trim();
+  const lower = target.toLocaleLowerCase('tr-TR');
+  const { data, error } = await fetchAllRows(() =>
+    supabase.from('odemeler').select('*').neq('orto_tur', '').order('id')
+  );
+  if (error) throw error;
+  const satirlar = (data || [])
+    .map(mapPaymentRow)
+    .filter((p) => p.hasta.trim().toLocaleLowerCase('tr-TR') === lower && p.toplamTutar !== 0);
+  const mevcut = roundCurrency(satirlar.reduce((s, p) => s + p.toplamTutar, 0));
+  if (mevcut === hedef) return;
+  if (satirlar.length === 1 && (hedef > 0 || satirlar[0].tutar > 0)) {
+    await updatePayment(satirlar[0].id, { ...satirlar[0], toplamTutar: hedef });
+  } else if (satirlar.length === 1) {
+    await deletePayment(satirlar[0].id);
+  } else {
+    await addPayment({
+      hasta: target,
+      tarih: satirlar.length === 0 && ISO_DATE_RE.test(tarih) ? tarih : toIsoDateLocal(new Date()),
+      toplamTutar: roundCurrency(hedef - mevcut),
+      tutar: 0,
+      ortoTur: 'orto',
+      aciklama: satirlar.length === 0 ? 'Ortodonti tedavi ücreti' : 'Ortodonti ücret değişikliği',
+    });
+  }
+}
+
+// Kayıtlı hastaya orto kartı açar ya da kartı günceller (kart.id varsa).
+export async function saveOrtoKart(payload) {
+  const row = buildOrtoRow(payload);
+  if (payload.id) {
+    const { data, error } = await supabase.from('orto_hastalar').update(row).eq('id', payload.id).select('id');
+    if (error) throw error;
+    if (!data || data.length === 0) throw new Error(YETKI_YOK_MESAJI);
+  } else {
+    const hasta = String(payload.hasta || '').trim();
+    if (!hasta) throw new Error('Hasta adı boş bırakılamaz.');
+    const profil =
+      (await ensurePatientExists(hasta, { doktorId: payload.doktorId || '' })) ||
+      mapPatientRow((await findPatientRowByName(hasta)) || {});
+    if (!profil?.id) throw new Error(`"${hasta}" hasta kaydı oluşturulamadı.`);
+    const { error } = await supabase.from('orto_hastalar').insert({ ...row, hasta_id: profil.id });
+    if (error) {
+      if (isDuplicateKeyError(error)) throw new Error(`"${profil.hastaAdi}" hastasının zaten bir orto kartı var.`);
+      throw error;
+    }
+    const telefon = String(payload.telefon || '').trim();
+    if (telefon && telefon !== profil.telefon) {
+      const { error: telErr } = await supabase.from('hastalar').update({ telefon }).eq('id', profil.id);
+      if (telErr) throw new Error('Orto kartı açıldı ama telefon kaydedilemedi. Telefonu hasta kartından girin.');
+    }
+  }
+
+  const ucretGirildi = payload.anlasilan !== undefined && payload.anlasilan !== '';
+  const oncekiOdenen = roundCurrency(Number(payload.oncekiOdenen) || 0);
+  try {
+    if (ucretGirildi) await setOrtoAnlasilanUcret(payload.hasta, payload.anlasilan, row.baslangic_tarihi);
+    if (oncekiOdenen > 0) {
+      const bugun = toIsoDateLocal(new Date());
+      await addPayment({
+        hasta: payload.hasta,
+        tarih: row.baslangic_tarihi || bugun,
+        tarihBitis: bugun,
+        toplamTutar: 0,
+        tutar: oncekiOdenen,
+        odemeYontemi: 'Diğer',
+        ortoTur: 'orto_devir',
+        aciklama: 'Sistemden önce ödenen (orto dosyasından aktarıldı)',
+      });
+    }
+  } catch (err) {
+    throw new Error(
+      `Orto kartı kaydedildi ama ücret bilgisi yazılamadı (${err.message}). Hastanın ödeme kartından kontrol edin.`
+    );
+  }
+  return { success: true, message: `"${payload.hasta}" orto kartı kaydedildi.` };
+}
+
+export async function deleteOrtoKart(id) {
+  await deleteByIdChecked('orto_hastalar', id);
+  return { success: true, message: 'Orto kartı kaldırıldı. İşlem ve ödeme kayıtları duruyor.' };
+}
+
+// Orto seansı: işlem kaydı + (varsa) taksit + sonraki kontrol tarihi tek adımda
+// randevu: "Geldi" ile açıldıysa o randevu. kontrolSayilir=false (muayene / tamir) kontrol takvimine dokunmaz.
+export async function saveOrtoSeans({
+  item,
+  randevu: secilenRandevu = null,
+  tarih,
+  islem,
+  cene = '',
+  not = '',
+  kontrolSayilir = true,
+  sonrakiKontrol = '',
+  pekistirmeyeAl = false,
+  odeme = '',
+  odemeYontemi = 'Nakit',
+}) {
+  const bugun = toIsoDateLocal(new Date());
+  if (!ISO_DATE_RE.test(tarih || '')) throw new Error('Geçerli bir tarih seçiniz.');
+  if (tarih > bugun) throw new Error('İleri tarihli seans işlenemez; randevu oluşturun.');
+  if (sonrakiKontrol && sonrakiKontrol <= tarih) throw new Error('Sonraki kontrol, seans tarihinden sonra olmalıdır.');
+  const tutar = odeme === '' ? 0 : Number(odeme);
+  if (!Number.isFinite(tutar) || tutar < 0) throw new Error('Geçerli bir ödeme tutarı giriniz.');
+
+  // O günkü planlı randevu varsa aynı saate yazılır; böylece randevu da "Tamamlandı" olur.
+  const { data: gunluk, error: rErr } = await supabase
+    .from('randevular')
+    .select('*')
+    .eq('tarih', tarih)
+    .eq('durum', 'Planlandı');
+  if (rErr) throw rErr;
+  const lower = item.hasta.trim().toLocaleLowerCase('tr-TR');
+  const randevu =
+    (gunluk || []).find((r) => secilenRandevu && r.id === secilenRandevu.id) ||
+    (gunluk || []).find(
+      (r) =>
+        String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') === lower &&
+        (isOrtoIslem(r.islem) || (item.doktorId && r.doktor_id === item.doktorId))
+    );
+
+  await addRecord({
+    tarih,
+    saat: randevu
+      ? [randevu.baslangic_saati, randevu.bitis_saati].filter(Boolean).join(' - ')
+      : '',
+    hasta: item.hasta,
+    doktorId: item.doktorId || randevu?.doktor_id || '',
+    disNo: ORTO_CENELER.find((c) => c.id === cene)?.bolge || '',
+    islem,
+    adet: 1,
+    // Baştan fiyat anlaşıldıysa seans borca eklenmez; anlaşma yoksa tarife ücreti yazılır.
+    ...(item.anlasilan > 0 ? { birimUcret: 0 } : {}),
+    // Ortodontistin payı tarifeden değil, hastanın ödemelerinden yüzdeyle hesaplanır.
+    primsiz: true,
+    not,
+  });
+
+  // Kayıt oluştuktan sonraki hatalar: ekran tekrar "Kaydet" dedirtip mükerrer seans açmamalı.
+  const kismiHata = (mesaj) => Object.assign(new Error(mesaj), { kismi: true });
+  // Geçmişe dönük seans, daha yeni bir kontrolün elle verilmiş sonraki tarihini silmemeli.
+  const takvimDegisir = sonrakiKontrol || (kontrolSayilir && tarih >= (item.sonKontrol || ''));
+  const patch = {
+    ...(takvimDegisir
+      ? {
+          sonraki_kontrol: sonrakiKontrol || '',
+          sonraki_kontrol_baz: sonrakiKontrol ? [tarih, item.sonKontrol || ''].sort().pop() : '',
+        }
+      : {}),
+    ...(pekistirmeyeAl ? { asama: 'pekistirme', kontrol_araligi: '3a' } : {}),
+  };
+  if (Object.keys(patch).length > 0) {
+    const { data, error } = await supabase
+      .from('orto_hastalar')
+      .update({ ...patch, updated_at: new Date().toISOString() })
+      .eq('id', item.id)
+      .select('id');
+    if (error || !data || data.length === 0) {
+      throw kismiHata(
+        `Seans kaydedildi ama orto kartı${tutar > 0 ? ' ve ödeme' : ''} güncellenemedi: ${error?.message || YETKI_YOK_MESAJI}`
+      );
+    }
+  }
+  if (tutar > 0) {
+    try {
+      await addPayment({
+        hasta: item.hasta,
+        tarih,
+        toplamTutar: 0,
+        tutar,
+        odemeYontemi,
+        ortoTur: 'orto',
+        aciklama: 'Ortodonti taksiti',
+      });
+    } catch (err) {
+      throw kismiHata(`Seans kaydedildi ama ödeme kaydedilemedi: ${err.message}`);
+    }
+  }
+  return { success: true, message: `${item.hasta}: seans${tutar > 0 ? ' ve ödeme' : ''} kaydedildi.` };
+}
+
+// ---------------------------------------------------------------------------
 // TAM YEDEKLEME & GERİ YÜKLEME
 // ---------------------------------------------------------------------------
 
@@ -5517,6 +5838,7 @@ const BACKUP_TABLES = [
   { name: 'doktorlar', order: 'created_at' },
   { name: 'tarife', order: 'created_at' },
   { name: 'hastalar', order: 'created_at' },
+  { name: 'orto_hastalar', order: 'created_at' },
   { name: 'kayitlar', order: 'created_at' },
   { name: 'odemeler', order: 'created_at' },
   { name: 'tedavi_planlari', order: 'created_at' },
@@ -5624,6 +5946,27 @@ export async function restoreBackupData(backupJson) {
       });
     }
     stats.hastalar = toInsert.length;
+  }
+
+  const ortoRows = rowsOf('orto_hastalar');
+  if (ortoRows.length > 0) {
+    // Aynı adlı hasta farklı id ile kayıtlıysa orto kartı mevcut hastaya bağlanır.
+    const { data: simdiki, error: hErr } = await fetchAllRows(() =>
+      supabase.from('hastalar').select('id, hasta_adi').order('id')
+    );
+    if (hErr) throw hErr;
+    const key = (s) => String(s || '').trim().toLocaleLowerCase('tr-TR');
+    const ids = new Set((simdiki || []).map((h) => h.id));
+    const idByName = new Map((simdiki || []).map((h) => [key(h.hasta_adi), h.id]));
+    const nameByOldId = new Map(hastaRows.map((h) => [h.id, key(h.hasta_adi)]));
+    const rows = ortoRows
+      .map(({ id: _id, ...r }) => ({
+        ...r,
+        hasta_id: ids.has(r.hasta_id) ? r.hasta_id : idByName.get(nameByOldId.get(r.hasta_id)) || '',
+      }))
+      .filter((r) => r.hasta_id);
+    if (rows.length > 0) await upsertInChunks('orto_hastalar', withUser(rows), { onConflict: 'hasta_id' });
+    stats.orto_hastalar = rows.length;
   }
 
   for (const name of [

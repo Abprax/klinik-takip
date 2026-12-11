@@ -19,6 +19,9 @@ import {
   analyzeXrayImage,
   savePatientProfile,
 } from '../lib/api';
+import { findOrtoItem, isOrtoKategori } from '../lib/orto';
+import { detectProcedureMeta } from '../lib/procedureCatalog';
+import { useRole } from '../lib/role';
 import {
   computePatientOdontogram,
   formatDateTR,
@@ -38,6 +41,8 @@ import FilmUploadForm from './FilmUploadForm';
 import HastaSaglikVeRecete from './HastaSaglikVeRecete';
 import KayitsizHastaPanel from './KayitsizHastaPanel';
 import Odontogram from './Odontogram';
+import OrtoPanel from './OrtoPanel';
+import { OrtoTag } from './OrtoShared';
 import PatientPaymentsPanel from './PatientPaymentsPanel';
 import PatientProfileModal from './PatientProfileModal';
 import QuickAddTab from './QuickAddTab';
@@ -134,13 +139,20 @@ export default function PatientsTab({
   onPatientRecordAdded,
   onPatientPaymentsChanged,
   onDeletePatient,
+  ortoData = null,
+  onOrtoKart,
+  onOrtoRemove,
+  onOrtoRandevu,
+  onOrtoSeans,
   showLoading,
   hideLoading,
   showToast,
 }) {
+  const { isDoctor } = useRole();
   const [searchQuery, setSearchQuery] = useState('');
   const [doctorFilter, setDoctorFilter] = useState('ALL');
   const [onlyDebtors, setOnlyDebtors] = useState(false);
+  const [onlyOrto, setOnlyOrto] = useState(false);
   const [sortMode, setSortMode] = useState('date_desc');
   const [detailSortOrder, setDetailSortOrder] = useState('desc');
   const [toothFilter, setToothFilter] = useState(null);
@@ -165,6 +177,11 @@ export default function PatientsTab({
     [patientsOverview]
   );
 
+  const ortoByName = useMemo(
+    () => new Map((ortoData?.items || []).map((i) => [i.hasta.trim().toLocaleLowerCase('tr-TR'), i])),
+    [ortoData]
+  );
+
   const sortedPatients = useMemo(() => {
     const q = searchQuery.trim().toLocaleLowerCase('tr-TR');
     const list = (patientsOverview || []).filter((p) => {
@@ -176,6 +193,7 @@ export default function PatientsTab({
         }
       }
       if (onlyDebtors && (Number(p.bakiye) || 0) <= 0) return false;
+      if (onlyOrto && !ortoByName.has(p.hastaAdi.trim().toLocaleLowerCase('tr-TR'))) return false;
       if (!q) return true;
       return (
         p.hastaAdi.toLocaleLowerCase('tr-TR').includes(q) ||
@@ -222,7 +240,7 @@ export default function PatientsTab({
       }
       return compareByDate(a, b, sortMode);
     });
-  }, [patientsOverview, searchQuery, doctorFilter, onlyDebtors, sortMode]);
+  }, [patientsOverview, searchQuery, doctorFilter, onlyDebtors, onlyOrto, ortoByName, sortMode]);
 
   const handleSaveProfile = async (payload) => {
     setShowProfileModal(false);
@@ -333,8 +351,18 @@ export default function PatientsTab({
       return found ? formatDoctorName(found) : 'Bilinmeyen Hekim';
     };
 
+    const ayniAd = (n) => String(n || '').trim().toLocaleLowerCase('tr-TR') === d.hastaAdi.trim().toLocaleLowerCase('tr-TR');
+    const ortoItem = findOrtoItem(ortoData?.items, d.hastaAdi);
+    // Orto ücreti karta yazıldıysa plandaki orto işlemleri genel toplama ikinci kez girmez
+    const ortoUcretVar =
+      (d.payments || [])
+        .filter((p) => p.ortoTur && ayniAd(p.hasta))
+        .reduce((s, p) => s + (Number(p.toplamTutar) || 0), 0) !== 0;
+
     const activePlanTotal = (d.treatmentPlans || [])
-      .filter((p) => p.durum !== 'İptal')
+      .filter(
+        (p) => p.durum !== 'İptal' && !(ortoUcretVar && isOrtoKategori(detectProcedureMeta(p.islem).kategori))
+      )
       .reduce((s, p) => s + (Number(p.toplamUcret) || 0), 0);
 
     return (
@@ -365,6 +393,7 @@ export default function PatientsTab({
                     </span>
                   )}
                   <DoctorBadge doktorId={profile.doktorId} doctors={doctors} size="md" />
+                  <OrtoTag item={ortoItem} />
                 </div>
                 <div className="text-sm text-slate-500 flex flex-wrap gap-x-4 gap-y-1">
                   {profile.telefon && (
@@ -422,6 +451,15 @@ export default function PatientsTab({
                 <ClipboardList className="w-4 h-4" />
                 Anamnez
               </button>
+              {!isDoctor && ortoData && !ortoItem && profile.id && !isKayitsizDisHasta(d.hastaAdi) && (
+                <button
+                  type="button"
+                  onClick={() => onOrtoKart?.(d.hastaAdi)}
+                  className="px-3.5 py-2 text-sm font-semibold bg-violet-600 hover:bg-violet-700 text-white rounded-xl transition"
+                >
+                  Orto Kartı Aç
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => onDeletePatient?.(d.hastaAdi)}
@@ -497,12 +535,24 @@ export default function PatientsTab({
           />
         )}
 
+        {ortoItem && (
+          <OrtoPanel
+            item={ortoItem}
+            klinikAdi={ortoData?.klinikAdi}
+            onEdit={(item) => onOrtoKart?.(item.hasta, item)}
+            onRemove={onOrtoRemove}
+            onRandevu={onOrtoRandevu}
+            onSeans={onOrtoSeans}
+          />
+        )}
+
         {/* Cari / Ödeme Kartı Paneli */}
         <PatientPaymentsPanel
           hastaAdi={d.hastaAdi}
           protokolNo={profile.protokolNo || ''}
           account={d.account || null}
           patientNames={patientNameOptions}
+          ortoHastalar={ortoData?.items || []}
           onOpenPatient={(name) => onOpenPatientDetail(name)}
           totalUcret={d.totalUcret || 0}
           cardTotal={d.cardTotal || 0}
@@ -911,7 +961,7 @@ export default function PatientsTab({
           </div>
 
           <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
-            <div className="sm:col-span-6 xl:col-span-6 relative">
+            <div className="sm:col-span-5 relative">
               <input
                 type="text"
                 value={searchQuery}
@@ -922,7 +972,7 @@ export default function PatientsTab({
               <Search className="w-5 h-5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             </div>
 
-            <div className="sm:col-span-4 xl:col-span-3">
+            <div className="sm:col-span-3">
               <DoctorSelect
                 id="patientListDoctorFilter"
                 label=""
@@ -935,7 +985,7 @@ export default function PatientsTab({
               />
             </div>
 
-            <div className="sm:col-span-2 xl:col-span-3">
+            <div className="sm:col-span-4 flex gap-2">
               <label className="inline-flex items-center gap-2 cursor-pointer select-none px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 w-full justify-center">
                 <input
                   type="checkbox"
@@ -943,7 +993,16 @@ export default function PatientsTab({
                   onChange={(e) => setOnlyDebtors(e.target.checked)}
                   className="w-4 h-4 rounded text-rose-600"
                 />
-                <span className="text-sm font-semibold text-slate-700 whitespace-nowrap">Sadece Borçlu</span>
+                <span className="text-sm font-semibold text-slate-700 whitespace-nowrap">Borçlu</span>
+              </label>
+              <label className="inline-flex items-center gap-2 cursor-pointer select-none px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 w-full justify-center">
+                <input
+                  type="checkbox"
+                  checked={onlyOrto}
+                  onChange={(e) => setOnlyOrto(e.target.checked)}
+                  className="w-4 h-4 accent-violet-600"
+                />
+                <span className="text-sm font-semibold text-slate-700 whitespace-nowrap">Orto</span>
               </label>
             </div>
           </div>
@@ -1021,6 +1080,7 @@ export default function PatientsTab({
                         {p.hastaAdi}
                       </span>
                       <DoctorBadge doktorId={p.doktorId} doctors={doctors} size="md" />
+                      <OrtoTag item={ortoByName.get(p.hastaAdi.trim().toLocaleLowerCase('tr-TR'))} />
                       {p.ortakHesap && p.ortakUyeler?.length > 0 && (
                         <span
                           title={`Ortak ödeme kartı: ${p.ortakUyeler.join(', ')}`}
@@ -1066,6 +1126,7 @@ export default function PatientsTab({
                   </div>
 
                   <div className="flex items-center justify-end gap-2 shrink-0">
+                    <div className="flex flex-col items-end gap-0.5">
                     {p.bakiye > 0 ? (
                       <span className="px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs sm:text-sm font-bold whitespace-nowrap">
                         Kalan: {formatTL(p.bakiye)}
@@ -1079,6 +1140,12 @@ export default function PatientsTab({
                         Ödendi
                       </span>
                     ) : null}
+                    {p.sonOdeme && (
+                      <span className="text-xs text-slate-500 whitespace-nowrap tabular-nums">
+                        Son ödeme: {formatDateTR(p.sonOdeme)}
+                      </span>
+                    )}
+                    </div>
                     <button
                       type="button"
                       onClick={(e) => {

@@ -112,22 +112,30 @@ export function sortPaymentsChronologicalAsc(payments = []) {
  * Kartta en az bir toplam satırı (artı veya eksi) varsa kart toplamı esas alınır; aksi halde eski
  * hastalar için işlem kayıtlarının toplam ücreti (`recordsTotalUcret`) başlangıç toplamı olur.
  * Eksi toplam satırları (vazgeçilen tedavi / indirim) kart toplamını ve kalanı düşürür.
+ * Orto satırları (`ortoTur`) ayrı toplanır ve üstüne eklenir: orto ücretinin karta yazılması
+ * diğer tedavilerin işlem kayıtlarından gelen borcunu gizlemez. `cardTotal` / `hasCardTotal`
+ * yalnızca genel (orto dışı) satırları anlatır.
  */
 export function computePaymentCardLedger({ payments = [], recordsTotalUcret = 0 } = {}) {
   const sorted = sortPaymentsChronologicalAsc(payments);
-  const hasCardTotal = sorted.some((p) => roundCurrency(Number(p?.toplamTutar) || 0) !== 0);
-  const cardTotal = roundCurrency(sorted.reduce((sum, p) => sum + (Number(p?.toplamTutar) || 0), 0));
+  const genel = sorted.filter((p) => !p?.ortoTur);
+  const orto = sorted.filter((p) => p?.ortoTur);
+  const sumOdenen = (list) =>
+    roundCurrency(list.reduce((sum, p) => sum + Math.max(0, Number(p?.tutar) || 0), 0));
+  const hasCardTotal = genel.some((p) => roundCurrency(Number(p?.toplamTutar) || 0) !== 0);
+  const cardTotal = roundCurrency(genel.reduce((sum, p) => sum + (Number(p?.toplamTutar) || 0), 0));
+  const ortoToplam = roundCurrency(orto.reduce((sum, p) => sum + (Number(p?.toplamTutar) || 0), 0));
+  const ortoOdenen = sumOdenen(orto);
   const totalReduction = roundCurrency(
     sorted.reduce((sum, p) => sum + Math.min(0, Number(p?.toplamTutar) || 0), 0)
   );
   const recTotal = roundCurrency(Math.max(0, Number(recordsTotalUcret) || 0));
   const usesRecordsFallback = !hasCardTotal && recTotal > 0;
-  const effectiveTotal = hasCardTotal ? cardTotal : recTotal;
-  const totalOdenen = roundCurrency(
-    sorted.reduce((sum, p) => sum + Math.max(0, Number(p?.tutar) || 0), 0)
-  );
+  const genelToplam = hasCardTotal ? cardTotal : recTotal;
+  const effectiveTotal = roundCurrency(genelToplam + ortoToplam);
+  const totalOdenen = sumOdenen(sorted);
   const bakiye = roundCurrency(effectiveTotal - totalOdenen);
-  const missingTotalWarning = !hasCardTotal && recTotal === 0 && totalOdenen > 0;
+  const missingTotalWarning = !hasCardTotal && recTotal === 0 && sumOdenen(ortoToplam ? genel : sorted) > 0;
   const paidRowCount = sorted.filter((p) => (Number(p?.tutar) || 0) > 0).length;
   const unassignedPaidCount = sorted.filter((p) => (Number(p?.tutar) || 0) > 0 && !p?.doktorId).length;
 
@@ -138,9 +146,9 @@ export function computePaymentCardLedger({ payments = [], recordsTotalUcret = 0 
     const rowToplam = roundCurrency(Number(p?.toplamTutar) || 0);
     const rowOdenen = roundCurrency(Math.max(0, Number(p?.tutar) || 0));
     running = roundCurrency(running + rowToplam - rowOdenen);
-    const isExtraTotal = rowToplam > 0 && seenToplam;
+    const isExtraTotal = rowToplam > 0 && seenToplam && !p?.ortoTur;
     const isReduction = rowToplam < 0;
-    if (rowToplam > 0) seenToplam = true;
+    if (rowToplam > 0 && !p?.ortoTur) seenToplam = true;
     return {
       ...p,
       toplamTutar: rowToplam,
@@ -165,6 +173,10 @@ export function computePaymentCardLedger({ payments = [], recordsTotalUcret = 0 
     missingTotalWarning,
     paidRowCount,
     unassignedPaidCount,
+    ortoToplam,
+    ortoOdenen,
+    ortoKalan: roundCurrency(ortoToplam - ortoOdenen),
+    genelKalan: roundCurrency(genelToplam - sumOdenen(genel)),
   };
 }
 

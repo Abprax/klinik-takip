@@ -27,6 +27,7 @@ export default function TodayTab({
   onCompleteNote,
   onMarkLabSent,
   onMarkLabArrived,
+  ortoSlot = null,
 }) {
   const now = new Date();
   const todayIso = dashboardData?.todayIso || '';
@@ -170,6 +171,8 @@ export default function TodayTab({
           )}
         </div>
       </div>
+
+      {ortoSlot}
 
       {/* Geniş ekran: solda randevular, sağda lab / implant / notlar */}
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] gap-3 items-start">

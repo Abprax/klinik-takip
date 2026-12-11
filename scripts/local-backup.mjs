@@ -77,6 +77,7 @@ async function run() {
     'doktorlar',
     'tarife',
     'hastalar',
+    'orto_hastalar',
     'kayitlar',
     'odemeler',
     'tedavi_planlari',

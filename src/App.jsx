@@ -4,7 +4,8 @@ import { MONTHS_TR } from './lib/constants';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { APP_VERSION, checkForAppUpdate, isNativeUpdatable } from './lib/updater';
 import { DEFAULT_UI_ZOOM, applyUiZoom, readUiZoom, saveUiZoom, stepUiZoom } from './lib/uiZoom';
-import { getDeliveryFollowUpIslem } from './lib/procedureCatalog';
+import { findOrtoItem, isOrtoKategori, ORTO_CENELER, ortoVarsayilanIslem } from './lib/orto';
+import { detectProcedureMeta, getDeliveryFollowUpIslem } from './lib/procedureCatalog';
 import {
   buildRoleValue,
   canWriteDoctorItem,
@@ -34,6 +35,7 @@ import {
   deleteAppointment,
   deleteFilm,
   deleteNote,
+  deleteOrtoKart,
   deletePatient,
   deleteRecord,
   exportAllBackupData,
@@ -43,6 +45,7 @@ import {
   getFilms,
   getFilmSignedUrls,
   getNotes,
+  getOrtoData,
   getPatientDetail,
   getPatientsOverview,
   getPendingFilmInbox,
@@ -68,6 +71,10 @@ import HeaderNav from './components/HeaderNav';
 import LabTab from './components/LabTab';
 import LoginScreen from './components/LoginScreen';
 import NotesTab from './components/NotesTab';
+import OrtoKartModal from './components/OrtoKartModal';
+import OrtoSeansModal from './components/OrtoSeansModal';
+import OrtoTab from './components/OrtoTab';
+import OrtoTakipKarti from './components/OrtoTakipKarti';
 import PatientsTab from './components/PatientsTab';
 import PendingFilmsModal from './components/PendingFilmsModal';
 import QuickAddTab from './components/QuickAddTab';
@@ -121,6 +128,7 @@ const TAB_TO_PATH = {
   ekle: '/hizli-ekle',
   doktorlar: '/doktorlar',
   hastalar: '/hastalar',
+  orto: '/ortodonti',
   randevu: '/randevu-vardiya',
   rapor: '/aylik-kayitlar',
   filmler: '/hasta-filmleri',
@@ -137,6 +145,7 @@ const PATH_TO_TAB = {
   '/doktorlar': 'doktorlar',
   '/hastalar': 'hastalar',
   '/hastalarim': 'hastalar',
+  '/ortodonti': 'orto',
   '/randevu-vardiya': 'randevu',
   '/aylik-kayitlar': 'rapor',
   '/hasta-filmleri': 'filmler',
@@ -147,7 +156,7 @@ const PATH_TO_TAB = {
 };
 
 // Doktor hesabının erişebildiği sekmeler (Tarife ve klinik geneli Rapor yöneticiye aittir)
-const DOCTOR_TABS = ['bugun', 'ekle', 'doktorlar', 'hastalar', 'randevu', 'filmler', 'lab', 'recete', 'notlar'];
+const DOCTOR_TABS = ['bugun', 'ekle', 'doktorlar', 'hastalar', 'orto', 'randevu', 'filmler', 'lab', 'recete', 'notlar'];
 const DOCTOR_TAB_LABELS = { doktorlar: { desktopLabel: 'Hakedişim', mobileLabel: 'Hakediş' } };
 
 function parseRouteFromLocation() {
@@ -215,6 +224,15 @@ export default function App() {
   // Today dashboard state
   const [todayDashboard, setTodayDashboard] = useState(null);
   const [todayDashboardLoading, setTodayDashboardLoading] = useState(false);
+
+  // Ortodonti takibi
+  const [ortoData, setOrtoData] = useState(null);
+  const [ortoError, setOrtoError] = useState('');
+  const [ortoLoading, setOrtoLoading] = useState(false);
+  const [ortoKart, setOrtoKart] = useState({ open: false, item: null, hasta: '' });
+  const [ortoSeans, setOrtoSeans] = useState({ item: null, randevu: null });
+  const ortoLoadSeqRef = useRef(0);
+  const ortoDirtyRef = useRef(false);
 
   // Schedule state
   const [scheduleView, setScheduleView] = useState('daily');
@@ -410,8 +428,25 @@ export default function App() {
     [showLoading, hideLoading, showToast]
   );
 
+  const loadOrto = useCallback(async () => {
+    const seq = ++ortoLoadSeqRef.current;
+    setOrtoLoading(true);
+    try {
+      const data = await getOrtoData();
+      if (seq !== ortoLoadSeqRef.current) return;
+      setOrtoData(data);
+      setOrtoError('');
+    } catch (err) {
+      if (seq === ortoLoadSeqRef.current) setOrtoError(err?.message || 'Orto hastaları yüklenemedi.');
+    } finally {
+      if (seq === ortoLoadSeqRef.current) setOrtoLoading(false);
+    }
+  }, []);
+
+  // Orto takibi işlem, randevu ve ödemeden türetildiği için günlük özetle birlikte yenilenir.
   const loadTodayDashboard = useCallback(
     async ({ silent = true } = {}) => {
+      loadOrto();
       if (!silent) setTodayDashboardLoading(true);
       try {
         const data = await getTodayDashboardData();
@@ -424,7 +459,7 @@ export default function App() {
         if (!silent) setTodayDashboardLoading(false);
       }
     },
-    [showToast]
+    [showToast, loadOrto]
   );
 
   const sessionUserId = session?.user?.id || '';
@@ -786,6 +821,7 @@ export default function App() {
         }
       }
       if (tabId === 'bugun') loadTodayDashboard({ silent: true });
+      else if (tabId === 'orto') loadOrto();
       else if (tabId === 'filmler' && !filmsLoaded) loadFilmsList();
       else if (tabId === 'hastalar' && !patientsLoaded) loadPatientsOverview();
       else if (tabId === 'randevu') loadSchedule(scheduleView, scheduleDate);
@@ -796,6 +832,7 @@ export default function App() {
       patientsLoaded,
       notesLoaded,
       loadTodayDashboard,
+      loadOrto,
       loadFilmsList,
       loadPatientsOverview,
       loadSchedule,
@@ -1013,6 +1050,7 @@ export default function App() {
           setFilmsLoaded(false);
           await loadAppData(year, month);
           await loadPatientsOverview();
+          loadTodayDashboard({ silent: true });
           if (scheduleLoaded) await loadSchedule(scheduleView, scheduleDate);
         } catch (err) {
           showToast(err.message || 'Hasta silinemedi.', 'error');
@@ -1138,9 +1176,63 @@ export default function App() {
     }
   };
 
+  const refreshAfterOrto = async () => {
+    ortoDirtyRef.current = false;
+    setPatientsLoaded(false);
+    loadTodayDashboard({ silent: true });
+    await loadAppData(year, month);
+    if (currentPatientDetail) await handleOpenPatientDetail(currentPatientDetail.hastaAdi, { pushUrl: false });
+    if (activeTab === 'hastalar') await loadPatientsOverview();
+    if (activeTab === 'randevu') await loadSchedule(scheduleView, scheduleDate);
+  };
+
+  const handleOrtoRandevu = (item) => {
+    const bugun = toIsoDateLocal(new Date());
+    setApptModalState({
+      open: true,
+      editingAppt: null,
+      defaultDate: item.sonrakiKontrol > bugun ? item.sonrakiKontrol : bugun,
+      defaultStart: '09:00',
+      defaultDoktorId: item.doktorId,
+      defaultHasta: item.hasta,
+      defaultIslem: ortoVarsayilanIslem(item),
+      defaultDisNo: ORTO_CENELER.find((c) => c.id === item.cene)?.bolge || '',
+    });
+  };
+
+  const handleAskRemoveOrtoKart = (item) => {
+    setConfirmState({
+      open: true,
+      title: 'Orto Kartını Kaldır',
+      message: `"${item.hasta}" orto takibinden çıkarılsın mı? Hastanın işlem, randevu ve ödeme kayıtları silinmez. Tedavisi biten veya bırakan hastada kartı kaldırmak yerine aşamayı "Bitti" ya da "Bıraktı" yapabilirsiniz.`,
+      onConfirm: async () => {
+        setConfirmState((s) => ({ ...s, open: false }));
+        showLoading('Orto kartı kaldırılıyor...');
+        try {
+          const res = await deleteOrtoKart(item.id);
+          showToast(res.message, 'success');
+          await refreshAfterOrto();
+        } catch (err) {
+          showToast(err.message || 'Orto kartı kaldırılamadı.', 'error');
+        } finally {
+          hideLoading();
+        }
+      },
+    });
+  };
+
   const handleAppointmentArrived = async (appt) => {
     if (!appt) return;
     if (isDoctor && denyIfNotOwn(appt.doktorId, 'randevu')) return;
+    // Orto kartı olan hastada işlem, taksit ve sonraki kontrol tek pencerede girilir
+    const ortoItem =
+      isAdmin && isOrtoKategori(detectProcedureMeta(appt.islem).kategori)
+        ? findOrtoItem(ortoData?.items, appt.hasta)
+        : null;
+    if (ortoItem) {
+      setOrtoSeans({ item: ortoItem, randevu: appt });
+      return;
+    }
     // Dentin provasında prim, teslim edildiyse otomatik eklenen teslim kaydına işlenir
     const followUpIslem = getDeliveryFollowUpIslem(appt.islem);
     const rawUnit = getToothBasedUnitPrim(
@@ -1425,6 +1517,34 @@ export default function App() {
                 showToast(err?.message || 'İşlem başarısız oldu.', 'error');
               }
             }}
+            ortoSlot={
+              <OrtoTakipKarti
+                ortoData={ortoData}
+                onOpenPatient={(hastaAdi) => {
+                  handleSwitchTab('hastalar');
+                  handleOpenPatientDetail(hastaAdi);
+                }}
+                onOpenTab={() => handleSwitchTab('orto')}
+                onRandevu={handleOrtoRandevu}
+              />
+            }
+          />
+        )}
+
+        {visibleTab === 'orto' && (
+          <OrtoTab
+            ortoData={ortoData}
+            error={ortoError}
+            loading={ortoLoading}
+            doctors={doctors}
+            onRefresh={loadOrto}
+            onOpenPatient={(hastaAdi) => {
+              handleSwitchTab('hastalar');
+              handleOpenPatientDetail(hastaAdi);
+            }}
+            onNewKart={(hasta) => setOrtoKart({ open: true, item: null, hasta: hasta || '' })}
+            onRandevu={handleOrtoRandevu}
+            onSeans={(item) => setOrtoSeans({ item, randevu: null })}
           />
         )}
 
@@ -1478,7 +1598,13 @@ export default function App() {
             onClosePatientDetail={() => {
               setCurrentPatientDetail(null);
               if (window.location.search) window.history.pushState(null, '', '/hastalar');
+              if (!patientsLoaded) loadPatientsOverview();
             }}
+            ortoData={ortoData}
+            onOrtoKart={(hasta, item = null) => setOrtoKart({ open: true, item, hasta })}
+            onOrtoRemove={handleAskRemoveOrtoKart}
+            onOrtoRandevu={handleOrtoRandevu}
+            onOrtoSeans={(item) => setOrtoSeans({ item, randevu: null })}
             onRefreshOverview={loadPatientsOverview}
             onEditRecord={(rec) => setEditingRecord(rec)}
             onDeleteRecord={handleAskDeleteRecord}
@@ -1689,11 +1815,46 @@ export default function App() {
         defaultDate={apptModalState.defaultDate || scheduleDate}
         defaultStart={apptModalState.defaultStart || '09:00'}
         defaultDoktorId={apptModalState.defaultDoktorId || ''}
+        defaultHasta={apptModalState.defaultHasta || ''}
+        defaultIslem={apptModalState.defaultIslem || ''}
+        defaultDisNo={apptModalState.defaultDisNo || ''}
         tarife={tarife}
         doctors={doctors}
         patients={patients}
         onClose={() => setApptModalState((s) => ({ ...s, open: false }))}
         onSave={handleSaveAppointment}
+      />
+
+      <OrtoKartModal
+        open={ortoKart.open}
+        item={ortoKart.item}
+        hasta={ortoKart.hasta}
+        ortoItems={ortoData?.items || []}
+        patients={patients}
+        doctors={doctors}
+        onClose={() => {
+          setOrtoKart({ open: false, item: null, hasta: '' });
+          if (ortoDirtyRef.current) refreshAfterOrto();
+        }}
+        onSaved={({ keepOpen }) => {
+          if (keepOpen) {
+            // Dosyalar peş peşe girilirken yükleme perdesi araya girmesin; tam yenileme kapanışta
+            ortoDirtyRef.current = true;
+            loadOrto();
+            return;
+          }
+          setOrtoKart({ open: false, item: null, hasta: '' });
+          refreshAfterOrto();
+        }}
+        showToast={showToast}
+      />
+
+      <OrtoSeansModal
+        item={ortoSeans.item}
+        randevu={ortoSeans.randevu}
+        onClose={() => setOrtoSeans({ item: null, randevu: null })}
+        onSaved={refreshAfterOrto}
+        showToast={showToast}
       />
 
       <ToothDetailModal
