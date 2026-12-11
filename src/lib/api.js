@@ -122,6 +122,17 @@ function kayitOkumaTablosu() {
   return isDoctorRole() ? 'kayitlar_gorunum' : 'kayitlar';
 }
 
+const YETKI_YOK_MESAJI =
+  'Bu işlem yapılamadı: kayıt size ait değil (başka bir hekime ait olabilir), yetkiniz yok ya da kayıt artık mevcut değil.';
+
+// Silmenin gerçekten bir satırı etkilediğini doğrular. RLS'nin süzdüğü silme hata vermez, 0 satır siler;
+// bu durumda kullanıcıya yanlışlıkla "silindi" denmemesi için hata fırlatılır.
+async function deleteByIdChecked(table, id) {
+  const { data, error } = await supabase.from(table).delete().eq('id', id).select('id');
+  if (error) throw error;
+  if (!data || data.length === 0) throw new Error(YETKI_YOK_MESAJI);
+}
+
 async function getCurrentUser() {
   const { data, error } = await supabase.auth.getUser();
   if (error || !data?.user) throw new Error('Oturum bulunamadı. Lütfen tekrar giriş yapın.');
@@ -395,8 +406,7 @@ export async function toggleDoctorActive(id, aktif) {
 
 export async function deleteDoctor(id) {
   if (!id) throw new Error('Silinecek doktor ID eksik.');
-  const { error } = await supabase.from('doktorlar').delete().eq('id', id);
-  if (error) throw error;
+  await deleteByIdChecked('doktorlar', id);
   return { success: true, message: 'Doktor kaydı silindi.' };
 }
 
@@ -719,8 +729,7 @@ export async function addTariffItem({ islemAdi, kategori, altKategori = '', biri
 
 export async function deleteTariffItem(id, islemAdi) {
   if (!id) throw new Error('Silinecek tarife ID eksik.');
-  const { error } = await supabase.from('tarife').delete().eq('id', id);
-  if (error) throw error;
+  await deleteByIdChecked('tarife', id);
   const tarife = await ensureDefaultTarife();
   return {
     success: true,
@@ -1910,8 +1919,7 @@ export async function reviseRecord(payload) {
 
 export async function deleteRecord(id) {
   if (!id) throw new Error('Silinecek kayıt ID bilgisi eksik.');
-  const { error } = await supabase.from('kayitlar').delete().eq('id', id);
-  if (error) throw error;
+  await deleteByIdChecked('kayitlar', id);
   return { success: true, message: 'Kayıt başarıyla silindi.' };
 }
 
@@ -2248,8 +2256,7 @@ export async function updatePayment(id, payload) {
 
 export async function deletePayment(id) {
   if (!id) throw new Error('Silinecek ödeme ID eksik.');
-  const { error } = await supabase.from('odemeler').delete().eq('id', id);
-  if (error) throw error;
+  await deleteByIdChecked('odemeler', id);
   return { success: true, message: 'Ödeme kaydı silindi.' };
 }
 
@@ -2372,8 +2379,7 @@ export async function updateTreatmentPlanStatus(id, durum) {
 }
 
 export async function deleteTreatmentPlanItem(id) {
-  const { error } = await supabase.from('tedavi_planlari').delete().eq('id', id);
-  if (error) throw error;
+  await deleteByIdChecked('tedavi_planlari', id);
   return { success: true, message: 'Plan kalemi silindi.' };
 }
 
@@ -2616,8 +2622,7 @@ export async function deleteFilm(id, storagePath, thumbPath = '') {
   if (storagePath || thumbPath) {
     await deleteFilmFile({ storagePath, thumbPath }).catch(() => {});
   }
-  const { error } = await supabase.from('filmler').delete().eq('id', id);
-  if (error) throw error;
+  await deleteByIdChecked('filmler', id);
   return { success: true, message: 'Film kaydı silindi.' };
 }
 
@@ -3163,7 +3168,7 @@ export async function saveAppointment(payload) {
       .eq('id', id)
       .single();
 
-    const { error } = await supabase
+    const { data: updatedRows, error } = await supabase
       .from('randevular')
       .update({
         tarih,
@@ -3176,8 +3181,10 @@ export async function saveAppointment(payload) {
         durum,
         not_text: not,
       })
-      .eq('id', id);
+      .eq('id', id)
+      .select('id');
     if (error) throw error;
+    if (!updatedRows || updatedRows.length === 0) throw new Error(YETKI_YOK_MESAJI);
 
     if (oldAppt) {
       const oldHastaLower = String(oldAppt.hasta || '').trim().toLocaleLowerCase('tr-TR');
@@ -3370,11 +3377,13 @@ export async function completeAppointmentWithPrim(appt, { withPrim, labAction = 
     else if (deliveryFollowUp && !followUpIslem) teslimDurumu = 'Teslim Edilmedi (Beklemede)';
   }
 
-  const { error: updErr } = await supabase
+  const { data: updRows, error: updErr } = await supabase
     .from('randevular')
     .update({ durum: 'Tamamlandı' })
-    .eq('id', appt.id);
+    .eq('id', appt.id)
+    .select('id');
   if (updErr) throw updErr;
+  if (!updRows || updRows.length === 0) throw new Error(YETKI_YOK_MESAJI);
 
   const saatRange = appt.bitisSaati
     ? `${appt.baslangicSaati} - ${appt.bitisSaati}`
@@ -3466,8 +3475,7 @@ export async function deleteAppointment(id) {
     .eq('id', id)
     .single();
 
-  const { error } = await supabase.from('randevular').delete().eq('id', id);
-  if (error) throw error;
+  await deleteByIdChecked('randevular', id);
 
   let deletedRecCount = 0;
   if (oldAppt) {
@@ -3600,8 +3608,7 @@ export async function updateNote({ id, doktorId = '', baslik = '', icerik = '', 
 export async function deleteNote(id) {
   const cleanId = String(id || '').trim();
   if (!cleanId) throw new Error('Silinecek not ID eksik.');
-  const { error } = await supabase.from('notlar').delete().eq('id', cleanId);
-  if (error) throw error;
+  await deleteByIdChecked('notlar', cleanId);
   return { success: true };
 }
 
@@ -4278,8 +4285,7 @@ export async function deleteLabIs(id) {
   const cleanId = String(id || '').trim();
   if (!cleanId) throw new Error('Kayıt ID eksik.');
   await supabase.from('lab_isleri').delete().eq('kaynak_id', cleanId).eq('durum', 'bekleniyor');
-  const { error } = await supabase.from('lab_isleri').delete().eq('id', cleanId);
-  if (error) throw error;
+  await deleteByIdChecked('lab_isleri', cleanId);
   return { success: true };
 }
 
@@ -4472,8 +4478,7 @@ export async function updateIlac(id, fields) {
 }
 
 export async function deleteIlac(id) {
-  const { error } = await supabase.from('ilaclar').delete().eq('id', id);
-  if (error) throw error;
+  await deleteByIdChecked('ilaclar', id);
   return { success: true };
 }
 
@@ -4507,8 +4512,7 @@ export async function updatePreset(id, fields) {
 }
 
 export async function deletePreset(id) {
-  const { error } = await supabase.from('recete_presetleri').delete().eq('id', id);
-  if (error) throw error;
+  await deleteByIdChecked('recete_presetleri', id);
   return { success: true };
 }
 
@@ -4556,8 +4560,7 @@ export async function updateRecete(id, fields) {
 }
 
 export async function deleteRecete(id) {
-  const { error } = await supabase.from('receteler').delete().eq('id', id);
-  if (error) throw error;
+  await deleteByIdChecked('receteler', id);
   return { success: true };
 }
 
@@ -4796,8 +4799,9 @@ export async function deleteKonsultasyon(id) {
     writeLocalKonsultasyonlar(readLocalKonsultasyonlar().filter((x) => x.id !== id));
     return { success: true };
   }
-  const { error } = await supabase.from('konsultasyonlar').delete().eq('id', id);
+  const { data: silinen, error } = await supabase.from('konsultasyonlar').delete().eq('id', id).select('id');
   if (error && !isMissingColumnOrTableError(error)) throw error;
+  if (!error && (!silinen || silinen.length === 0)) throw new Error(YETKI_YOK_MESAJI);
   writeLocalKonsultasyonlar(readLocalKonsultasyonlar().filter((x) => x.id !== id));
   return { success: true };
 }
