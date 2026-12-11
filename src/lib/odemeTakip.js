@@ -1,0 +1,75 @@
+// Ödeme takibi: borcu olduğu halde 1 aydan uzun süredir ödeme yapmayan hastalar.
+// Saf modüldür (veritabanı / React bağımlılığı yoktur).
+import { aralikEkle, gunFarki } from './orto.js';
+
+export const ODEME_SINIRI = '1a';
+
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+
+/**
+ * Hastanın (ortak hesapta: bütün üyelerin) borç ve ödeme hareketlerinden ödeme durumunu çıkarır.
+ *  borclar : [{ tarih, tutar }]  (tarihi bilinmeyen borçta tarih boş)
+ *  odemeler: [{ tarih, tarihBitis, tutar, devir }]  devir = sistemden önce ödenen toplu tutar
+ *
+ * Süre son ödemeden sayılır. Hiç ödeme yoksa ya da son ödemeden sonra borcu bitip yeni tedaviyle
+ * tekrar borçlandıysa, borcun başladığı günden sayılır; böylece yeni başlayan hasta listeye düşmez.
+ */
+export function hesaplaOdemeDurumu({ borclar = [], odemeler = [], todayIso }) {
+  const tarihi = (t) => (ISO.test(t || '') ? t : '');
+  const odenenler = odemeler
+    .filter((p) => round2(p.tutar) > 0)
+    .map((p) => {
+      const bas = tarihi(p.tarih);
+      const bit = tarihi(p.tarihBitis);
+      return { tarih: bit > bas ? bit : bas, tutar: round2(p.tutar), devir: Boolean(p.devir) };
+    });
+
+  const hareketler = [
+    ...borclar.map((b) => ({ tarih: tarihi(b.tarih), tutar: round2(b.tutar) })),
+    ...odenenler.map((p) => ({ tarih: p.tarih, tutar: -p.tutar })),
+  ]
+    .filter((h) => h.tutar !== 0)
+    .sort((a, b) => a.tarih.localeCompare(b.tarih) || b.tutar - a.tutar);
+
+  let kalan = 0;
+  let borcTarihi = '';
+  hareketler.forEach((h) => {
+    const onceki = kalan;
+    kalan = round2(kalan + h.tutar);
+    if (onceki <= 0 && kalan > 0) borcTarihi = h.tarih;
+  });
+
+  const enSon = (list) => list.map((p) => p.tarih).filter(Boolean).sort().pop() || '';
+  const sonOdeme = enSon(odenenler.filter((p) => !p.devir));
+  const sayacBasi = [enSon(odenenler), borcTarihi].sort().pop() || '';
+  const borclu = kalan > 0;
+  return {
+    borclu,
+    hicOdemedi: odenenler.length === 0,
+    sonOdeme,
+    borcTarihi,
+    sayacBasi,
+    gecenGun: borclu ? gunFarki(sayacBasi, todayIso) : null,
+    // Tarihi hiç bilinmeyen borç da takip edilmeli
+    gecikti: borclu && (!sayacBasi || aralikEkle(sayacBasi, ODEME_SINIRI) < todayIso),
+  };
+}
+
+/** Hasta listesinden ödemesi gecikenler: ortak hesap tek satır, en uzun süredir ödemeyen üstte. */
+export function buildOdemeyenler(patients = []) {
+  const gorulen = new Set();
+  return patients
+    .filter((p) => {
+      if (!p.odemeTakip?.gecikti) return false;
+      if (!p.ortakHesap) return true;
+      if (gorulen.has(p.ortakHesap)) return false;
+      gorulen.add(p.ortakHesap);
+      return true;
+    })
+    .sort(
+      (a, b) =>
+        (b.odemeTakip.gecenGun ?? Infinity) - (a.odemeTakip.gecenGun ?? Infinity) ||
+        a.hastaAdi.localeCompare(b.hastaAdi, 'tr-TR')
+    );
+}

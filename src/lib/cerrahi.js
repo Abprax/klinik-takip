@@ -1,0 +1,420 @@
+// Cerrahi takibi: ameliyat, dikiş alma, aylık kontrol, iyileşme süresi ve üst yapıya geçiş.
+// Saf modüldür (veritabanı / React bağımlılığı yoktur).
+//
+// Takip, işlem kayıtlarından türetilir: bir kayıt silinir / düzeltilirse takip de düzelir.
+// Cerrahi kartı yalnızca kayıtlardan bilinemeyenleri tutar (ameliyat öncesi aşama, plan, elle verilen tarih).
+import { aralikEkle, gunFarki } from './orto.js';
+import { isImplantPlacementProcedure, parseNoteMetadata, parseRecordTeeth } from './utils.js';
+
+export const CERRAHI_KATEGORI = 'Cerrahi & İmplantoloji';
+export const CERRAHI_UZMANLIK = 'Ağız, Diş ve Çene Cerrahisi';
+
+export const CERRAHI_ISLEM = {
+  implant: 'İmplant Yerleştirme',
+  immediat: 'İmmediat İmplant Yerleştirme',
+  greft: 'Kemik Grefti',
+  membran: 'Kemik Grefti ve Membran',
+  kapaliSinus: 'Kapalı Sinüs Lifting',
+  acikSinus: 'Açık Sinüs Lifting',
+  sokum: 'İmplant Sökümü',
+  dikisAlma: 'Alveolit Pansumanı / Sütür Alımı',
+  kontrol: 'Kontrol Muayenesi',
+  muayene: 'İlk Muayene & Teşhis',
+};
+
+/** Ameliyat penceresinde implanta ek seçilebilen işlemler (hepsi katalogda vardır). */
+export const CERRAHI_EK_ISLEMLER = [
+  CERRAHI_ISLEM.greft,
+  CERRAHI_ISLEM.membran,
+  CERRAHI_ISLEM.kapaliSinus,
+  CERRAHI_ISLEM.acikSinus,
+  CERRAHI_ISLEM.sokum,
+  'Gömülü Diş Çekimi (Mukoza Retansiyonlu)',
+  'Gömülü Diş Çekimi (Kemik Retansiyonlu)',
+  'Apikal Rezeksiyon',
+  'Kist Enükleasyonu',
+  'Alveoloplasti / Kemik Düzeltme',
+  'Frenektomi',
+];
+
+const trLower = (s) => String(s || '').trim().toLocaleLowerCase('tr-TR');
+const kume = (list) => new Set(list.map(trLower));
+const GREFT = kume([CERRAHI_ISLEM.greft, CERRAHI_ISLEM.membran, CERRAHI_ISLEM.kapaliSinus, CERRAHI_ISLEM.acikSinus]);
+const AMELIYAT = kume([CERRAHI_ISLEM.implant, CERRAHI_ISLEM.immediat, ...CERRAHI_EK_ISLEMLER]);
+// Bunlarda dikiş atıldığı varsayılır. Çekim, gömülü çekim ve frenektomide ancak "Sütür Atma" girildiyse takip edilir.
+const DIKISLI = kume([
+  CERRAHI_ISLEM.implant,
+  CERRAHI_ISLEM.immediat,
+  CERRAHI_ISLEM.greft,
+  CERRAHI_ISLEM.membran,
+  CERRAHI_ISLEM.kapaliSinus,
+  CERRAHI_ISLEM.acikSinus,
+  CERRAHI_ISLEM.sokum,
+  'Apikal Rezeksiyon',
+  'Kist Enükleasyonu',
+  'Alveoloplasti / Kemik Düzeltme',
+]);
+
+export const isCerrahiAmeliyat = (islem) => AMELIYAT.has(trLower(islem));
+export const isGreftIslemi = (islem) => GREFT.has(trLower(islem));
+export const isCerrahUzmanlik = (uzmanlik) => trLower(uzmanlik) === trLower(CERRAHI_UZMANLIK);
+/** "Geldi" denince cerrahi ameliyat penceresinin açılacağı randevular */
+export const isAmeliyatRandevusu = (islem) => isImplantPlacementProcedure(islem) || isGreftIslemi(islem) || trLower(islem) === trLower(CERRAHI_ISLEM.sokum);
+
+export const CERRAHI_ASAMALAR = [
+  { id: 'muayene', label: 'Muayene Olacak', cls: 'bg-sky-50 text-sky-800 border-sky-200' },
+  { id: 'tomo', label: 'Tomo Bekliyor', cls: 'bg-amber-50 text-amber-900 border-amber-200' },
+  { id: 'karar', label: 'Karar / Ücret Bekliyor', cls: 'bg-orange-50 text-orange-900 border-orange-200' },
+  { id: 'hazir', label: 'Ameliyat Bekliyor', cls: 'bg-teal-50 text-teal-800 border-teal-200' },
+  { id: 'takip', label: 'Ameliyat Oldu', cls: 'bg-indigo-50 text-indigo-800 border-indigo-200' },
+  { id: 'bitti', label: 'Tamamlandı', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+  { id: 'birakti', label: 'Vazgeçti', cls: 'bg-slate-100 text-slate-600 border-slate-200' },
+];
+export const AMELIYAT_ONCESI = ['muayene', 'tomo', 'karar', 'hazir'];
+export const cerrahiAsama = (id) => CERRAHI_ASAMALAR.find((a) => a.id === id) || CERRAHI_ASAMALAR[0];
+
+export const GOREV_TURLERI = {
+  dikis: 'Dikiş Alımı',
+  baslik: 'Başlık Sonrası Ölçü',
+  kontrol: 'Aylık Kontrol',
+  ust_yapi: 'Üst Yapı Zamanı',
+  implant: 'İmplant Zamanı (Greft Sonrası)',
+};
+
+const DIKIS_MIN = 7;
+const DIKIS_MAX = 10;
+const DIKIS_HABER = 2; // dikiş gününden kaç gün önce listeye girer
+export const PANSUMAN_GUN = 5; // daha erken yapılan pansuman dikiş alma sayılmaz (aynı işlem adı kullanılıyor)
+const DIKIS_UNUTULDU = 30; // kaydı girilmemiş eski dikişler listeyi doldurmasın
+const BASLIK_UNUTULDU = 120;
+const UST_YAPI_HABER = 7;
+
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+export function gunEkle(iso, n) {
+  if (!ISO.test(iso || '')) return '';
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+}
+
+/** Sadece implant: en az 3 ay. Greft / sinüs lifting varsa en az 4,5 ay, genelde 6 ay. */
+export function iyilesmeSuresi(tarih, greftli) {
+  return greftli
+    ? { min: gunEkle(aralikEkle(tarih, '4a'), 15), hedef: aralikEkle(tarih, '6a') }
+    : { min: aralikEkle(tarih, '3a'), hedef: aralikEkle(tarih, '3a') };
+}
+
+/** Yalnızca diş numaraları; "Üst Çene" gibi bölge yazılmışsa diş diş bilinmiyor demektir. */
+const disler = (disNo) => (/çene|bölge/i.test(String(disNo || '')) ? [] : parseRecordTeeth(disNo));
+const kesisir = (a, b) => a.length === 0 || b.length === 0 || a.some((d) => b.includes(d));
+const tarihAzalan = (a, b) => b.tarih.localeCompare(a.tarih);
+
+/** Bir hastanın kartı + kayıtlarından güncel cerrahi durumu */
+export function hesaplaCerrahiDurum({ hasta, kart = null, records = [], olculer = [], appointments = [], todayIso }) {
+  const kayitlar = records
+    .map((r) => ({ ...r, ad: trLower(r.islem), meta: parseNoteMetadata(r.not), dis: disler(r.disNo) }))
+    .filter((r) => ISO.test(r.tarih || '') && r.tarih <= todayIso && !r.meta.isAnamnez && !r.meta.isTarihBelirsiz);
+
+  const ameliyatKayitlari = kayitlar.filter((r) => AMELIYAT.has(r.ad));
+  const yerlestirme = kayitlar.filter((r) => isImplantPlacementProcedure(r.islem));
+  const sokumler = kayitlar.filter((r) => r.ad === trLower(CERRAHI_ISLEM.sokum));
+  const ustYapilar = kayitlar.filter((r) => r.ad.startsWith('implant üstü'));
+  const basliklar = ustYapilar.filter((r) => r.ad.includes('iyileşme başlığı'));
+  const alimlar = kayitlar.filter((r) => r.ad.startsWith('alveolit pansumanı')).map((r) => r.tarih);
+  const kontroller = kayitlar.filter((r) => r.ad === trLower(CERRAHI_ISLEM.kontrol)).map((r) => r.tarih);
+
+  // Takipten çıkarılan hastada ancak o günden sonraki ameliyatlar yeni takip başlatır
+  const kapanis = kart && ['bitti', 'birakti'].includes(kart.asama) ? kart.asamaTarihi || '' : '';
+  const acik = (tarih) => !kapanis || tarih > kapanis;
+
+  const olcuByKey = new Map(olculer.map((o) => [`${o.kayitId}|${o.disNo}`, o]));
+  const implantlar = yerlestirme
+    .flatMap((r) => {
+      const sonra = ustYapilar.filter((u) => u.tarih >= r.tarih);
+      const sokuldu = (d) => sokumler.some((s) => s.tarih > r.tarih && kesisir(s.dis, d ? [d] : []));
+      const satir = (d) => {
+        const o = olcuByKey.get(`${r.id}|${d || r.disNo}`);
+        return {
+          kayitId: r.id,
+          tarih: r.tarih,
+          dis: d ? String(d) : r.disNo || '',
+          immediat: r.ad === trLower(CERRAHI_ISLEM.immediat),
+          marka: o?.marka || r.meta.implantBrand || '',
+          cap: o?.cap ?? null,
+          boy: o?.boy ?? null,
+          lot: o?.lot || '',
+          olcuEksik: !(o?.marka || r.meta.implantBrand) || !o?.cap || !o?.boy,
+          ustYapida: sonra.some((u) => kesisir(u.dis, d ? [d] : [])),
+          sokuldu: sokuldu(d),
+        };
+      };
+      return r.dis.length ? r.dis.map(satir) : [satir(0)];
+    })
+    .sort((a, b) => tarihAzalan(a, b) || a.dis.localeCompare(b.dis));
+
+  // Aynı gün yapılanlar tek ameliyattır
+  const ameliyatlar = [...new Set(ameliyatKayitlari.map((r) => r.tarih))]
+    .map((tarih) => {
+      const gun = ameliyatKayitlari.filter((r) => r.tarih === tarih);
+      return {
+        tarih,
+        doktorId: gun.find((r) => r.doktorId)?.doktorId || '',
+        islemler: gun.map((r) => ({ id: r.id, islem: r.islem, disNo: r.disNo || '', not: r.meta.cleanNote })),
+        implantlar: implantlar.filter((i) => i.tarih === tarih),
+      };
+    })
+    .sort(tarihAzalan);
+
+  const planli = appointments
+    .filter((a) => a.durum === 'Planlandı' && a.tarih >= todayIso)
+    .sort((a, b) => `${a.tarih} ${a.baslangicSaati}`.localeCompare(`${b.tarih} ${b.baslangicSaati}`));
+
+  const gorevler = [];
+  const ekle = (g) => {
+    const kalanGun = gunFarki(todayIso, g.tarih);
+    const sonGun = gunFarki(todayIso, g.son);
+    // Aylar sonraki başka bir randevu, bugün alınması gereken dikişi "randevulu" göstermemeli
+    const sinir = gunEkle(g.son > todayIso ? g.son : todayIso, g.tur === 'dikis' || g.tur === 'baslik' ? 7 : 45);
+    gorevler.push({
+      ...g,
+      kalanGun,
+      gecikmeGun: Math.max(0, -sonGun),
+      // Greft sonrası 4,5 - 6 ay arası: bakılabilir ama genelde 6 ay beklenir
+      erken: Boolean(g.hedef) && kalanGun <= 0 && g.hedef > todayIso,
+      durum: kalanGun > g.haber ? 'bekliyor' : kalanGun > 0 ? 'yaklasan' : sonGun >= 0 ? 'zamani' : 'gecmis',
+      randevu: planli.find((a) => a.tarih <= sinir) || null,
+    });
+  };
+
+  // Dikiş ve iyileşme başlığı: 7-10 gün. Dikiş, dikiş alımı işlenince; başlık, ölçü aşamasına geçilince kapanır.
+  const dikisTarihleri = new Map();
+  const dikisEkle = (r, tur) => {
+    const g = dikisTarihleri.get(r.tarih) || { tur, dis: new Set() };
+    if (tur === 'baslik') g.tur = tur;
+    r.dis.forEach((d) => g.dis.add(d));
+    dikisTarihleri.set(r.tarih, g);
+  };
+  kayitlar.filter((r) => DIKISLI.has(r.ad) || r.ad.startsWith('sütür atma')).forEach((r) => dikisEkle(r, 'dikis'));
+  basliklar.forEach((r) => dikisEkle(r, 'baslik'));
+  dikisTarihleri.forEach((g, tarih) => {
+    const gecen = gunFarki(tarih, todayIso);
+    if (!acik(tarih) || gecen > (g.tur === 'baslik' ? BASLIK_UNUTULDU : DIKIS_UNUTULDU)) return;
+    if (g.tur === 'dikis' && alimlar.some((a) => gunFarki(tarih, a) >= PANSUMAN_GUN)) return;
+    if (g.tur === 'baslik' && ustYapilar.some((u) => u.tarih > tarih && !basliklar.includes(u))) return;
+    ekle({
+      tur: g.tur,
+      kaynak: tarih,
+      dis: [...g.dis].join(', '),
+      tarih: gunEkle(tarih, DIKIS_MIN),
+      son: gunEkle(tarih, DIKIS_MAX),
+      haber: DIKIS_HABER,
+    });
+  });
+
+  // Üst yapı: implantın üstüne protez işlemi girilene ya da implant sökülene kadar beklenir
+  const elleUstYapi = ISO.test(kart?.ustYapiTarihi || '') ? kart.ustYapiTarihi : '';
+  const bekleyenGruplar = new Map();
+  yerlestirme.forEach((r) => {
+    if (!acik(r.tarih)) return;
+    const bekleyen = implantlar.filter((i) => i.kayitId === r.id && !i.ustYapida && !i.sokuldu);
+    if (bekleyen.length === 0) return;
+    const greftli = kayitlar.some((g) => g.tarih === r.tarih && GREFT.has(g.ad) && kesisir(g.dis, r.dis));
+    const key = `${r.tarih}|${greftli}`;
+    const grup = bekleyenGruplar.get(key) || { tarih: r.tarih, greftli, dis: [] };
+    grup.dis.push(...bekleyen.map((i) => i.dis).filter(Boolean));
+    bekleyenGruplar.set(key, grup);
+  });
+  const iyilesenler = [...bekleyenGruplar.values()].map((g) => ({ ...g, tur: 'ust_yapi' }));
+
+  // Yalnızca greft yapıldıysa beklenen adım implanttır
+  kayitlar
+    .filter(
+      (r) =>
+        GREFT.has(r.ad) &&
+        acik(r.tarih) &&
+        !yerlestirme.some((y) => y.tarih >= r.tarih && (y.tarih === r.tarih || kesisir(y.dis, r.dis))) &&
+        !ustYapilar.some((u) => u.tarih > r.tarih && kesisir(u.dis, r.dis))
+    )
+    .forEach((r) => {
+      const var_ = iyilesenler.find((g) => g.tur === 'implant' && g.tarih === r.tarih);
+      if (var_) var_.dis.push(...r.dis.map(String).filter((d) => !var_.dis.includes(d)));
+      else iyilesenler.push({ tur: 'implant', tarih: r.tarih, greftli: true, dis: r.dis.map(String) });
+    });
+
+  iyilesenler.forEach((g) => {
+    const elle = elleUstYapi && g.tarih <= (kart.ustYapiBaz || '') ? elleUstYapi : '';
+    const sure = elle ? { min: elle, hedef: elle } : iyilesmeSuresi(g.tarih, g.greftli);
+    ekle({
+      tur: g.tur,
+      kaynak: g.tarih,
+      dis: g.dis.join(', '),
+      greftli: g.greftli,
+      elle: Boolean(elle),
+      tarih: sure.min,
+      hedef: sure.hedef,
+      son: gunEkle(sure.hedef, 30),
+      haber: UST_YAPI_HABER,
+    });
+  });
+
+  // Aylık kontrol: implant iyileşirken, dikiş alındıktan sonra, üst yapı zamanı gelene kadar
+  const bekleyenler = gorevler.filter((g) => g.tur === 'ust_yapi' || g.tur === 'implant');
+  const dikisAcik = gorevler.some((g) => g.tur === 'dikis');
+  const sonKontrol = [...alimlar, ...kontroller].sort().pop() || '';
+  if (bekleyenler.length > 0 && !dikisAcik) {
+    const baz = [bekleyenler.map((g) => g.kaynak).sort().pop(), sonKontrol].sort().pop();
+    const elle = ISO.test(kart?.sonrakiKontrol || '') && baz <= (kart.sonrakiKontrolBaz || '');
+    const tarih = elle ? kart.sonrakiKontrol : aralikEkle(baz, '1a');
+    const ilkUstYapi = bekleyenler.map((g) => g.tarih).sort()[0];
+    if (ilkUstYapi > todayIso && tarih < ilkUstYapi) {
+      ekle({ tur: 'kontrol', kaynak: baz, dis: '', elle, tarih, son: tarih, haber: 3 });
+    }
+  }
+
+  const SIRA = { gecmis: 0, zamani: 1, yaklasan: 2, bekliyor: 3 };
+  gorevler.sort((a, b) => SIRA[a.durum] - SIRA[b.durum] || a.tarih.localeCompare(b.tarih));
+
+  // Ameliyat kaydı girilince ameliyat öncesi aşama kendiliğinden kapanır
+  const bekleyenAsama =
+    kart &&
+    AMELIYAT_ONCESI.includes(kart.asama) &&
+    !ameliyatlar.some((a) => a.tarih >= (kart.asamaTarihi || ''))
+      ? kart.asama
+      : '';
+  const asama =
+    bekleyenAsama || (gorevler.length > 0 ? 'takip' : kart?.asama === 'birakti' ? 'birakti' : 'bitti');
+
+  return {
+    ...(kart || {}),
+    hasta,
+    kartId: kart?.id || '',
+    kartAsama: kart?.asama || '',
+    asama,
+    bekleyenAsama,
+    ameliyatlar,
+    implantlar,
+    olcuEksik: implantlar.filter((i) => !i.sokuldu && i.olcuEksik).length,
+    gorevler,
+    sonKontrol,
+    sonAmeliyat: ameliyatlar[0]?.tarih || '',
+    randevu: planli[0] || null,
+    // Bugün / yakında ilgilenilmesi gereken ve randevusu olmayan işler
+    acilGorevler: gorevler.filter((g) => g.durum !== 'bekliyor' && !g.randevu),
+    takipEdilir: Boolean(kart) || gorevler.length > 0 || implantlar.length > 0,
+  };
+}
+
+const ACILIYET = { gecmis: 0, zamani: 1, yaklasan: 2 };
+const aciliyet = (i) => {
+  if (i.acilGorevler.length) return ACILIYET[i.acilGorevler[0].durum];
+  if (i.bekleyenAsama) return i.bekleyenAsama === 'hazir' && !i.randevu ? 3 : 4;
+  return i.gorevler.length ? 5 : 6;
+};
+
+/** Kartı olan veya takip gerektiren kaydı bulunan bütün hastalar, en acil en üstte. */
+export function buildCerrahiListe({ kartlar = [], hastalar = [], records = [], olculer = [], appointments = [], todayIso }) {
+  const grupla = (rows) => {
+    const map = new Map();
+    rows.forEach((r) => {
+      const key = trLower(r.hasta);
+      if (!key) return;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(r);
+    });
+    return map;
+  };
+  const rec = grupla(records);
+  const apt = grupla(appointments);
+  const kartByName = new Map(kartlar.map((k) => [trLower(k.hasta), k]));
+  const hastaByName = new Map(hastalar.map((h) => [trLower(h.hasta), h]));
+  const olcuByKayit = new Map();
+  olculer.forEach((o) => {
+    if (!olcuByKayit.has(o.kayitId)) olcuByKayit.set(o.kayitId, []);
+    olcuByKayit.get(o.kayitId).push(o);
+  });
+
+  return [...new Set([...kartByName.keys(), ...rec.keys()])]
+    .map((key) => {
+      const kart = kartByName.get(key) || null;
+      const kayitlar = rec.get(key) || [];
+      const profil = hastaByName.get(key);
+      return {
+        ...hesaplaCerrahiDurum({
+          hasta: profil?.hasta || kart?.hasta || kayitlar[0]?.hasta || '',
+          kart,
+          records: kayitlar,
+          olculer: kayitlar.flatMap((r) => olcuByKayit.get(r.id) || []),
+          appointments: apt.get(key) || [],
+          todayIso,
+        }),
+        hastaId: profil?.id || kart?.hastaId || '',
+        telefon: profil?.telefon || '',
+      };
+    })
+    .filter((i) => i.takipEdilir)
+    .sort(
+      (a, b) =>
+        aciliyet(a) - aciliyet(b) ||
+        (a.acilGorevler[0]?.tarih || a.gorevler[0]?.tarih || '9999').localeCompare(
+          b.acilGorevler[0]?.tarih || b.gorevler[0]?.tarih || '9999'
+        ) ||
+        a.hasta.localeCompare(b.hasta, 'tr-TR')
+    );
+}
+
+export function findCerrahiItem(items, hastaAdi) {
+  const key = trLower(hastaAdi);
+  return (items || []).find((i) => trLower(i.hasta) === key) || null;
+}
+
+/** "Ø4,1 × 10 mm" */
+export function implantOlcuMetni(i) {
+  const sayi = (n) => String(n).replace('.', ',');
+  if (!i?.cap && !i?.boy) return '';
+  return `Ø${i.cap ? sayi(i.cap) : '?'} × ${i.boy ? sayi(i.boy) : '?'} mm`;
+}
+
+const sonrakiCumartesi = (iso) => {
+  const [y, m, d] = iso.split('-').map(Number);
+  return gunEkle(iso, (6 - new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 7) % 7);
+};
+
+/** Randevu penceresine gelecek hazır değerler. Ameliyat ve cerrahi muayene cerraha, gerisi boş hekimle açılır. */
+export function cerrahiRandevuTaslagi(item, gorev, { todayIso, cerrahId = '' }) {
+  const enErken = (t) => (t > todayIso ? t : todayIso);
+  const cerrah = item.doktorId || cerrahId;
+  if (!gorev) {
+    return {
+      tarih: sonrakiCumartesi(todayIso),
+      doktorId: cerrah,
+      islem: item.bekleyenAsama === 'hazir' ? CERRAHI_ISLEM.implant : CERRAHI_ISLEM.muayene,
+      disNo: '',
+    };
+  }
+  if (gorev.tur === 'implant') {
+    return { tarih: sonrakiCumartesi(enErken(gorev.tarih)), doktorId: cerrah, islem: CERRAHI_ISLEM.implant, disNo: gorev.dis };
+  }
+  const islem = {
+    dikis: CERRAHI_ISLEM.dikisAlma,
+    baslik: 'İmplant Üstü Porselen — Ölçü Postu ile Ölçü (1. Ölçü)',
+    kontrol: CERRAHI_ISLEM.kontrol,
+    ust_yapi: 'İmplant Üstü Porselen — İyileşme Başlığı (Gingiva Former) Açma / Takma',
+  }[gorev.tur];
+  return { tarih: enErken(gorev.tarih), doktorId: '', islem, disNo: gorev.dis };
+}
+
+/** Randevusu olmayan hastaya elle gönderilecek mesaj (WhatsApp'ta göndermeden önce düzenlenebilir). */
+export function cerrahiMesaji(item, gorev, klinik = 'Kliniğimiz') {
+  const konu = {
+    dikis: 'ameliyat sonrası dikişlerinizin alınma zamanı geldi.',
+    baslik: 'iyileşme başlığı sonrası dikiş ve ölçü randevunuzun zamanı geldi.',
+    kontrol: 'implant tedavinizin aylık kontrol zamanı geldi.',
+    ust_yapi: 'implantınızın iyileşme süresi tamamlanıyor. Üst yapı (diş) aşaması için sizi kontrole bekliyoruz.',
+    implant: 'kemik grefti sonrası iyileşme süreniz tamamlanıyor. İmplant aşaması için sizi kontrole bekliyoruz.',
+  }[gorev?.tur];
+  return [
+    `Merhaba ${String(item?.hasta || '').trim()},`,
+    konu || 'cerrahi tedaviniz için sizinle randevu planlamak istiyoruz.',
+    'Size uygun bir randevu planlayabilmemiz için bu mesaja yanıt verebilirsiniz.',
+    `Sağlıklı günler dileriz. ${klinik}`,
+  ].join(' ');
+}

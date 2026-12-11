@@ -1,0 +1,124 @@
+// Cerrahi takip hesaplarının testi (sahte veri).  Kullanım: node scripts/cerrahi-test.mjs
+import assert from 'node:assert/strict';
+import { createServer } from 'vite';
+
+const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
+try {
+  const C = await vite.ssrLoadModule('/src/lib/cerrahi.js');
+  const T = await vite.ssrLoadModule('/src/lib/cerrahiTalimat.js');
+  const { CERRAHI_ISLEM: I, hesaplaCerrahiDurum, buildCerrahiListe, iyilesmeSuresi } = C;
+
+  let no = 0;
+  const rec = (tarih, islem, disNo = '', x = {}) => ({ id: `k${++no}`, hasta: 'Ayşe Işık', tarih, islem, disNo, not: '', doktorId: 'cerrah', ...x });
+  const d = (records, todayIso, o = {}) => hesaplaCerrahiDurum({ hasta: 'Ayşe Işık', records, todayIso, ...o });
+  const g = (durum, tur) => durum.gorevler.find((x) => x.tur === tur);
+
+  // Süreler
+  assert.deepEqual(iyilesmeSuresi('2026-01-10', false), { min: '2026-04-10', hedef: '2026-04-10' });
+  assert.deepEqual(iyilesmeSuresi('2026-01-10', true), { min: '2026-05-25', hedef: '2026-07-10' });
+
+  // Dikiş 7-10 gün
+  const imp = [rec('2026-01-10', I.implant, '36, 46', { not: '[Marka: Osstem]' })];
+  assert.equal(g(d(imp, '2026-01-14'), 'dikis').durum, 'bekliyor');
+  assert.equal(g(d(imp, '2026-01-15'), 'dikis').durum, 'yaklasan');
+  assert.equal(g(d(imp, '2026-01-17'), 'dikis').durum, 'zamani');
+  assert.equal(g(d(imp, '2026-01-20'), 'dikis').durum, 'zamani');
+  assert.equal(g(d(imp, '2026-01-21'), 'dikis').durum, 'gecmis');
+  assert.equal(g(d(imp, '2026-03-01'), 'dikis'), undefined);
+  assert.equal(g(d(imp, '2026-01-21'), 'kontrol'), undefined); // dikiş açıkken aylık kontrol istenmez
+  // 3. gün yapılan pansuman dikiş alma sayılmaz; 8. gündeki sayılır
+  assert.ok(g(d([...imp, rec('2026-01-13', I.dikisAlma)], '2026-01-18'), 'dikis'));
+  const alindi = [...imp, rec('2026-01-18', 'Alveolit Pansumanı / Dikiş Alımı')];
+  assert.equal(g(d(alindi, '2026-01-18'), 'dikis'), undefined);
+
+  // Aylık kontrol dikişten sonra, üst yapı zamanına kadar
+  assert.deepEqual([g(d(alindi, '2026-02-10'), 'kontrol').tarih, g(d(alindi, '2026-02-10'), 'kontrol').durum], ['2026-02-18', 'bekliyor']);
+  assert.equal(g(d(alindi, '2026-02-16'), 'kontrol').durum, 'yaklasan');
+  assert.equal(g(d(alindi, '2026-02-20'), 'kontrol').durum, 'gecmis');
+  const kontrollu = [...alindi, rec('2026-02-20', I.kontrol)];
+  assert.equal(g(d(kontrollu, '2026-02-21'), 'kontrol').tarih, '2026-03-20');
+  // Sonraki kontrol üst yapı zamanına denk geliyorsa ayrıca kontrol istenmez
+  assert.equal(g(d([...kontrollu, rec('2026-03-20', I.kontrol)], '2026-03-21'), 'kontrol'), undefined);
+  // Elle verilen kontrol tarihi, yeni kontrol işlenene kadar geçerli
+  const elle = { id: 'c', asama: 'takip', asamaTarihi: '', sonrakiKontrol: '2026-02-05', sonrakiKontrolBaz: '2026-01-18' };
+  assert.equal(g(d(alindi, '2026-02-01', { kart: elle }), 'kontrol').tarih, '2026-02-05');
+  assert.equal(g(d([...alindi, rec('2026-02-04', I.kontrol)], '2026-02-05', { kart: elle }), 'kontrol').tarih, '2026-03-04');
+
+  // Üst yapı zamanı: 3 ay / greftle 4,5 - 6 ay
+  assert.deepEqual([g(d(alindi, '2026-04-02'), 'ust_yapi').durum, g(d(alindi, '2026-04-03'), 'ust_yapi').durum], ['bekliyor', 'yaklasan']);
+  assert.equal(g(d(alindi, '2026-04-10'), 'ust_yapi').durum, 'zamani');
+  const greftli = [rec('2026-01-10', I.implant, '36'), rec('2026-01-10', I.membran, '36')];
+  assert.deepEqual([g(d(greftli, '2026-05-26'), 'ust_yapi').tarih, g(d(greftli, '2026-05-26'), 'ust_yapi').hedef], ['2026-05-25', '2026-07-10']);
+  // Greft başka dişteyse implant 3 ay bekler
+  assert.equal(g(d([rec('2026-01-10', I.implant, '36'), rec('2026-01-10', I.greft, '11')], '2026-04-10'), 'ust_yapi').greftli, false);
+  // Elle ertelenen üst yapı tarihi yalnızca o ameliyatı etkiler
+  const ertelendi = { id: 'c', asama: 'takip', asamaTarihi: '', ustYapiTarihi: '2026-06-01', ustYapiBaz: '2026-01-10' };
+  assert.equal(g(d(alindi, '2026-04-10', { kart: ertelendi }), 'ust_yapi').tarih, '2026-06-01');
+
+  // Üst yapı diş diş kapanır; sökülen implant beklenmez
+  const baslik = 'İmplant Üstü Porselen — İyileşme Başlığı (Gingiva Former) Açma / Takma';
+  const yarim = [...alindi, rec('2026-04-10', baslik, '36')];
+  assert.equal(g(d(yarim, '2026-04-11'), 'ust_yapi').dis, '46');
+  assert.equal(g(d([...yarim, rec('2026-04-11', I.sokum, '46')], '2026-04-12'), 'ust_yapi'), undefined);
+
+  // İyileşme başlığından sonra 7-10 gün, ölçüyle kapanır
+  assert.deepEqual([g(d(yarim, '2026-04-17'), 'baslik').durum, g(d(yarim, '2026-04-17'), 'baslik').dis], ['zamani', '36']);
+  assert.equal(g(d([...yarim, rec('2026-04-18', 'İmplant Üstü Porselen — Ölçü Postu ile Ölçü (1. Ölçü)', '36')], '2026-04-19'), 'baslik'), undefined);
+
+  // Çekimde yalnızca dikiş işlemi girildiyse takip; düz çekim takip başlatmaz
+  assert.equal(d([rec('2026-01-10', 'Çekim', '18')], '2026-01-17').takipEdilir, false);
+  assert.equal(g(d([rec('2026-01-10', 'Çekim', '18'), rec('2026-01-10', 'Sütür Atma', '18')], '2026-01-17'), 'dikis').durum, 'zamani');
+  assert.equal(d([rec('2026-01-10', 'Gömülü Diş Çekimi (Kemik Retansiyonlu)', '18')], '2026-01-17').gorevler.length, 0);
+
+  // Yalnızca greft: sıradaki adım implant; implant yapılınca kapanır
+  const greft = [rec('2026-01-10', I.greft, '36'), rec('2026-01-18', I.dikisAlma)];
+  assert.equal(g(d(greft, '2026-05-25'), 'implant').durum, 'zamani');
+  assert.equal(g(d([...greft, rec('2026-07-11', I.implant, '36')], '2026-07-12'), 'implant'), undefined);
+
+  // Anamnez ve tarihi belirsiz implantlar sayılmaz
+  assert.equal(d([rec('2026-01-10', I.implant, '36', { not: '[Anamnez] [Tarih Belirsiz]' })], '2026-04-10').takipEdilir, false);
+
+  // Ameliyat öncesi aşama, ameliyat girilince kendiliğinden kapanır; kayıt silinirse geri gelir
+  const hazir = { id: 'c', asama: 'hazir', asamaTarihi: '2026-01-05' };
+  assert.equal(d([], '2026-01-09', { kart: hazir }).asama, 'hazir');
+  assert.equal(d(imp, '2026-01-11', { kart: hazir }).asama, 'takip');
+  assert.equal(d([rec('2025-10-01', I.implant, '11')], '2026-01-09', { kart: hazir }).asama, 'hazir');
+  // Takipten çıkarılan hasta, yeni ameliyatla geri gelir
+  const bitti = { id: 'c', asama: 'bitti', asamaTarihi: '2026-01-25' };
+  assert.equal(d(imp, '2026-06-01', { kart: bitti }).gorevler.length, 0);
+  assert.ok(d([...imp, rec('2026-05-28', I.implant, '11')], '2026-06-01', { kart: bitti }).gorevler.length > 0);
+
+  // Randevusu olan iş acil sayılmaz; aylar sonraki randevu dikişi gizlemez
+  const apt = (tarih) => ({ tarih, durum: 'Planlandı', baslangicSaati: '10:00' });
+  assert.equal(d(imp, '2026-01-17', { appointments: [apt('2026-01-18')] }).acilGorevler.length, 0);
+  assert.equal(d(imp, '2026-01-17', { appointments: [apt('2026-03-18')] }).acilGorevler.length, 1);
+
+  // Ölçüler diş diş; eksik ölçü sayılır
+  const olculu = d(imp, '2026-01-17', { olculer: [{ kayitId: imp[0].id, disNo: '36', marka: '', cap: 4.1, boy: 10 }] });
+  assert.deepEqual([olculu.implantlar.length, olculu.olcuEksik], [2, 1]);
+  assert.equal(C.implantOlcuMetni(olculu.implantlar[0]), 'Ø4,1 × 10 mm');
+  assert.equal(olculu.implantlar[0].marka, 'Osstem');
+
+  // Liste: kart + kayıt eşleşmesi (Türkçe harf), acil üstte
+  const liste = buildCerrahiListe({
+    todayIso: '2026-01-21',
+    kartlar: [{ id: 'c1', hasta: 'Can', hastaId: 'h2', asama: 'hazir', asamaTarihi: '2026-01-01' }],
+    hastalar: [{ id: 'h1', hasta: 'Ayşe Işık', telefon: '0555' }, { id: 'h2', hasta: 'Can' }, { id: 'h3', hasta: 'İlgisiz' }],
+    records: imp.map((r) => ({ ...r, hasta: 'AYŞE IŞIK' })),
+  });
+  assert.deepEqual(liste.map((i) => [i.hasta, i.hastaId]), [['Ayşe Işık', 'h1'], ['Can', 'h2']]);
+
+  // Randevu taslağı: ameliyat cumartesiye ve cerraha
+  const taslak = C.cerrahiRandevuTaslagi(liste[1], null, { todayIso: '2026-01-21', cerrahId: 'cerrah' });
+  assert.deepEqual([taslak.tarih, taslak.doktorId, taslak.islem], ['2026-01-24', 'cerrah', I.implant]);
+
+  // Hasta bilgilendirme metni yapılan işleme göre değişir
+  const sade = T.cerrahiBilgiMetni({ item: d(imp, '2026-01-10'), klinik: 'Test' });
+  assert.ok(sade.includes('17.01.2026') && sade.includes('20.01.2026') && sade.includes('10.04.2026'));
+  assert.ok(!/greft|sinüs/i.test(sade));
+  const kapsamli = T.cerrahiBilgiMetni({ item: d([...greftli, rec('2026-01-10', I.acikSinus)], '2026-01-10'), klinik: 'Test' });
+  assert.ok(/greft/i.test(kapsamli) && /sümkür/i.test(kapsamli) && kapsamli.includes('10.07.2026'));
+} finally {
+  await vite.close();
+}
+console.log('✓ Cerrahi testleri geçti');

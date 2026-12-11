@@ -1,0 +1,851 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Copy, MessageCircle, Printer, X } from 'lucide-react';
+import {
+  getCerrahiAdaylari,
+  saveAmeliyat,
+  saveCerrahiKart,
+  saveCerrahiKontrol,
+  saveImplantOlculeri,
+  topluCerrahiKartiAc,
+} from '../lib/api';
+import {
+  AMELIYAT_ONCESI,
+  CERRAHI_ASAMALAR,
+  CERRAHI_EK_ISLEMLER,
+  CERRAHI_ISLEM,
+  gunEkle,
+  PANSUMAN_GUN,
+} from '../lib/cerrahi';
+import { cerrahiBilgiMetni, printCerrahiBilgi } from '../lib/cerrahiTalimat';
+import { FDI_LOWER, FDI_UPPER, IMPLANT_BRANDS, IMPLANT_OLCULERI } from '../lib/constants';
+import { aralikEkle } from '../lib/orto';
+import {
+  formatDateTR,
+  isImplantPlacementProcedure,
+  parseRecordTeeth,
+  stripPrimsizTag,
+  toIsoDateLocal,
+} from '../lib/utils';
+import { buildWaMeUrl, normalizeTurkishPhoneToE164 } from '../lib/whatsappReminderUtils';
+import AutocompleteInput from './AutocompleteInput';
+import DoctorSelect from './DoctorSelect';
+import { ChipGroup, Field, ORTO_INPUT as INPUT, OrtoModal as Modal } from './OrtoShared';
+import PhoneInput from './PhoneInput';
+
+const KAPAT = 'px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition';
+const KAYDET =
+  'px-5 py-2 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl transition disabled:opacity-50';
+const IKINCIL =
+  'inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-300 rounded-xl transition disabled:opacity-50';
+const TOMO = [
+  { id: 'istendi', label: 'İstendi' },
+  { id: 'var', label: 'Var' },
+];
+const key = (s) => String(s || '').trim().toLocaleLowerCase('tr-TR');
+const bugunIso = () => toIsoDateLocal(new Date());
+
+function Hata({ children }) {
+  if (!children) return null;
+  return (
+    <div role="alert" className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-sm font-semibold text-rose-800">
+      {children}
+    </div>
+  );
+}
+
+function Uyari({ children }) {
+  return (
+    <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-sm text-amber-900">{children}</div>
+  );
+}
+
+/** Kaydet düğmesinin ortak davranışı: kısmi kayıtta pencere kapanır ki ikinci "Kaydet" mükerrer kayıt açmasın. */
+function useKaydet({ showToast, onSaved, onClose }) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const kaydet = async (is, sonra = null) => {
+    setError('');
+    setSaving(true);
+    try {
+      const res = await is();
+      showToast(res.message, 'success');
+      if (sonra) sonra();
+      else {
+        onClose();
+        onSaved();
+      }
+    } catch (err) {
+      if (err.kismi) {
+        showToast(err.message, 'error');
+        onClose();
+        onSaved();
+      } else setError(err.message || 'Kaydedilemedi.');
+    } finally {
+      setSaving(false);
+    }
+  };
+  return { saving, error, setError, kaydet };
+}
+
+function MarkaSelect({ value, onChange, ...rest }) {
+  const secenekler = !value || IMPLANT_BRANDS.includes(value) ? IMPLANT_BRANDS : [value, ...IMPLANT_BRANDS];
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)} className={INPUT} {...rest}>
+      <option value="">Marka seçin</option>
+      {secenekler.map((m) => (
+        <option key={m} value={m}>{m}</option>
+      ))}
+    </select>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Kart
+// ---------------------------------------------------------------------------
+
+function kartForm(item, hasta, cerrahId) {
+  const elle = (turler) => item?.gorevler.find((g) => turler.includes(g.tur) && g.elle);
+  return {
+    hasta: item?.hasta || hasta || '',
+    telefon: '',
+    asama: item?.asama || 'hazir',
+    doktorId: item?.doktorId || (item?.kartId ? '' : cerrahId),
+    planlanan: item?.planlanan || '',
+    implantSayisi: item?.implantSayisi ? String(item.implantSayisi) : '',
+    marka: item?.marka || '',
+    tomo: item?.tomo || '',
+    sonrakiKontrol: elle(['kontrol'])?.tarih || '',
+    ustYapiTarihi: elle(['ust_yapi', 'implant'])?.tarih || '',
+    not: item?.not || '',
+  };
+}
+
+function KartModal({ item, hasta, items, patients, doctors, cerrahId, onClose, onSaved, onListeYenile, showToast }) {
+  const [ilk] = useState(() => kartForm(item, hasta, cerrahId));
+  const [f, setF] = useState(ilk);
+  const [girilen, setGirilen] = useState(0);
+  const yeni = !item;
+  // Peş peşe girişte yenileme kapanışa bırakılır; yazarken ekran perdelenmez
+  const kapat = () => {
+    onClose();
+    if (girilen) onSaved();
+  };
+  const { saving, error, setError, kaydet } = useKaydet({ showToast, onSaved, onClose });
+  const set = (patch) => setF((s) => ({ ...s, ...patch }));
+
+  const kayitli = patients.some((p) => key(p) === key(f.hasta));
+  const kartli = yeni && items.some((i) => i.kartId && key(i.hasta) === key(f.hasta));
+  const iyilesen = item?.gorevler.some((g) => g.tur === 'ust_yapi' || g.tur === 'implant');
+  const asamalar = item?.ameliyatlar.length
+    ? CERRAHI_ASAMALAR
+    : CERRAHI_ASAMALAR.filter((a) => AMELIYAT_ONCESI.includes(a.id) || a.id === 'birakti');
+
+  const submit = (siradaki) => {
+    if (!f.hasta.trim()) return setError('Hasta adını yazınız.');
+    if (kartli) return setError('Bu hastanın zaten cerrahi kartı var.');
+    const asamaDegisti = f.asama !== ilk.asama;
+    const patch = {
+      hasta: f.hasta.trim(),
+      telefon: f.telefon,
+      doktorId: f.doktorId,
+      planlanan: f.planlanan,
+      implantSayisi: f.implantSayisi ? Number(f.implantSayisi) : null,
+      marka: f.marka,
+      tomo: f.tomo,
+      not: f.not,
+      // Aşama kayıtlardan hesaplanmış olabilir; elle değiştirilmediyse karta "Tamamlandı" yazılmaz
+      ...(asamaDegisti || yeni ? { asama: f.asama } : {}),
+      ...(!yeni && !item.kartId && !asamaDegisti ? { asama: 'takip' } : {}),
+      ...(f.sonrakiKontrol !== ilk.sonrakiKontrol
+        ? { sonrakiKontrol: f.sonrakiKontrol, sonrakiKontrolBaz: [item.sonAmeliyat, item.sonKontrol].sort().pop() || '' }
+        : {}),
+      ...(f.ustYapiTarihi !== ilk.ustYapiTarihi
+        ? { ustYapiTarihi: f.ustYapiTarihi, ustYapiBaz: item.sonAmeliyat || '' }
+        : {}),
+    };
+    return kaydet(
+      () => saveCerrahiKart(patch),
+      siradaki
+        ? () => {
+            setGirilen((n) => n + 1);
+            setF({ ...kartForm(null, '', cerrahId), asama: f.asama, doktorId: f.doktorId });
+            onListeYenile();
+          }
+        : null
+    );
+  };
+
+  return (
+    <Modal
+      title={yeni ? `Cerrahi Hastası Ekle${girilen ? ` (${girilen} hasta girildi)` : ''}` : `${item.hasta} — Cerrahi Kartı`}
+      onClose={kapat}
+      onSubmit={(e) => {
+        e.preventDefault();
+        submit(false);
+      }}
+      footer={
+        <>
+          <button type="button" onClick={kapat} className={KAPAT}>{girilen ? 'Kapat' : 'Vazgeç'}</button>
+          {yeni && !hasta && (
+            <button type="button" disabled={saving} onClick={() => submit(true)} className={IKINCIL}>
+              Kaydet ve Sıradaki
+            </button>
+          )}
+          <button type="submit" disabled={saving} className={KAYDET}>{saving ? 'Kaydediliyor...' : 'Kaydet'}</button>
+        </>
+      }
+    >
+      <Hata>{error}</Hata>
+      {yeni && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <Field label="Hasta Adı Soyadı *">
+            <AutocompleteInput
+              value={f.hasta}
+              onChange={(v) => set({ hasta: v })}
+              options={patients}
+              disabled={Boolean(hasta)}
+              placeholder="Listede yoksa yeni hasta olarak açılır"
+              className={INPUT}
+            />
+          </Field>
+          <Field label="Telefon" hint={kayitli ? 'Kayıtlı hasta. Boş bırakırsanız mevcut telefonu korunur.' : ''}>
+            <PhoneInput value={f.telefon} onChange={(v) => set({ telefon: v })} className={INPUT} />
+          </Field>
+        </div>
+      )}
+      <ChipGroup label="Aşama" options={asamalar} value={f.asama} onChange={(asama) => set({ asama })} />
+      <Field label="Planlanan Cerrahi">
+        <input
+          type="text"
+          value={f.planlanan}
+          onChange={(e) => set({ planlanan: e.target.value })}
+          placeholder="Örn: 36, 46 implant, sağ üst sinüs lifting"
+          className={INPUT}
+        />
+      </Field>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 items-start">
+        <Field label="Kaç İmplant">
+          <input type="number" min={1} max={32} value={f.implantSayisi} onChange={(e) => set({ implantSayisi: e.target.value })} className={INPUT} />
+        </Field>
+        <Field label="Planlanan Marka">
+          <MarkaSelect value={f.marka} onChange={(marka) => set({ marka })} />
+        </Field>
+        <div className="col-span-2">
+          <ChipGroup label="Tomografi" options={TOMO} value={f.tomo} allowEmpty onChange={(tomo) => set({ tomo })} />
+        </div>
+      </div>
+      {iyilesen && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <Field label="Sonraki Kontrol" hint="Boşsa ayda bir hesaplanır">
+            <input type="date" value={f.sonrakiKontrol} onChange={(e) => set({ sonrakiKontrol: e.target.value })} className={INPUT} />
+          </Field>
+          <Field label="Üst Yapı Tarihi" hint="Cerrah farklı bir süre söylediyse girin; boşsa 3 ay, greftlide 4,5 - 6 ay">
+            <input type="date" value={f.ustYapiTarihi} onChange={(e) => set({ ustYapiTarihi: e.target.value })} className={INPUT} />
+          </Field>
+        </div>
+      )}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <DoctorSelect id="cerrahiKartDoktor" label="Cerrah" value={f.doktorId} onChange={(doktorId) => set({ doktorId })} doctors={doctors} />
+        <Field label="Not">
+          <input type="text" value={f.not} onChange={(e) => set({ not: e.target.value })} placeholder="Örn: kan sulandırıcı kullanıyor" className={INPUT} />
+        </Field>
+      </div>
+    </Modal>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Ameliyat + implant ölçüleri
+// ---------------------------------------------------------------------------
+
+/** Daha önce kullanılan ölçüler, marka bazında (yazarken öneri olarak çıkar) */
+function kullanilanOlculer(items) {
+  const map = {};
+  items.forEach((i) =>
+    i.implantlar.forEach((x) => {
+      const m = (map[x.marka] ||= { cap: new Set(), boy: new Set() });
+      if (x.cap) m.cap.add(x.cap);
+      if (x.boy) m.boy.add(x.boy);
+    })
+  );
+  return map;
+}
+
+function OlcuInput({ ad, alan, satir, kullanilan, onChange }) {
+  const yaz = (n) => String(n).replace('.', ',');
+  const liste = IMPLANT_OLCULERI[satir.marka]?.[alan];
+  const deger = satir[alan] === null ? '' : yaz(satir[alan] ?? '');
+  const etiket = `${satir.dis} ${ad} (mm)`;
+  if (liste?.length) {
+    const secenekler = liste.map(yaz);
+    if (deger && !secenekler.includes(deger)) secenekler.unshift(deger);
+    return (
+      <select aria-label={etiket} value={deger} onChange={(e) => onChange({ [alan]: e.target.value })} className={INPUT}>
+        <option value="">{ad}</option>
+        {secenekler.map((s) => (
+          <option key={s} value={s}>{s}</option>
+        ))}
+      </select>
+    );
+  }
+  const listId = `olcu-${alan}-${satir.dis}-${satir.kayitId || ''}`;
+  const oneriler = [...(kullanilan[satir.marka]?.[alan] || [])].sort((a, b) => a - b);
+  return (
+    <>
+      <input
+        type="text"
+        inputMode="decimal"
+        aria-label={etiket}
+        list={listId}
+        value={deger}
+        onChange={(e) => onChange({ [alan]: e.target.value })}
+        placeholder={ad}
+        className={INPUT}
+      />
+      <datalist id={listId}>
+        {oneriler.map((o) => (
+          <option key={o} value={yaz(o)} />
+        ))}
+      </datalist>
+    </>
+  );
+}
+
+function ImplantSatirlari({ satirlar, onChange, onSil = null, immediatSecimi = false, kullanilan }) {
+  const degistir = (idx, patch) => onChange(satirlar.map((s, i) => (i === idx ? { ...s, ...patch } : s)));
+  return (
+    <div className="space-y-2">
+      {satirlar.map((s, idx) => {
+        const ust = satirlar[idx - 1];
+        return (
+          <div key={`${s.kayitId || ''}${s.dis}`} className="rounded-xl border border-slate-200 p-2.5 space-y-2">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+              <b className="text-slate-900">{s.dis ? `Diş ${s.dis}` : 'Diş belirtilmemiş'}</b>
+              {s.tarih && <span className="text-slate-500 tabular-nums">{formatDateTR(s.tarih)}</span>}
+              {immediatSecimi && (
+                <label className="inline-flex items-center gap-1.5 text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={s.immediat}
+                    onChange={(e) => degistir(idx, { immediat: e.target.checked })}
+                    className="w-4 h-4 accent-indigo-600"
+                  />
+                  Aynı seansta çekim + implant
+                </label>
+              )}
+              {ust && (ust.marka || ust.cap || ust.boy) && (
+                <button
+                  type="button"
+                  onClick={() => degistir(idx, { marka: ust.marka, cap: ust.cap, boy: ust.boy, lot: ust.lot })}
+                  className="text-xs font-semibold text-indigo-700 hover:underline"
+                >
+                  Üsttekiyle aynı
+                </button>
+              )}
+              {onSil && (
+                <button type="button" onClick={() => onSil(s.dis)} title={`${s.dis} implantını çıkar`} className="ml-auto p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50">
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <MarkaSelect aria-label={`${s.dis} marka`} value={s.marka} onChange={(marka) => degistir(idx, { marka })} />
+              <OlcuInput ad="Çap" alan="cap" satir={s} kullanilan={kullanilan} onChange={(p) => degistir(idx, p)} />
+              <OlcuInput ad="Boy" alan="boy" satir={s} kullanilan={kullanilan} onChange={(p) => degistir(idx, p)} />
+              <input
+                type="text"
+                aria-label={`${s.dis} lot numarası`}
+                value={s.lot}
+                onChange={(e) => degistir(idx, { lot: e.target.value })}
+                placeholder="Lot no (varsa)"
+                className={INPUT}
+              />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function DisSecici({ secili, onToggle }) {
+  return (
+    <div role="group" aria-label="İmplant yapılan dişler" className="space-y-1 overflow-x-auto pb-1">
+      {[FDI_UPPER, FDI_LOWER].map((sira) => (
+        <div key={sira[0]} className="grid gap-1 min-w-[34rem]" style={{ gridTemplateColumns: 'repeat(16, minmax(0, 1fr))' }}>
+          {sira.map((d) => {
+            const aktif = secili.includes(String(d));
+            return (
+              <button
+                key={d}
+                type="button"
+                aria-pressed={aktif}
+                onClick={() => onToggle(String(d))}
+                className={`py-1.5 rounded-lg border text-sm font-bold tabular-nums transition ${
+                  aktif
+                    ? 'border-indigo-600 bg-indigo-600 text-white'
+                    : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-400'
+                }`}
+              >
+                {d}
+              </button>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ameliyatForm(item, randevu, cerrahId) {
+  const bugun = bugunIso();
+  const implantRandevusu = randevu && isImplantPlacementProcedure(randevu.islem);
+  const yeniImplant = (dis) => ({
+    dis: String(dis),
+    marka: item.marka || '',
+    cap: '',
+    boy: '',
+    lot: '',
+    immediat: randevu?.islem === CERRAHI_ISLEM.immediat,
+  });
+  return {
+    tarih: randevu?.tarih && randevu.tarih < bugun ? randevu.tarih : bugun,
+    doktorId: randevu?.doktorId || item.doktorId || cerrahId,
+    implantlar: implantRandevusu ? parseRecordTeeth(randevu.disNo).map(yeniImplant) : [],
+    ekIslemler:
+      randevu && CERRAHI_EK_ISLEMLER.includes(randevu.islem) ? [{ islem: randevu.islem, disNo: randevu.disNo || '' }] : [],
+    not: stripPrimsizTag(randevu?.not),
+  };
+}
+
+function AmeliyatModal({ item, randevu, items, doctors, cerrahId, onClose, onSaved, onAmeliyatSaved, showToast }) {
+  const [f, setF] = useState(() => ameliyatForm(item, randevu, cerrahId));
+  const kullanilan = useMemo(() => kullanilanOlculer(items), [items]);
+  const { saving, error, kaydet } = useKaydet({ showToast, onSaved, onClose });
+  const set = (patch) => setF((s) => ({ ...s, ...patch }));
+  const ayniGun = item.ameliyatlar.find((a) => a.tarih === f.tarih);
+  const implantDisleri = f.implantlar.map((i) => i.dis);
+  const eksik = f.implantlar.filter((i) => !i.marka || !i.cap || !i.boy).length;
+
+  const disToggle = (dis) =>
+    set({
+      implantlar: implantDisleri.includes(dis)
+        ? f.implantlar.filter((i) => i.dis !== dis)
+        : [...f.implantlar, { dis, marka: f.implantlar.at(-1)?.marka || item.marka || '', cap: '', boy: '', lot: '', immediat: false }],
+    });
+  const ekToggle = (islem) =>
+    set({
+      ekIslemler: f.ekIslemler.some((e) => e.islem === islem)
+        ? f.ekIslemler.filter((e) => e.islem !== islem)
+        : [...f.ekIslemler, { islem, disNo: islem === CERRAHI_ISLEM.sokum ? '' : implantDisleri.join(', ') }],
+    });
+
+  return (
+    <Modal
+      title={`${item.hasta} — Ameliyat İşle`}
+      onClose={onClose}
+      onSubmit={(e) => {
+        e.preventDefault();
+        kaydet(
+          () => saveAmeliyat({ item, randevu, ...f, not: f.not.trim() }),
+          () => onAmeliyatSaved(item.hasta, f.tarih)
+        );
+      }}
+      footer={
+        <>
+          {eksik > 0 && (
+            <span className="mr-auto self-center text-sm font-semibold text-amber-700">
+              {eksik} implantın marka / ölçüsü eksik, sonra da girilebilir
+            </span>
+          )}
+          <button type="button" onClick={onClose} className={KAPAT}>Vazgeç</button>
+          <button type="submit" disabled={saving} className={KAYDET}>{saving ? 'Kaydediliyor...' : 'Ameliyatı Kaydet'}</button>
+        </>
+      }
+    >
+      <Hata>{error}</Hata>
+      {ayniGun && (
+        <Uyari>
+          Bu tarihte zaten ameliyat kaydı var: <b>{ayniGun.islemler.map((i) => `${i.islem} ${i.disNo}`.trim()).join(', ')}</b>.
+          Aynı işlemi ikinci kez girmeyin.
+        </Uyari>
+      )}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <Field label="Ameliyat Tarihi">
+          <input type="date" required max={bugunIso()} value={f.tarih} onChange={(e) => set({ tarih: e.target.value })} className={INPUT} />
+        </Field>
+        <DoctorSelect id="ameliyatDoktor" label="Ameliyatı Yapan" value={f.doktorId} onChange={(doktorId) => set({ doktorId })} doctors={doctors} />
+      </div>
+      <div className="space-y-2">
+        <span className="block text-xs font-semibold text-slate-600">İmplant yapılan dişlere dokunun</span>
+        <DisSecici secili={implantDisleri} onToggle={disToggle} />
+        <ImplantSatirlari
+          satirlar={f.implantlar}
+          onChange={(implantlar) => set({ implantlar })}
+          onSil={disToggle}
+          immediatSecimi
+          kullanilan={kullanilan}
+        />
+      </div>
+      <div className="space-y-2">
+        <span className="block text-xs font-semibold text-slate-600">Yapılan diğer işlemler</span>
+        <div className="flex flex-wrap gap-1.5">
+          {CERRAHI_EK_ISLEMLER.map((islem) => {
+            const aktif = f.ekIslemler.some((e) => e.islem === islem);
+            return (
+              <button
+                key={islem}
+                type="button"
+                aria-pressed={aktif}
+                onClick={() => ekToggle(islem)}
+                className={`px-2.5 py-1.5 rounded-lg border text-sm font-semibold transition ${
+                  aktif ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-400'
+                }`}
+              >
+                {islem}
+              </button>
+            );
+          })}
+        </div>
+        {f.ekIslemler.map((e) => (
+          <label key={e.islem} className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_14rem] items-center gap-x-3 gap-y-1 text-sm text-slate-800">
+            <span className="font-semibold">{e.islem}</span>
+            <input
+              type="text"
+              value={e.disNo}
+              onChange={(ev) =>
+                set({ ekIslemler: f.ekIslemler.map((x) => (x.islem === e.islem ? { ...x, disNo: ev.target.value } : x)) })
+              }
+              placeholder="Diş no, örn: 36, 37"
+              className={INPUT}
+            />
+          </label>
+        ))}
+      </div>
+      <Field label="Not">
+        <input type="text" value={f.not} onChange={(e) => set({ not: e.target.value })} placeholder="Örn: 35 Ncm tork, kapama vidası takıldı" className={INPUT} />
+      </Field>
+    </Modal>
+  );
+}
+
+function OlcuModal({ item, items, onClose, onSaved, showToast }) {
+  const [ilk] = useState(item.implantlar);
+  const [satirlar, setSatirlar] = useState(ilk);
+  const kullanilan = useMemo(() => kullanilanOlculer(items), [items]);
+  const { saving, error, kaydet } = useKaydet({ showToast, onSaved, onClose });
+
+  const submit = (e) => {
+    e.preventDefault();
+    // Marka kayıt notuna da yazıldığı için değişen kaydın bütün dişleri birlikte gönderilir
+    const degisen = new Set(satirlar.filter((s, i) => s !== ilk[i]).map((s) => s.kayitId));
+    if (degisen.size === 0) return onClose();
+    return kaydet(() => saveImplantOlculeri(satirlar.filter((s) => degisen.has(s.kayitId))));
+  };
+
+  return (
+    <Modal
+      title={`${item.hasta} — İmplant Ölçüleri`}
+      onClose={onClose}
+      onSubmit={submit}
+      footer={
+        <>
+          <button type="button" onClick={onClose} className={KAPAT}>Vazgeç</button>
+          <button type="submit" disabled={saving} className={KAYDET}>{saving ? 'Kaydediliyor...' : 'Kaydet'}</button>
+        </>
+      }
+    >
+      <Hata>{error}</Hata>
+      <ImplantSatirlari satirlar={satirlar} onChange={setSatirlar} kullanilan={kullanilan} />
+    </Modal>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Dikiş alımı / kontrol
+// ---------------------------------------------------------------------------
+
+function KontrolModal({ item, gorev, doctors, onClose, onSaved, showToast }) {
+  const [f, setF] = useState(() => ({
+    islem: gorev?.tur === 'dikis' ? CERRAHI_ISLEM.dikisAlma : CERRAHI_ISLEM.kontrol,
+    tarih: bugunIso(),
+    doktorId: '',
+    sonrakiKontrol: '',
+    not: '',
+  }));
+  const { saving, error, kaydet } = useKaydet({ showToast, onSaved, onClose });
+  const set = (patch) => setF((s) => ({ ...s, ...patch }));
+  const dikis = f.islem === CERRAHI_ISLEM.dikisAlma;
+  const iyilesen = item.gorevler.some((g) => g.tur === 'ust_yapi' || g.tur === 'implant');
+  const erken = dikis && gorev?.tur === 'dikis' && f.tarih < gunEkle(gorev.kaynak, PANSUMAN_GUN);
+
+  return (
+    <Modal
+      title={`${item.hasta} — ${dikis ? 'Dikiş Alındı' : 'Kontrol Yapıldı'}`}
+      onClose={onClose}
+      onSubmit={(e) => {
+        e.preventDefault();
+        kaydet(() => saveCerrahiKontrol({ item, ...f, disNo: gorev?.dis || '', not: f.not.trim() }));
+      }}
+      footer={
+        <>
+          <button type="button" onClick={onClose} className={KAPAT}>Vazgeç</button>
+          <button type="submit" disabled={saving} className={KAYDET}>{saving ? 'Kaydediliyor...' : 'Kaydet'}</button>
+        </>
+      }
+    >
+      <Hata>{error}</Hata>
+      <ChipGroup
+        label="Yapılan İşlem"
+        options={[
+          { id: CERRAHI_ISLEM.dikisAlma, label: 'Dikiş Alındı' },
+          { id: CERRAHI_ISLEM.kontrol, label: 'Kontrol Yapıldı' },
+        ]}
+        value={f.islem}
+        onChange={(islem) => set({ islem })}
+      />
+      {erken && (
+        <Uyari>
+          Ameliyatın üstünden {PANSUMAN_GUN} gün geçmediği için bu kayıt pansuman sayılır; dikiş alımı listede kalmaya devam eder.
+        </Uyari>
+      )}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+        <Field label="Tarih">
+          <input type="date" required max={bugunIso()} value={f.tarih} onChange={(e) => set({ tarih: e.target.value })} className={INPUT} />
+        </Field>
+        <DoctorSelect id="cerrahiKontrolDoktor" label="Yapan Hekim" value={f.doktorId} onChange={(doktorId) => set({ doktorId })} doctors={doctors} />
+        {iyilesen && (
+          <Field
+            label="Sonraki Kontrol"
+            hint={f.tarih ? `Boş bırakırsanız 1 ay sonra: ${formatDateTR(aralikEkle(f.tarih, '1a'))}` : ''}
+          >
+            <input type="date" min={f.tarih} value={f.sonrakiKontrol} onChange={(e) => set({ sonrakiKontrol: e.target.value })} className={INPUT} />
+          </Field>
+        )}
+        <Field label="Not">
+          <input type="text" value={f.not} onChange={(e) => set({ not: e.target.value })} placeholder="Örn: iyileşme normal" className={INPUT} />
+        </Field>
+      </div>
+    </Modal>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Kayıtlı hastalardan toplu aktarma
+// ---------------------------------------------------------------------------
+
+const GOSTER = 100;
+
+function TopluModal({ doctors, cerrahId, onClose, onSaved, showToast }) {
+  const [adaylar, setAdaylar] = useState(null);
+  const [secili, setSecili] = useState(() => new Set());
+  const [arama, setArama] = useState('');
+  const [asama, setAsama] = useState('hazir');
+  const [doktorId, setDoktorId] = useState(cerrahId);
+  const { saving, error, setError, kaydet } = useKaydet({ showToast, onSaved, onClose });
+
+  useEffect(() => {
+    let iptal = false;
+    getCerrahiAdaylari()
+      .then((list) => !iptal && setAdaylar(list))
+      .catch((err) => !iptal && setError(err.message || 'Hastalar yüklenemedi.'));
+    return () => {
+      iptal = true;
+    };
+  }, [setError]);
+
+  const liste = useMemo(() => {
+    const q = key(arama);
+    return (adaylar || []).filter((a) => !q || key(a.hasta).includes(q));
+  }, [adaylar, arama]);
+  const planli = (adaylar || []).filter((a) => a.planlanan);
+  const toggle = (id) =>
+    setSecili((s) => {
+      const yeni = new Set(s);
+      if (!yeni.delete(id)) yeni.add(id);
+      return yeni;
+    });
+
+  return (
+    <Modal
+      title="Kayıtlı Hastalardan Aktar"
+      onClose={onClose}
+      onSubmit={(e) => {
+        e.preventDefault();
+        kaydet(() => topluCerrahiKartiAc((adaylar || []).filter((a) => secili.has(a.id)), { asama, doktorId }));
+      }}
+      footer={
+        <>
+          <button type="button" onClick={onClose} className={KAPAT}>Vazgeç</button>
+          <button type="submit" disabled={saving || secili.size === 0} className={KAYDET}>
+            {saving ? 'Aktarılıyor...' : `Seçilenleri Aktar (${secili.size})`}
+          </button>
+        </>
+      }
+    >
+      <Hata>{error}</Hata>
+      <ChipGroup
+        label="Seçilen hastaların aşaması"
+        options={CERRAHI_ASAMALAR.filter((a) => AMELIYAT_ONCESI.includes(a.id))}
+        value={asama}
+        onChange={setAsama}
+      />
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+        <DoctorSelect id="topluDoktor" label="Cerrah" value={doktorId} onChange={setDoktorId} doctors={doctors} />
+        <Field label="Hasta Ara">
+          <input
+            type="text"
+            value={arama}
+            onChange={(e) => setArama(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}
+            className={INPUT}
+          />
+        </Field>
+      </div>
+      {planli.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setSecili((s) => new Set([...s, ...planli.map((a) => a.id)]))}
+          className="text-sm font-semibold text-indigo-700 hover:underline"
+        >
+          Tedavi planında cerrahi olan {planli.length} hastayı seç
+        </button>
+      )}
+      <div className="rounded-xl border border-slate-200 divide-y divide-slate-100 max-h-80 overflow-y-auto">
+        {!adaylar && !error && <div className="p-4 text-sm text-slate-400">Hastalar yükleniyor...</div>}
+        {adaylar && liste.length === 0 && <div className="p-4 text-sm text-slate-400">Hasta bulunamadı.</div>}
+        {liste.slice(0, GOSTER).map((a) => (
+          <label key={a.id} className="flex items-start gap-2.5 px-3 py-2 cursor-pointer hover:bg-slate-50">
+            <input type="checkbox" checked={secili.has(a.id)} onChange={() => toggle(a.id)} className="mt-0.5 w-4 h-4 accent-indigo-600" />
+            <span className="min-w-0 text-sm">
+              <b className="text-slate-900">{a.hasta}</b>
+              {a.telefon && <span className="ml-2 text-slate-500 tabular-nums">{a.telefon}</span>}
+              {a.planlanan && <span className="block text-slate-600">Planı: {a.planlanan}</span>}
+            </span>
+          </label>
+        ))}
+        {liste.length > GOSTER && (
+          <div className="px-3 py-2 text-sm text-slate-500">{liste.length - GOSTER} hasta daha var, arayarak bulun.</div>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Hasta bilgilendirme metni
+// ---------------------------------------------------------------------------
+
+function BilgiModal({ item, tarih: ilkTarih = '', klinikAdi, onClose, showToast }) {
+  const metinUret = (t) => cerrahiBilgiMetni({ item, ameliyatTarihi: t, klinik: klinikAdi });
+  const [tarih, setTarih] = useState(ilkTarih || item.ameliyatlar[0].tarih);
+  const [metin, setMetin] = useState(() => metinUret(ilkTarih || item.ameliyatlar[0].tarih));
+  const tel = normalizeTurkishPhoneToE164(item.telefon);
+
+  return (
+    <Modal
+      title={`${item.hasta} — Ameliyat Sonrası Bilgilendirme`}
+      onClose={onClose}
+      onSubmit={(e) => e.preventDefault()}
+      footer={
+        <>
+          <button type="button" onClick={onClose} className={KAPAT}>Kapat</button>
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(metin);
+                showToast('Metin kopyalandı.', 'success');
+              } catch {
+                showToast('Kopyalanamadı; metni seçip elle kopyalayın.', 'error');
+              }
+            }}
+            className={IKINCIL}
+          >
+            <Copy className="w-4 h-4" />
+            Kopyala
+          </button>
+          {tel.valid ? (
+            <a
+              href={buildWaMeUrl(tel.normalized, metin)}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="WhatsApp'ı hazır metinle açar; gönder tuşuna siz basarsınız"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 transition"
+            >
+              <MessageCircle className="w-4 h-4" />
+              WhatsApp
+            </a>
+          ) : (
+            <span title={tel.reason} className="self-center text-sm text-slate-500">Telefon yok</span>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              if (!printCerrahiBilgi({ metin, hasta: item.hasta, klinik: klinikAdi, tarihLabel: formatDateTR(tarih) })) {
+                showToast('Yazdırma penceresi açılamadı. Açılır pencere iznini kontrol edin.', 'error');
+              }
+            }}
+            className={`${KAYDET} inline-flex items-center gap-1.5`}
+          >
+            <Printer className="w-4 h-4" />
+            Yazdır
+          </button>
+        </>
+      }
+    >
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <p className="text-sm text-slate-600">Metin bu hastanın ameliyatına göre hazırlandı. Vermeden önce okuyun, gerekirse düzeltin.</p>
+        {item.ameliyatlar.length > 1 && (
+          <Field label="Ameliyat">
+            <select
+              value={tarih}
+              onChange={(e) => {
+                setTarih(e.target.value);
+                setMetin(metinUret(e.target.value));
+              }}
+              className={INPUT}
+            >
+              {item.ameliyatlar.map((a) => (
+                <option key={a.tarih} value={a.tarih}>{formatDateTR(a.tarih)}</option>
+              ))}
+            </select>
+          </Field>
+        )}
+      </div>
+      <textarea
+        aria-label="Bilgilendirme metni"
+        value={metin}
+        onChange={(e) => setMetin(e.target.value)}
+        rows={18}
+        className={`${INPUT} leading-relaxed`}
+      />
+    </Modal>
+  );
+}
+
+const PENCERELER = {
+  kart: KartModal,
+  ameliyat: AmeliyatModal,
+  olcu: OlcuModal,
+  kontrol: KontrolModal,
+  toplu: TopluModal,
+  bilgi: BilgiModal,
+};
+
+/** acik: { tur, item, gorev, randevu, hasta, tarih } · Pencere her açılışta yeniden kurulur, arka plan yenilemesi yazılanları silmez. */
+export default function CerrahiModals({ acik, cerrahiData, ...props }) {
+  const Pencere = PENCERELER[acik?.tur];
+  if (!Pencere) return null;
+  const { tur, ...hedef } = acik;
+  return (
+    <Pencere
+      key={`${tur}${hedef.item?.hasta || ''}`}
+      {...hedef}
+      items={cerrahiData?.items || []}
+      cerrahId={cerrahiData?.cerrahId || ''}
+      klinikAdi={cerrahiData?.klinikAdi}
+      {...props}
+    />
+  );
+}

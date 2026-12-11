@@ -2,7 +2,6 @@ import {
   AlertTriangle,
   CalendarClock,
   Check,
-  Clock,
   FlaskConical,
   Plus,
   RefreshCw,
@@ -27,7 +26,7 @@ export default function TodayTab({
   onCompleteNote,
   onMarkLabSent,
   onMarkLabArrived,
-  ortoSlot = null,
+  takipSlot = null,
 }) {
   const now = new Date();
   const todayIso = dashboardData?.todayIso || '';
@@ -42,7 +41,6 @@ export default function TodayTab({
   const waitingPickupLabs = dashboardData?.waitingPickupLabs || [];
   const pendingLabs = dashboardData?.pendingLabs || [];
   const readyInClinicLabs = dashboardData?.readyInClinicLabs || [];
-  const implantFollowups = dashboardData?.implantFollowups || [];
   const overdueNotes = dashboardData?.overdueNotes || [];
   const todayNotes = dashboardData?.todayNotes || [];
   const todayStats = dashboardData?.todayStats || { recordsCount: 0, prim: 0, ucret: 0, collected: 0 };
@@ -176,9 +174,9 @@ export default function TodayTab({
         </div>
       </div>
 
-      {ortoSlot}
+      {takipSlot}
 
-      {/* Geniş ekran: solda randevular, sağda lab / implant / notlar */}
+      {/* Geniş ekran: solda randevular, sağda lab / notlar */}
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] gap-3 items-start">
         {/* Bugünkü Randevular */}
         <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
@@ -341,32 +339,6 @@ export default function TodayTab({
                     Klinikte Hazır (Haber / Sonraki Aşama Bekleyen): {readyInClinicLabs.length} iş →
                   </button>
                 )}
-              </div>
-            )}
-          </div>
-
-          <div className="bg-white border border-slate-200 rounded-2xl px-4 py-3 shadow-sm space-y-2">
-            <h3 className="text-base font-bold text-slate-900 flex items-center gap-1.5">
-              <Clock className="w-5 h-5 text-indigo-600" />
-              İmplant Üstü Kontrolü ({implantFollowups.length})
-            </h3>
-            {implantFollowups.length === 0 ? (
-              <p className="text-sm text-slate-400">Bekleyen implant kontrolü yok.</p>
-            ) : (
-              <div className="space-y-1.5 max-h-64 xl:max-h-80 overflow-y-auto">
-                {implantFollowups.slice(0, 6).map((imp) => (
-                  <button
-                    key={imp.id}
-                    type="button"
-                    onClick={() => onOpenPatient?.(imp.hasta)}
-                    className="w-full text-left px-2.5 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50/40 text-sm hover:bg-indigo-50 transition flex flex-wrap items-baseline justify-between gap-x-3"
-                  >
-                    <span className="font-bold text-slate-900">{imp.hasta}</span>
-                    <span className="text-xs sm:text-sm text-slate-600">
-                      Diş: {imp.disNo || '-'} • Hedef: {formatDateTR(imp.targetDate)}
-                    </span>
-                  </button>
-                ))}
               </div>
             )}
           </div>

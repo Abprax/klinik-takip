@@ -32,6 +32,16 @@ import {
   sortPaymentsChronologicalAsc,
   unpackPaymentRowFields,
 } from './paymentCard';
+import {
+  AMELIYAT_ONCESI,
+  buildCerrahiListe,
+  CERRAHI_ISLEM,
+  CERRAHI_KATEGORI,
+  gunEkle,
+  isCerrahiAmeliyat,
+  isCerrahUzmanlik,
+} from './cerrahi';
+import { hesaplaOdemeDurumu } from './odemeTakip';
 import { buildOrtoListe, isOrtoKategori, ORTO_CENELER, ORTO_KATEGORI, varsayilanAralik } from './orto';
 import {
   addDaysIso,
@@ -927,6 +937,8 @@ export async function getPatientsOverview() {
         kartToplam: 0,
         ortoToplam: 0,
         sonOdeme: '',
+        // Ödeme takibi için tarihli hareketler (listeye dönmeden önce çıkarılır)
+        hareket: { kart: [], orto: [], islem: [], ortoIslem: [], odeme: [] },
         toplamTutar: 0,
         toplamUcret: 0,
         toplamOdenen: 0,
@@ -992,6 +1004,10 @@ export async function getPatientsOverview() {
     entry.toplamPrim += Number(r.toplam_prim) || 0;
     entry.islemToplam += Number(r.toplam_ucret) || 0;
     if (isOrtoKategori(r.kategori)) entry.ortoIslemToplam += Number(r.toplam_ucret) || 0;
+    entry.hareket[isOrtoKategori(r.kategori) ? 'ortoIslem' : 'islem'].push({
+      tarih: candidate.tarih,
+      tutar: Number(r.toplam_ucret) || 0,
+    });
     considerActivityDate(entry, candidate, isBel);
   });
 
@@ -1006,6 +1022,13 @@ export async function getPatientsOverview() {
       entry.kartToplam += toplamTutar;
       if (toplamTutar !== 0) entry.kartVar = true;
     }
+    entry.hareket[r.orto_tur ? 'orto' : 'kart'].push({ tarih: String(r.tarih || ''), tutar: toplamTutar });
+    entry.hareket.odeme.push({
+      tarih: String(r.tarih || ''),
+      tarihBitis: String(r.tarih_bitis || ''),
+      tutar: Number(r.tutar) || 0,
+      devir: r.orto_tur === 'orto_devir',
+    });
     entry.toplamOdenen += Number(r.tutar) || 0;
     if (Number(r.tutar) > 0 && r.orto_tur !== 'orto_devir' && String(r.tarih || '') > entry.sonOdeme) {
       entry.sonOdeme = String(r.tarih);
@@ -1040,6 +1063,16 @@ export async function getPatientsOverview() {
     if (!accounts.has(item.ortakHesap)) accounts.set(item.ortakHesap, []);
     accounts.get(item.ortakHesap).push(item);
   });
+  const todayIso = toIsoDateLocal(new Date());
+  const odemeDurumu = (members, kartVar) =>
+    hesaplaOdemeDurumu({
+      todayIso,
+      borclar: members.flatMap(({ hareket: h, ortoToplam }) => [
+        ...(kartVar ? h.kart : [...h.islem, ...(roundCurrency(ortoToplam) !== 0 ? [] : h.ortoIslem)]),
+        ...h.orto,
+      ]),
+      odemeler: members.flatMap((m) => m.hareket.odeme),
+    });
   const accountTotals = new Map();
   accounts.forEach((members, key) => {
     if (members.length < 2) return;
@@ -1049,12 +1082,13 @@ export async function getPatientsOverview() {
     accountTotals.set(key, {
       total: roundCurrency(total),
       odenen: roundCurrency(odenen),
+      odemeTakip: odemeDurumu(members, kartVar),
       names: members.map((m) => m.hastaAdi).sort((a, b) => a.localeCompare(b, 'tr-TR')),
     });
   });
 
   const list = Array.from(map.values())
-    .map((item) => {
+    .map(({ hareket, ...item }) => {
       const shared = item.ortakHesap ? accountTotals.get(item.ortakHesap) : null;
       const effectiveTotal = shared
         ? shared.total
@@ -1070,6 +1104,7 @@ export async function getPatientsOverview() {
         toplamUcret: effectiveTotal,
         toplamOdenen: totalOdenen,
         bakiye: roundCurrency(effectiveTotal - totalOdenen),
+        odemeTakip: shared ? shared.odemeTakip : odemeDurumu([{ ...item, hareket }], item.kartVar),
       };
     })
     .sort((a, b) => {
@@ -5345,8 +5380,7 @@ function daysBetweenIso(fromIso, toIso) {
   return Math.round((parseIsoDateLocal(toIso) - parseIsoDateLocal(fromIso)) / 86400000);
 }
 
-export async function getTodayDashboardData({ implantWaitDays = 90, labWarnDays = 5 } = {}) {
-  const safeImplantWait = Math.max(14, Number(implantWaitDays) || 90);
+export async function getTodayDashboardData({ labWarnDays = 5 } = {}) {
   const safeLabWarn = Math.max(1, Number(labWarnDays) || 5);
 
   const now = new Date();
@@ -5434,9 +5468,6 @@ export async function getTodayDashboardData({ implantWaitDays = 90, labWarnDays 
   let todayUcret = 0;
   let todayRecordsCount = 0;
 
-  const stagesByPatient = new Map();
-  const implantPlacements = [];
-
   rawRecords.forEach((rec) => {
     if (String(rec.tarih || '').startsWith(monthPrefix) && !isNonClinicalRecord(rec)) {
       totalPrim += rec.toplamPrim;
@@ -5449,23 +5480,6 @@ export async function getTodayDashboardData({ implantWaitDays = 90, labWarnDays 
         todayRecordsCount += 1;
       }
     }
-
-    if (!ISO_DATE_RE.test(rec.tarih)) return;
-    const meta = parseNoteMetadata(rec.not);
-    if (meta.isAnamnez || meta.isTarihBelirsiz) return;
-    const hastaLower = String(rec.hasta || '').trim().toLocaleLowerCase('tr-TR');
-    if (!hastaLower) return;
-
-    const islemLower = String(rec.islem || '').trim().toLocaleLowerCase('tr-TR');
-    if (islemLower.startsWith('implant üstü')) {
-      if (!stagesByPatient.has(hastaLower)) stagesByPatient.set(hastaLower, []);
-      stagesByPatient.get(hastaLower).push({
-        tarih: rec.tarih,
-        teeth: parseRecordTeeth(rec.disNo),
-      });
-    } else if (isImplantPlacementProcedure(rec.islem)) {
-      implantPlacements.push({ rec, hastaLower, implantBrand: meta.implantBrand });
-    }
   });
 
   const payRows = paymentsRes?.data || [];
@@ -5473,42 +5487,6 @@ export async function getTodayDashboardData({ implantWaitDays = 90, labWarnDays 
   const todayCollected = payRows
     .filter((p) => p.tarih === todayIso)
     .reduce((s, p) => s + (Number(p.tutar) || 0), 0);
-
-  const allWaitingImplants = [];
-  implantPlacements.forEach(({ rec, hastaLower, implantBrand }) => {
-    const laterStages = (stagesByPatient.get(hastaLower) || []).filter((s) => s.tarih >= rec.tarih);
-    const placedTeeth = parseRecordTeeth(rec.disNo);
-    let displayTeeth = rec.disNo;
-
-    if (placedTeeth.length > 0) {
-      const waitingTeeth = placedTeeth.filter(
-        (t) => !laterStages.some((s) => s.teeth.length === 0 || s.teeth.includes(t))
-      );
-      if (waitingTeeth.length === 0) return;
-      displayTeeth = waitingTeeth.join(', ');
-    } else if (laterStages.length > 0) {
-      return;
-    }
-
-    const targetDate = addDaysIso(rec.tarih, safeImplantWait);
-    const daysElapsed = daysBetweenIso(rec.tarih, todayIso) ?? 0;
-    const daysUntilDue = daysBetweenIso(todayIso, targetDate) ?? 0;
-
-    allWaitingImplants.push({
-      id: rec.id,
-      hasta: rec.hasta,
-      doktorId: rec.doktorId,
-      disNo: displayTeeth,
-      placementDate: rec.tarih,
-      targetDate,
-      daysElapsed,
-      daysUntilDue,
-      implantBrand,
-      islem: rec.islem,
-    });
-  });
-
-  allWaitingImplants.sort((a, b) => a.daysUntilDue - b.daysUntilDue || a.placementDate.localeCompare(b.placementDate));
 
   return {
     todayIso,
@@ -5525,7 +5503,6 @@ export async function getTodayDashboardData({ implantWaitDays = 90, labWarnDays 
     arrivedTodayLabs,
     waitingPickupLabs,
     readyInClinicLabs,
-    implantFollowups: allWaitingImplants.filter((item) => item.daysUntilDue <= 14),
     todayStats: {
       recordsCount: todayRecordsCount,
       prim: todayPrim,
@@ -5833,6 +5810,384 @@ export async function saveOrtoSeans({
 }
 
 // ---------------------------------------------------------------------------
+// CERRAHİ
+// ---------------------------------------------------------------------------
+
+const CERRAHI_TABLO_YOK =
+  'Cerrahi tabloları henüz kurulmadı. Önce supabase_cerrahi.sql dosyasının veritabanına uygulanması gerekiyor.';
+
+function cerrahiHatasi(error) {
+  return isMissingColumnOrTableError(error) ? new Error(CERRAHI_TABLO_YOK) : error;
+}
+
+const CERRAHI_KART_ALANLARI = {
+  doktorId: 'doktor_id',
+  asama: 'asama',
+  asamaTarihi: 'asama_tarihi',
+  planlanan: 'planlanan',
+  implantSayisi: 'implant_sayisi',
+  marka: 'marka',
+  tomo: 'tomo',
+  sonrakiKontrol: 'sonraki_kontrol',
+  sonrakiKontrolBaz: 'sonraki_kontrol_baz',
+  ustYapiTarihi: 'ust_yapi_tarihi',
+  ustYapiBaz: 'ust_yapi_baz',
+  not: 'not_text',
+};
+const CERRAHI_BOS_OLABILEN = new Set(['doktorId', 'implantSayisi']);
+
+function cerrahiKartRow(patch) {
+  const row = { updated_at: new Date().toISOString() };
+  Object.entries(CERRAHI_KART_ALANLARI).forEach(([alan, sutun]) => {
+    if (patch[alan] === undefined) return;
+    row[sutun] = CERRAHI_BOS_OLABILEN.has(alan) ? patch[alan] || null : String(patch[alan] ?? '').trim();
+  });
+  return row;
+}
+
+// Cerrahi takip listesi: kartlar + cerrahi / implant üstü / kontrol kayıtları + implant ölçüleri + randevular
+export async function getCerrahiData() {
+  const todayIso = toIsoDateLocal(new Date());
+  const kayitSorgu = (suz) => () =>
+    suz(supabase.from(kayitOkumaTablosu()).select('id, hasta, tarih, islem, dis_no, doktor_id, not_text')).order('id');
+  const [doctors, hastaRes, kartRes, olcuRes, cerrahiRes, implantRes, digerRes, randevuRes, waAyar] = await Promise.all([
+    getDoctors(),
+    fetchAllRows(() => supabase.from('hastalar').select('id, hasta_adi, telefon').order('id')),
+    fetchAllRows(() => supabase.from('cerrahi_hastalar').select('*').order('id')),
+    fetchAllRows(() => supabase.from('implantlar').select('*').order('id')),
+    fetchAllRows(kayitSorgu((q) => q.eq('kategori', CERRAHI_KATEGORI))),
+    // Baştaki "İ" harfi büyük/küçük eşleşmesinde sorun çıkardığı için "mplant" aranır
+    fetchAllRows(kayitSorgu((q) => q.ilike('islem', '%mplant%'))),
+    fetchAllRows(
+      kayitSorgu((q) => q.in('islem', [CERRAHI_ISLEM.kontrol, 'Sütür Atma / Kanama Kontrolü']))
+    ),
+    fetchAllRows(() =>
+      supabase.from('randevular').select('*').gte('tarih', todayIso).eq('durum', 'Planlandı').order('id')
+    ),
+    isDoctorRole() ? null : getWaReminderSettings().catch(() => null),
+  ]);
+  const err = [hastaRes, cerrahiRes, implantRes, digerRes, randevuRes].find((r) => r.error)?.error;
+  if (err) throw err;
+  // Tablolar kurulmamışsa takip yalnızca işlem kayıtlarıyla salt okunur çalışır
+  const tabloHazir = ![kartRes, olcuRes].some((r) => r.error && isMissingColumnOrTableError(r.error));
+  const tabloErr = [kartRes, olcuRes].find((r) => r.error)?.error;
+  if (tabloHazir && tabloErr) throw tabloErr;
+
+  const hastalar = (hastaRes.data || []).map((h) => ({ id: h.id, hasta: h.hasta_adi || '', telefon: h.telefon || '' }));
+  const hastaById = new Map(hastalar.map((h) => [h.id, h]));
+  const records = new Map();
+  [...cerrahiRes.data, ...implantRes.data, ...digerRes.data].forEach((r) => {
+    if (isKayitsizDisHasta(r.hasta)) return;
+    records.set(r.id, {
+      id: r.id,
+      hasta: r.hasta || '',
+      tarih: r.tarih || '',
+      islem: r.islem || '',
+      disNo: r.dis_no || '',
+      doktorId: r.doktor_id || '',
+      not: r.not_text || '',
+    });
+  });
+
+  const cerrahlar = new Set(doctors.filter((d) => isCerrahUzmanlik(d.uzmanlik)).map((d) => d.id));
+  const appointments = (randevuRes.data || [])
+    .map(mapAppointmentRow)
+    .filter(
+      (a) =>
+        cerrahlar.has(a.doktorId) ||
+        a.islem === CERRAHI_ISLEM.kontrol ||
+        a.islem.toLocaleLowerCase('tr-TR').includes('implant') ||
+        detectProcedureMeta(a.islem).kategori === CERRAHI_KATEGORI
+    );
+
+  const items = buildCerrahiListe({
+    todayIso,
+    hastalar,
+    kartlar: (kartRes.data || []).map((k) => ({
+      id: k.id,
+      hastaId: k.hasta_id,
+      hasta: hastaById.get(k.hasta_id)?.hasta || '',
+      ...Object.fromEntries(Object.entries(CERRAHI_KART_ALANLARI).map(([alan, sutun]) => [alan, k[sutun] ?? ''])),
+    })),
+    olculer: (olcuRes.data || []).map((o) => ({
+      kayitId: o.kayit_id,
+      disNo: o.dis_no || '',
+      marka: o.marka || '',
+      cap: o.cap === null ? null : Number(o.cap),
+      boy: o.boy === null ? null : Number(o.boy),
+      lot: o.lot || '',
+    })),
+    records: [...records.values()],
+    appointments,
+  });
+  return {
+    todayIso,
+    tabloHazir,
+    klinikAdi: waAyar?.klinikAdi || 'Kliniğimiz',
+    cerrahId: doctors.find((d) => d.aktif !== false && cerrahlar.has(d.id))?.id || '',
+    items,
+  };
+}
+
+// Kartı açar ya da yalnızca verilen alanları günceller. Aşama değişince aşama tarihi bugüne çekilir.
+export async function saveCerrahiKart({ hasta, telefon, ...patch }) {
+  const ad = String(hasta || '').trim();
+  if (!ad) throw new Error('Hasta adı boş bırakılamaz.');
+  if (isKayitsizDisHasta(ad)) throw new Error('Kayıtsız hastaya cerrahi kartı açılamaz; önce hasta kaydı oluşturun.');
+  for (const alan of ['sonrakiKontrol', 'ustYapiTarihi']) {
+    if (patch[alan] && !ISO_DATE_RE.test(patch[alan])) throw new Error('Geçerli bir tarih giriniz.');
+  }
+  const { error: tabloErr } = await supabase.from('cerrahi_hastalar').select('id').limit(1);
+  if (tabloErr) throw cerrahiHatasi(tabloErr);
+
+  const profil =
+    (await ensurePatientExists(ad, { doktorId: '' })) || mapPatientRow((await findPatientRowByName(ad)) || {});
+  if (!profil?.id) throw new Error(`"${ad}" hasta kaydı oluşturulamadı.`);
+  const { data: mevcut, error: okuErr } = await supabase
+    .from('cerrahi_hastalar')
+    .select('id, asama')
+    .eq('hasta_id', profil.id)
+    .maybeSingle();
+  if (okuErr) throw okuErr;
+
+  const row = cerrahiKartRow(patch);
+  if (row.asama && row.asama !== mevcut?.asama && patch.asamaTarihi === undefined) {
+    row.asama_tarihi = toIsoDateLocal(new Date());
+  }
+  if (mevcut) {
+    const { data, error } = await supabase.from('cerrahi_hastalar').update(row).eq('id', mevcut.id).select('id');
+    if (error) throw error;
+    if (!data || data.length === 0) throw new Error(YETKI_YOK_MESAJI);
+  } else {
+    const { error } = await supabase.from('cerrahi_hastalar').insert({ ...row, hasta_id: profil.id });
+    if (error) throw error;
+  }
+
+  const tel = String(telefon || '').trim();
+  if (tel && tel !== profil.telefon) {
+    const { error } = await supabase.from('hastalar').update({ telefon: tel }).eq('id', profil.id);
+    if (error) throw new Error('Cerrahi kartı kaydedildi ama telefon kaydedilemedi. Telefonu hasta kartından girin.');
+  }
+  return { success: true, message: `"${profil.hastaAdi || ad}" cerrahi kartı kaydedildi.` };
+}
+
+export async function deleteCerrahiKart(kartId) {
+  await deleteByIdChecked('cerrahi_hastalar', kartId);
+  return { success: true, message: 'Cerrahi kartı kaldırıldı. İşlem ve ödeme kayıtları duruyor.' };
+}
+
+// Toplu aktarım listesi: cerrahi kartı olmayan kayıtlı hastalar; planında cerrahi işlem olanlar üstte
+export async function getCerrahiAdaylari() {
+  const [hastaRes, kartRes, planRes] = await Promise.all([
+    fetchAllRows(() => supabase.from('hastalar').select('id, hasta_adi, telefon').order('id')),
+    fetchAllRows(() => supabase.from('cerrahi_hastalar').select('hasta_id').order('id')),
+    fetchAllRows(() =>
+      supabase.from('tedavi_planlari').select('hasta, islem, dis_no, durum').in('durum', ['Planlandı', 'Onaylandı']).order('id')
+    ),
+  ]);
+  const err = [hastaRes, kartRes, planRes].find((r) => r.error)?.error;
+  if (err) throw cerrahiHatasi(err);
+  const key = (s) => String(s || '').trim().toLocaleLowerCase('tr-TR');
+  const planlar = new Map();
+  (planRes.data || [])
+    .filter((p) => isCerrahiAmeliyat(p.islem))
+    .forEach((p) => {
+      const k = key(p.hasta);
+      if (!planlar.has(k)) planlar.set(k, []);
+      planlar.get(k).push(p);
+    });
+  const kartli = new Set((kartRes.data || []).map((k) => k.hasta_id));
+  return (hastaRes.data || [])
+    .filter((h) => h.hasta_adi && !kartli.has(h.id) && !isKayitsizDisHasta(h.hasta_adi))
+    .map((h) => {
+      const plan = planlar.get(key(h.hasta_adi)) || [];
+      const implantSayisi = plan
+        .filter((p) => isImplantPlacementProcedure(p.islem))
+        .reduce((s, p) => s + Math.max(1, parseRecordTeeth(p.dis_no).length), 0);
+      return {
+        id: h.id,
+        hasta: h.hasta_adi,
+        telefon: h.telefon || '',
+        planlanan: plan.map((p) => [p.dis_no, p.islem].filter(Boolean).join(' ')).join(' · '),
+        implantSayisi: implantSayisi > 0 && implantSayisi <= 32 ? implantSayisi : null,
+      };
+    })
+    .sort((a, b) => Boolean(b.planlanan) - Boolean(a.planlanan) || a.hasta.localeCompare(b.hasta, 'tr-TR'));
+}
+
+export async function topluCerrahiKartiAc(adaylar, { asama, doktorId = '' }) {
+  const rows = adaylar.map((a) => ({
+    ...cerrahiKartRow({
+      asama,
+      asamaTarihi: toIsoDateLocal(new Date()),
+      doktorId,
+      planlanan: a.planlanan || '',
+      implantSayisi: a.implantSayisi || null,
+    }),
+    hasta_id: a.id,
+  }));
+  if (rows.length === 0) throw new Error('En az bir hasta seçin.');
+  // Bu sırada başka cihazdan kartı açılmış hasta varsa onun bilgisi ezilmez
+  const { data, error } = await supabase
+    .from('cerrahi_hastalar')
+    .upsert(rows, { onConflict: 'hasta_id', ignoreDuplicates: true })
+    .select('id');
+  if (error) throw cerrahiHatasi(error);
+  return { success: true, message: `${(data || []).length} hasta cerrahi listesine aktarıldı.` };
+}
+
+function implantOlcuRow(i) {
+  const sayi = (v, ad, ust) => {
+    if (v === '' || v === null || v === undefined) return null;
+    const n = Number(String(v).replace(',', '.'));
+    if (!Number.isFinite(n) || n <= 0 || n >= ust) throw new Error(`${i.dis || 'İmplant'}: geçerli bir ${ad} giriniz (mm).`);
+    return n;
+  };
+  return {
+    dis_no: String(i.dis || '').trim(),
+    marka: String(i.marka || '').trim(),
+    cap: sayi(i.cap, 'çap', 15),
+    boy: sayi(i.boy, 'boy', 70),
+    lot: String(i.lot || '').trim(),
+    updated_at: new Date().toISOString(),
+  };
+}
+
+// implantlar: [{ kayitId, dis, marka, cap, boy, lot }]
+export async function saveImplantOlculeri(implantlar) {
+  const rows = implantlar.map((i) => ({ ...implantOlcuRow(i), kayit_id: i.kayitId }));
+  const { error } = await supabase.from('implantlar').upsert(rows, { onConflict: 'kayit_id,dis_no' });
+  if (error) throw cerrahiHatasi(error);
+
+  // Marka, diş şeması ve raporların okuduğu kayıt notunda da aynı kalmalı (kayıttaki dişlerin markası tekse)
+  for (const kayitId of new Set(rows.map((r) => r.kayit_id))) {
+    const markalar = new Set(rows.filter((r) => r.kayit_id === kayitId).map((r) => r.marka));
+    const marka = [...markalar][0];
+    if (markalar.size !== 1 || !marka) continue;
+    const { data: kayit, error: okuErr } = await supabase.from('kayitlar').select('not_text').eq('id', kayitId).maybeSingle();
+    if (okuErr) throw okuErr;
+    const meta = parseNoteMetadata(kayit?.not_text);
+    if (!kayit || meta.implantBrand === marka) continue;
+    const { error: yazErr } = await supabase
+      .from('kayitlar')
+      .update({ not_text: buildNoteWithTags({ ...meta, not: meta.cleanNote, implantBrand: marka }) })
+      .eq('id', kayitId);
+    if (yazErr) throw yazErr;
+  }
+  return { success: true, message: 'İmplant bilgileri kaydedildi.' };
+}
+
+// Ameliyat: her işlem türü + marka için ayrı kayıt, her implant için ayrı ölçü satırı
+// implantlar: [{ dis, marka, cap, boy, lot, immediat }] · ekIslemler: [{ islem, disNo }]
+export async function saveAmeliyat({ item, randevu = null, tarih, doktorId, implantlar = [], ekIslemler = [], not = '' }) {
+  if (!ISO_DATE_RE.test(tarih || '')) throw new Error('Geçerli bir tarih seçiniz.');
+  if (tarih > toIsoDateLocal(new Date())) throw new Error('İleri tarihli ameliyat işlenemez; randevu oluşturun.');
+  if (!doktorId) throw new Error('Ameliyatı yapan hekimi seçiniz.');
+  if (implantlar.length + ekIslemler.length === 0) throw new Error('En az bir implant veya işlem seçiniz.');
+  implantlar.forEach(implantOlcuRow);
+  const { error: tabloErr } = await supabase.from('implantlar').select('id').limit(1);
+  if (tabloErr) throw cerrahiHatasi(tabloErr);
+
+  const gruplar = new Map();
+  implantlar.forEach((i) => {
+    const islem = i.immediat ? CERRAHI_ISLEM.immediat : CERRAHI_ISLEM.implant;
+    const key = `${islem}|${i.marka || ''}`;
+    if (!gruplar.has(key)) gruplar.set(key, { islem, marka: i.marka || '', liste: [] });
+    gruplar.get(key).liste.push(i);
+  });
+  const saat = randevu ? [randevu.baslangicSaati, randevu.bitisSaati].filter(Boolean).join(' - ') : '';
+  const isler = [
+    ...ekIslemler.map((e) => ({
+      islem: e.islem,
+      disNo: String(e.disNo || '').trim(),
+      adet: Math.max(1, /çene|bölge/i.test(e.disNo || '') ? 1 : parseRecordTeeth(e.disNo).length),
+    })),
+    ...[...gruplar.values()].map((g) => ({
+      islem: g.islem,
+      disNo: g.liste.map((i) => i.dis).join(', '),
+      adet: g.liste.length,
+      marka: g.marka,
+      liste: g.liste,
+    })),
+  ];
+
+  let yazilan = 0;
+  try {
+    for (const is of isler) {
+      const res = await addRecord({
+        tarih,
+        saat,
+        hasta: item.hasta,
+        doktorId,
+        disNo: is.disNo,
+        islem: is.islem,
+        adet: is.adet,
+        primsiz: hasPrimsizTag(randevu?.not),
+        not: buildNoteWithTags({ not: yazilan === 0 ? not : '', implantBrand: is.marka || '' }),
+      });
+      yazilan += 1;
+      if (is.liste) {
+        const { error } = await supabase
+          .from('implantlar')
+          .insert(is.liste.map((i) => ({ ...implantOlcuRow(i), kayit_id: res.record.id })));
+        if (error) throw new Error(`implant ölçüleri yazılamadı, "Ölçüleri Gir" ile tamamlayın (${error.message})`);
+      }
+    }
+    // Kart bugün açılıp geçmiş tarihli ameliyat giriliyorsa ameliyat öncesi aşama kapatılır
+    if (item.kartId && AMELIYAT_ONCESI.includes(item.kartAsama) && tarih < item.asamaTarihi) {
+      await saveCerrahiKart({ hasta: item.hasta, asama: 'takip', asamaTarihi: tarih });
+    }
+    // Takipten çıkarıldığı gün ameliyat olduysa yeni ameliyat takip edilsin, eskiler kapalı kalsın
+    if (item.kartId && ['bitti', 'birakti'].includes(item.kartAsama) && tarih === item.asamaTarihi) {
+      await saveCerrahiKart({ hasta: item.hasta, asamaTarihi: gunEkle(tarih, -1) });
+    }
+  } catch (err) {
+    if (yazilan === 0) throw err;
+    throw Object.assign(
+      new Error(`Ameliyatın ${yazilan}/${isler.length} işlemi kaydedildi, kalanı kaydedilemedi: ${err.message}`),
+      { kismi: true }
+    );
+  }
+  return { success: true, message: `${item.hasta}: ameliyat kaydedildi.` };
+}
+
+// Dikiş alımı veya kontrol: normal işlem kaydıdır, o günkü planlı randevusunu da tamamlar
+export async function saveCerrahiKontrol({ item, islem, tarih, doktorId, disNo = '', not = '', sonrakiKontrol = '' }) {
+  if (!ISO_DATE_RE.test(tarih || '')) throw new Error('Geçerli bir tarih seçiniz.');
+  if (tarih > toIsoDateLocal(new Date())) throw new Error('İleri tarihli işlem girilemez; randevu oluşturun.');
+  if (!doktorId) throw new Error('İşlemi yapan hekimi seçiniz.');
+  if (sonrakiKontrol && sonrakiKontrol <= tarih) throw new Error('Sonraki kontrol, işlem tarihinden sonra olmalıdır.');
+  const { data: gunluk, error } = await supabase.from('randevular').select('*').eq('tarih', tarih).eq('durum', 'Planlandı');
+  if (error) throw error;
+  const lower = item.hasta.trim().toLocaleLowerCase('tr-TR');
+  const randevu = (gunluk || []).find(
+    (r) => String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') === lower && r.islem === islem
+  );
+  await addRecord({
+    tarih,
+    saat: randevu ? [randevu.baslangic_saati, randevu.bitis_saati].filter(Boolean).join(' - ') : '',
+    hasta: item.hasta,
+    doktorId,
+    disNo,
+    islem,
+    adet: 1,
+    not,
+  });
+  if (sonrakiKontrol) {
+    try {
+      await saveCerrahiKart({
+        hasta: item.hasta,
+        ...(item.kartId ? {} : { asama: 'takip' }),
+        sonrakiKontrol,
+        sonrakiKontrolBaz: [tarih, item.sonKontrol || ''].sort().pop(),
+      });
+    } catch (err) {
+      throw Object.assign(new Error(`İşlem kaydedildi ama sonraki kontrol tarihi yazılamadı: ${err.message}`), { kismi: true });
+    }
+  }
+  return { success: true, message: `${item.hasta}: ${islem === CERRAHI_ISLEM.kontrol ? 'kontrol' : 'dikiş alımı'} kaydedildi.` };
+}
+// ---------------------------------------------------------------------------
 // TAM YEDEKLEME & GERİ YÜKLEME
 // ---------------------------------------------------------------------------
 
@@ -5841,7 +6196,9 @@ const BACKUP_TABLES = [
   { name: 'tarife', order: 'created_at' },
   { name: 'hastalar', order: 'created_at' },
   { name: 'orto_hastalar', order: 'created_at' },
+  { name: 'cerrahi_hastalar', order: 'created_at' },
   { name: 'kayitlar', order: 'created_at' },
+  { name: 'implantlar', order: 'created_at' },
   { name: 'odemeler', order: 'created_at' },
   { name: 'tedavi_planlari', order: 'created_at' },
   { name: 'vardiyalar', order: 'tarih' },
@@ -5950,9 +6307,10 @@ export async function restoreBackupData(backupJson) {
     stats.hastalar = toInsert.length;
   }
 
-  const ortoRows = rowsOf('orto_hastalar');
-  if (ortoRows.length > 0) {
-    // Aynı adlı hasta farklı id ile kayıtlıysa orto kartı mevcut hastaya bağlanır.
+  for (const kartTablosu of ['orto_hastalar', 'cerrahi_hastalar']) {
+    const kartRows = rowsOf(kartTablosu);
+    if (kartRows.length === 0) continue;
+    // Aynı adlı hasta farklı id ile kayıtlıysa kart mevcut hastaya bağlanır.
     const { data: simdiki, error: hErr } = await fetchAllRows(() =>
       supabase.from('hastalar').select('id, hasta_adi').order('id')
     );
@@ -5961,14 +6319,14 @@ export async function restoreBackupData(backupJson) {
     const ids = new Set((simdiki || []).map((h) => h.id));
     const idByName = new Map((simdiki || []).map((h) => [key(h.hasta_adi), h.id]));
     const nameByOldId = new Map(hastaRows.map((h) => [h.id, key(h.hasta_adi)]));
-    const rows = ortoRows
+    const rows = kartRows
       .map(({ id: _id, ...r }) => ({
         ...r,
         hasta_id: ids.has(r.hasta_id) ? r.hasta_id : idByName.get(nameByOldId.get(r.hasta_id)) || '',
       }))
       .filter((r) => r.hasta_id);
-    if (rows.length > 0) await upsertInChunks('orto_hastalar', withUser(rows), { onConflict: 'hasta_id' });
-    stats.orto_hastalar = rows.length;
+    if (rows.length > 0) await upsertInChunks(kartTablosu, withUser(rows), { onConflict: 'hasta_id' });
+    stats[kartTablosu] = rows.length;
   }
 
   for (const name of [
@@ -5988,6 +6346,13 @@ export async function restoreBackupData(backupJson) {
       await upsertInChunks(name, withUser(rows), { onConflict: 'id' });
       stats[name] = rows.length;
     }
+  }
+
+  const implantRows = rowsOf('implantlar');
+  if (implantRows.length > 0) {
+    const rows = withUser(implantRows).map(({ id: _id, ...rest }) => rest);
+    await upsertInChunks('implantlar', rows, { onConflict: 'kayit_id,dis_no' });
+    stats.implantlar = rows.length;
   }
 
   const vardiyaRows = rowsOf('vardiyalar');

@@ -1,0 +1,158 @@
+import { FileText, Pencil, Ruler, Syringe, Trash2 } from 'lucide-react';
+import { implantOlcuMetni } from '../lib/cerrahi';
+import { useRole } from '../lib/role';
+import { formatDateTR, isImplantPlacementProcedure } from '../lib/utils';
+import { BTN_ANA, BTN_SADE, CerrahiActions, CerrahiAsamaBadge, GorevBadge } from './CerrahiShared';
+
+const TOMO = { istendi: 'Tomo istendi', var: 'Tomo var' };
+
+/** Hasta kartındaki cerrahi bölümü */
+export default function CerrahiPanel({ item, klinikAdi, tabloHazir = true, onAction }) {
+  const { isDoctor } = useRole();
+  const yazabilir = !isDoctor && tabloHazir;
+  const plan = [
+    item.planlanan,
+    item.implantSayisi && `${item.implantSayisi} implant`,
+    item.marka,
+    TOMO[item.tomo],
+  ].filter(Boolean);
+
+  return (
+    <section className="bg-white border border-indigo-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-base sm:text-lg font-bold text-slate-900">Cerrahi</h3>
+          <CerrahiAsamaBadge asama={item.asama} />
+          {item.bekleyenAsama && item.randevu && (
+            <span className="text-sm font-semibold text-emerald-800 tabular-nums">
+              Randevu {formatDateTR(item.randevu.tarih)} {item.randevu.baslangicSaati}
+            </span>
+          )}
+        </div>
+        {!isDoctor && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {yazabilir && (
+              <button type="button" onClick={() => onAction('ameliyat', item)} className={BTN_ANA}>
+                <Syringe className="w-4 h-4" />
+                Ameliyat İşle
+              </button>
+            )}
+            {item.ameliyatlar.length > 0 && (
+              <button type="button" onClick={() => onAction('bilgi', item)} className={BTN_SADE}>
+                <FileText className="w-4 h-4" />
+                Hasta Bilgilendirme
+              </button>
+            )}
+            {yazabilir && item.implantlar.length > 0 && (
+              <button type="button" onClick={() => onAction('olcu', item)} className={BTN_SADE}>
+                <Ruler className="w-4 h-4" />
+                İmplant Ölçüleri
+              </button>
+            )}
+            {yazabilir && (
+              <button type="button" onClick={() => onAction('kart', item)} className={BTN_SADE}>
+                <Pencil className="w-4 h-4" />
+                Düzenle
+              </button>
+            )}
+            {yazabilir && item.gorevler.length > 0 && (
+              <button type="button" onClick={() => onAction('kapat', item)} className={BTN_SADE}>
+                Takipten Çıkar
+              </button>
+            )}
+            {yazabilir && item.kartId && (
+              <button
+                type="button"
+                onClick={() => onAction('sil', item)}
+                title="Cerrahi kartını kaldır"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {item.bekleyenAsama && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5">
+          <span className="text-sm text-slate-800">
+            <b>Plan:</b> {plan.length ? plan.join(' · ') : 'girilmedi'}
+          </span>
+          {!isDoctor && <CerrahiActions item={item} klinikAdi={klinikAdi} onAction={onAction} />}
+        </div>
+      )}
+
+      {item.gorevler.length > 0 && (
+        <div className="space-y-1.5">
+          {item.gorevler.map((g) => (
+            <div key={`${g.tur}${g.kaynak}`} className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <GorevBadge gorev={g} />
+                {g.dis && <span className="text-sm text-slate-600">Diş: {g.dis}</span>}
+                {(g.tur === 'ust_yapi' || g.tur === 'implant') && (
+                  <span className="text-xs sm:text-sm text-slate-500">
+                    {g.elle
+                      ? 'Tarih elle belirlendi'
+                      : g.greftli
+                      ? `Greftli: en erken ${formatDateTR(g.tarih)}, genelde ${formatDateTR(g.hedef)}`
+                      : 'En az 3 ay'}
+                  </span>
+                )}
+              </div>
+              {!isDoctor && g.durum !== 'bekliyor' && (
+                <CerrahiActions item={item} gorev={g} klinikAdi={klinikAdi} onAction={onAction} />
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {item.ameliyatlar.map((a) => (
+        <div key={a.tarih} className="rounded-xl border border-slate-200 overflow-hidden">
+          <div className="px-3.5 py-2 bg-slate-50 text-sm flex flex-wrap gap-x-3">
+            <b className="text-slate-900 tabular-nums">{formatDateTR(a.tarih)}</b>
+            <span className="text-slate-600">
+              {a.islemler
+                .filter((i) => a.implantlar.length === 0 || !isImplantPlacementProcedure(i.islem))
+                .map((i) => [i.islem, i.disNo && `(${i.disNo})`].filter(Boolean).join(' '))
+                .join(' · ')}
+            </span>
+          </div>
+          {a.implantlar.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm text-left">
+                <thead className="text-xs text-slate-500">
+                  <tr>
+                    {['Diş', 'Marka', 'Çap × Boy', 'Lot', 'Durum'].map((b) => (
+                      <th key={b} className="px-3.5 py-1.5 font-semibold">{b}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {a.implantlar.map((i) => (
+                    <tr key={`${i.kayitId}${i.dis}`}>
+                      <td className="px-3.5 py-1.5 font-bold text-slate-900">
+                        {i.dis || '—'}
+                        {i.immediat && <span className="ml-1.5 text-xs font-semibold text-slate-500">çek-at</span>}
+                      </td>
+                      <td className="px-3.5 py-1.5">{i.marka || <span className="text-amber-700">girilmedi</span>}</td>
+                      <td className="px-3.5 py-1.5 tabular-nums whitespace-nowrap">
+                        {implantOlcuMetni(i) || <span className="text-amber-700">girilmedi</span>}
+                      </td>
+                      <td className="px-3.5 py-1.5">{i.lot || '—'}</td>
+                      <td className="px-3.5 py-1.5 whitespace-nowrap">
+                        {i.sokuldu ? 'Söküldü' : i.ustYapida ? 'Üst yapı başladı' : 'İyileşiyor'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      ))}
+      {item.not && <p className="text-sm text-slate-600">{item.not}</p>}
+    </section>
+  );
+}

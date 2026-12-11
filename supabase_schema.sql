@@ -2,7 +2,7 @@
 -- Bu SQL dosyasını YENİ oluşturduğunuz Supabase projesinin SQL Editor'ünde tek seferde çalıştırın.
 -- Idempotenttir: tekrar çalıştırıldığında hata vermez.
 -- ÖNEMLİ: Bu dosyadan SONRA mutlaka supabase_rol_sistemi.sql de çalıştırılmalıdır.
--- Ardından supabase_konsultasyon_cevap.sql (konsültasyon cevabı + kağıt fotoğrafı bağlantısı) ve supabase_orto.sql (ortodonti takibi).
+-- Ardından supabase_konsultasyon_cevap.sql (konsültasyon cevabı + kağıt fotoğrafı bağlantısı) supabase_orto.sql (ortodonti takibi) ve supabase_cerrahi.sql (cerrahi takibi).
 -- Aksi halde buradaki tek-hesap politikaları rol (yönetici/doktor) politikalarının yerine geçer.
 
 create extension if not exists "pgcrypto";

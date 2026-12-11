@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Bell, CheckCircle2, Smile, Users, X } from 'lucide-react';
+import { Bell, CheckCircle2, Scissors, Smile, Users, X } from 'lucide-react';
 import { MONTHS_TR } from './lib/constants';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { APP_VERSION, checkForAppUpdate, isNativeUpdatable } from './lib/updater';
 import { DEFAULT_UI_ZOOM, applyUiZoom, readUiZoom, saveUiZoom, stepUiZoom } from './lib/uiZoom';
+import { cerrahiRandevuTaslagi, findCerrahiItem, hesaplaCerrahiDurum, isAmeliyatRandevusu } from './lib/cerrahi';
 import { findOrtoItem, isOrtoKategori, ORTO_CENELER, ortoVarsayilanIslem } from './lib/orto';
 import { detectProcedureMeta, getDeliveryFollowUpIslem } from './lib/procedureCatalog';
 import {
@@ -33,6 +34,7 @@ import {
   getPendingChangeRequestCount,
   migrateLegacyProtezStageNames,
   deleteAppointment,
+  deleteCerrahiKart,
   deleteFilm,
   deleteNote,
   deleteOrtoKart,
@@ -41,6 +43,7 @@ import {
   exportAllBackupData,
   FILM_URL_TTL_SECONDS,
   getAppData,
+  getCerrahiData,
   getDoctors,
   getFilms,
   getFilmSignedUrls,
@@ -56,11 +59,15 @@ import {
   markLabGitti,
   reviseRecord,
   saveAppointment,
+  saveCerrahiKart,
   saveShift,
   updateRecord,
 } from './lib/api';
 import AppointmentModal from './components/AppointmentModal';
 import BackupModal, { triggerJsonDownload } from './components/BackupModal';
+import CerrahiModals from './components/CerrahiModals';
+import CerrahiTab from './components/CerrahiTab';
+import CerrahiTakipKarti from './components/CerrahiTakipKarti';
 import ChangePasswordModal from './components/ChangePasswordModal';
 import ChangeRequestsModal from './components/ChangeRequestsModal';
 import DoctorsTab from './components/DoctorsTab';
@@ -71,6 +78,7 @@ import HeaderNav from './components/HeaderNav';
 import LabTab from './components/LabTab';
 import LoginScreen from './components/LoginScreen';
 import NotesTab from './components/NotesTab';
+import OdemeTakipKarti from './components/OdemeTakipKarti';
 import OrtoKartModal from './components/OrtoKartModal';
 import OrtoSeansModal from './components/OrtoSeansModal';
 import OrtoTab from './components/OrtoTab';
@@ -129,6 +137,7 @@ const TAB_TO_PATH = {
   doktorlar: '/doktorlar',
   hastalar: '/hastalar',
   orto: '/ortodonti',
+  cerrahi: '/cerrahi',
   randevu: '/randevu-vardiya',
   rapor: '/aylik-kayitlar',
   filmler: '/hasta-filmleri',
@@ -142,7 +151,9 @@ const TAB_TO_PATH = {
 const HASTA_ALT_SEKMELERI = [
   { id: 'hastalar', label: 'Tüm Hastalar', Icon: Users },
   { id: 'orto', label: 'Ortodonti', Icon: Smile },
+  { id: 'cerrahi', label: 'Cerrahi', Icon: Scissors },
 ];
+const HASTA_LISTELERI = ['orto', 'cerrahi'];
 
 const PATH_TO_TAB = {
   '/': 'bugun',
@@ -152,6 +163,7 @@ const PATH_TO_TAB = {
   '/hastalar': 'hastalar',
   '/hastalarim': 'hastalar',
   '/ortodonti': 'orto',
+  '/cerrahi': 'cerrahi',
   '/randevu-vardiya': 'randevu',
   '/aylik-kayitlar': 'rapor',
   '/hasta-filmleri': 'filmler',
@@ -162,7 +174,7 @@ const PATH_TO_TAB = {
 };
 
 // Doktor hesabının erişebildiği sekmeler (Tarife ve klinik geneli Rapor yöneticiye aittir)
-const DOCTOR_TABS = ['bugun', 'ekle', 'doktorlar', 'hastalar', 'orto', 'randevu', 'filmler', 'lab', 'recete', 'notlar'];
+const DOCTOR_TABS = ['bugun', 'ekle', 'doktorlar', 'hastalar', 'orto', 'cerrahi', 'randevu', 'filmler', 'lab', 'recete', 'notlar'];
 const DOCTOR_TAB_LABELS = { doktorlar: { desktopLabel: 'Hakedişim', mobileLabel: 'Hakediş' } };
 
 function parseRouteFromLocation() {
@@ -239,8 +251,18 @@ export default function App() {
   const [ortoSeans, setOrtoSeans] = useState({ item: null, randevu: null });
   const ortoLoadSeqRef = useRef(0);
   const ortoDirtyRef = useRef(false);
-  // Hasta kartı orto listesinden açıldıysa geri tuşu orto listesine döner
-  const ortodanAcildiRef = useRef(false);
+  // Hasta kartı orto / cerrahi listesinden açıldıysa geri tuşu o listeye döner
+  const acilanListeRef = useRef('');
+
+  // Cerrahi takibi
+  const [cerrahiData, setCerrahiData] = useState(null);
+  const [cerrahiError, setCerrahiError] = useState('');
+  const [cerrahiLoading, setCerrahiLoading] = useState(false);
+  const [cerrahiModal, setCerrahiModal] = useState(null);
+  const cerrahiLoadSeqRef = useRef(0);
+
+  // Ana sayfadaki "1 aydır ödeme yapmayanlar" listesi
+  const [odemeHastalari, setOdemeHastalari] = useState([]);
 
   // Schedule state
   const [scheduleView, setScheduleView] = useState('daily');
@@ -451,10 +473,29 @@ export default function App() {
     }
   }, []);
 
-  // Orto takibi işlem, randevu ve ödemeden türetildiği için günlük özetle birlikte yenilenir.
+  const loadCerrahi = useCallback(async () => {
+    const seq = ++cerrahiLoadSeqRef.current;
+    setCerrahiLoading(true);
+    try {
+      const data = await getCerrahiData();
+      if (seq === cerrahiLoadSeqRef.current) {
+        setCerrahiData(data);
+        setCerrahiError('');
+      }
+      return data;
+    } catch (err) {
+      if (seq === cerrahiLoadSeqRef.current) setCerrahiError(err?.message || 'Cerrahi hastaları yüklenemedi.');
+      return null;
+    } finally {
+      if (seq === cerrahiLoadSeqRef.current) setCerrahiLoading(false);
+    }
+  }, []);
+
+  // Orto ve cerrahi takibi işlem, randevu ve ödemeden türetildiği için günlük özetle birlikte yenilenir.
   const loadTodayDashboard = useCallback(
     async ({ silent = true } = {}) => {
       loadOrto();
+      loadCerrahi();
       if (!silent) setTodayDashboardLoading(true);
       try {
         const data = await getTodayDashboardData();
@@ -467,8 +508,20 @@ export default function App() {
         if (!silent) setTodayDashboardLoading(false);
       }
     },
-    [showToast, loadOrto]
+    [showToast, loadOrto, loadCerrahi]
   );
+
+  // Ödeme takibi bütün hastalar üzerinden hesaplanır; yalnızca yönetici ana sayfadayken çekilir.
+  useEffect(() => {
+    if (!isAdmin || activeTab !== 'bugun' || !todayDashboard) return undefined;
+    let iptal = false;
+    getPatientsOverview()
+      .then((res) => !iptal && setOdemeHastalari(res.patients || []))
+      .catch(() => {});
+    return () => {
+      iptal = true;
+    };
+  }, [isAdmin, activeTab, todayDashboard]);
 
   const sessionUserId = session?.user?.id || '';
   useEffect(() => {
@@ -821,7 +874,7 @@ export default function App() {
 
   const handleSwitchTab = useCallback(
     (tabId, { pushUrl = true } = {}) => {
-      ortodanAcildiRef.current = false;
+      acilanListeRef.current = '';
       setActiveTab(tabId);
       if (pushUrl) {
         const targetPath = TAB_TO_PATH[tabId] || '/bugun';
@@ -831,6 +884,7 @@ export default function App() {
       }
       if (tabId === 'bugun') loadTodayDashboard({ silent: true });
       else if (tabId === 'orto') loadOrto();
+      else if (tabId === 'cerrahi') loadCerrahi();
       else if (tabId === 'filmler' && !filmsLoaded) loadFilmsList();
       else if (tabId === 'hastalar' && !patientsLoaded) loadPatientsOverview();
       else if (tabId === 'randevu') loadSchedule(scheduleView, scheduleDate);
@@ -842,6 +896,7 @@ export default function App() {
       notesLoaded,
       loadTodayDashboard,
       loadOrto,
+      loadCerrahi,
       loadFilmsList,
       loadPatientsOverview,
       loadSchedule,
@@ -854,7 +909,7 @@ export default function App() {
   useEffect(() => {
     const onPopState = () => {
       const { tab, hastaParam } = parseRouteFromLocation();
-      ortodanAcildiRef.current = false;
+      acilanListeRef.current = '';
       setActiveTab(tab);
       if (tab === 'hastalar') {
         if (!patientsLoaded) loadPatientsOverview();
@@ -1210,6 +1265,64 @@ export default function App() {
     });
   };
 
+  const ozettenHastaAc = (hastaAdi) => {
+    handleSwitchTab('hastalar');
+    handleOpenPatientDetail(hastaAdi);
+  };
+
+  // Cerrahi ekranlarındaki bütün düğmeler: pencere açanlar, randevu ve onay isteyenler
+  const handleCerrahiAction = (tur, item = null, ek = {}) => {
+    if (tur === 'randevu') {
+      const t = cerrahiRandevuTaslagi(item, ek.gorev, { todayIso: cerrahiData.todayIso, cerrahId: cerrahiData.cerrahId });
+      setApptModalState({
+        open: true,
+        editingAppt: null,
+        defaultDate: t.tarih,
+        defaultStart: '09:00',
+        defaultDoktorId: t.doktorId,
+        defaultHasta: item.hasta,
+        defaultIslem: t.islem,
+        defaultDisNo: t.disNo,
+      });
+      return;
+    }
+    if (tur !== 'kapat' && tur !== 'sil') {
+      setCerrahiModal({ tur, item, ...ek });
+      return;
+    }
+    const kapat = tur === 'kapat';
+    setConfirmState({
+      open: true,
+      title: kapat ? 'Cerrahi Takibinden Çıkar' : 'Cerrahi Kartını Kaldır',
+      message: kapat
+        ? '"' + item.hasta + '" için bugüne kadarki ameliyatların dikiş, kontrol ve üst yapı hatırlatmaları kapatılsın mı? Kayıtlar silinmez; yeni bir ameliyat girilirse takip yeniden başlar.'
+        : '"' + item.hasta + '" hastasının cerrahi kartındaki plan ve notlar silinsin mi? İşlem, implant ölçüsü, randevu ve ödeme kayıtları silinmez; ameliyatı olan hasta, kayıtlarından takip edilmeye devam eder.',
+      onConfirm: async () => {
+        setConfirmState((s) => ({ ...s, open: false }));
+        showLoading('Kaydediliyor...');
+        try {
+          const res = kapat
+            ? await saveCerrahiKart({ hasta: item.hasta, asama: 'bitti' })
+            : await deleteCerrahiKart(item.kartId);
+          showToast(res.message, 'success');
+          await refreshAfterOrto();
+        } catch (err) {
+          showToast(err.message || 'İşlem yapılamadı.', 'error');
+        } finally {
+          hideLoading();
+        }
+      },
+    });
+  };
+
+  // Ameliyat kaydedilince hastaya verilecek bilgilendirme metni açılır
+  const handleAmeliyatSaved = async (hasta, tarih) => {
+    setCerrahiModal(null);
+    await refreshAfterOrto();
+    const item = findCerrahiItem((await loadCerrahi())?.items, hasta);
+    if (item?.ameliyatlar.length) setCerrahiModal({ tur: 'bilgi', item, tarih });
+  };
+
   const handleAskRemoveOrtoKart = (item) => {
     setConfirmState({
       open: true,
@@ -1241,6 +1354,14 @@ export default function App() {
         : null;
     if (ortoItem) {
       setOrtoSeans({ item: ortoItem, randevu: appt });
+      return;
+    }
+    // Ameliyat randevusunda implantların marka ve ölçüsü de girilir
+    if (isAdmin && cerrahiData?.tabloHazir && isAmeliyatRandevusu(appt.islem)) {
+      const cerrahiItem =
+        findCerrahiItem(cerrahiData.items, appt.hasta) ||
+        hesaplaCerrahiDurum({ hasta: appt.hasta, todayIso: cerrahiData.todayIso });
+      setCerrahiModal({ tur: 'ameliyat', item: cerrahiItem, randevu: appt });
       return;
     }
     // Dentin provasında prim, teslim edildiyse otomatik eklenen teslim kaydına işlenir
@@ -1427,7 +1548,7 @@ export default function App() {
       <SvgDefs />
 
       <HeaderNav
-        activeTab={visibleTab === 'orto' ? 'hastalar' : visibleTab}
+        activeTab={HASTA_LISTELERI.includes(visibleTab) ? 'hastalar' : visibleTab}
         onSwitchTab={(id) => handleSwitchTab(id)}
         year={year}
         month={month}
@@ -1527,21 +1648,34 @@ export default function App() {
                 showToast(err?.message || 'İşlem başarısız oldu.', 'error');
               }
             }}
-            ortoSlot={
-              <OrtoTakipKarti
-                ortoData={ortoData}
-                onOpenPatient={(hastaAdi) => {
-                  handleSwitchTab('hastalar');
-                  handleOpenPatientDetail(hastaAdi);
-                }}
-                onOpenTab={() => handleSwitchTab('orto')}
-                onRandevu={handleOrtoRandevu}
-              />
+            takipSlot={
+              <>
+                <CerrahiTakipKarti
+                  cerrahiData={cerrahiData}
+                  onOpenPatient={ozettenHastaAc}
+                  onOpenTab={() => handleSwitchTab('cerrahi')}
+                  onAction={handleCerrahiAction}
+                />
+                <OrtoTakipKarti
+                  ortoData={ortoData}
+                  onOpenPatient={ozettenHastaAc}
+                  onOpenTab={() => handleSwitchTab('orto')}
+                  onRandevu={handleOrtoRandevu}
+                />
+                {isAdmin && (
+                  <OdemeTakipKarti
+                    patients={odemeHastalari}
+                    ortoItems={ortoData?.items || []}
+                    cerrahiItems={cerrahiData?.items || []}
+                    onOpenPatient={ozettenHastaAc}
+                  />
+                )}
+              </>
             }
           />
         )}
 
-        {(visibleTab === 'orto' || (visibleTab === 'hastalar' && !currentPatientDetail)) && (
+        {(HASTA_LISTELERI.includes(visibleTab) || (visibleTab === 'hastalar' && !currentPatientDetail)) && (
           <div className="mb-3 flex gap-1 border-b border-slate-200 no-print">
             {HASTA_ALT_SEKMELERI.map(({ id, label, Icon }) => (
               <button
@@ -1572,12 +1706,27 @@ export default function App() {
             onRefresh={loadOrto}
             onOpenPatient={(hastaAdi) => {
               handleSwitchTab('hastalar');
-              ortodanAcildiRef.current = true;
+              acilanListeRef.current = 'orto';
               handleOpenPatientDetail(hastaAdi);
             }}
             onNewKart={(hasta) => setOrtoKart({ open: true, item: null, hasta: hasta || '' })}
             onRandevu={handleOrtoRandevu}
             onSeans={(item) => setOrtoSeans({ item, randevu: null })}
+          />
+        )}
+
+        {visibleTab === 'cerrahi' && (
+          <CerrahiTab
+            cerrahiData={cerrahiData}
+            error={cerrahiError}
+            loading={cerrahiLoading}
+            onRefresh={loadCerrahi}
+            onOpenPatient={(hastaAdi) => {
+              handleSwitchTab('hastalar');
+              acilanListeRef.current = 'cerrahi';
+              handleOpenPatientDetail(hastaAdi);
+            }}
+            onAction={handleCerrahiAction}
           />
         )}
 
@@ -1630,8 +1779,8 @@ export default function App() {
             onOpenPatientDetail={(name) => handleOpenPatientDetail(name)}
             onClosePatientDetail={() => {
               setCurrentPatientDetail(null);
-              if (ortodanAcildiRef.current) {
-                handleSwitchTab('orto');
+              if (acilanListeRef.current) {
+                handleSwitchTab(acilanListeRef.current);
                 return;
               }
               if (window.location.search) window.history.pushState(null, '', '/hastalar');
@@ -1642,6 +1791,8 @@ export default function App() {
             onOrtoRemove={handleAskRemoveOrtoKart}
             onOrtoRandevu={handleOrtoRandevu}
             onOrtoSeans={(item) => setOrtoSeans({ item, randevu: null })}
+            cerrahiData={cerrahiData}
+            onCerrahiAction={handleCerrahiAction}
             onRefreshOverview={loadPatientsOverview}
             onEditRecord={(rec) => setEditingRecord(rec)}
             onDeleteRecord={handleAskDeleteRecord}
@@ -1891,6 +2042,18 @@ export default function App() {
         randevu={ortoSeans.randevu}
         onClose={() => setOrtoSeans({ item: null, randevu: null })}
         onSaved={refreshAfterOrto}
+        showToast={showToast}
+      />
+
+      <CerrahiModals
+        acik={cerrahiModal}
+        cerrahiData={cerrahiData}
+        patients={patients}
+        doctors={doctors}
+        onClose={() => setCerrahiModal(null)}
+        onSaved={refreshAfterOrto}
+        onListeYenile={loadCerrahi}
+        onAmeliyatSaved={handleAmeliyatSaved}
         showToast={showToast}
       />
 
