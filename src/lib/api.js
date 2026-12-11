@@ -3430,12 +3430,21 @@ export async function saveAppointment(payload) {
     });
   }
 
+  let undoneRecCount = 0;
+  let labUndo = null;
   if (id) {
     const { data: oldAppt } = await supabase
       .from('randevular')
-      .select('tarih, baslangic_saati, bitis_saati, hasta')
+      .select('tarih, baslangic_saati, bitis_saati, hasta, islem, durum')
       .eq('id', id)
       .single();
+
+    // Tamamlanmış randevu "Gelmedi" / "İptal" yapılırsa tamamlanınca oluşan hasta kaydı
+    // ve otomatik lab işi geri alınır.
+    if (oldAppt && oldAppt.durum === 'Tamamlandı' && (durum === 'Gelmedi' || durum === 'İptal')) {
+      undoneRecCount = await deleteAppointmentLinkedRecords(oldAppt, id);
+      labUndo = await undoLabAutomationForAppointment(oldAppt);
+    }
 
     const { data: updatedRows, error } = await supabase
       .from('randevular')
@@ -3601,9 +3610,17 @@ export async function saveAppointment(payload) {
     ? await applyLabAutomationSafe({ hasta, doktorId, islem, disNo, tarih, action: labAction })
     : null;
   const baseMsg = id ? 'Randevu güncellendi.' : 'Randevu çizelgeye eklendi.';
+  const undoMsg = [
+    undoneRecCount > 0 ? `Bağlı ${undoneRecCount} işlem kaydı silindi.` : '',
+    describeLabUndo(labUndo || {}),
+  ]
+    .filter(Boolean)
+    .join(' ');
   return {
     success: true,
-    message: labResult?.message ? `${baseMsg} ${labResult.message}` : baseMsg,
+    message: [baseMsg, undoMsg, labResult?.message || ''].filter(Boolean).join(' '),
+    undoneRecCount,
+    labUndo,
     lab: labResult,
   };
 }
@@ -3747,53 +3764,122 @@ export async function deleteAppointment(id) {
   await deleteByIdChecked('randevular', id);
 
   let deletedRecCount = 0;
+  let labUndo = { deletedCount: 0, reopenedCount: 0 };
   if (oldAppt) {
-    const lower = (v) => String(v || '').trim().toLocaleLowerCase('tr-TR');
-    const oldHastaLower = lower(oldAppt.hasta);
-    const oldIslemLower = lower(oldAppt.islem);
-    const oldStart = String(oldAppt.baslangic_saati || '').trim();
-    const oldEnd = String(oldAppt.bitis_saati || '').trim();
-
-    const [{ data: candRecs, error: candErr }, { data: siblingAppts }] = await Promise.all([
-      supabase.from('kayitlar').select('id, hasta, saat, islem').eq('tarih', oldAppt.tarih),
-      supabase
-        .from('randevular')
-        .select('id, hasta, baslangic_saati')
-        .eq('tarih', oldAppt.tarih)
-        .eq('baslangic_saati', oldStart),
-    ]);
-    if (candErr) throw candErr;
-
-    // Randevudan oluşmuş işlem kayıtları: aynı gün + aynı hasta + aynı saat.
-    const slotRecs = (candRecs || []).filter((r) => {
-      if (lower(r.hasta) !== oldHastaLower) return false;
-      const p = parseTimeRange(r.saat || '');
-      if (!p.start || p.start !== oldStart) return false;
-      if (oldEnd && p.end) return p.end === oldEnd;
-      return true;
-    });
-    const sameIslem = slotRecs.filter((r) => lower(r.islem) === oldIslemLower);
-    // Aynı saatte aynı hastanın başka bir randevusu yoksa, işlemi sonradan değiştirilmiş
-    // kayıtlar da bu randevuya aittir.
-    const hasSibling = (siblingAppts || []).some((a) => lower(a.hasta) === oldHastaLower);
-    const toDelete = sameIslem.length > 0 ? sameIslem : hasSibling ? [] : slotRecs;
-
-    if (toDelete.length > 0) {
-      const ids = toDelete.map((r) => r.id);
-      const { error: delErr } = await supabase.from('kayitlar').delete().in('id', ids);
-      if (delErr) throw delErr;
-      deletedRecCount = ids.length;
-    }
+    deletedRecCount = await deleteAppointmentLinkedRecords(oldAppt, id);
+    if (deletedRecCount > 0) labUndo = await undoLabAutomationForAppointment(oldAppt);
   }
 
+  const labMsg = describeLabUndo(labUndo);
   return {
     success: true,
     deletedRecCount,
     message:
-      deletedRecCount > 0
+      (deletedRecCount > 0
         ? `Randevu ve bağlı ${deletedRecCount} işlem kaydı silindi.`
-        : 'Randevu silindi.',
+        : 'Randevu silindi.') + (labMsg ? ` ${labMsg}` : ''),
   };
+}
+
+/**
+ * Randevudan oluşmuş işlem kayıtlarını siler (aynı gün + aynı hasta + aynı saat).
+ * excludeApptId: kardeş randevu kontrolünde sayılmayacak randevu (randevunun kendisi).
+ */
+async function deleteAppointmentLinkedRecords(oldAppt, excludeApptId = '') {
+  const lower = (v) => String(v || '').trim().toLocaleLowerCase('tr-TR');
+  const oldHastaLower = lower(oldAppt.hasta);
+  const oldIslemLower = lower(oldAppt.islem);
+  const oldStart = String(oldAppt.baslangic_saati || '').trim();
+  const oldEnd = String(oldAppt.bitis_saati || '').trim();
+
+  const [{ data: candRecs, error: candErr }, { data: siblingAppts }] = await Promise.all([
+    supabase.from('kayitlar').select('id, hasta, saat, islem').eq('tarih', oldAppt.tarih),
+    supabase
+      .from('randevular')
+      .select('id, hasta, baslangic_saati')
+      .eq('tarih', oldAppt.tarih)
+      .eq('baslangic_saati', oldStart),
+  ]);
+  if (candErr) throw candErr;
+
+  const slotRecs = (candRecs || []).filter((r) => {
+    if (lower(r.hasta) !== oldHastaLower) return false;
+    const p = parseTimeRange(r.saat || '');
+    if (!p.start || p.start !== oldStart) return false;
+    if (oldEnd && p.end) return p.end === oldEnd;
+    return true;
+  });
+  const sameIslem = slotRecs.filter((r) => lower(r.islem) === oldIslemLower);
+  // Aynı saatte aynı hastanın başka bir randevusu yoksa, işlemi sonradan değiştirilmiş
+  // kayıtlar da bu randevuya aittir.
+  const hasSibling = (siblingAppts || []).some(
+    (a) => String(a.id) !== String(excludeApptId) && lower(a.hasta) === oldHastaLower
+  );
+  const toDelete = sameIslem.length > 0 ? sameIslem : hasSibling ? [] : slotRecs;
+  if (toDelete.length === 0) return 0;
+
+  const ids = toDelete.map((r) => r.id);
+  const { error: delErr } = await supabase.from('kayitlar').delete().in('id', ids);
+  if (delErr) throw delErr;
+  return ids.length;
+}
+
+/**
+ * Randevu tamamlanınca otomatik oluşan lab işlerini geri alır:
+ * - O gün eklenen "Otomatik: <işlem>" gönderim bekleyen işi siler,
+ * - Bu işe geçilirken kapatılan (labdan gelmiş) işleri tekrar açar.
+ */
+async function undoLabAutomationForAppointment({ hasta, islem, tarih }) {
+  const result = { deletedCount: 0, reopenedCount: 0 };
+  const info = getLabAutomationForProcedure(islem);
+  const cleanHasta = String(hasta || '').trim();
+  if (!info || !cleanHasta || !tarih) return result;
+  const lower = (v) => String(v || '').trim().toLocaleLowerCase('tr-TR');
+  const hastaLower = lower(cleanHasta);
+
+  const { data: rows, error } = await supabase
+    .from('lab_isleri')
+    .select('*')
+    .ilike('hasta', escapeLikePattern(cleanHasta));
+  if (error) throw error;
+  const items = (rows || []).filter((r) => lower(r.hasta) === hastaLower).map(mapLabRow);
+
+  const autoPrefix = `Otomatik: ${islem}`;
+  const autoGiden = items.filter(
+    (it) =>
+      it.yon === 'giden' &&
+      it.durum === 'bekleniyor' &&
+      it.tarih === tarih &&
+      parseLabNoteMetadata(it.not).cleanNote.startsWith(autoPrefix)
+  );
+  const protezTurleri = new Set([info.protezTuru, ...autoGiden.map((it) => it.protezTuru)].filter(Boolean));
+  const stepNames = new Set(autoGiden.map((it) => it.isAdi));
+
+  for (const it of autoGiden) {
+    await deleteLabIs(it.id);
+    result.deletedCount += 1;
+  }
+
+  // Desimante akışı açık işlere dokunmaz; geri alırken de dokunulmaz.
+  if (info.isDesimante) return result;
+  for (const it of items) {
+    if (it.yon !== 'gelen' || it.durum !== 'geldi' || !protezTurleri.has(it.protezTuru)) continue;
+    const meta = parseLabNoteMetadata(it.not);
+    const closedByStep = meta.nextStageName && meta.nextStageDate === tarih && stepNames.has(meta.nextStageName);
+    const closedByDelivery =
+      stepNames.size === 0 && meta.delivered && meta.deliveredDate === tarih && meta.autoRecordIds.length === 0;
+    if (!closedByStep && !closedByDelivery) continue;
+    await reopenLabGelen(it.id);
+    result.reopenedCount += 1;
+  }
+  return result;
+}
+
+function describeLabUndo({ deletedCount = 0, reopenedCount = 0 } = {}) {
+  const parts = [];
+  if (deletedCount > 0) parts.push(`${deletedCount} otomatik lab işi silindi`);
+  if (reopenedCount > 0) parts.push(`${reopenedCount} lab işi tekrar açıldı`);
+  return parts.length > 0 ? `Lab: ${parts.join(', ')}.` : '';
 }
 
 export async function assignTimeToRecordAndSchedule(recordId, baslangicSaati, bitisSaati) {

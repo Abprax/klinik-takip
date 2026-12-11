@@ -1082,11 +1082,19 @@ export default function App() {
     if (isDoctor && denyIfNotOwn(appt?.doktorId, 'randevu')) return;
     showLoading('Durum güncelleniyor...');
     try {
-      await saveAppointment({ ...appt, durum: 'Gelmedi' });
+      const res = await saveAppointment({ ...appt, durum: 'Gelmedi' });
       setScheduleAppointments((prev) =>
         prev.map((a) => (a.id === appt.id ? { ...a, durum: 'Gelmedi' } : a))
       );
-      showToast(`${appt.hasta} "Gelmedi" olarak işaretlendi.`, 'success');
+      const undone = res?.undoneRecCount > 0 || res?.labUndo?.deletedCount > 0 || res?.labUndo?.reopenedCount > 0;
+      if (undone) {
+        setPatientsLoaded(false);
+        loadAppData(year, month);
+      }
+      showToast(
+        `${appt.hasta} "Gelmedi" olarak işaretlendi.${undone ? ` ${res.message.replace(/^Randevu güncellendi\.\s*/, '')}` : ''}`,
+        'success'
+      );
       loadTodayDashboard({ silent: true });
     } catch (err) {
       showToast(err.message || 'Durum güncellenemedi.', 'error');
