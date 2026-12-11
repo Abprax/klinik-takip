@@ -127,6 +127,8 @@ if errorlevel 1 (
 rem Fis takiliyken bilgisayarin uyku/hazirda bekletmeye gecmesini kapat (kopru surekli calismali).
 powercfg /change standby-timeout-ac 0 >nul 2>nul
 powercfg /change hibernate-timeout-ac 0 >nul 2>nul
+rem Windows Hizli Baslatma'yi kapat: aciksa "Kapat" sonrasi acilista gorev tetiklenmeyebilir.
+reg add "HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Power" /v HiberbootEnabled /t REG_DWORD /d 0 /f >nul 2>nul
 
 if not exist "%KT_LOG%" type nul >"%KT_LOG%"
 schtasks /run /tn "%KT_TASK%" >nul
@@ -505,8 +507,15 @@ if ($mode -eq 'TASKREG') {
         $cmdExe = Join-Path $env:SystemRoot 'System32\cmd.exe'
         $arg = '/c ""' + $env:KT_SELF + '" /arka"'
         $action = New-ScheduledTaskAction -Execute $cmdExe -Argument $arg -WorkingDirectory $base
-        $trigger = New-ScheduledTaskTrigger -AtStartup
-        $trigger.Delay = 'PT30S'
+        # Acilis + oturum acma + 5 dk'da bir kontrol. Windows Hizli Baslatma acikken "Kapat"tan sonra
+        # AtStartup tetiklenmez; diger iki tetikleyici bunu telafi eder. IgnoreNew + tek-ornek kilidi
+        # sayesinde kopru zaten calisiyorsa yeni bir kopya baslamaz.
+        $tBoot = New-ScheduledTaskTrigger -AtStartup
+        $tBoot.Delay = 'PT30S'
+        $tLogon = New-ScheduledTaskTrigger -AtLogOn
+        $tLogon.Delay = 'PT30S'
+        $tRepeat = New-ScheduledTaskTrigger -Once -At ((Get-Date).Date.AddMinutes(1)) -RepetitionInterval (New-TimeSpan -Minutes 5)
+        $trigger = @($tBoot, $tLogon, $tRepeat)
         $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
         $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
             -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) `
