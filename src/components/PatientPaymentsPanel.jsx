@@ -14,6 +14,7 @@ import { addPayment, deletePayment, updatePayment } from '../lib/api';
 import { computePaymentCardLedger, printPaymentCardDocument } from '../lib/paymentCard';
 import { formatDateTR, formatTL, toIsoDateLocal } from '../lib/utils';
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
+import { useRole } from '../lib/role';
 
 export default function PatientPaymentsPanel({
   hastaAdi,
@@ -32,6 +33,8 @@ export default function PatientPaymentsPanel({
   hideLoading,
   showToast,
 }) {
+  // Doktor hesabı ödeme kartını yalnızca görüntüler.
+  const { isDoctor: readOnly } = useRole();
   const [showForm, setShowForm] = useState(false);
   const [editingRow, setEditingRow] = useState(null);
   const [showQuickTotal, setShowQuickTotal] = useState(false);
@@ -293,7 +296,7 @@ export default function PatientPaymentsPanel({
             Kartı Yazdır
           </button>
           <button
-            type="button"
+            type="button" hidden={readOnly}
             onClick={() => {
               if (isFormOpen) {
                 closeForm();
@@ -317,7 +320,7 @@ export default function PatientPaymentsPanel({
               <span className="text-sm font-semibold text-slate-500">Toplam Tutar</span>
               {ledger.cardTotal === 0 ? (
                 <button
-                  type="button"
+                  type="button" hidden={readOnly}
                   onClick={() => {
                     setShowForm(false);
                     setEditingRow(null);
@@ -336,7 +339,7 @@ export default function PatientPaymentsPanel({
                 </button>
               ) : (
                 <button
-                  type="button"
+                  type="button" hidden={readOnly}
                   onClick={() => openAddForm({ focusToplam: true })}
                   className="text-xs font-bold text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-300 px-2 py-0.5 rounded-md transition"
                 >
@@ -445,7 +448,7 @@ export default function PatientPaymentsPanel({
             </span>
           </div>
           <button
-            type="button"
+            type="button" hidden={readOnly}
             onClick={() => {
               setQuickTotalInput(treatmentPlanTotal > 0 ? String(treatmentPlanTotal) : '');
               setShowQuickTotal(true);
@@ -467,7 +470,7 @@ export default function PatientPaymentsPanel({
             </span>
           </div>
           <button
-            type="button"
+            type="button" hidden={readOnly}
             onClick={() => {
               setQuickTotalInput(String(planTotal > 0 ? planTotal : recordsTotalUcret));
               setShowQuickTotal(true);
@@ -492,7 +495,7 @@ export default function PatientPaymentsPanel({
               </span>
             </div>
             <button
-              type="button"
+              type="button" hidden={readOnly}
               onClick={() => {
                 setQuickTotalInput(String(planTotal));
                 setShowQuickTotal(true);
@@ -514,7 +517,7 @@ export default function PatientPaymentsPanel({
             </span>
           </div>
           <button
-            type="button"
+            type="button" hidden={readOnly}
             onClick={handleAddPlanDiff}
             className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition shrink-0"
           >
@@ -812,7 +815,7 @@ export default function PatientPaymentsPanel({
                   <td colSpan={5} className="px-4 py-6 text-center text-sm text-slate-500">
                     <p>Ödeme kartında henüz kayıt bulunmuyor.</p>
                     <button
-                      type="button"
+                      type="button" hidden={readOnly}
                       onClick={() => openAddForm({ focusToplam: true })}
                       className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-semibold transition"
                     >
@@ -891,7 +894,7 @@ export default function PatientPaymentsPanel({
                     <td className="px-2.5 py-2 text-center align-top">
                       <div className="inline-flex items-center gap-1">
                         <button
-                          type="button"
+                          type="button" hidden={readOnly}
                           onClick={() => openEditForm(row)}
                           title="Satırı Düzenle"
                           className="p-1.5 text-slate-400 hover:text-amber-700 hover:bg-amber-50 rounded-lg transition"
@@ -899,7 +902,7 @@ export default function PatientPaymentsPanel({
                           <Pencil className="w-4 h-4" />
                         </button>
                         <button
-                          type="button"
+                          type="button" hidden={readOnly}
                           onClick={() => handleDelete(row)}
                           title="Satırı Sil"
                           className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"

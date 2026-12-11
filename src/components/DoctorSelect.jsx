@@ -1,4 +1,6 @@
-import { Stethoscope } from 'lucide-react';
+import { useEffect } from 'react';
+import { Lock, Stethoscope } from 'lucide-react';
+import { useRole } from '../lib/role';
 import { formatDoctorName, getDoctorColorStyles } from '../lib/utils';
 
 export function DoctorBadge({ doktorId, doctors = [], size = 'sm' }) {
@@ -44,9 +46,16 @@ export default function DoctorSelect({
   disabled = false,
   size = 'md',
 }) {
-  const list = onlyActive
+  const role = useRole();
+  // Doktor hesabında form seçicisi kendi adına kilitlidir (liste filtreleri serbest kalır).
+  const lockedToSelf = role.isDoctor && !includeAllOption && Boolean(role.doktorId);
+  useEffect(() => {
+    if (lockedToSelf && value !== role.doktorId) onChange?.(role.doktorId);
+  }, [lockedToSelf, value, role.doktorId, onChange]);
+  const baseList = onlyActive
     ? (doctors || []).filter((d) => d.aktif !== false || d.id === value)
     : doctors || [];
+  const list = lockedToSelf ? (doctors || []).filter((d) => d.id === role.doktorId) : baseList;
   const isLg = size === 'lg';
 
   return (
@@ -63,13 +72,14 @@ export default function DoctorSelect({
           <span className={`inline-flex items-center ${isLg ? 'gap-1.5' : 'gap-1'}`}>
             <Stethoscope className={isLg ? 'w-4 h-4 text-teal-600' : 'w-3.5 h-3.5 text-teal-600'} />
             {label}
+            {lockedToSelf && <Lock className="w-3 h-3 text-slate-400" aria-label="Kendi adınıza kilitli" />}
           </span>
         </label>
       )}
       <select
         id={id}
-        value={value}
-        disabled={disabled}
+        value={lockedToSelf ? role.doktorId : value}
+        disabled={disabled || lockedToSelf}
         onChange={(e) => onChange?.(e.target.value)}
         className={
           className ||
@@ -79,7 +89,7 @@ export default function DoctorSelect({
         }
       >
         {includeAllOption && <option value="ALL">{allLabel}</option>}
-        {includeEmptyOption && !includeAllOption && <option value="">{emptyLabel}</option>}
+        {includeEmptyOption && !includeAllOption && !lockedToSelf && <option value="">{emptyLabel}</option>}
         {list.map((d) => (
           <option key={d.id} value={d.id}>
             {formatDoctorName(d)} {d.uzmanlik ? `— ${d.uzmanlik}` : ''}

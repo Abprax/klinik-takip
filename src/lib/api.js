@@ -23,6 +23,7 @@ import {
   uploadFilmFile,
 } from './storageAdapter';
 import { supabase } from './supabase';
+import { getKlinikId, isDoctorRole } from './role';
 import {
   computePaymentCardLedger,
   packAciklamaWithFallbackToplam,
@@ -116,6 +117,11 @@ async function fetchAllRows(buildQuery) {
   return { data: rows, error: null };
 }
 
+// Doktor hesabı işlem kayıtlarını prim gizleyen görünümden okur (başka hekimin primi NULL gelir).
+function kayitOkumaTablosu() {
+  return isDoctorRole() ? 'kayitlar_gorunum' : 'kayitlar';
+}
+
 async function getCurrentUser() {
   const { data, error } = await supabase.auth.getUser();
   if (error || !data?.user) throw new Error('Oturum bulunamadı. Lütfen tekrar giriş yapın.');
@@ -186,6 +192,7 @@ function mapRecordRow(row) {
     teslimDurumu: row.teslim_durumu || '',
     simantasyonDurumu: row.simantasyon_durumu || '',
     olusturmaZamani: row.created_at || '',
+    primGizli: Boolean(row.prim_gizli),
   };
 }
 
@@ -400,7 +407,7 @@ export async function getDoctorTrackingData(startDate, endDate) {
       ensureDefaultTarife(),
       fetchAllRows(() =>
         supabase
-          .from('kayitlar')
+          .from(kayitOkumaTablosu())
           .select('*')
           .gte('tarih', startDate)
           .lte('tarih', endDate)
@@ -789,7 +796,7 @@ export async function ensurePatientExists(hastaAdi, { doktorId = '' } = {}) {
 export async function readUniquePatients() {
   const [{ data: hData }, { data: kData }, { data: fData }] = await Promise.all([
     fetchAllRows(() => supabase.from('hastalar').select('hasta_adi').order('id')),
-    fetchAllRows(() => supabase.from('kayitlar').select('hasta').order('id')),
+    fetchAllRows(() => supabase.from(kayitOkumaTablosu()).select('hasta').order('id')),
     fetchAllRows(() => supabase.from('filmler').select('hasta, film_tarihi, film_saati, created_at').order('id')),
   ]);
 
@@ -818,7 +825,7 @@ export async function getPatientsOverview() {
     fetchAllRows(() => supabase.from('hastalar').select('*').order('id')),
     fetchAllRows(() =>
       supabase
-        .from('kayitlar')
+        .from(kayitOkumaTablosu())
         .select('id, hasta, doktor_id, tarih, saat, created_at, toplam_prim, toplam_ucret, not_text')
         .order('id')
     ),
@@ -995,7 +1002,7 @@ export async function getPatientDetail(hastaAdi) {
     { data: tpRows, error: tpErr },
   ] = await Promise.all([
     fetchAllRows(() => supabase.from('hastalar').select('*').ilike('hasta_adi', escapeLikePattern(target)).order('id')),
-    fetchAllRows(() => supabase.from('kayitlar').select('*').ilike('hasta', escapeLikePattern(target)).order('id')),
+    fetchAllRows(() => supabase.from(kayitOkumaTablosu()).select('*').ilike('hasta', escapeLikePattern(target)).order('id')),
     fetchAllRows(() => supabase.from('filmler').select('*').ilike('hasta', escapeLikePattern(target)).order('id')),
     fetchAllRows(() => supabase.from('odemeler').select('*').ilike('hasta', escapeLikePattern(target)).order('id')),
     fetchAllRows(() => supabase.from('tedavi_planlari').select('*').ilike('hasta', escapeLikePattern(target)).order('id')),
@@ -1232,7 +1239,7 @@ export async function getAppData(year, month) {
       ensureDefaultTarife(),
       getDoctors(),
       fetchAllRows(() =>
-        supabase.from('kayitlar').select('*').like('tarih', `${prefix}%`).order('id')
+        supabase.from(kayitOkumaTablosu()).select('*').like('tarih', `${prefix}%`).order('id')
       ),
       fetchAllRows(() =>
         supabase.from('odemeler').select('*').like('tarih', `${prefix}%`).order('id')
@@ -1377,7 +1384,7 @@ async function fetchPatientRecordsByName(hastaAdi) {
   if (!target) return [];
   const targetLower = target.toLocaleLowerCase('tr-TR');
   const { data: kRows, error } = await fetchAllRows(() =>
-    supabase.from('kayitlar').select('*').ilike('hasta', escapeLikePattern(target)).order('id')
+    supabase.from(kayitOkumaTablosu()).select('*').ilike('hasta', escapeLikePattern(target)).order('id')
   );
   if (error) throw error;
   return (kRows || [])
@@ -1809,7 +1816,7 @@ export async function updateRecord(payload) {
 async function findDeliveryFollowUpRecord({ hasta, tarih, followUpIslem, excludeId = null }) {
   if (!hasta || !tarih || !followUpIslem) return null;
   const { data } = await supabase
-    .from('kayitlar')
+    .from(kayitOkumaTablosu())
     .select('id, islem, tarih')
     .ilike('hasta', escapeLikePattern(hasta))
     .eq('tarih', tarih)
@@ -1906,6 +1913,204 @@ export async function deleteRecord(id) {
   const { error } = await supabase.from('kayitlar').delete().eq('id', id);
   if (error) throw error;
   return { success: true, message: 'Kayıt başarıyla silindi.' };
+}
+
+// ---------------------------------------------------------------------------
+// DEĞİŞİKLİK TALEPLERİ (doktorun geçmiş kayıt düzenleme / silme talebi)
+// ---------------------------------------------------------------------------
+
+const TALEP_ALAN_ETIKETLERI = {
+  tarih: 'Tarih',
+  saat: 'Saat',
+  hasta: 'Hasta',
+  dis_no: 'Diş No',
+  islem: 'İşlem',
+  kategori: 'Kategori',
+  adet: 'Adet',
+  birim_prim: 'Birim Prim',
+  toplam_prim: 'Toplam Prim',
+  birim_ucret: 'Birim Ücret',
+  toplam_ucret: 'Toplam Ücret',
+  not_text: 'Not',
+  teslim_durumu: 'Teslim Durumu',
+  simantasyon_durumu: 'Simantasyon',
+};
+
+export function getChangeRequestFieldLabel(key) {
+  return TALEP_ALAN_ETIKETLERI[key] || key;
+}
+
+// Düzenleme formundaki değerlerden yalnızca DEĞİŞEN alanları çıkarır.
+function buildRecordChangePatch(record, payload) {
+  const tarih = String(payload?.tarih || '').trim();
+  const adet = Number(payload?.adet) || 0;
+  const birimPrim = Number(payload?.birimPrim) || 0;
+  const birimUcret = Math.max(0, Number(payload?.birimUcret || 0));
+  const islem = String(payload?.islem || '').trim();
+  const next = {
+    tarih,
+    saat: tarih === 'Belirsiz' ? '' : String(payload?.saat || '').trim(),
+    hasta: String(payload?.hasta || '').trim(),
+    dis_no: String(payload?.disNo || '').trim(),
+    islem,
+    kategori: detectProcedureMeta(islem).kategori,
+    adet,
+    birim_prim: birimPrim,
+    toplam_prim: roundCurrency(adet * birimPrim),
+    birim_ucret: birimUcret,
+    toplam_ucret: adet * birimUcret,
+    not_text: String(payload?.not || '').trim(),
+    teslim_durumu: String(payload?.teslimDurumu || '').trim(),
+    simantasyon_durumu: String(payload?.simantasyonDurumu || '').trim(),
+  };
+  const current = {
+    tarih: record.tarih || '',
+    saat: record.saat || '',
+    hasta: record.hasta || '',
+    dis_no: record.disNo || '',
+    islem: record.islem || '',
+    kategori: record.kategori || '',
+    adet: Number(record.adet) || 0,
+    birim_prim: Number(record.birimPrim) || 0,
+    toplam_prim: Number(record.toplamPrim) || 0,
+    birim_ucret: Number(record.birimUcret) || 0,
+    toplam_ucret: Number(record.toplamUcret) || 0,
+    not_text: record.not || '',
+    teslim_durumu: record.teslimDurumu || '',
+    simantasyon_durumu: record.simantasyonDurumu || '',
+  };
+  const patch = {};
+  Object.keys(next).forEach((k) => {
+    if (String(next[k]) !== String(current[k])) patch[k] = next[k];
+  });
+  // Kategori yalnızca işlemle birlikte değişir
+  if (!('islem' in patch)) delete patch.kategori;
+  return patch;
+}
+
+export async function createRecordChangeRequest({ record, payload = null, islem = 'guncelle', aciklama = '' }) {
+  if (!record?.id) throw new Error('Kayıt bilgisi eksik.');
+  let yeniDeger = null;
+  if (islem === 'guncelle') {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(payload?.tarih || '')) && String(payload?.tarih || '') !== 'Belirsiz') {
+      throw new Error('Geçerli bir tarih seçiniz.');
+    }
+    yeniDeger = buildRecordChangePatch(record, payload);
+    if (Object.keys(yeniDeger).length === 0) throw new Error('Kayıtta değişiklik yapılmadı.');
+  }
+  const { error } = await supabase.from('degisiklik_talepleri').insert({
+    kayit_id: record.id,
+    islem,
+    yeni_deger: yeniDeger,
+    aciklama: String(aciklama || '').trim(),
+  });
+  if (error) {
+    if (error.code === '23505') throw new Error('Bu kayıt için zaten onay bekleyen bir talebiniz var.');
+    throw error;
+  }
+  return {
+    success: true,
+    message:
+      islem === 'sil'
+        ? 'Silme talebi yöneticinin onayına gönderildi.'
+        : 'Değişiklik talebi yöneticinin onayına gönderildi.',
+  };
+}
+
+function mapChangeRequestRow(row) {
+  return {
+    id: row.id,
+    doktorId: row.doktor_id || '',
+    kayitId: row.kayit_id,
+    islem: row.islem,
+    eskiDeger: row.eski_deger || {},
+    yeniDeger: row.yeni_deger || {},
+    aciklama: row.aciklama || '',
+    durum: row.durum,
+    yoneticiNotu: row.yonetici_notu || '',
+    kararTarihi: row.karar_tarihi || '',
+    createdAt: row.created_at || '',
+  };
+}
+
+export async function getChangeRequests({ durum = '' } = {}) {
+  let query = supabase.from('degisiklik_talepleri').select('*').order('created_at', { ascending: false }).limit(200);
+  if (durum) query = query.eq('durum', durum);
+  const { data, error } = await query;
+  if (error) throw error;
+  return (data || []).map(mapChangeRequestRow);
+}
+
+export async function getPendingChangeRequestCount() {
+  const { count, error } = await supabase
+    .from('degisiklik_talepleri')
+    .select('id', { count: 'exact', head: true })
+    .eq('durum', 'bekliyor');
+  if (error) throw error;
+  return count || 0;
+}
+
+export async function cancelChangeRequest(id) {
+  const { data, error } = await supabase
+    .from('degisiklik_talepleri')
+    .update({ durum: 'iptal' })
+    .eq('id', id)
+    .eq('durum', 'bekliyor')
+    .select('id');
+  if (error) throw error;
+  if (!data?.length) throw new Error('Talep iptal edilemedi (zaten sonuçlanmış olabilir).');
+  return { success: true, message: 'Talep iptal edildi.' };
+}
+
+export async function decideChangeRequest(id, onay, not = '') {
+  const { error } = await supabase.rpc('degisiklik_talebi_karar', {
+    p_talep_id: id,
+    p_onay: Boolean(onay),
+    p_not: String(not || ''),
+  });
+  if (error) throw error;
+  return { success: true, message: onay ? 'Talep onaylandı ve kayda işlendi.' : 'Talep reddedildi.' };
+}
+
+// ---------------------------------------------------------------------------
+// DOKTOR GİRİŞ HESAPLARI (yalnızca yönetici; sunucu tarafı: Edge Function "doktor-hesap")
+// ---------------------------------------------------------------------------
+
+async function callDoctorAccountFn(body) {
+  const { data, error } = await supabase.functions.invoke('doktor-hesap', { body });
+  if (error) {
+    let message = error.message || 'Hesap işlemi başarısız oldu.';
+    try {
+      const ctx = await error.context?.json?.();
+      if (ctx?.error) message = ctx.error;
+    } catch {
+      /* gövde okunamadı */
+    }
+    throw new Error(message);
+  }
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+
+export async function listDoctorAccounts() {
+  const res = await callDoctorAccountFn({ action: 'list' });
+  return res?.accounts || [];
+}
+
+export async function createDoctorAccount({ doktorId, email, password }) {
+  return callDoctorAccountFn({ action: 'create', doktor_id: doktorId, email, password });
+}
+
+export async function setDoctorAccountPassword({ authUserId, password }) {
+  return callDoctorAccountFn({ action: 'set_password', auth_user_id: authUserId, password });
+}
+
+export async function setDoctorAccountActive({ authUserId, aktif }) {
+  return callDoctorAccountFn({ action: 'set_active', auth_user_id: authUserId, aktif: Boolean(aktif) });
+}
+
+export async function deleteDoctorAccount({ authUserId }) {
+  return callDoctorAccountFn({ action: 'delete', auth_user_id: authUserId });
 }
 
 // ---------------------------------------------------------------------------
@@ -2313,16 +2518,16 @@ export async function uploadFilm({
     safeBase.toLowerCase().endsWith('.jpg') || safeBase.toLowerCase().endsWith('.jpeg')
       ? safeBase
       : `${safeBase}.jpg`;
-  const relativePath = `${user.id}/${Date.now()}_${safeFileName}`;
+  const relativePath = `${getKlinikId(user.id)}/${Date.now()}_${safeFileName}`;
 
   const [uploadRes, thumbPath] = await Promise.all([
     uploadFilmFile({
-      userId: user.id,
+      userId: getKlinikId(user.id),
       storagePath: relativePath,
       blob,
       contentType: 'image/jpeg',
     }),
-    uploadOptionalThumb(user.id, blob, safeFileName),
+    uploadOptionalThumb(getKlinikId(user.id), blob, safeFileName),
   ]);
 
   const { data: inserted, error: dbErr } = await supabase
@@ -2656,16 +2861,16 @@ export async function importWhatsAppFilmItem({
       ? safeBase
       : `${safeBase}.jpg`;
   const rand = Math.random().toString(36).slice(2, 7);
-  const relativePath = `${user.id}/wa_zip_${Date.now()}_${rand}_${safeFileName}`;
+  const relativePath = `${getKlinikId(user.id)}/wa_zip_${Date.now()}_${rand}_${safeFileName}`;
 
   const [uploadRes, thumbPath] = await Promise.all([
     uploadFilmFile({
-      userId: user.id,
+      userId: getKlinikId(user.id),
       storagePath: relativePath,
       blob,
       contentType: 'image/jpeg',
     }),
-    uploadOptionalThumb(user.id, blob, safeFileName),
+    uploadOptionalThumb(getKlinikId(user.id), blob, safeFileName),
   ]);
 
   const cleanDate = String(filmTarihi || '').trim() || toIsoDateLocal(new Date());
@@ -2831,7 +3036,7 @@ export async function getScheduleData(startDate, endDate) {
         supabase.from('randevular').select('*').gte('tarih', startDate).lte('tarih', endDate).order('id')
       ),
       fetchAllRows(() =>
-        supabase.from('kayitlar').select('*').gte('tarih', startDate).lte('tarih', endDate).order('id')
+        supabase.from(kayitOkumaTablosu()).select('*').gte('tarih', startDate).lte('tarih', endDate).order('id')
       ),
     ]);
 
@@ -3751,7 +3956,7 @@ export async function recordClinicStageForLabClose(item, { delivered = false, ne
   const hastaLower = hasta.toLocaleLowerCase('tr-TR');
 
   const { data: recRows, error } = await supabase
-    .from('kayitlar')
+    .from(kayitOkumaTablosu())
     .select('islem, tarih, hasta')
     .ilike('hasta', escapeLikePattern(hasta));
   if (error) throw error;
@@ -3972,7 +4177,7 @@ async function resolvePatientImplantLabType(hasta) {
   if (fromLab) return fromLab.protez_turu;
 
   const { data: recRows } = await supabase
-    .from('kayitlar')
+    .from(kayitOkumaTablosu())
     .select('hasta, islem, tarih')
     .ilike('hasta', escapeLikePattern(hasta))
     .order('tarih', { ascending: false });
@@ -4182,6 +4387,8 @@ export async function getReceteData() {
 }
 
 export async function seedReceteDefaults({ includePresets = true, normalizeCategories = false } = {}) {
+  // İlaç listesi ve hazır reçeteler klinik geneli: yalnızca yönetici tohumlar.
+  if (isDoctorRole()) return { ilacCount: 0, presetCount: 0, skipped: true };
   const { data: existingIlac, error: e1 } = await fetchAllRows(() =>
     supabase.from('ilaclar').select('*').order('id')
   );
@@ -4624,7 +4831,7 @@ export async function getTodayDashboardData({ implantWaitDays = 90, labWarnDays 
     getLabIsleri().catch(() => ({ items: [] })),
     fetchAllRows(() =>
       supabase
-        .from('kayitlar')
+        .from(kayitOkumaTablosu())
         .select('id, tarih, hasta, doktor_id, dis_no, islem, adet, toplam_prim, toplam_ucret, not_text, teslim_durumu')
         .order('id')
     ),
@@ -5706,6 +5913,7 @@ export async function getScheduleReminderMeta(appointmentIds = []) {
  * Kayıtlar, randevular ve tedavi planlarında yalnızca birebir eşleşen adlar güncellenir; tekrar çalıştırmak zararsızdır.
  */
 export async function migrateLegacyProtezStageNames() {
+  if (isDoctorRole()) return { total: 0, skipped: true };
   const nameMap = buildLegacyProtezNameMap();
   const result = { kayitlar: 0, randevular: 0, tedavi_planlari: 0 };
   for (const table of Object.keys(result)) {

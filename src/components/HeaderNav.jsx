@@ -3,6 +3,7 @@ import {
   Bell,
   Building2,
   CalendarDays,
+  ClipboardCheck,
   DownloadCloud,
   FlaskConical,
   HardDriveDownload,
@@ -121,8 +122,16 @@ export default function HeaderNav({
   onZoomIn,
   onZoomOut,
   onZoomReset,
+  allowedTabs = null,
+  tabLabelOverrides = null,
+  roleLabel = '',
+  changeRequestCount = 0,
+  onOpenChangeRequests,
 }) {
   const periodLabel = `${MONTHS_TR[month - 1]} ${year}`;
+  const tabs = TABS.filter((t) => !allowedTabs || allowedTabs.includes(t.id)).map((t) =>
+    tabLabelOverrides?.[t.id] ? { ...t, ...tabLabelOverrides[t.id] } : t
+  );
 
   return (
     <>
@@ -173,6 +182,31 @@ export default function HeaderNav({
                 )}
               </button>
             )}
+            {roleLabel && (
+              <div className="hidden md:block text-xs font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-3 py-1.5 rounded-full">
+                {roleLabel}
+              </div>
+            )}
+            {onOpenChangeRequests && (
+              <button
+                type="button"
+                onClick={onOpenChangeRequests}
+                title="Geçmiş kayıt değişiklik talepleri"
+                className={`relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs sm:text-sm font-semibold transition ${
+                  changeRequestCount > 0
+                    ? 'border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-900'
+                    : 'border-slate-200 bg-slate-50 hover:bg-teal-50 hover:border-teal-200 hover:text-teal-700 text-slate-600'
+                }`}
+              >
+                <ClipboardCheck className="w-4 h-4" />
+                <span className="hidden lg:inline">Talepler</span>
+                {changeRequestCount > 0 && (
+                  <span className="inline-flex items-center justify-center min-w-[1.25rem] h-5 px-1 rounded-full bg-indigo-600 text-white text-xs font-bold">
+                    {changeRequestCount}
+                  </span>
+                )}
+              </button>
+            )}
             {showUpdateButton && onCheckUpdate && (
               <button
                 type="button"
@@ -191,15 +225,17 @@ export default function HeaderNav({
                 )}
               </button>
             )}
-            <button
-              type="button"
-              onClick={onOpenBackup}
-              title="Lokal & Google Drive Yedekleme"
-              className={PILL_BTN}
-            >
-              <HardDriveDownload className="w-4 h-4" />
-              <span className="hidden lg:inline">Yedekleme</span>
-            </button>
+            {onOpenBackup && (
+              <button
+                type="button"
+                onClick={onOpenBackup}
+                title="Lokal & Google Drive Yedekleme"
+                className={PILL_BTN}
+              >
+                <HardDriveDownload className="w-4 h-4" />
+                <span className="hidden lg:inline">Yedekleme</span>
+              </button>
+            )}
             {onOpenChangePassword && (
               <button
                 type="button"
@@ -225,7 +261,7 @@ export default function HeaderNav({
 
         <nav className="hidden sm:block border-t border-slate-100 bg-white">
           <div className="max-w-[2200px] mx-auto px-3 sm:px-5 xl:px-6 flex gap-1 overflow-x-auto">
-            {TABS.map(({ id, desktopLabel, Icon }) => {
+            {tabs.map(({ id, desktopLabel, Icon }) => {
               const active = activeTab === id;
               return (
                 <button
@@ -246,7 +282,7 @@ export default function HeaderNav({
       </header>
 
       <nav className="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 flex overflow-x-auto shadow-[0_-2px_10px_rgba(0,0,0,0.04)] no-print">
-        {TABS.map(({ id, mobileLabel, Icon }) => {
+        {tabs.map(({ id, mobileLabel, Icon }) => {
           const active = activeTab === id;
           return (
             <button

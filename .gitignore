@@ -19,3 +19,4 @@ src-tauri/gen/schemas/
 whatsapp-bridge/.env
 whatsapp-bridge/wa-auth/
 whatsapp-bridge/node_modules/
+supabase/.temp/

@@ -6,6 +6,14 @@ import { APP_VERSION, checkForAppUpdate, isNativeUpdatable } from './lib/updater
 import { DEFAULT_UI_ZOOM, applyUiZoom, readUiZoom, saveUiZoom, stepUiZoom } from './lib/uiZoom';
 import { getDeliveryFollowUpIslem } from './lib/procedureCatalog';
 import {
+  buildRoleValue,
+  canWriteDoctorItem,
+  clearCurrentRole,
+  isRecordDirectlyEditable,
+  loadCurrentRole,
+  RoleContext,
+} from './lib/role';
+import {
   addDaysIso,
   formatTL,
   getKanalUstuDolguValidationError,
@@ -20,6 +28,8 @@ import {
 import {
   checkKanalUstuDolguEligibility,
   completeAppointmentWithPrim,
+  createRecordChangeRequest,
+  getPendingChangeRequestCount,
   migrateLegacyProtezStageNames,
   deleteAppointment,
   deleteFilm,
@@ -49,6 +59,7 @@ import {
 import AppointmentModal from './components/AppointmentModal';
 import BackupModal, { triggerJsonDownload } from './components/BackupModal';
 import ChangePasswordModal from './components/ChangePasswordModal';
+import ChangeRequestsModal from './components/ChangeRequestsModal';
 import DoctorsTab from './components/DoctorsTab';
 import EditFilmModal from './components/EditFilmModal';
 import EditRecordModal from './components/EditRecordModal';
@@ -135,6 +146,10 @@ const PATH_TO_TAB = {
   '/tarife-ayarlari': 'tarife',
 };
 
+// Doktor hesabının erişebildiği sekmeler (Tarife ve klinik geneli Rapor yöneticiye aittir)
+const DOCTOR_TABS = ['bugun', 'ekle', 'doktorlar', 'hastalar', 'randevu', 'filmler', 'lab', 'recete', 'notlar'];
+const DOCTOR_TAB_LABELS = { doktorlar: { desktopLabel: 'Hakedişim', mobileLabel: 'Hakediş' } };
+
 function parseRouteFromLocation() {
   const rawPath = window.location.pathname.replace(/\/+$/, '') || '/';
   const tab = PATH_TO_TAB[rawPath] || 'bugun';
@@ -158,6 +173,13 @@ export default function App() {
   const [authChecked, setAuthChecked] = useState(false);
   const [session, setSession] = useState(null);
   const [isPasswordRecovery, setIsPasswordRecovery] = useState(() => isRecoveryUrl());
+  // Oturumdaki hesabın rolü (yönetici / doktor / pasif); veriler rol yüklendikten sonra çekilir.
+  const [role, setRole] = useState(null);
+  const [roleError, setRoleError] = useState('');
+  const [changeRequestsOpen, setChangeRequestsOpen] = useState(false);
+  const [changeRequestCount, setChangeRequestCount] = useState(0);
+  const isDoctor = role?.rol === 'doktor';
+  const isAdmin = role?.rol === 'yonetici';
 
   const [activeTab, setActiveTab] = useState(() => parseRouteFromLocation().tab);
   const [year, setYear] = useState(() => new Date().getFullYear());
@@ -405,8 +427,53 @@ export default function App() {
     [showToast]
   );
 
+  const sessionUserId = session?.user?.id || '';
   useEffect(() => {
-    if (!session || isPasswordRecovery) return;
+    if (!sessionUserId || isPasswordRecovery) {
+      clearCurrentRole();
+      setRole(null);
+      setRoleError('');
+      return undefined;
+    }
+    let cancelled = false;
+    setRoleError('');
+    loadCurrentRole()
+      .then((r) => {
+        if (cancelled) return;
+        setRole(r);
+        if (r?.rol === 'doktor') {
+          const { tab } = parseRouteFromLocation();
+          if (!DOCTOR_TABS.includes(tab)) {
+            setActiveTab('bugun');
+            window.history.replaceState(null, '', '/bugun');
+          }
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setRoleError(err?.message || 'Hesap yetkileri yüklenemedi.');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionUserId, isPasswordRecovery]);
+
+  const refreshChangeRequestCount = useCallback(async () => {
+    try {
+      setChangeRequestCount(await getPendingChangeRequestCount());
+    } catch {
+      // rozet sayısı kritik değil
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!role || role.rol === 'pasif') return undefined;
+    refreshChangeRequestCount();
+    const t = setInterval(refreshChangeRequestCount, 2 * 60 * 1000);
+    return () => clearInterval(t);
+  }, [role, refreshChangeRequestCount]);
+
+  useEffect(() => {
+    if (!session || isPasswordRecovery || !role || role.rol === 'pasif') return;
     loadAppData(year, month);
     loadTodayDashboard({ silent: false });
     const { tab, hastaParam } = parseRouteFromLocation();
@@ -421,11 +488,11 @@ export default function App() {
       loadNotes();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, isPasswordRecovery]);
+  }, [session, isPasswordRecovery, role]);
 
   // Eski protez aşama adlarını (baştaki aşama numarasıyla kaydedilmiş) yeni adlara çevir — cihaz başına bir kez
   useEffect(() => {
-    if (!session || isPasswordRecovery) return;
+    if (!session || isPasswordRecovery || role?.rol !== 'yonetici') return;
     const FLAG = 'klinik_takip_stage_name_migration_v1';
     try {
       if (localStorage.getItem(FLAG) === 'done') return;
@@ -446,11 +513,11 @@ export default function App() {
       })
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, isPasswordRecovery]);
+  }, [session, isPasswordRecovery, role]);
 
   // Masaüstü tarayıcıda 24 saatte bir otomatik JSON yedeği indir
   useEffect(() => {
-    if (!session || isPasswordRecovery) return;
+    if (!session || isPasswordRecovery || role?.rol !== 'yonetici') return;
     const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
     if (isMobile) return;
     // Tüm hasta verisini içeren yedek, yalnızca kullanıcı açıkça etkinleştirdiyse indirilir
@@ -475,7 +542,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [session, isPasswordRecovery, showToast]);
+  }, [session, isPasswordRecovery, showToast, role]);
 
   const filmUrlSignedAtRef = useRef({});
   const filmUrlCacheRef = useRef(filmUrlCache);
@@ -646,16 +713,17 @@ export default function App() {
     }
   }, [hydrateFilmUrls]);
 
+  // WhatsApp film gelen kutusu yalnızca yöneticiye aittir
   useEffect(() => {
-    if (!session) {
+    if (!session || role?.rol !== 'yonetici') {
       setPendingFilms([]);
       return;
     }
     loadPendingFilms();
-  }, [session, loadPendingFilms]);
+  }, [session, role, loadPendingFilms]);
 
   useEffect(() => {
-    if (!session?.user?.id || !supabase) return undefined;
+    if (!session?.user?.id || !supabase || role?.rol !== 'yonetici') return undefined;
     const channel = supabase
       .channel(`klinik-wa-films-${session.user.id}`)
       .on(
@@ -706,7 +774,7 @@ export default function App() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [session?.user?.id, loadPendingFilms, loadFilmsList, handleOpenPatientDetail, showToast]);
+  }, [session?.user?.id, role, loadPendingFilms, loadFilmsList, handleOpenPatientDetail, showToast]);
 
   const handleSwitchTab = useCallback(
     (tabId, { pushUrl = true } = {}) => {
@@ -764,8 +832,42 @@ export default function App() {
     scheduleDate,
   ]);
 
+  // Doktor hesabı başka hekime ait öğeyi değiştiremez (veritabanı da engeller; burada anlaşılır uyarı verilir).
+  const denyIfNotOwn = (doktorId, what = 'kayıt') => {
+    if (canWriteDoctorItem(doktorId)) return false;
+    showToast(
+      doktorId
+        ? `Bu ${what} başka bir hekime ait; yalnızca görüntüleyebilirsiniz.`
+        : `Hekim atanmamış ${what} üzerinde yalnızca yönetici değişiklik yapabilir.`,
+      'error'
+    );
+    return true;
+  };
+
+  const submitChangeRequest = async ({ record, payload = null, islem }) => {
+    showLoading(islem === 'sil' ? 'Silme talebi gönderiliyor...' : 'Değişiklik talebi gönderiliyor...');
+    try {
+      const res = await createRecordChangeRequest({ record, payload, islem });
+      showToast(res.message, 'success');
+      refreshChangeRequestCount();
+    } catch (err) {
+      showToast(err.message || 'Talep gönderilemedi.', 'error');
+    } finally {
+      hideLoading();
+    }
+  };
+
   const handleSaveEditRecord = async (payload) => {
+    const original = editingRecord;
     setEditingRecord(null);
+    if (isDoctor && original) {
+      if (denyIfNotOwn(original.doktorId)) return;
+      // Geçmiş tarihli kaydı değiştirmek (ya da kaydı geçmişe taşımak) yönetici onayına gider
+      if (!isRecordDirectlyEditable(original.tarih) || !isRecordDirectlyEditable(payload?.tarih)) {
+        await submitChangeRequest({ record: original, payload, islem: 'guncelle' });
+        return;
+      }
+    }
     showLoading('Kayıt güncelleniyor...');
     try {
       const res = await updateRecord(payload);
@@ -783,7 +885,15 @@ export default function App() {
   };
 
   const handleReviseRecord = async (payload) => {
+    const original = editingRecord;
     setEditingRecord(null);
+    if (isDoctor && original) {
+      if (denyIfNotOwn(original.doktorId)) return;
+      if (!isRecordDirectlyEditable(original.tarih)) {
+        showToast('Geçmiş tarihli kaydı başka bir işleme dönüştürmek için yöneticiye başvurun.', 'error');
+        return;
+      }
+    }
     showLoading('İşlem dönüştürülüyor...');
     try {
       const res = await reviseRecord(payload);
@@ -801,6 +911,21 @@ export default function App() {
   };
 
   const handleAskDeleteRecord = (rec) => {
+    if (isDoctor) {
+      if (denyIfNotOwn(rec.doktorId)) return;
+      if (!isRecordDirectlyEditable(rec.tarih)) {
+        setConfirmState({
+          open: true,
+          title: 'Silme Talebi Gönder',
+          message: `"${rec.hasta} - ${rec.islem}" geçmiş tarihli bir kayıt. Silinmesi için yöneticiye talep gönderilsin mi? Onaylanana kadar kayıt yerinde kalır.`,
+          onConfirm: async () => {
+            setConfirmState((s) => ({ ...s, open: false }));
+            await submitChangeRequest({ record: rec, islem: 'sil' });
+          },
+        });
+        return;
+      }
+    }
     setConfirmState({
       open: true,
       title: 'Kaydı Sil',
@@ -826,6 +951,7 @@ export default function App() {
   };
 
   const handleAskDeleteFilm = (film) => {
+    if (isDoctor && denyIfNotOwn(film.doktorId, 'film')) return;
     setConfirmState({
       open: true,
       title: 'Filmi Sil',
@@ -867,6 +993,10 @@ export default function App() {
   };
 
   const handleAskDeletePatient = (hastaAdi) => {
+    if (isDoctor) {
+      showToast('Hasta silme işlemini yalnızca yönetici yapabilir.', 'error');
+      return;
+    }
     setConfirmState({
       open: true,
       title: 'Hastayı Sil',
@@ -901,6 +1031,10 @@ export default function App() {
   };
 
   const handleSaveShift = async (iso, tip, doktorId = '') => {
+    if (isDoctor) {
+      showToast('Vardiyaları yalnızca yönetici düzenleyebilir.', 'error');
+      return;
+    }
     showLoading('Vardiya kaydediliyor...');
     try {
       const res = await saveShift(iso, tip, doktorId, '');
@@ -925,6 +1059,9 @@ export default function App() {
       showToast('Lütfen tarih, hasta ve işlem alanlarını doldurunuz.', 'error');
       return;
     }
+    if (isDoctor && apptModalState.editingAppt && denyIfNotOwn(apptModalState.editingAppt.doktorId, 'randevu')) {
+      return;
+    }
     setApptModalState((s) => ({ ...s, open: false }));
     showLoading('Randevu kaydediliyor...');
     try {
@@ -942,6 +1079,7 @@ export default function App() {
   };
 
   const handleMarkNoShow = async (appt) => {
+    if (isDoctor && denyIfNotOwn(appt?.doktorId, 'randevu')) return;
     showLoading('Durum güncelleniyor...');
     try {
       await saveAppointment({ ...appt, durum: 'Gelmedi' });
@@ -994,6 +1132,7 @@ export default function App() {
 
   const handleAppointmentArrived = async (appt) => {
     if (!appt) return;
+    if (isDoctor && denyIfNotOwn(appt.doktorId, 'randevu')) return;
     // Dentin provasında prim, teslim edildiyse otomatik eklenen teslim kaydına işlenir
     const followUpIslem = getDeliveryFollowUpIslem(appt.islem);
     const rawUnit = getToothBasedUnitPrim(
@@ -1047,6 +1186,7 @@ export default function App() {
   };
 
   const handleAskDeleteAppt = (appt) => {
+    if (isDoctor && denyIfNotOwn(appt.doktorId, 'randevu')) return;
     setConfirmState({
       open: true,
       title: 'Randevuyu Sil',
@@ -1075,6 +1215,8 @@ export default function App() {
 
   const handleSignOut = async () => {
     await supabase.auth.signOut();
+    clearCurrentRole();
+    setRole(null);
     setSession(null);
   };
 
@@ -1116,18 +1258,77 @@ export default function App() {
     );
   }
 
+  if (!role) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center gap-4 px-4 text-center">
+        {roleError ? (
+          <>
+            <p className="text-sm text-rose-700 font-semibold max-w-md">{roleError}</p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold"
+              >
+                Tekrar Dene
+              </button>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="px-4 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-sm font-semibold"
+              >
+                Çıkış Yap
+              </button>
+            </div>
+          </>
+        ) : (
+          <div className="w-9 h-9 border-4 border-teal-100 border-t-teal-600 rounded-full animate-spin" />
+        )}
+      </div>
+    );
+  }
+
+  if (role.rol === 'pasif') {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center px-4">
+        <div className="bg-white rounded-2xl shadow-sm border border-slate-200 max-w-md w-full p-6 text-center space-y-3">
+          <h2 className="text-lg font-bold text-slate-900">Hesabınızın erişimi kapalı</h2>
+          <p className="text-sm text-slate-600">
+            Bu giriş hesabı klinik yöneticisi tarafından devre dışı bırakılmış. Erişim için yöneticiyle iletişime geçin.
+          </p>
+          <button
+            type="button"
+            onClick={handleSignOut}
+            className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold"
+          >
+            Çıkış Yap
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Doktor yetkisi dışındaki bir sekme adresiyle gelinirse Bugün gösterilir
+  const visibleTab = isDoctor && !DOCTOR_TABS.includes(activeTab) ? 'bugun' : activeTab;
+
   return (
+    <RoleContext.Provider value={buildRoleValue(role)}>
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-800 pb-20 sm:pb-8">
       <SvgDefs />
 
       <HeaderNav
-        activeTab={activeTab}
+        activeTab={visibleTab}
         onSwitchTab={(id) => handleSwitchTab(id)}
         year={year}
         month={month}
+        allowedTabs={isDoctor ? DOCTOR_TABS : null}
+        tabLabelOverrides={isDoctor ? DOCTOR_TAB_LABELS : null}
+        roleLabel={isDoctor ? 'Doktor Hesabı' : ''}
+        changeRequestCount={changeRequestCount}
+        onOpenChangeRequests={() => setChangeRequestsOpen(true)}
         pendingFilmsCount={pendingFilms.length}
-        onOpenPendingFilms={() => setPendingModalOpen(true)}
-        onOpenBackup={() => setBackupModalOpen(true)}
+        onOpenPendingFilms={isAdmin ? () => setPendingModalOpen(true) : undefined}
+        onOpenBackup={isAdmin ? () => setBackupModalOpen(true) : undefined}
         onOpenChangePassword={() => setChangePasswordOpen(true)}
         showUpdateButton={isNativeUpdatable()}
         hasUpdateAvailable={Boolean(updateInfo?.hasUpdate)}
@@ -1139,7 +1340,7 @@ export default function App() {
         onZoomReset={handleZoomReset}
       />
 
-      {pendingFilms.length > 0 && !pendingBannerDismissed && (
+      {isAdmin && pendingFilms.length > 0 && !pendingBannerDismissed && (
         <div className="bg-amber-50 border-b border-amber-200 py-2.5 no-print">
           <div className="max-w-[2200px] w-full mx-auto px-3 sm:px-5 xl:px-6 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs sm:text-sm text-amber-950 min-w-0">
@@ -1173,7 +1374,7 @@ export default function App() {
       )}
 
       <main className="flex-1 max-w-[2200px] w-full mx-auto px-3 sm:px-5 xl:px-6 py-3 sm:py-5">
-        {activeTab === 'bugun' && (
+        {visibleTab === 'bugun' && (
           <TodayTab
             dashboardData={todayDashboard}
             loading={todayDashboardLoading}
@@ -1187,11 +1388,13 @@ export default function App() {
             onAppointmentArrived={handleAppointmentArrived}
             onMarkNoShow={handleMarkNoShow}
             onCompleteNote={async (n) => {
+              if (isDoctor && denyIfNotOwn(n.doktorId, 'not')) return;
               await deleteNote(n.id);
               loadNotes();
               loadTodayDashboard({ silent: true });
             }}
             onMarkLabSent={async (lab) => {
+              if (isDoctor && denyIfNotOwn(lab.doktorId, 'lab işi')) return;
               try {
                 const res = await markLabGitti(lab.id, { tarih: toIsoDateLocal(new Date()) });
                 loadTodayDashboard({ silent: true });
@@ -1205,6 +1408,7 @@ export default function App() {
               }
             }}
             onMarkLabArrived={async (lab) => {
+              if (isDoctor && denyIfNotOwn(lab.doktorId, 'lab işi')) return;
               try {
                 await markLabGeldi(lab.id, { tarih: toIsoDateLocal(new Date()) });
                 loadTodayDashboard({ silent: true });
@@ -1216,7 +1420,7 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'ekle' && (
+        {visibleTab === 'ekle' && (
           <QuickAddTab
             tarife={tarife}
             doctors={doctors}
@@ -1234,7 +1438,7 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'doktorlar' && (
+        {visibleTab === 'doktorlar' && (
           <DoctorsTab
             year={year}
             month={month}
@@ -1253,7 +1457,7 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'hastalar' && (
+        {visibleTab === 'hastalar' && (
           <PatientsTab
             patientsOverview={patientsOverview}
             patientsLoaded={patientsLoaded}
@@ -1307,7 +1511,7 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'randevu' && (
+        {visibleTab === 'randevu' && (
           <ScheduleTab
             scheduleView={scheduleView}
             scheduleDate={scheduleDate}
@@ -1351,14 +1555,18 @@ export default function App() {
             }}
             waReminderSummary={waReminderSummary}
             waReminderStatusByAppt={waReminderStatusByAppt}
-            onOpenWaReminders={() => {
-              setWaRemindersTab('yaklasan');
-              setWaRemindersOpen(true);
-            }}
+            onOpenWaReminders={
+              isAdmin
+                ? () => {
+                    setWaRemindersTab('yaklasan');
+                    setWaRemindersOpen(true);
+                  }
+                : undefined
+            }
           />
         )}
 
-        {activeTab === 'rapor' && (
+        {visibleTab === 'rapor' && (
           <ReportTab
             year={year}
             month={month}
@@ -1376,9 +1584,9 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'filmler' && (
+        {visibleTab === 'filmler' && (
           <FilmsTab
-            isActive={activeTab === 'filmler'}
+            isActive={visibleTab === 'filmler'}
             patients={patients}
             doctors={doctors}
             films={films}
@@ -1403,7 +1611,7 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'lab' && (
+        {visibleTab === 'lab' && (
           <LabTab
             patients={patients}
             doctors={doctors}
@@ -1411,14 +1619,18 @@ export default function App() {
             hideLoading={hideLoading}
             showToast={showToast}
             onChanged={() => loadTodayDashboard({ silent: true })}
-            onOpenLabWhatsApp={() => {
-              setWaRemindersTab('lab');
-              setWaRemindersOpen(true);
-            }}
+            onOpenLabWhatsApp={
+              isAdmin
+                ? () => {
+                    setWaRemindersTab('lab');
+                    setWaRemindersOpen(true);
+                  }
+                : undefined
+            }
           />
         )}
 
-        {activeTab === 'recete' && (
+        {visibleTab === 'recete' && (
           <ReceteTab
             patients={patients}
             doctors={doctors}
@@ -1431,7 +1643,7 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'notlar' && (
+        {visibleTab === 'notlar' && (
           <NotesTab
             notes={notes}
             notesLoaded={notesLoaded}
@@ -1443,7 +1655,7 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'tarife' && (
+        {visibleTab === 'tarife' && (
           <TariffTab
             tarife={tarife}
             onTariffUpdated={(next) => setTarife(next || [])}
@@ -1700,8 +1912,30 @@ export default function App() {
         onCancel={() => setConfirmState((s) => ({ ...s, open: false }))}
       />
 
+      <ChangeRequestsModal
+        open={changeRequestsOpen}
+        doctors={doctors}
+        onClose={() => {
+          setChangeRequestsOpen(false);
+          refreshChangeRequestCount();
+        }}
+        onChanged={async () => {
+          refreshChangeRequestCount();
+          if (isAdmin) {
+            setPatientsLoaded(false);
+            await loadAppData(year, month);
+            if (currentPatientDetail) await handleOpenPatientDetail(currentPatientDetail.hastaAdi, { pushUrl: false });
+            loadTodayDashboard({ silent: true });
+          }
+        }}
+        showLoading={showLoading}
+        hideLoading={hideLoading}
+        showToast={showToast}
+      />
+
       <LoadingOverlay visible={loadingState.visible} message={loadingState.message} />
       <ToastContainer toasts={toasts} />
     </div>
+    </RoleContext.Provider>
   );
 }

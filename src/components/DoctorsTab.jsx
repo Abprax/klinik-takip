@@ -6,6 +6,7 @@ import {
   Download,
   Pencil,
   Plus,
+  ShieldCheck,
   Stethoscope,
   Trash2,
   UserCheck,
@@ -21,6 +22,7 @@ import {
 import {
   deleteDoctor,
   getDoctorTrackingData,
+  listDoctorAccounts,
   saveDoctor,
   toggleDoctorActive,
 } from '../lib/api';
@@ -33,6 +35,8 @@ import {
   toIsoDateLocal,
 } from '../lib/utils';
 import { DoctorBadge } from './DoctorSelect';
+import DoctorAccountModal from './DoctorAccountModal';
+import { useRole } from '../lib/role';
 import PhoneInput from './PhoneInput';
 
 function DoctorFormModal({ open, editingDoctor, onClose, onSave }) {
@@ -246,6 +250,27 @@ export default function DoctorsTab({
   const [selectedDoctorId, setSelectedDoctorId] = useState(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingDoctor, setEditingDoctor] = useState(null);
+  const role = useRole();
+  const [accounts, setAccounts] = useState([]);
+  const [accountDoctor, setAccountDoctor] = useState(null);
+
+  const loadAccounts = useCallback(async () => {
+    if (!role.isAdmin) return;
+    try {
+      setAccounts(await listDoctorAccounts());
+    } catch {
+      // Hesap listesi yüklenemezse performans ekranı yine çalışır.
+    }
+  }, [role.isAdmin]);
+
+  useEffect(() => {
+    loadAccounts();
+  }, [loadAccounts]);
+
+  // Doktor hesabı yalnızca kendi kartını görür; doğrudan kendi detayı açılır.
+  useEffect(() => {
+    if (role.isDoctor && role.doktorId) setSelectedDoctorId(role.doktorId);
+  }, [role.isDoctor, role.doktorId]);
 
   const dateRange = useMemo(() => {
     if (periodMode === 'year') {
@@ -324,8 +349,10 @@ export default function DoctorsTab({
       });
     }
 
-    return rows.sort((a, b) => b.toplamPrim - a.toplamPrim || b.toplamAdet - a.toplamAdet);
-  }, [trackingData, doctorList]);
+    return rows
+      .filter((r) => !role.isDoctor || r.doctor.id === role.doktorId)
+      .sort((a, b) => b.toplamPrim - a.toplamPrim || b.toplamAdet - a.toplamAdet);
+  }, [trackingData, doctorList, role.isDoctor, role.doktorId]);
 
   const kpiTotals = useMemo(() => {
     return enrichedRows.reduce(
@@ -962,7 +989,7 @@ export default function DoctorsTab({
               Excel Rapor
             </button>
             <button
-              type="button"
+              type="button" hidden={!role.isAdmin}
               onClick={() => {
                 setEditingDoctor(null);
                 setModalOpen(true);
@@ -1030,7 +1057,7 @@ export default function DoctorsTab({
             alabilirsiniz.
           </p>
           <button
-            type="button"
+            type="button" hidden={!role.isAdmin}
             onClick={() => {
               setEditingDoctor(null);
               setModalOpen(true);
@@ -1141,17 +1168,37 @@ export default function DoctorsTab({
                       Detay
                       <ChevronRight className="w-4 h-4" />
                     </button>
+                    {doc.id && role.isAdmin && (() => {
+                      const acc = accounts.find((a) => a.doktorId === doc.id);
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => setAccountDoctor(doc)}
+                          title={acc ? `Giriş hesabı: ${acc.email}` : 'Giriş hesabı oluştur'}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs sm:text-sm font-semibold transition ${
+                            acc
+                              ? acc.aktif
+                                ? 'border-indigo-200 bg-indigo-50 text-indigo-800 hover:bg-indigo-100'
+                                : 'border-slate-300 bg-slate-100 text-slate-600 hover:bg-slate-200'
+                              : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                          }`}
+                        >
+                          <ShieldCheck className="w-4 h-4" />
+                          {acc ? (acc.aktif ? 'Hesap' : 'Kapalı') : 'Hesap Aç'}
+                        </button>
+                      );
+                    })()}
                     {doc.id && (
                       <>
                         <button
-                          type="button"
+                          type="button" hidden={!role.isAdmin}
                           onClick={() => handleToggleActive(doc)}
                           className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs sm:text-sm font-semibold text-slate-600 transition"
                         >
                           {doc.aktif !== false ? 'Pasife Al' : 'Aktif Et'}
                         </button>
                         <button
-                          type="button"
+                          type="button" hidden={!role.isAdmin}
                           onClick={() => {
                             setEditingDoctor(doc);
                             setModalOpen(true);
@@ -1162,7 +1209,7 @@ export default function DoctorsTab({
                           <Pencil className="w-4 h-4" />
                         </button>
                         <button
-                          type="button"
+                          type="button" hidden={!role.isAdmin}
                           onClick={() => handleDeleteDoctor(doc)}
                           title="Sil"
                           className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
@@ -1185,6 +1232,18 @@ export default function DoctorsTab({
         onClose={() => setModalOpen(false)}
         onSave={handleSaveDoctor}
       />
+
+      {accountDoctor && (
+        <DoctorAccountModal
+          doctor={accountDoctor}
+          account={accounts.find((a) => a.doktorId === accountDoctor.id) || null}
+          onClose={() => setAccountDoctor(null)}
+          onChanged={loadAccounts}
+          showLoading={showLoading}
+          hideLoading={hideLoading}
+          showToast={showToast}
+        />
+      )}
     </section>
   );
 }
