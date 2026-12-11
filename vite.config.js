@@ -11,4 +11,8 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(pkg.version || '1.0.0'),
   },
   plugins: [react(), tailwindcss()],
+  // On binlerce dosyalı klasörler izlenirse geliştirme sunucusu açılışta dakikalarca yanıt vermiyor
+  server: {
+    watch: { ignored: ['**/whatsapp-bridge/**', '**/backups/**', '**/releases/**', '**/android/**', '**/src-tauri/**'] },
+  },
 });
