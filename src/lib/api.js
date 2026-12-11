@@ -215,6 +215,7 @@ function mapPaymentRow(row) {
     hasta: row.hasta || '',
     doktorId: row.doktor_id || '',
     tarih: row.tarih || '',
+    tarihBitis: row.tarih_bitis || '',
     toplamTutar,
     tutar: Number(row.tutar) || 0,
     odemeYontemi: row.odeme_yontemi || 'Nakit',
@@ -938,6 +939,7 @@ export async function getPatientsOverview() {
     const entry = getOrCreate(hasta);
     const { toplamTutar } = unpackPaymentRowFields(r);
     entry.kartToplam += toplamTutar;
+    if (toplamTutar !== 0) entry.kartVar = true;
     entry.toplamOdenen += Number(r.tutar) || 0;
   });
 
@@ -961,7 +963,7 @@ export async function getPatientsOverview() {
 
   const list = Array.from(map.values())
     .map((item) => {
-      const effectiveTotal = roundCurrency(item.kartToplam > 0 ? item.kartToplam : item.islemToplam);
+      const effectiveTotal = roundCurrency(item.kartVar ? item.kartToplam : item.islemToplam);
       const totalOdenen = roundCurrency(item.toplamOdenen);
       return {
         ...item,
@@ -2143,26 +2145,49 @@ function parsePaymentFields(payload, defaultTarih = '') {
   const odemeYontemi = String(payload?.odemeYontemi || 'Nakit').trim() || 'Nakit';
   const aciklama = packAciklamaWithFallbackToplam(payload?.aciklama || '', 0);
 
+  // Tarihi tam bilinmeyen ödemeler: `tarih` aralığın başlangıcı, `tarihBitis` sonu.
+  let tarihBitis = String(payload?.tarihBitis || '').trim();
+
   if (!/^\d{4}-\d{2}-\d{2}$/.test(tarih)) {
     throw new Error('Geçerli bir ödeme tarihi seçiniz.');
   }
-  if (Number.isNaN(rawToplam) || toplamTutar < 0) {
-    throw new Error('Toplam tutar 0 veya daha büyük olmalıdır.');
+  if (tarihBitis) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(tarihBitis)) {
+      throw new Error('Geçerli bir bitiş tarihi seçiniz.');
+    }
+    if (tarihBitis < tarih) {
+      throw new Error('Bitiş tarihi başlangıç tarihinden önce olamaz.');
+    }
+    if (tarihBitis === tarih) tarihBitis = '';
+  }
+  // Eksi toplam: vazgeçilen tedavi / indirim (kart toplamını düşürür).
+  if (Number.isNaN(rawToplam) || !Number.isFinite(rawToplam)) {
+    throw new Error('Geçerli bir toplam tutar giriniz.');
   }
   if (Number.isNaN(rawTutar) || tutar < 0) {
     throw new Error('Ödenen tutar 0 veya daha büyük olmalıdır.');
   }
-  if (toplamTutar <= 0 && tutar <= 0) {
+  if (toplamTutar === 0 && tutar <= 0) {
     throw new Error('Lütfen en az bir tutar (Toplam veya Ödenen) giriniz.');
   }
 
-  return { doktorId, tarih, toplamTutar, tutar, odemeYontemi, aciklama };
+  return { doktorId, tarih, tarihBitis, toplamTutar, tutar, odemeYontemi, aciklama };
+}
+
+function isMissingTarihBitisError(error) {
+  return isMissingColumnOrTableError(error, 'tarih_bitis');
+}
+
+function tarihBitisMissingError() {
+  return new Error(
+    'Veritabanında "tarih_bitis" sütunu yok. Tarih aralıklı ödeme için supabase_odeme_karti_v2.sql çalıştırılmalı.'
+  );
 }
 
 export async function addPayment(payload) {
   const hasta = String(payload?.hasta || '').trim();
   if (!hasta) throw new Error('Hasta adı boş bırakılamaz.');
-  const { doktorId, tarih, toplamTutar, tutar, odemeYontemi, aciklama } = parsePaymentFields(
+  const { doktorId, tarih, tarihBitis, toplamTutar, tutar, odemeYontemi, aciklama } = parsePaymentFields(
     payload,
     toIsoDateLocal(new Date())
   );
@@ -2175,12 +2200,16 @@ export async function addPayment(payload) {
     odeme_yontemi: odemeYontemi,
     aciklama,
   };
+  // Sütun henüz yoksa aralıksız kayıtlar eski şemayla da kaydedilebilsin.
+  if (tarihBitis) basePayload.tarih_bitis = tarihBitis;
 
   let { data, error } = await supabase
     .from('odemeler')
     .insert({ ...basePayload, toplam_tutar: toplamTutar })
     .select('*')
     .single();
+
+  if (error && isMissingTarihBitisError(error)) throw tarihBitisMissingError();
 
   if (error && isMissingColumnOrTableError(error, 'toplam_tutar')) {
     const fallbackRes = await supabase
@@ -2200,7 +2229,9 @@ export async function addPayment(payload) {
   await ensurePatientExists(hasta, { doktorId: doktorId || '' }).catch(() => {});
 
   let message;
-  if (toplamTutar > 0 && tutar > 0) {
+  if (toplamTutar < 0) {
+    message = `Kart toplamı ${Math.abs(toplamTutar)} ₺ düşürüldü.`;
+  } else if (toplamTutar > 0 && tutar > 0) {
     message = `Toplam ${toplamTutar} ₺ ve ${tutar} ₺ ödeme kartı satırı kaydedildi.`;
   } else if (toplamTutar > 0) {
     message = `Toplam tutar (${toplamTutar} ₺) ödeme kartına eklendi.`;
@@ -2217,11 +2248,13 @@ export async function addPayment(payload) {
 
 export async function updatePayment(id, payload) {
   if (!id) throw new Error('Güncellenecek ödeme kartı satırı ID eksik.');
-  const { doktorId, tarih, toplamTutar, tutar, odemeYontemi, aciklama } = parsePaymentFields(payload);
+  const { doktorId, tarih, tarihBitis, toplamTutar, tutar, odemeYontemi, aciklama } =
+    parsePaymentFields(payload);
 
   const basePayload = {
     doktor_id: doktorId,
     tarih,
+    tarih_bitis: tarihBitis,
     tutar,
     odeme_yontemi: odemeYontemi,
     aciklama,
@@ -2233,6 +2266,17 @@ export async function updatePayment(id, payload) {
     .eq('id', id)
     .select('*')
     .single();
+
+  if (error && isMissingTarihBitisError(error)) {
+    if (tarihBitis) throw tarihBitisMissingError();
+    delete basePayload.tarih_bitis;
+    ({ data, error } = await supabase
+      .from('odemeler')
+      .update({ ...basePayload, toplam_tutar: toplamTutar })
+      .eq('id', id)
+      .select('*')
+      .single());
+  }
 
   if (error && isMissingColumnOrTableError(error, 'toplam_tutar')) {
     const fallbackRes = await supabase

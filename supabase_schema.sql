@@ -131,6 +131,8 @@ create table if not exists public.odemeler (
 );
 
 alter table public.odemeler add column if not exists toplam_tutar numeric not null default 0;
+-- Tarihi tam bilinmeyen ödemeler: `tarih` aralığın başı, `tarih_bitis` sonu (boşsa tarih kesin).
+alter table public.odemeler add column if not exists tarih_bitis text not null default '';
 
 create index if not exists idx_odemeler_user_hasta on public.odemeler (user_id, lower(hasta));
 create index if not exists idx_odemeler_user_tarih on public.odemeler (user_id, tarih);

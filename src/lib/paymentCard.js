@@ -1,6 +1,56 @@
 import { formatDateTR, formatTL } from './utils.js';
 
-const FALLBACK_TOPLAM_RE = /\n?<!--TOPLAM:([0-9]+(?:\.[0-9]+)?)-->/g;
+const FALLBACK_TOPLAM_RE = /\n?<!--TOPLAM:(-?[0-9]+(?:\.[0-9]+)?)-->/g;
+
+const MONTHS_SHORT_TR = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
+const MONTHS_LONG_TR = [
+  'Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran',
+  'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık',
+];
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function lastDayOfMonth(year, month) {
+  return new Date(year, month, 0).getDate();
+}
+
+/** "YYYY-MM" → ayın ilk günü (YYYY-MM-01). */
+export function monthStartIso(ym) {
+  return /^\d{4}-\d{2}$/.test(String(ym || '')) ? `${ym}-01` : '';
+}
+
+/** "YYYY-MM" → ayın son günü. */
+export function monthEndIso(ym) {
+  if (!/^\d{4}-\d{2}$/.test(String(ym || ''))) return '';
+  const [y, m] = ym.split('-').map(Number);
+  return `${ym}-${String(lastDayOfMonth(y, m)).padStart(2, '0')}`;
+}
+
+/** Satırın tarihi yaklaşık mı (başlangıç–bitiş aralığı girilmiş mi)? */
+export function isApproxPaymentDate(row) {
+  const bas = String(row?.tarih || '');
+  const bit = String(row?.tarihBitis || '');
+  return ISO_DATE_RE.test(bit) && bit > bas;
+}
+
+/**
+ * Ödeme kartı tarih hücresi metni. Aralık tam ay(lar)ı kapsıyorsa "Ocak 2026" /
+ * "Oca–Mar 2026" biçiminde, aksi halde "01.01.2026 – 15.02.2026" biçiminde gösterir.
+ */
+export function formatPaymentDateLabel(row) {
+  const bas = String(row?.tarih || '');
+  if (!isApproxPaymentDate(row)) return formatDateTR(bas) || bas;
+  const bit = String(row.tarihBitis);
+  const [y1, m1, d1] = bas.split('-').map(Number);
+  const [y2, m2, d2] = bit.split('-').map(Number);
+  const wholeMonths = d1 === 1 && d2 === lastDayOfMonth(y2, m2);
+  if (wholeMonths) {
+    if (y1 === y2 && m1 === m2) return `${MONTHS_LONG_TR[m1 - 1]} ${y1}`;
+    if (y1 === y2) return `${MONTHS_SHORT_TR[m1 - 1]}–${MONTHS_SHORT_TR[m2 - 1]} ${y1}`;
+    return `${MONTHS_SHORT_TR[m1 - 1]} ${y1} – ${MONTHS_SHORT_TR[m2 - 1]} ${y2}`;
+  }
+  return `${formatDateTR(bas)} – ${formatDateTR(bit)}`;
+}
 
 /**
  * Kuruş hassasiyetinde yuvarlama yapar (-0 oluşumunu engeller).
@@ -20,14 +70,15 @@ export function unpackPaymentRowFields(row = {}) {
 
   for (const match of rawAciklama.matchAll(FALLBACK_TOPLAM_RE)) {
     const parsed = Number(match[1]);
-    if (Number.isFinite(parsed) && parsed >= 0) {
+    if (Number.isFinite(parsed)) {
       fallbackToplam = roundCurrency(parsed);
     }
   }
 
   const aciklama = rawAciklama.replace(FALLBACK_TOPLAM_RE, '').trim();
-  const nativeToplam = roundCurrency(Math.max(0, Number(row?.toplam_tutar) || 0));
-  const toplamTutar = nativeToplam > 0 ? nativeToplam : fallbackToplam;
+  // Eksi toplam = vazgeçilen tedavi / indirim (kart toplamını düşürür).
+  const nativeToplam = roundCurrency(Number(row?.toplam_tutar) || 0);
+  const toplamTutar = nativeToplam !== 0 ? nativeToplam : fallbackToplam;
 
   return { toplamTutar, aciklama };
 }
@@ -37,8 +88,8 @@ export function unpackPaymentRowFields(row = {}) {
  */
 export function packAciklamaWithFallbackToplam(aciklama, toplamTutar) {
   const base = String(aciklama || '').replace(FALLBACK_TOPLAM_RE, '').trim();
-  const num = roundCurrency(Math.max(0, Number(toplamTutar) || 0));
-  if (num <= 0) return base;
+  const num = roundCurrency(Number(toplamTutar) || 0);
+  if (num === 0) return base;
   const marker = `<!--TOPLAM:${num}-->`;
   return base ? `${base}\n${marker}` : marker;
 }
@@ -58,32 +109,37 @@ export function sortPaymentsChronologicalAsc(payments = []) {
 
 /**
  * Ödeme kartı satırlarından kümülatif kalan bakiye ve özet değerleri hesaplar.
- * Kartta en az bir `toplamTutar > 0` varsa kart toplamı esas alınır; aksi halde eski hastalar
- * için işlem kayıtlarının toplam ücreti (`recordsTotalUcret`) başlangıç toplamı olarak kullanılır.
+ * Kartta en az bir toplam satırı (artı veya eksi) varsa kart toplamı esas alınır; aksi halde eski
+ * hastalar için işlem kayıtlarının toplam ücreti (`recordsTotalUcret`) başlangıç toplamı olur.
+ * Eksi toplam satırları (vazgeçilen tedavi / indirim) kart toplamını ve kalanı düşürür.
  */
 export function computePaymentCardLedger({ payments = [], recordsTotalUcret = 0 } = {}) {
   const sorted = sortPaymentsChronologicalAsc(payments);
-  const cardTotal = roundCurrency(
-    sorted.reduce((sum, p) => sum + Math.max(0, Number(p?.toplamTutar) || 0), 0)
+  const hasCardTotal = sorted.some((p) => roundCurrency(Number(p?.toplamTutar) || 0) !== 0);
+  const cardTotal = roundCurrency(sorted.reduce((sum, p) => sum + (Number(p?.toplamTutar) || 0), 0));
+  const totalReduction = roundCurrency(
+    sorted.reduce((sum, p) => sum + Math.min(0, Number(p?.toplamTutar) || 0), 0)
   );
   const recTotal = roundCurrency(Math.max(0, Number(recordsTotalUcret) || 0));
-  const usesRecordsFallback = cardTotal === 0 && recTotal > 0;
-  const effectiveTotal = cardTotal > 0 ? cardTotal : recTotal;
+  const usesRecordsFallback = !hasCardTotal && recTotal > 0;
+  const effectiveTotal = hasCardTotal ? cardTotal : recTotal;
   const totalOdenen = roundCurrency(
     sorted.reduce((sum, p) => sum + Math.max(0, Number(p?.tutar) || 0), 0)
   );
   const bakiye = roundCurrency(effectiveTotal - totalOdenen);
-  const missingTotalWarning = cardTotal === 0 && recTotal === 0 && totalOdenen > 0;
+  const missingTotalWarning = !hasCardTotal && recTotal === 0 && totalOdenen > 0;
   const paidRowCount = sorted.filter((p) => (Number(p?.tutar) || 0) > 0).length;
+  const unassignedPaidCount = sorted.filter((p) => (Number(p?.tutar) || 0) > 0 && !p?.doktorId).length;
 
   let running = usesRecordsFallback ? recTotal : 0;
   let seenToplam = false;
 
   const rows = sorted.map((p) => {
-    const rowToplam = roundCurrency(Math.max(0, Number(p?.toplamTutar) || 0));
+    const rowToplam = roundCurrency(Number(p?.toplamTutar) || 0);
     const rowOdenen = roundCurrency(Math.max(0, Number(p?.tutar) || 0));
     running = roundCurrency(running + rowToplam - rowOdenen);
     const isExtraTotal = rowToplam > 0 && seenToplam;
+    const isReduction = rowToplam < 0;
     if (rowToplam > 0) seenToplam = true;
     return {
       ...p,
@@ -91,12 +147,16 @@ export function computePaymentCardLedger({ payments = [], recordsTotalUcret = 0 
       tutar: rowOdenen,
       runningKalan: running,
       isExtraTotal,
+      isReduction,
+      isApproxDate: isApproxPaymentDate(p),
     };
   });
 
   return {
     rows,
+    hasCardTotal,
     cardTotal,
+    totalReduction,
     recordsTotalUcret: recTotal,
     effectiveTotal,
     totalOdenen,
@@ -104,6 +164,7 @@ export function computePaymentCardLedger({ payments = [], recordsTotalUcret = 0 
     usesRecordsFallback,
     missingTotalWarning,
     paidRowCount,
+    unassignedPaidCount,
   };
 }
 
@@ -284,8 +345,12 @@ export function printPaymentCardDocument({ hastaAdi = '', protokolNo = '', ledge
 
   (safeLedger.rows || []).forEach((row) => {
     appendTableRow([
-      formatDateTR(row.tarih) || row.tarih || '',
-      row.toplamTutar > 0 ? formatTL(row.toplamTutar) : '',
+      row.isApproxDate ? `~ ${formatPaymentDateLabel(row)}` : formatPaymentDateLabel(row),
+      row.toplamTutar > 0
+        ? formatTL(row.toplamTutar)
+        : row.toplamTutar < 0
+        ? `− ${formatTL(Math.abs(row.toplamTutar))}`
+        : '',
       row.tutar > 0 ? formatTL(row.tutar) : '',
       formatRemainingText(row.runningKalan),
     ]);

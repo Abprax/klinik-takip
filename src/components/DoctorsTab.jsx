@@ -335,11 +335,13 @@ export default function DoctorsTab({
     });
 
     const unassigned = byId.get('unassigned');
-    if (unassigned && unassigned.records.length > 0) {
+    // Hekimi belirsiz işlemler ve tahsilatlar ayrı satırda; klinik toplamına dahil edilir.
+    if (unassigned && (unassigned.records.length > 0 || unassigned.tahsilat > 0)) {
       rows.push({
         doctor: {
           id: '',
-          adSoyad: 'Hekim Atanmamış İşlemler',
+          adSoyad:
+            unassigned.records.length > 0 ? 'Hekim Atanmamış İşlemler / Tahsilat' : 'Hekimi Belirsiz Tahsilat',
           unvan: '',
           uzmanlik: '',
           renk: 'slate',

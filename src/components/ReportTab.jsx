@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Download, Pencil, Search, Trash2 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { MONTHS_TR } from '../lib/constants';
+import { formatPaymentDateLabel, isApproxPaymentDate } from '../lib/paymentCard';
 import { PROCEDURE_CATEGORIES } from '../lib/procedureCatalog';
 import {
   formatDateTR,
@@ -126,9 +127,9 @@ export default function ReportTab({
 
     if (payments.length > 0) {
       const payRows = payments.map((p) => ({
-        Tarih: formatDateTR(p.tarih),
+        Tarih: isApproxPaymentDate(p) ? `~ ${formatPaymentDateLabel(p)}` : formatDateTR(p.tarih),
         Hasta: p.hasta,
-        Hekim: getDocName(p.doktorId),
+        Hekim: p.doktorId ? getDocName(p.doktorId) : 'Belirsiz',
         'Kart Toplamı (₺)': p.toplamTutar || '',
         'Ödenen (₺)': p.tutar,
         Yöntem: p.tutar > 0 ? p.odemeYontemi : '-',

@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   CreditCard,
   Info,
+  MinusCircle,
   Pencil,
   Plus,
   Printer,
@@ -11,7 +12,13 @@ import {
 } from 'lucide-react';
 import { PAYMENT_METHODS } from '../lib/constants';
 import { addPayment, deletePayment, updatePayment } from '../lib/api';
-import { computePaymentCardLedger, printPaymentCardDocument } from '../lib/paymentCard';
+import {
+  computePaymentCardLedger,
+  formatPaymentDateLabel,
+  monthEndIso,
+  monthStartIso,
+  printPaymentCardDocument,
+} from '../lib/paymentCard';
 import { formatDateTR, formatTL, toIsoDateLocal } from '../lib/utils';
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
 import { useRole } from '../lib/role';
@@ -46,20 +53,34 @@ export default function PatientPaymentsPanel({
   const [odemeYontemi, setOdemeYontemi] = useState('Nakit');
   const [doktorId, setDoktorId] = useState(defaultDoktorId || '');
   const [aciklama, setAciklama] = useState('');
+  // 'normal' = toplam ve/veya ödeme; 'reduction' = vazgeçilen tedavi / indirim (toplamı düşürür)
+  const [entryType, setEntryType] = useState('normal');
+  // Tarihi tam bilinmeyen ödeme: başlangıç–bitiş aralığı (ay veya gün olarak)
+  const [approxDate, setApproxDate] = useState(false);
+  const [approxUnit, setApproxUnit] = useState('month');
+  const [tarihBitis, setTarihBitis] = useState('');
 
   const toplamInputRef = useRef(null);
+
+  const resetDateFields = () => {
+    setTarih(toIsoDateLocal(new Date()));
+    setApproxDate(false);
+    setApproxUnit('month');
+    setTarihBitis('');
+  };
 
   useEffect(() => {
     setShowForm(false);
     setEditingRow(null);
     setShowQuickTotal(false);
     setQuickTotalInput('');
-    setTarih(toIsoDateLocal(new Date()));
+    resetDateFields();
     setToplamTutar('');
     setTutar('');
     setOdemeYontemi('Nakit');
     setDoktorId(defaultDoktorId || '');
     setAciklama('');
+    setEntryType('normal');
   }, [hastaAdi, defaultDoktorId]);
 
   const ledger = useMemo(
@@ -67,10 +88,20 @@ export default function PatientPaymentsPanel({
     [payments, recordsTotalUcret]
   );
 
+  const isReductionEntry = entryType === 'reduction';
+  // Formdaki tarih alanlarından kaydedilecek başlangıç / bitiş tarihi
+  const effectiveTarih = approxDate && approxUnit === 'month' ? monthStartIso(tarih.slice(0, 7)) : tarih;
+  const effectiveTarihBitis = !approxDate
+    ? ''
+    : approxUnit === 'month'
+    ? monthEndIso((tarihBitis || tarih).slice(0, 7))
+    : tarihBitis;
+
   const previewKalan = useMemo(() => {
     if (!showForm && !editingRow) return ledger.bakiye;
-    const draftToplam = Math.max(0, Number(toplamTutar) || 0);
-    const draftOdenen = Math.max(0, Number(tutar) || 0);
+    const amount = Math.max(0, Number(toplamTutar) || 0);
+    const draftToplam = isReductionEntry ? -amount : amount;
+    const draftOdenen = isReductionEntry ? 0 : Math.max(0, Number(tutar) || 0);
     const simulatedPayments = editingRow
       ? (payments || []).map((p) =>
           p.id === editingRow.id
@@ -88,19 +119,30 @@ export default function PatientPaymentsPanel({
           },
         ];
     return computePaymentCardLedger({ payments: simulatedPayments, recordsTotalUcret }).bakiye;
-  }, [showForm, editingRow, payments, recordsTotalUcret, tarih, toplamTutar, tutar, ledger.bakiye]);
+  }, [
+    showForm,
+    editingRow,
+    payments,
+    recordsTotalUcret,
+    tarih,
+    toplamTutar,
+    tutar,
+    isReductionEntry,
+    ledger.bakiye,
+  ]);
 
-  const openAddForm = ({ focusToplam = false, prefillOdenen = '' } = {}) => {
+  const openAddForm = ({ focusToplam = false, prefillOdenen = '', type = 'normal' } = {}) => {
     setEditingRow(null);
     setShowQuickTotal(false);
-    setTarih(toIsoDateLocal(new Date()));
+    resetDateFields();
     setToplamTutar('');
     setTutar(prefillOdenen);
     setOdemeYontemi('Nakit');
     setDoktorId(defaultDoktorId || '');
     setAciklama('');
+    setEntryType(type);
     setShowForm(true);
-    if (focusToplam) {
+    if (focusToplam || type === 'reduction') {
       setTimeout(() => toplamInputRef.current?.focus(), 0);
     }
   };
@@ -109,11 +151,20 @@ export default function PatientPaymentsPanel({
     setShowForm(false);
     setShowQuickTotal(false);
     setEditingRow(row);
-    setTarih(row.tarih || toIsoDateLocal(new Date()));
-    setToplamTutar(row.toplamTutar > 0 ? String(row.toplamTutar) : '');
+    const bas = row.tarih || toIsoDateLocal(new Date());
+    const bit = row.isApproxDate ? row.tarihBitis : '';
+    setTarih(bas);
+    setApproxDate(Boolean(bit));
+    setTarihBitis(bit || '');
+    setApproxUnit(
+      bit && bas === monthStartIso(bas.slice(0, 7)) && bit === monthEndIso(bit.slice(0, 7)) ? 'month' : bit ? 'day' : 'month'
+    );
+    setEntryType(row.toplamTutar < 0 ? 'reduction' : 'normal');
+    setToplamTutar(row.toplamTutar !== 0 ? String(Math.abs(row.toplamTutar)) : '');
     setTutar(row.tutar > 0 ? String(row.tutar) : '');
     setOdemeYontemi(row.odemeYontemi || 'Nakit');
-    setDoktorId(row.doktorId || defaultDoktorId || '');
+    // Boş doktor = "Belirsiz"; düzenlerken varsayılan hekimle doldurulmaz.
+    setDoktorId(row.doktorId || '');
     setAciklama(row.aciklama || '');
   };
 
@@ -132,11 +183,12 @@ export default function PatientPaymentsPanel({
 
     showLoading('Toplam tutar kaydediliyor...');
     try {
-      if (ledger.cardTotal === 0 && ledger.rows.length > 0) {
+      if (!ledger.hasCardTotal && ledger.rows.length > 0) {
         const firstRow = ledger.rows[0];
         await updatePayment(firstRow.id, {
-          doktorId: firstRow.doktorId || defaultDoktorId || '',
+          doktorId: firstRow.doktorId || '',
           tarih: firstRow.tarih,
+          tarihBitis: firstRow.tarihBitis || '',
           toplamTutar: val,
           tutar: firstRow.tutar,
           odemeYontemi: firstRow.odemeYontemi || 'Nakit',
@@ -166,9 +218,39 @@ export default function PatientPaymentsPanel({
 
   const planTotal = Math.round((Number(treatmentPlanTotal) || 0) * 100) / 100;
   const planDiff =
-    ledger.cardTotal > 0 && planTotal > 0 && Math.abs(planTotal - ledger.cardTotal) >= 1
+    ledger.hasCardTotal && ledger.cardTotal > 0 && planTotal > 0 && Math.abs(planTotal - ledger.cardTotal) >= 1
       ? Math.round((planTotal - ledger.cardTotal) * 100) / 100
       : 0;
+
+  // Plandan işlem çıkarıldıysa / iptal edildiyse farkı karttan düş.
+  const handleReducePlanDiff = async () => {
+    if (planDiff >= 0) return;
+    const amount = Math.abs(planDiff);
+    if (
+      !window.confirm(
+        `Kart toplamı tedavi planından ${formatTL(amount)} fazla. Bu tutar vazgeçilen tedavi olarak karttan düşülsün mü?`
+      )
+    )
+      return;
+    showLoading('Kart toplamı düşürülüyor...');
+    try {
+      await addPayment({
+        hasta: hastaAdi,
+        doktorId: defaultDoktorId || '',
+        tarih: toIsoDateLocal(new Date()),
+        toplamTutar: -amount,
+        tutar: 0,
+        odemeYontemi: 'Nakit',
+        aciklama: 'Vazgeçilen tedavi (plandan çıkarıldı)',
+      });
+      showToast(`Kart toplamından ${formatTL(amount)} düşüldü.`, 'success');
+      await onChanged?.();
+    } catch (err) {
+      showToast(err.message || 'Kart toplamı güncellenemedi.', 'error');
+    } finally {
+      hideLoading();
+    }
+  };
 
   const handleAddPlanDiff = async () => {
     if (planDiff <= 0) return;
@@ -195,41 +277,54 @@ export default function PatientPaymentsPanel({
 
   const handleSubmitRow = async (e) => {
     e.preventDefault();
-    const topVal = toplamTutar === '' ? 0 : Number(toplamTutar);
-    const payVal = tutar === '' ? 0 : Number(tutar);
-    if (
-      !Number.isFinite(topVal) ||
-      topVal < 0 ||
+    const amountVal = toplamTutar === '' ? 0 : Number(toplamTutar);
+    const payVal = isReductionEntry ? 0 : tutar === '' ? 0 : Number(tutar);
+    if (isReductionEntry) {
+      if (!Number.isFinite(amountVal) || amountVal <= 0) {
+        showToast('Lütfen karttan düşülecek tutarı giriniz.', 'error');
+        return;
+      }
+    } else if (
+      !Number.isFinite(amountVal) ||
+      amountVal < 0 ||
       !Number.isFinite(payVal) ||
       payVal < 0 ||
-      (topVal <= 0 && payVal <= 0)
+      (amountVal <= 0 && payVal <= 0)
     ) {
       showToast('Lütfen en az bir geçerli tutar (Toplam veya Ödenen) giriniz.', 'error');
       return;
     }
+    const topVal = isReductionEntry ? -amountVal : amountVal;
+
+    if (approxDate) {
+      if (!effectiveTarih || !effectiveTarihBitis) {
+        showToast('Lütfen tarih aralığının başlangıç ve bitişini seçiniz.', 'error');
+        return;
+      }
+      if (effectiveTarihBitis < effectiveTarih) {
+        showToast('Bitiş, başlangıçtan önce olamaz.', 'error');
+        return;
+      }
+    }
+
+    const fields = {
+      // Boş = hekim belirsiz (varsayılan hekime düşmez).
+      doktorId: doktorId || '',
+      tarih: effectiveTarih,
+      tarihBitis: effectiveTarihBitis,
+      toplamTutar: topVal,
+      tutar: payVal,
+      odemeYontemi,
+      aciklama: isReductionEntry && !aciklama.trim() ? 'Vazgeçilen tedavi' : aciklama,
+    };
 
     showLoading(editingRow ? 'Ödeme kartı güncelleniyor...' : 'Ödeme kartına kaydediliyor...');
     try {
       if (editingRow) {
-        const res = await updatePayment(editingRow.id, {
-          doktorId: doktorId || defaultDoktorId || '',
-          tarih,
-          toplamTutar: topVal,
-          tutar: payVal,
-          odemeYontemi,
-          aciklama,
-        });
+        const res = await updatePayment(editingRow.id, fields);
         showToast(res.message || 'Ödeme kartı satırı güncellendi.', 'success');
       } else {
-        const res = await addPayment({
-          hasta: hastaAdi,
-          doktorId: doktorId || defaultDoktorId || '',
-          tarih,
-          toplamTutar: topVal,
-          tutar: payVal,
-          odemeYontemi,
-          aciklama,
-        });
+        const res = await addPayment({ hasta: hastaAdi, ...fields });
         showToast(res.message || 'Ödeme kartı satırı kaydedildi.', 'success');
       }
       closeForm();
@@ -246,12 +341,15 @@ export default function PatientPaymentsPanel({
 
   const handleDelete = async (row) => {
     let confirmMsg;
-    if (row.toplamTutar > 0 && row.tutar > 0) {
-      confirmMsg = `${formatDateTR(row.tarih)} tarihli (Toplam: ${formatTL(row.toplamTutar)}, Ödenen: ${formatTL(row.tutar)}) kart satırını silmek istiyor musunuz?`;
+    const tarihTxt = formatPaymentDateLabel(row);
+    if (row.toplamTutar < 0) {
+      confirmMsg = `${tarihTxt} tarihli ${formatTL(Math.abs(row.toplamTutar))} toplam düşüş satırını silmek istiyor musunuz? (Kart toplamı tekrar artar.)`;
+    } else if (row.toplamTutar > 0 && row.tutar > 0) {
+      confirmMsg = `${tarihTxt} tarihli (Toplam: ${formatTL(row.toplamTutar)}, Ödenen: ${formatTL(row.tutar)}) kart satırını silmek istiyor musunuz?`;
     } else if (row.toplamTutar > 0) {
-      confirmMsg = `${formatDateTR(row.tarih)} tarihli ${formatTL(row.toplamTutar)} toplam tutar satırını silmek istiyor musunuz?`;
+      confirmMsg = `${tarihTxt} tarihli ${formatTL(row.toplamTutar)} toplam tutar satırını silmek istiyor musunuz?`;
     } else {
-      confirmMsg = `${formatDateTR(row.tarih)} tarihli ${formatTL(row.tutar)} ödemesini silmek istiyor musunuz?`;
+      confirmMsg = `${tarihTxt} tarihli ${formatTL(row.tutar)} ödemesini silmek istiyor musunuz?`;
     }
 
     if (!window.confirm(confirmMsg)) return;
@@ -295,6 +393,17 @@ export default function PatientPaymentsPanel({
             <Printer className="w-4 h-4" />
             Kartı Yazdır
           </button>
+          {!readOnly && ledger.effectiveTotal > 0 && !(isFormOpen && isReductionEntry) && (
+            <button
+              type="button"
+              onClick={() => openAddForm({ type: 'reduction' })}
+              title="Hasta bir tedaviden vazgeçti veya indirim yapıldı: kart toplamını düşür"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-sm font-semibold transition"
+            >
+              <MinusCircle className="w-4 h-4" />
+              Tedaviden Vazgeçildi
+            </button>
+          )}
           <button
             type="button" hidden={readOnly}
             onClick={() => {
@@ -318,7 +427,7 @@ export default function PatientPaymentsPanel({
           <div>
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm font-semibold text-slate-500">Toplam Tutar</span>
-              {ledger.cardTotal === 0 ? (
+              {!ledger.hasCardTotal ? (
                 <button
                   type="button" hidden={readOnly}
                   onClick={() => {
@@ -352,9 +461,14 @@ export default function PatientPaymentsPanel({
             </div>
           </div>
           <div className="text-xs text-slate-500 leading-tight">
-            {ledger.cardTotal > 0 ? (
+            {ledger.hasCardTotal ? (
               <>
                 Ödeme kartı toplamı
+                {ledger.totalReduction < 0 && (
+                  <span className="block text-rose-600 font-semibold">
+                    Vazgeçilen / düşülen: −{formatTL(Math.abs(ledger.totalReduction))}
+                  </span>
+                )}
                 {recordsTotalUcret > 0 && recordsTotalUcret !== ledger.cardTotal && (
                   <span className="block text-slate-400">
                     İşlem kayıtları: {formatTL(recordsTotalUcret)}
@@ -376,7 +490,12 @@ export default function PatientPaymentsPanel({
               {formatTL(ledger.totalOdenen)}
             </div>
           </div>
-          <div className="text-xs text-emerald-700">{ledger.paidRowCount} ödeme</div>
+          <div className="text-xs text-emerald-700">
+            {ledger.paidRowCount} ödeme
+            {ledger.unassignedPaidCount > 0 && (
+              <span className="text-slate-500"> · {ledger.unassignedPaidCount} tanesi hekimi belirsiz</span>
+            )}
+          </div>
         </div>
 
         <div
@@ -430,7 +549,9 @@ export default function PatientPaymentsPanel({
             {ledger.bakiye > 0
               ? 'Tahsil edilecek bakiye'
               : ledger.bakiye < 0
-              ? 'Kart toplamı üzeri ödeme'
+              ? ledger.totalReduction < 0
+                ? 'Vazgeçilen tedavi sonrası fazla ödeme — iade / mahsup gerekiyor'
+                : 'Kart toplamı üzeri ödeme'
               : ledger.effectiveTotal > 0
               ? 'Borç kapandı'
               : '—'}
@@ -482,7 +603,7 @@ export default function PatientPaymentsPanel({
         </div>
       )}
 
-      {ledger.cardTotal === 0 &&
+      {!ledger.hasCardTotal &&
         !ledger.usesRecordsFallback &&
         !ledger.missingTotalWarning &&
         planTotal > 0 &&
@@ -527,12 +648,21 @@ export default function PatientPaymentsPanel({
       )}
 
       {planDiff < 0 && !showQuickTotal && !isFormOpen && (
-        <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 flex items-center gap-2 text-sm text-slate-700">
-          <Info className="w-4 h-4 text-slate-500 shrink-0" />
-          <span>
-            Kart toplamı ({formatTL(ledger.cardTotal)}) tedavi planı toplamından ({formatTL(planTotal)}){' '}
-            {formatTL(-planDiff)} fazla. Plandan işlem çıkarıldıysa veya fiyat düşürüldüyse aşağıdaki toplam satırını düzenleyin.
-          </span>
+        <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-sm text-slate-700">
+            <Info className="w-4 h-4 text-slate-500 shrink-0" />
+            <span>
+              Kart toplamı ({formatTL(ledger.cardTotal)}) tedavi planı toplamından ({formatTL(planTotal)}){' '}
+              <b>{formatTL(-planDiff)}</b> fazla. Hasta bir tedaviden vazgeçtiyse veya fiyat düştüyse farkı karttan düşün.
+            </span>
+          </div>
+          <button
+            type="button" hidden={readOnly}
+            onClick={handleReducePlanDiff}
+            className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition shrink-0"
+          >
+            Farkı Karttan Düş (−{formatTL(-planDiff)})
+          </button>
         </div>
       )}
 
@@ -604,13 +734,45 @@ export default function PatientPaymentsPanel({
         <form
           onSubmit={handleSubmitRow}
           className={`rounded-xl border p-3.5 space-y-3 ${
-            isEditing ? 'border-amber-200 bg-amber-50/40' : 'border-emerald-200 bg-emerald-50/40'
+            isEditing
+              ? 'border-amber-200 bg-amber-50/40'
+              : isReductionEntry
+              ? 'border-rose-200 bg-rose-50/40'
+              : 'border-emerald-200 bg-emerald-50/40'
           }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-sm font-bold text-slate-800">
-              {isEditing ? 'Ödeme Kartı Satırını Düzenle' : 'Ödeme Kartına Yeni Satır Ekle'}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-bold text-slate-800">
+                {isEditing ? 'Ödeme Kartı Satırını Düzenle' : 'Ödeme Kartına Yeni Satır Ekle'}
+              </span>
+              <div className="inline-flex rounded-lg border border-slate-300 bg-white overflow-hidden text-xs font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setEntryType('normal')}
+                  className={`px-2.5 py-1 transition ${
+                    !isReductionEntry ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  Toplam / Ödeme
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEntryType('reduction')}
+                  disabled={isEditing && editingRow?.tutar > 0}
+                  title={
+                    isEditing && editingRow?.tutar > 0
+                      ? 'Ödeme içeren satır düşüş satırına çevrilemez; yeni bir düşüş satırı ekleyin.'
+                      : undefined
+                  }
+                  className={`px-2.5 py-1 border-l border-slate-300 transition disabled:opacity-40 disabled:cursor-not-allowed ${
+                    isReductionEntry ? 'bg-rose-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  Toplamı Düşür (Vazgeçilen Tedavi)
+                </button>
+              </div>
+            </div>
             <span
               className={`text-xs font-bold px-2.5 py-0.5 rounded-lg border tabular-nums ${
                 previewKalan > 0
@@ -627,42 +789,141 @@ export default function PatientPaymentsPanel({
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-            <div>
-              <label className="block text-sm font-semibold text-slate-600 mb-1">Tarih *</label>
-              <input
-                type="date"
-                required
-                value={tarih}
-                onChange={(e) => setTarih(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-teal-500"
-              />
+          {isReductionEntry && (
+            <div className="text-xs text-rose-800 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+              Hasta bir tedaviden vazgeçtiyse veya indirim yapıldıysa düşülecek tutarı girin. Kartta Toplam sütununda
+              eksi olarak görünür; eski satırlar değişmez. Kalan eksiye düşerse fazla ödeme (iade / mahsup) olarak gösterilir.
             </div>
+          )}
 
+          {/* Tarih: kesin gün veya yaklaşık aralık */}
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+              <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={approxDate}
+                  onChange={(e) => {
+                    const on = e.target.checked;
+                    setApproxDate(on);
+                    if (on && !tarihBitis) setTarihBitis(tarih);
+                  }}
+                  className="w-4 h-4 accent-teal-600"
+                />
+                Tarih tam bilinmiyor (aralık gir)
+              </label>
+              {approxDate && (
+                <div className="inline-flex rounded-lg border border-slate-300 bg-white overflow-hidden text-xs font-semibold">
+                  {[
+                    ['month', 'Ay aralığı'],
+                    ['day', 'Gün aralığı'],
+                  ].map(([val, lbl], i) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setApproxUnit(val)}
+                      className={`px-2.5 py-1 transition ${i ? 'border-l border-slate-300' : ''} ${
+                        approxUnit === val ? 'bg-teal-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="flex flex-wrap items-end gap-3">
+              {!approxDate ? (
+                <div className="w-full sm:w-48">
+                  <label className="block text-sm font-semibold text-slate-600 mb-1">Tarih *</label>
+                  <input
+                    type="date"
+                    required
+                    value={tarih}
+                    onChange={(e) => setTarih(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-teal-500"
+                  />
+                </div>
+              ) : (
+                <>
+                  <div className="w-[calc(50%-0.375rem)] sm:w-48">
+                    <label className="block text-sm font-semibold text-slate-600 mb-1">
+                      {approxUnit === 'month' ? 'Başlangıç ayı *' : 'En erken *'}
+                    </label>
+                    <input
+                      type={approxUnit === 'month' ? 'month' : 'date'}
+                      required
+                      value={approxUnit === 'month' ? tarih.slice(0, 7) : tarih}
+                      onChange={(e) =>
+                        setTarih(approxUnit === 'month' ? monthStartIso(e.target.value) : e.target.value)
+                      }
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-teal-500"
+                    />
+                  </div>
+                  <div className="w-[calc(50%-0.375rem)] sm:w-48">
+                    <label className="block text-sm font-semibold text-slate-600 mb-1">
+                      {approxUnit === 'month' ? 'Bitiş ayı *' : 'En geç *'}
+                    </label>
+                    <input
+                      type={approxUnit === 'month' ? 'month' : 'date'}
+                      required
+                      value={approxUnit === 'month' ? (tarihBitis || tarih).slice(0, 7) : tarihBitis}
+                      onChange={(e) =>
+                        setTarihBitis(approxUnit === 'month' ? monthEndIso(e.target.value) : e.target.value)
+                      }
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-teal-500"
+                    />
+                  </div>
+                  {effectiveTarih && effectiveTarihBitis && effectiveTarihBitis >= effectiveTarih && (
+                    <div className="text-xs text-slate-500 pb-2.5">
+                      Kartta:{' '}
+                      <b className="text-slate-700">
+                        {formatPaymentDateLabel({ tarih: effectiveTarih, tarihBitis: effectiveTarihBitis })}
+                      </b>{' '}
+                      · raporlarda başlangıç ayına sayılır
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div>
-              <label className="block text-sm font-semibold text-slate-600 mb-1">
-                Toplam Tutar (₺){' '}
-                <span className="font-normal text-slate-400">
-                  {ledger.cardTotal === 0 && !isEditing ? '(önerilen)' : '(opsiyonel)'}
-                </span>
+              <label
+                className={`block text-sm font-semibold mb-1 ${isReductionEntry ? 'text-rose-700' : 'text-slate-600'}`}
+              >
+                {isReductionEntry ? (
+                  'Düşülecek Tutar (₺) *'
+                ) : (
+                  <>
+                    Toplam Tutar (₺){' '}
+                    <span className="font-normal text-slate-400">
+                      {!ledger.hasCardTotal && !isEditing ? '(önerilen)' : '(opsiyonel)'}
+                    </span>
+                  </>
+                )}
               </label>
               <input
                 ref={toplamInputRef}
                 type="number"
                 min={0}
                 step="any"
+                required={isReductionEntry}
                 value={toplamTutar}
                 onChange={(e) => setToplamTutar(e.target.value)}
-                placeholder="Örn: 49000"
+                placeholder={isReductionEntry ? 'Örn: 8000' : 'Örn: 49000'}
                 className={`w-full rounded-xl border bg-white px-3 py-2 text-sm font-bold outline-none focus:border-teal-500 ${
-                  ledger.cardTotal === 0 && !isEditing
+                  isReductionEntry
+                    ? 'border-rose-300 text-rose-700'
+                    : !ledger.hasCardTotal && !isEditing
                     ? 'border-teal-400 ring-1 ring-teal-200'
                     : 'border-slate-300'
                 }`}
               />
             </div>
 
-            <div>
+            <div hidden={isReductionEntry}>
               <div className="flex items-center justify-between gap-1 mb-1">
                 <label className="block text-sm font-semibold text-slate-600">Ödenen (₺)</label>
                 {!isEditing && ledger.bakiye > 0 && (
@@ -686,7 +947,7 @@ export default function PatientPaymentsPanel({
               />
             </div>
 
-            <div>
+            <div hidden={isReductionEntry}>
               <label className="block text-sm font-semibold text-slate-600 mb-1">Yöntem</label>
               <select
                 value={odemeYontemi}
@@ -704,13 +965,14 @@ export default function PatientPaymentsPanel({
             <DoctorSelect
               id="paymentDoctor"
               label="İlgili Hekim"
-              value={doktorId || defaultDoktorId}
+              value={doktorId}
               onChange={setDoktorId}
               doctors={doctors}
+              emptyLabel="Belirsiz / Atanmamış"
             />
           </div>
 
-          {ledger.cardTotal === 0 && !isEditing && (treatmentPlanTotal > 0 || recordsTotalUcret > 0) && (
+          {!ledger.hasCardTotal && !isReductionEntry && !isEditing && (treatmentPlanTotal > 0 || recordsTotalUcret > 0) && (
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="text-slate-500 font-medium">Toplamı hızlı doldur:</span>
               {treatmentPlanTotal > 0 && (
@@ -739,7 +1001,11 @@ export default function PatientPaymentsPanel({
               type="text"
               value={aciklama}
               onChange={(e) => setAciklama(e.target.value)}
-              placeholder="Açıklama (örn: İmplant 1. taksit, ek tedavi, ön ödeme...)"
+              placeholder={
+                isReductionEntry
+                  ? 'Neden? (örn: Köprüden vazgeçti, 36 implant iptal, indirim...)'
+                  : 'Açıklama (örn: İmplant 1. taksit, ek tedavi, ön ödeme...)'
+              }
               className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-teal-500"
             />
             {isEditing && (
@@ -756,10 +1022,12 @@ export default function PatientPaymentsPanel({
               className={`px-5 py-2 rounded-xl text-white text-sm font-semibold transition shrink-0 ${
                 isEditing
                   ? 'bg-amber-600 hover:bg-amber-700'
+                  : isReductionEntry
+                  ? 'bg-rose-600 hover:bg-rose-700'
                   : 'bg-emerald-600 hover:bg-emerald-700'
               }`}
             >
-              {isEditing ? 'Satırı Güncelle' : 'Karta Kaydet'}
+              {isEditing ? 'Satırı Güncelle' : isReductionEntry ? 'Karttan Düş' : 'Karta Kaydet'}
             </button>
           </div>
         </form>
@@ -829,11 +1097,25 @@ export default function PatientPaymentsPanel({
                   <tr
                     key={row.id}
                     className={`hover:bg-slate-50/80 transition ${
-                      editingRow?.id === row.id ? 'bg-amber-50/60' : 'bg-white'
+                      editingRow?.id === row.id
+                        ? 'bg-amber-50/60'
+                        : row.isReduction
+                        ? 'bg-rose-50/40'
+                        : 'bg-white'
                     }`}
                   >
                     <td className="px-3.5 py-2 border-r border-slate-200 align-top">
-                      <div className="font-semibold text-slate-800">{formatDateTR(row.tarih)}</div>
+                      <div className="font-semibold text-slate-800 flex flex-wrap items-center gap-1.5">
+                        <span>{formatPaymentDateLabel(row)}</span>
+                        {row.isApproxDate && (
+                          <span
+                            title="Tarih tam bilinmiyor; bu aralıkta yapıldı. Raporlarda başlangıç ayına sayılır."
+                            className="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200"
+                          >
+                            Yaklaşık
+                          </span>
+                        )}
+                      </div>
                       {(row.tutar > 0 || row.doktorId || row.aciklama) && (
                         <div className="mt-0.5 flex flex-wrap items-center gap-1">
                           {row.tutar > 0 && (
@@ -841,18 +1123,33 @@ export default function PatientPaymentsPanel({
                               {row.odemeYontemi}
                             </span>
                           )}
-                          {row.doktorId && (
+                          {row.doktorId ? (
                             <DoctorBadge doktorId={row.doktorId} doctors={doctors} size="xs" />
+                          ) : (
+                            row.tutar > 0 && (
+                              <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded">
+                                Hekim belirsiz
+                              </span>
+                            )
                           )}
                           {row.aciklama && (
-                            <span className="text-xs text-slate-500">{row.aciklama}</span>
+                            <span className={`text-xs ${row.isReduction ? 'text-rose-700 font-medium' : 'text-slate-500'}`}>
+                              {row.aciklama}
+                            </span>
                           )}
                         </div>
                       )}
                     </td>
 
                     <td className="px-3.5 py-2 border-r border-slate-200 text-right font-bold text-slate-900 align-top whitespace-nowrap">
-                      {row.toplamTutar > 0 ? (
+                      {row.isReduction ? (
+                        <span className="inline-flex items-center gap-1 text-rose-700">
+                          <span className="text-xs font-semibold px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">
+                            Düşüş
+                          </span>
+                          −{formatTL(Math.abs(row.toplamTutar))}
+                        </span>
+                      ) : row.toplamTutar > 0 ? (
                         <span className="inline-flex items-center gap-1">
                           {row.isExtraTotal && (
                             <span className="text-xs font-semibold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
