@@ -11,7 +11,7 @@ import {
   UserX,
 } from 'lucide-react';
 import { DAYS_TR, MONTHS_TR } from '../lib/constants';
-import { formatDateTR, formatDoctorName, formatTL, getDoctorColorStyles, isHekimGunde, parseIsoDateLocal, parseNoteMetadata } from '../lib/utils';
+import { formatDateTR, formatDoctorName, formatTL, isHekimGunde, isUzmanHekim, parseIsoDateLocal, parseNoteMetadata } from '../lib/utils';
 import { DoctorBadge } from './DoctorSelect';
 
 export default function TodayTab({
@@ -56,11 +56,27 @@ export default function TodayTab({
     monthSummary.year || now.getFullYear()
   }`;
 
-  const activeDoctors = doctors.filter(
-    (d) =>
-      d.aktif !== false &&
-      isHekimGunde(d, todayShifts[d.id]?.vardiyaTipi, todayAppts.some((a) => a.doktorId === d.id))
-  );
+  // Uzman hekimin (orto / cerrahi) bugün klinikte olduğu günler
+  const uzmanGunleri = doctors
+    .filter(
+      (d) =>
+        d.aktif !== false &&
+        isUzmanHekim(d) &&
+        isHekimGunde(d, todayShifts[d.id]?.vardiyaTipi, todayAppts.some((a) => a.doktorId === d.id))
+    )
+    .map((doc) => {
+      const uz = String(doc.uzmanlik || '').toLocaleLowerCase('tr-TR');
+      const isOrto = uz.includes('ortodon');
+      const isCerrahi = uz.includes('cerrah');
+      return {
+        doc,
+        label: isOrto ? 'Orto Günü' : isCerrahi ? 'Cerrahi Günü' : `${doc.uzmanlik} Günü`,
+        cls: isOrto
+          ? 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100'
+          : 'bg-violet-50 border-violet-300 text-violet-900 hover:bg-violet-100',
+        count: todayAppts.filter((a) => a.doktorId === doc.id).length,
+      };
+    });
 
   return (
     <section className="space-y-3">
@@ -69,7 +85,7 @@ export default function TodayTab({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
             <h2 className="text-xl sm:text-2xl font-bold text-slate-900">{dateLabel}</h2>
-            <p className="text-sm text-slate-500">Klinik günlük özet, aktif hekimler, randevular ve hatırlatmalar</p>
+            <p className="text-sm text-slate-500">Klinik günlük özet, randevular ve hatırlatmalar</p>
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -130,48 +146,24 @@ export default function TodayTab({
           </div>
         </div>
 
-        {/* Doktorların Bugünkü Durumu */}
-        <div className="pt-2.5 border-t border-slate-100">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-              <Stethoscope className="w-4 h-4 text-teal-600" />
-              Bugün Görevli Hekimler ({activeDoctors.length})
-            </span>
-            <button
-              type="button"
-              onClick={() => onSwitchTab('doktorlar')}
-              className="text-sm font-semibold text-teal-700 hover:underline"
-            >
-              Doktor Takip Ekranı →
-            </button>
+        {/* Orto / cerrahi günü uyarısı: uzman hekim bugün klinikteyse */}
+        {uzmanGunleri.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {uzmanGunleri.map(({ doc, label, cls, count }) => (
+              <button
+                key={doc.id}
+                type="button"
+                onClick={() => onSwitchTab('randevu')}
+                className={`inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 px-3.5 py-2 rounded-xl border text-sm text-left ${cls}`}
+              >
+                <Stethoscope className="w-5 h-5 shrink-0" />
+                <span className="font-extrabold uppercase tracking-wide">Bugün {label}</span>
+                <span className="font-semibold">{formatDoctorName(doc)}</span>
+                <span className="text-xs sm:text-sm opacity-80">({count} randevu)</span>
+              </button>
+            ))}
           </div>
-          {doctors.length === 0 ? (
-            <p className="text-sm text-slate-400">
-              Henüz doktor tanımlanmadı. &quot;Doktor Takip&quot; sekmesinden klinik hekimlerini ekleyebilirsiniz.
-            </p>
-          ) : (
-            <div className="flex flex-wrap gap-2">
-              {activeDoctors.map((doc) => {
-                const sh = todayShifts[doc.id];
-                const st = getDoctorColorStyles(doc.renk);
-                const docApptsCount = todayAppts.filter((a) => a.doktorId === doc.id).length;
-                return (
-                  <div
-                    key={doc.id}
-                    className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-sm ${st.bg} ${st.border}`}
-                  >
-                    <span className={`w-2.5 h-2.5 rounded-full ${st.dot}`} />
-                    <span className={`font-bold ${st.text}`}>{formatDoctorName(doc)}</span>
-                    <span className="text-xs bg-white/80 px-1.5 py-0.5 rounded font-semibold text-slate-700">
-                      {sh?.vardiyaTipi || 'Vardiya Belirsiz'}
-                    </span>
-                    <span className="text-xs text-slate-600">({docApptsCount} randevu)</span>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+        )}
       </div>
 
       {takipSlot}

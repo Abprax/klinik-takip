@@ -80,6 +80,7 @@ import {
 } from './utils';
 import {
   buildLabNoteWithMeta,
+  getAutoLabAction,
   getDefaultExpectsForStep,
   getLabAutomationForProcedure,
   getRptStage,
@@ -1723,7 +1724,11 @@ export async function addRecord(payload) {
   }
   let teslimDurumu = String(payload?.teslimDurumu || '').trim();
   const simantasyonDurumu = String(payload?.simantasyonDurumu || '').trim();
-  const labAction = anamnez ? '' : String(payload?.labAction || '').trim();
+  // Desimante protez gibi otomatik laba giden işlemler (geçmiş / anamnez kaydı hariç)
+  const labAction =
+    anamnez
+      ? ''
+      : String(payload?.labAction || '').trim() || (isUnknownDate ? '' : getAutoLabAction(islem));
 
   if (anamnez) {
     not = not ? `[Anamnez] ${not}` : '[Anamnez]';
@@ -3554,6 +3559,7 @@ export async function saveAppointment(payload) {
 
   let undoneRecCount = 0;
   let labUndo = null;
+  let wasCompleted = false;
   if (id) {
     const { data: oldAppt } = await supabase
       .from('randevular')
@@ -3563,6 +3569,7 @@ export async function saveAppointment(payload) {
 
     // Tamamlanmış randevu "Gelmedi" / "İptal" yapılırsa tamamlanınca oluşan hasta kaydı
     // ve otomatik lab işi geri alınır.
+    wasCompleted = oldAppt?.durum === 'Tamamlandı';
     if (oldAppt && oldAppt.durum === 'Tamamlandı' && (durum === 'Gelmedi' || durum === 'İptal')) {
       undoneRecCount = await deleteAppointmentLinkedRecords(oldAppt, id);
       labUndo = await undoLabAutomationForAppointment(oldAppt);
@@ -3728,8 +3735,10 @@ export async function saveAppointment(payload) {
     }
   }
 
-  const labResult = labAction
-    ? await applyLabAutomationSafe({ hasta, doktorId, islem, disNo, tarih, action: labAction })
+  const effectiveLabAction =
+    labAction || (durum === 'Tamamlandı' && !wasCompleted ? getAutoLabAction(islem) : '');
+  const labResult = effectiveLabAction
+    ? await applyLabAutomationSafe({ hasta, doktorId, islem, disNo, tarih, action: effectiveLabAction })
     : null;
   const baseMsg = id ? 'Randevu güncellendi.' : 'Randevu çizelgeye eklendi.';
   const undoMsg = [
@@ -3857,7 +3866,7 @@ export async function completeAppointmentWithPrim(appt, { withPrim, labAction = 
         islem: appt.islem,
         disNo: appt.disNo || '',
         tarih: appt.tarih,
-        action: labAction,
+        action: labAction || getAutoLabAction(appt.islem),
       });
   const baseMsg = kanalUstuEval?.primBlocked
     ? `${appt.hasta} tamamlandı — kanal primi işlendiği için Kanal Üstü Dolgu primsiz (0 ₺) kaydedildi.`

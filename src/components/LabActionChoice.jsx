@@ -1,6 +1,7 @@
 import { FlaskConical, RotateCcw } from 'lucide-react';
 import {
   buildRptAction,
+  getAutoLabAction,
   getLabAutomationForProcedure,
   getRptStage,
   getRptStageOptions,
@@ -121,6 +122,7 @@ export default function LabActionChoice({ islem, value, onChange, compact = fals
   );
 }
 
+/** Laba gidecek mi sorusu sorulacak mı? Otomatik giden işlemler (desimante) sorulmaz. */
 export function hasLabAutomation(islem) {
-  return Boolean(getLabAutomationForProcedure(islem));
+  return Boolean(getLabAutomationForProcedure(islem)) && !getAutoLabAction(islem);
 }

@@ -362,6 +362,14 @@ const MATERIAL_TO_LAB_TYPE = {
   'Gece Plağı / Bruksizm Splinti': 'Gece Plağı',
 };
 
+/**
+ * Soru sorulmadan laba otomatik gidecek işlemler. "Abutment ile çıktı" desimante protez her zaman
+ * laba gider (abutment ayırma), bu yüzden hastaya girildiğinde gönderim bekleyen iş otomatik eklenir.
+ */
+export function getAutoLabAction(islem) {
+  return String(islem || '').trim() === IMPLANT_DESIMANTASYON_ISLEM ? 'done' : '';
+}
+
 function findStep(flow, predicate) {
   return (flow?.steps || []).find(predicate)?.name || '';
 }

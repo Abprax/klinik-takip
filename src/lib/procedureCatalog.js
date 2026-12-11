@@ -366,13 +366,12 @@ export const PROCEDURE_TREE = [
   {
     category: 'Protez',
     subs: [
-      { name: 'Söküm', items: [KRON_KOPRU_SOKUMU_ISLEM] },
+      { name: 'Söküm', items: [KRON_KOPRU_SOKUMU_ISLEM, IMPLANT_DESIMANTASYON_ISLEM] },
       {
         name: 'Tamir & Bakım',
         items: [
           'Protez Tamiri / Kırık Onarımı',
           'Protez Besleme (Reline)',
-          IMPLANT_DESIMANTASYON_ISLEM,
           IMPLANT_RESIMANTASYON_ISLEM,
           SABIT_PROTEZ_RESIMANTASYON_ISLEM,
         ],
@@ -509,7 +508,7 @@ const RAW_DEFAULT_TARIFE = [
   { islem_adi: KRON_KOPRU_SOKUMU_ISLEM, kategori: 'Protez', alt_kategori: 'Söküm', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
   { islem_adi: 'Protez Tamiri / Kırık Onarımı', kategori: 'Protez', alt_kategori: 'Tamir & Bakım', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
   { islem_adi: 'Protez Besleme (Reline)', kategori: 'Protez', alt_kategori: 'Tamir & Bakım', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
-  { islem_adi: IMPLANT_DESIMANTASYON_ISLEM, kategori: 'Protez', alt_kategori: 'Tamir & Bakım', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
+  { islem_adi: IMPLANT_DESIMANTASYON_ISLEM, kategori: 'Protez', alt_kategori: 'Söküm', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
   { islem_adi: IMPLANT_RESIMANTASYON_ISLEM, kategori: 'Protez', alt_kategori: 'Tamir & Bakım', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
   { islem_adi: SABIT_PROTEZ_RESIMANTASYON_ISLEM, kategori: 'Protez', alt_kategori: 'Tamir & Bakım', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
   { islem_adi: 'Protez Yükseklik Kontrolü / Oklüzal Uyumlama', kategori: 'Protez', alt_kategori: 'Kontrol & Bakım', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
