@@ -2061,6 +2061,43 @@ export async function saveGecmisProtezAdimlari({ hasta, doktorId = '', convert =
   return { success: true, message: `${n} geçmiş adım kaydedildi (primsiz, laba işlenmedi).` };
 }
 
+/**
+ * Vaka çizelgesinde tarihi girilmemiş olaya tarih verir:
+ * - recordId: klinik kaydı (anamnez olmayan) — tarih yazılır, [Tarih Belirsiz] etiketi kalkar; prim / ücret değişmez.
+ * - labId: lab kaydının veriliş / geliş tarihi ("Belirsiz" yerine).
+ */
+export async function setProtezOlayTarihi({ recordId = '', labId = '', tarih = '' } = {}) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(tarih || ''))) throw new Error('Lütfen tarih seçiniz.');
+  if (tarih > toIsoDateLocal(new Date())) throw new Error('Tarih bugünden ileri olamaz.');
+  if (recordId) {
+    const { data: row, error } = await supabase.from('kayitlar').select('*').eq('id', recordId).single();
+    if (error) throw error;
+    const meta = parseNoteMetadata(row.not_text || '');
+    const { error: upErr } = await supabase
+      .from('kayitlar')
+      .update({
+        tarih,
+        not_text: buildNoteWithTags({
+          not: meta.cleanNote,
+          isPrimsiz: meta.isPrimsiz,
+          isAnamnez: meta.isAnamnez,
+          implantBrand: meta.implantBrand,
+          teslimFormu: meta.teslimFormu,
+          revisedTo: meta.revisedTo,
+        }),
+      })
+      .eq('id', recordId);
+    if (upErr) throw upErr;
+    return { success: true, message: 'Kaydın tarihi girildi.' };
+  }
+  if (labId) {
+    const { error } = await supabase.from('lab_isleri').update({ tarih }).eq('id', labId);
+    if (error) throw error;
+    return { success: true, message: 'Lab tarihi girildi.' };
+  }
+  throw new Error('Tarihi girilecek kayıt bulunamadı.');
+}
+
 export async function updateRecord(payload) {
   const id = String(payload?.id || '').trim();
   if (!id) throw new Error('Güncellenecek kayıt ID bilgisi eksik.');

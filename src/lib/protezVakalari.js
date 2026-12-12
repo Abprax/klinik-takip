@@ -481,8 +481,28 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
           eksikAdimlar.unshift({ islem: 'İmplant Yerleştirme', stage: 'İmplant Yerleştirme' });
         }
       }
+      // Sonradan eklenebilecek adımlar (devam eden ya da teslim edilmiş her vakada): kaydı olmayan aşamalar
+      const eklenebilirAdimlar = [];
+      if (matDef) {
+        const eksikSet = new Set(eksikAdimlar.map((m) => m.islem));
+        if (v.aile === 'implant' && v.cerrahiIds.size === 0) {
+          eklenebilirAdimlar.push({ islem: 'İmplant Yerleştirme', stage: 'İmplant Yerleştirme', eksik: eksikSet.has('İmplant Yerleştirme') });
+        }
+        // Devam eden vakada yalnız ulaşılan en ileri aşamadan öncekiler (ileri aşamalar normal akışla girilir)
+        const keys = matDef.stages.map((s) => stageKeyOf(s));
+        const reached = keys.reduce((max, k, idx) => (v.stageKeys.has(k) ? idx : max), -1);
+        for (const [idx, s] of matDef.stages.entries()) {
+          const k = keys[idx];
+          if (k === 'kontrol' || v.stageKeys.has(k)) continue;
+          if (k === 'teslim' && v.teslim) continue;
+          if (!v.teslim && idx >= reached) continue;
+          const islem = `${matDef.name} — ${s}`;
+          eklenebilirAdimlar.push({ islem, stage: s, eksik: eksikSet.has(islem), teslim: k === 'teslim' });
+        }
+      }
       const teeth = [...v.teeth].sort((a, b) => a - b);
       return {
+        eklenebilirAdimlar,
         id: `${v.aile}:${teeth.join('-') || material}:${baslangic || sonrasi[0]?.tarih || ''}`,
         aile: v.aile,
         aileLabel: VAKA_AILE_LABEL[v.aile] || '',

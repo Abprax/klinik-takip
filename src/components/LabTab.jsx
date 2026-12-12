@@ -55,6 +55,7 @@ import { formatDateTR, formatDoctorName, parseIsoDateLocal, toIsoDateLocal } fro
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
 import LabFormModal from './LabFormModal';
 import { VakaModal } from './ProtezVakalariPanel';
+import { useRole } from '../lib/role';
 import { ConfirmModal } from './SharedUI';
 
 const SECTIONS = [
@@ -112,6 +113,7 @@ export default function LabTab({
 
   const [form, setForm] = useState({ open: false, mode: 'send', initial: null });
   const [vakaTarget, setVakaTarget] = useState(null);
+  const { isDoctor } = useRole();
   const [gittiTarget, setGittiTarget] = useState(null);
   const [gittiTarih, setGittiTarih] = useState(todayIso);
   const [gittiExpects, setGittiExpects] = useState([]);
@@ -714,9 +716,14 @@ export default function LabTab({
                   {/* Sütun 1: Hasta / Hekim (+ mobil için ikincil satır) */}
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                      <span className="text-sm sm:text-[0.9375rem] font-bold text-slate-900 truncate">
+                      <button
+                        type="button"
+                        onClick={() => setVakaTarget(item)}
+                        title="Vakayı aç: bu işin klinik ve lab adımları"
+                        className="text-sm sm:text-[0.9375rem] font-bold text-slate-900 truncate hover:text-indigo-700 hover:underline text-left"
+                      >
                         {item.hasta}
-                      </span>
+                      </button>
                       {item.doktorId && (
                         <DoctorBadge doktorId={item.doktorId} doctors={doctors} size="md" />
                       )}
@@ -1134,9 +1141,10 @@ export default function LabTab({
                       type="button"
                       onClick={() => setVakaTarget(item)}
                       title="Vaka: bu işin klinik ve lab adımları (kronolojik)"
-                      className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition"
+                      className="px-2 py-1 inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 rounded-lg transition"
                     >
                       <Layers className="w-4 h-4" />
+                      Vaka
                     </button>
                     <button
                       type="button"
@@ -1163,7 +1171,20 @@ export default function LabTab({
       </div>
 
       {vakaTarget && (
-        <VakaModal hasta={vakaTarget.hasta} labId={vakaTarget.id} onClose={() => setVakaTarget(null)} />
+        <VakaModal
+          hasta={vakaTarget.hasta}
+          labId={vakaTarget.id}
+          onClose={() => setVakaTarget(null)}
+          editable={!isDoctor}
+          doktorId={vakaTarget.doktorId || ''}
+          onChanged={async () => {
+            await load();
+            onChanged?.();
+          }}
+          showLoading={showLoading}
+          hideLoading={hideLoading}
+          showToast={showToast}
+        />
       )}
 
       {/* Laba Verildi Onay Modalı */}

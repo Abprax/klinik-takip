@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Layers, X } from 'lucide-react';
-import { getProtezVakaVerisi, saveGecmisProtezAdimlari } from '../lib/api';
+import { getProtezVakaVerisi, saveGecmisProtezAdimlari, setProtezOlayTarihi } from '../lib/api';
 import { buildDonusumAdimlari, buildProtezVakalari } from '../lib/protezVakalari';
 import { formatDateTR, toIsoDateLocal } from '../lib/utils';
 
@@ -109,7 +109,8 @@ function ToothChips({ teeth, color }) {
 const KLINIKTE_YAPILDI_BTN =
   'ml-1.5 px-1.5 py-0.5 rounded border border-indigo-200 bg-indigo-50 text-indigo-700 text-[11px] font-bold hover:bg-indigo-100 transition align-middle';
 
-function EventRow({ e, onConvert = null }) {
+function EventRow({ e, onConvert = null, onTarih = null }) {
+  const tarihGirilebilir = !e.anamnez && !e.tarih && (e.recordId || (e.labId && e.tarihBelirsiz));
   const muted = e.tur === 'planli' || e.bekliyor;
   const isTeslim = e.teslimAdimi;
   return (
@@ -140,6 +141,16 @@ function EventRow({ e, onConvert = null }) {
             Klinikte yapıldı
           </button>
         )}
+        {tarihGirilebilir && onTarih && (
+          <button
+            type="button"
+            onClick={() => onTarih(e)}
+            className={KLINIKTE_YAPILDI_BTN}
+            title="Bu adımın tarihi girilmemiş; tarihini girin"
+          >
+            Tarih gir
+          </button>
+        )}
         {e.labdaGun != null && e.labdaGun >= 0 && (
           <span className="ml-1.5 text-xs text-slate-500">(labda {e.labdaGun} gün)</span>
         )}
@@ -149,6 +160,45 @@ function EventRow({ e, onConvert = null }) {
       )}
     </li>
   );
+}
+
+// Anamnez olayını klinik kaydına çevirme penceresi
+function donusturSpec(ev) {
+  return {
+    mode: 'gecmis',
+    title: 'Anamnez kaydı klinikte yapıldı',
+    rows: [
+      {
+        key: ev.recordId,
+        label: ev.islem,
+        islem: ev.islem,
+        recordId: ev.recordId,
+        teslim: Boolean(ev.teslimAdimi),
+        required: true,
+        defaultTarih: ev.tarih || '',
+      },
+    ],
+  };
+}
+
+// Tarihi girilmemiş klinik / lab olayına tarih verme penceresi
+function tarihSpec(ev) {
+  return {
+    mode: 'tarih',
+    title: 'Tarih gir',
+    aciklama: ev.labId
+      ? 'Lab işinin tarihini girin (laba veriliş / labdan geliş).'
+      : 'Kaydın tarihini girin. Prim ve ücret değişmez.',
+    rows: [
+      {
+        key: ev.recordId || ev.labId,
+        label: ev.label,
+        recordId: ev.recordId || '',
+        labId: ev.labId || '',
+        required: true,
+      },
+    ],
+  };
 }
 
 export function VakaCard({ v, defaultOpen = false, onGecmis = null }) {
@@ -196,52 +246,38 @@ export function VakaCard({ v, defaultOpen = false, onGecmis = null }) {
               <EventRow
                 key={`${e.recordId || e.labId || e.appointmentId || ''}-${i}`}
                 e={e}
-                onConvert={
-                  onGecmis
-                    ? (ev) =>
-                        onGecmis({
-                          title: 'Anamnez kaydı klinikte yapıldı',
-                          rows: [
-                            {
-                              key: ev.recordId,
-                              label: ev.islem,
-                              islem: ev.islem,
-                              recordId: ev.recordId,
-                              teslim: Boolean(ev.teslimAdimi),
-                              required: true,
-                              defaultTarih: ev.tarih || '',
-                            },
-                          ],
-                        })
-                    : null
-                }
+                onConvert={onGecmis ? (ev) => onGecmis(donusturSpec(ev)) : null}
+                onTarih={onGecmis ? (ev) => onGecmis(tarihSpec(ev)) : null}
               />
             ))}
           </ol>
-          {v.eksikAdimlar.length > 0 && (
+          {(v.eksikAdimlar.length > 0 || (onGecmis && v.eklenebilirAdimlar.length > 0)) && (
             <p className="mt-2 text-xs sm:text-sm text-slate-400">
-              Kaydı olmayan adımlar: {v.eksikAdimlar.map((m) => m.stage).join(', ')}
-              {onGecmis && (
+              {v.eksikAdimlar.length > 0 && <>Kaydı olmayan adımlar: {v.eksikAdimlar.map((m) => m.stage).join(', ')}</>}
+              {onGecmis && v.eklenebilirAdimlar.length > 0 && (
                 <button
                   type="button"
                   className={KLINIKTE_YAPILDI_BTN}
+                  title="Kaydı olmayan adımları geçmiş tarihle ekleyin (primsiz, laba işlenmez)"
                   onClick={() =>
                     onGecmis({
-                      title: 'Kaydı olmayan adımları ekle',
-                      rows: v.eksikAdimlar.map((m) => ({
+                      mode: 'gecmis',
+                      title: 'Geçmiş adım ekle',
+                      aciklama: 'Eklemek istediğiniz adımları işaretleyip tarihlerini girin.',
+                      rows: v.eklenebilirAdimlar.map((m) => ({
                         key: m.islem,
                         label: m.stage,
                         islem: m.islem,
                         recordId: '',
                         disNo: v.teeth.join(', '),
-                        teslim: false,
+                        teslim: Boolean(m.teslim),
                         required: false,
-                        defaultChecked: true,
+                        defaultChecked: m.eksik,
                       })),
                     })
                   }
                 >
-                  Geçmişe ekle
+                  + Adım ekle
                 </button>
               )}
             </p>
@@ -251,7 +287,7 @@ export function VakaCard({ v, defaultOpen = false, onGecmis = null }) {
               <div className="text-xs font-bold uppercase tracking-wide text-slate-400 mb-1">Teslim sonrası</div>
               <ol>
                 {v.sonrasi.map((e, i) => (
-                  <EventRow key={`s-${e.recordId || e.labId || ''}-${i}`} e={e} />
+                  <EventRow key={`s-${e.recordId || e.labId || ''}-${i}`} e={e} onTarih={onGecmis ? (ev) => onGecmis(tarihSpec(ev)) : null} />
                 ))}
               </ol>
             </div>
@@ -263,8 +299,30 @@ export function VakaCard({ v, defaultOpen = false, onGecmis = null }) {
 }
 
 /** Lab sayfasından açılan vaka penceresi: lab kaydının ait olduğu vaka (bulunamazsa hastanın tüm vakaları). */
-export function VakaModal({ hasta, labId = '', onClose }) {
-  const { data, error } = useProtezVakalari(hasta, null);
+export function VakaModal({
+  hasta,
+  labId = '',
+  onClose,
+  editable = false,
+  doktorId = '',
+  onChanged,
+  showLoading,
+  hideLoading,
+  showToast,
+}) {
+  const { data, error, reload } = useProtezVakalari(hasta, null);
+  const duzenle = useVakaDuzenleme({
+    hastaAdi: hasta,
+    doktorId,
+    onChanged: async () => {
+      await reload();
+      await onChanged?.();
+    },
+    showLoading,
+    hideLoading,
+    showToast,
+  });
+  const onGecmis = editable ? duzenle.open : null;
   const vakalar = data?.vakalar || [];
   const ait = labId
     ? vakalar.filter((v) => [...v.events, ...v.sonrasi].some((e) => e.labId === labId))
@@ -303,7 +361,7 @@ export function VakaModal({ hasta, labId = '', onClose }) {
                 <p className="text-sm text-slate-500">Bu lab kaydı bir vakaya bağlanamadı; hastanın tüm vakaları:</p>
               )}
               {shown.map((v) => (
-                <VakaCard key={v.id} v={v} defaultOpen={ait.length > 0 || !v.teslim} />
+                <VakaCard key={v.id} v={v} defaultOpen={ait.length > 0 || !v.teslim} onGecmis={onGecmis} />
               ))}
               {ait.length > 0 && vakalar.length > ait.length && (
                 <p className="pt-1 text-xs sm:text-sm text-slate-400">
@@ -314,6 +372,8 @@ export function VakaModal({ hasta, labId = '', onClose }) {
           )}
         </div>
       </div>
+      {/* Alt pencerenin tıklamaları vaka penceresini kapatmasın */}
+      {duzenle.modal && <div onClick={(e) => e.stopPropagation()}>{duzenle.modal}</div>}
     </div>
   );
 }
@@ -322,7 +382,7 @@ export function VakaModal({ hasta, labId = '', onClose }) {
  * Geçmiş protez adımlarını girme penceresi. Her satır: tarih (+ isteğe bağlı adımlar için seçim kutusu).
  * recordId olan satır mevcut anamnez kaydını dönüştürür, olmayan yeni kayıt ekler. Hepsi primsiz, laba işlenmez.
  */
-function GecmisAdimModal({ title, aciklama = '', rows, onClose, onSave }) {
+function GecmisAdimModal({ mode = 'gecmis', title, aciklama = '', rows, onClose, onSave }) {
   const [state, setState] = useState(() =>
     Object.fromEntries(
       rows.map((r) => [r.key, { checked: r.required || Boolean(r.defaultChecked), tarih: r.defaultTarih || '' }])
@@ -381,7 +441,7 @@ function GecmisAdimModal({ title, aciklama = '', rows, onClose, onSave }) {
                     <span className={`text-sm ${st.checked ? 'text-slate-900 font-semibold' : 'text-slate-500'}`}>
                       {r.label}
                     </span>
-                    {r.recordId && (
+                    {mode !== 'tarih' && r.recordId && (
                       <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[11px] font-semibold">
                         anamnez kaydı
                       </span>
@@ -404,9 +464,11 @@ function GecmisAdimModal({ title, aciklama = '', rows, onClose, onSave }) {
               );
             })}
           </div>
-          <p className="text-xs sm:text-sm text-slate-500">
-            Kayıtlar primsiz girilir, lab listesine ve randevulara işlenmez.
-          </p>
+          {mode !== 'tarih' && (
+            <p className="text-xs sm:text-sm text-slate-500">
+              Kayıtlar primsiz girilir, lab listesine ve randevulara işlenmez.
+            </p>
+          )}
         </div>
         <div className="flex justify-end gap-2 px-4 sm:px-5 py-3 border-t border-slate-100">
           <button
@@ -430,6 +492,52 @@ function GecmisAdimModal({ title, aciklama = '', rows, onClose, onSave }) {
 }
 
 /**
+ * Vaka düzenleme (geçmiş adım ekleme / anamnezi dönüştürme / tarih girme) penceresi ve kaydı.
+ * open(spec): spec = { mode: 'gecmis' | 'tarih', title, aciklama, rows }
+ */
+function useVakaDuzenleme({ hastaAdi, doktorId, onChanged, showLoading, hideLoading, showToast }) {
+  const [spec, setSpec] = useState(null);
+  const save = async (payload, err) => {
+    if (err) {
+      showToast?.(err, 'error');
+      return;
+    }
+    const tarihModu = spec?.mode === 'tarih';
+    showLoading?.(tarihModu ? 'Tarih kaydediliyor...' : 'Geçmiş adımlar kaydediliyor...');
+    try {
+      let message = '';
+      if (tarihModu) {
+        for (const it of [...payload.convert, ...payload.add]) {
+          const res = await setProtezOlayTarihi({ recordId: it.recordId, labId: it.labId, tarih: it.tarih });
+          message = res.message;
+        }
+      } else {
+        const res = await saveGecmisProtezAdimlari({ hasta: hastaAdi, doktorId, ...payload });
+        message = res.message;
+      }
+      setSpec(null);
+      showToast?.(message, 'success');
+      await onChanged?.();
+    } catch (e) {
+      showToast?.(e.message || 'Kaydedilemedi.', 'error');
+    } finally {
+      hideLoading?.();
+    }
+  };
+  const modal = spec ? (
+    <GecmisAdimModal
+      mode={spec.mode}
+      title={spec.title}
+      aciklama={spec.aciklama}
+      rows={spec.rows}
+      onClose={() => setSpec(null)}
+      onSave={save}
+    />
+  ) : null;
+  return { open: setSpec, modal };
+}
+
+/**
  * Hasta sayfası "Protezler" bölümü. toothFilter verilirse yalnız o dişi içeren vakalar (açık) gösterilir.
  * editable: anamnez kayıtlarını klinik kaydına çevirme ve eksik adımları geçmiş tarihle ekleme (yönetici).
  */
@@ -445,7 +553,8 @@ export default function ProtezVakalariPanel({
   hideLoading,
   showToast,
 }) {
-  const [gecmis, setGecmis] = useState(null);
+  const duzenle = useVakaDuzenleme({ hastaAdi, doktorId, onChanged, showLoading, hideLoading, showToast });
+  const setGecmis = duzenle.open;
   if (error) {
     return (
       <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm text-sm text-rose-600">{error}</div>
@@ -464,26 +573,9 @@ export default function ProtezVakalariPanel({
   const devam = vakalar.filter((v) => !v.teslim).length;
   const onGecmis = editable ? setGecmis : null;
 
-  const saveGecmis = async (payload, err) => {
-    if (err) {
-      showToast?.(err, 'error');
-      return;
-    }
-    showLoading?.('Geçmiş adımlar kaydediliyor...');
-    try {
-      const res = await saveGecmisProtezAdimlari({ hasta: hastaAdi, doktorId, ...payload });
-      setGecmis(null);
-      showToast?.(res.message, 'success');
-      await onChanged?.();
-    } catch (e) {
-      showToast?.(e.message || 'Geçmiş adımlar kaydedilemedi.', 'error');
-    } finally {
-      hideLoading?.();
-    }
-  };
-
   const openDonusum = (m) =>
     setGecmis({
+      mode: 'gecmis',
       title: `${m.material} · ${m.teeth.join(' ') || '—'} — klinikte yapıldı`,
       aciklama:
         'Hatırladığınız adımların tarihini girin, diğerlerinin işaretini kaldırın. Teslim tarihi zorunlu; anamnez kaydı teslim adımına dönüşür.',
@@ -497,6 +589,7 @@ export default function ProtezVakalariPanel({
 
   const openTekKayit = (a) =>
     setGecmis({
+      mode: 'gecmis',
       title: 'Anamnez kaydı klinikte yapıldı',
       rows: [
         {
@@ -573,15 +666,7 @@ export default function ProtezVakalariPanel({
         </div>
       )}
 
-      {gecmis && (
-        <GecmisAdimModal
-          title={gecmis.title}
-          aciklama={gecmis.aciklama}
-          rows={gecmis.rows}
-          onClose={() => setGecmis(null)}
-          onSave={saveGecmis}
-        />
-      )}
+      {duzenle.modal}
     </div>
   );
 }
