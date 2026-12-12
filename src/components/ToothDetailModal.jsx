@@ -7,11 +7,15 @@ import {
   parseNoteMetadata,
   parseRecordTeeth,
 } from '../lib/utils';
+import { implantOlcuMetni } from '../lib/cerrahi';
 import { RecordItemCard } from './SharedUI';
+
+const PROTEZ_DURUMU = { takildi: 'Takıldı', cikti: 'Çıktı', devam: 'Üst yapı devam ediyor' };
 
 export default function ToothDetailModal({
   toothNum,
   patientDetail,
+  implantlar = [], // cerrahi takibindeki implant ölçüleri (kayitId + diş)
   doctors = [],
   filmUrlCache = {},
   onClose,
@@ -89,21 +93,28 @@ export default function ToothDetailModal({
               </div>
               {implantPlacements.map((imp) => {
                 const meta = parseNoteMetadata(imp.not);
+                const olcu = implantlar.find((i) => i.kayitId === imp.id && i.dis === toothStr);
+                const satirlar = [
+                  ['Marka', olcu?.marka || meta.implantBrand || 'Belirtilmemiş'],
+                  ['Çap × Boy', olcu ? implantOlcuMetni(olcu) || 'girilmedi' : 'girilmedi'],
+                  ['REF', olcu?.ref || '—'],
+                  ['LOT', olcu?.lot || '—'],
+                  ['Tarih', formatDateTR(imp.tarih, imp.not)],
+                  ...(olcu?.sokuldu
+                    ? [['Durum', 'Söküldü']]
+                    : PROTEZ_DURUMU[olcu?.protez]
+                    ? [['Protez', PROTEZ_DURUMU[olcu.protez]]]
+                    : []),
+                ];
                 return (
-                  <div key={imp.id} className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700">
-                    <div>
-                      <span className="font-semibold text-slate-900">İmplant Markası: </span>
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-800 border border-indigo-200 font-semibold">
-                        {meta.implantBrand || 'Belirtilmemiş'}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="font-semibold text-slate-900">Tarih: </span>
-                      <span className="font-semibold text-teal-700">
-                        {formatDateTR(imp.tarih, imp.not)}
-                      </span>
-                    </div>
-                  </div>
+                  <dl key={imp.id} className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm text-slate-700">
+                    {satirlar.map(([ad, deger]) => (
+                      <div key={ad} className="contents">
+                        <dt className="font-semibold text-slate-500">{ad}</dt>
+                        <dd className="font-semibold text-slate-900 tabular-nums break-words">{deger}</dd>
+                      </div>
+                    ))}
+                  </dl>
                 );
               })}
             </div>

@@ -20,7 +20,7 @@ import {
   savePatientProfile,
 } from '../lib/api';
 import { odemeGecikmeMetni } from './OdemeTakipKarti';
-import { findCerrahiItem } from '../lib/cerrahi';
+import { disImplantOzetleri, findCerrahiItem } from '../lib/cerrahi';
 import { findOrtoItem, isOrtoKategori } from '../lib/orto';
 import { detectProcedureMeta } from '../lib/procedureCatalog';
 import { useRole } from '../lib/role';
@@ -796,6 +796,7 @@ export default function PatientsTab({
             filmToothCounts={filmToothCounts}
             activeToothFilter={toothFilter}
             showPrimaryTeeth={hasPrimary}
+            implantOzetleri={disImplantOzetleri(cerrahiItem)}
             onDetailToothClick={(num) => {
               const next = toothFilter === num ? null : num;
               setToothFilter(next);

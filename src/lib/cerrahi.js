@@ -518,6 +518,18 @@ export function findCerrahiItem(items, hastaAdi) {
   return (items || []).find((i) => trLower(i.hasta) === key) || null;
 }
 
+/** Diş şeması için ağızdaki implantlar: { 36: "OMNIcon Ø4,3 × 10 mm" } (sökülenler hariç, en son yapılan geçerli) */
+export function disImplantOzetleri(item) {
+  const ozet = {};
+  (item?.implantlar || [])
+    .filter((i) => !i.sokuldu && i.dis)
+    .forEach((i) => {
+      if (ozet[i.dis]) return; // liste yeniden eskiye sıralı
+      ozet[i.dis] = [i.marka, implantOlcuMetni(i)].filter(Boolean).join(' ') || 'marka / ölçü girilmedi';
+    });
+  return ozet;
+}
+
 /** "Ø4,1 × 10 mm" */
 export function implantOlcuMetni(i) {
   const sayi = (n) => String(n).replace('.', ',');

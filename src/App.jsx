@@ -2091,6 +2091,7 @@ export default function App() {
       <ToothDetailModal
         toothNum={toothModalNum}
         patientDetail={currentPatientDetail}
+        implantlar={findCerrahiItem(cerrahiData?.items, currentPatientDetail?.hastaAdi)?.implantlar}
         doctors={doctors}
         filmUrlCache={filmUrlCache}
         onClose={() => setToothModalNum(null)}

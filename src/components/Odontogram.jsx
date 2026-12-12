@@ -323,6 +323,7 @@ export default function Odontogram({
   onSelectArch,
   onClearTeeth,
   onDetailToothClick,
+  implantOzetleri = {},
 }) {
   const [hoveredTooth, setHoveredTooth] = useState(null);
   const isLg = size === 'lg';
@@ -379,8 +380,13 @@ export default function Odontogram({
           {badgeEl}
         </div>
       );
-      const combinedHistory =
-        filmCount > 0 ? [...history, `📷 ${filmCount} Radyografi Filmi`] : history;
+      // Ağızdaki implantın markası ve ölçüsü en üstte (tıklayınca diş penceresinde tüm bilgisi)
+      const implantOzeti = implantOzetleri[num];
+      const combinedHistory = [
+        ...(implantOzeti ? [`🔩 İmplant: ${implantOzeti}`] : []),
+        ...history,
+        ...(filmCount > 0 ? [`📷 ${filmCount} Radyografi Filmi`] : []),
+      ];
 
       return (
         <button

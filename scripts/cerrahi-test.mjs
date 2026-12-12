@@ -113,6 +113,18 @@ try {
   assert.equal(pd([rec('2026-05-10', 'İmplant Üstü Porselen — Simantasyon / Vidalama ve Teslim', '36'), rec('2026-06-10', 'İmplant Üstü Protez Desimantasyonu (Abutment ile Çıktı)', '36')]), 'cikti');
   assert.equal(pd([rec('2026-06-10', 'İmplant Üstü Protez Desimantasyonu (Abutment ile Çıktı)', '36'), rec('2026-06-20', 'İmplant Üstü Protez Resimantasyonu / Vidalama', '36')]), 'takildi');
   assert.equal(pd([rec('2026-05-10', 'İmplant Üstü Porselen — Simantasyon / Vidalama ve Teslim', '46')]), ''); // başka diş
+  // Diş şeması özeti: marka + ölçü, sökülen hariç
+  assert.deepEqual(
+    C.disImplantOzetleri({
+      implantlar: [
+        { dis: '36', marka: 'OMNIcon', cap: 4.3, boy: 10, sokuldu: false },
+        { dis: '46', marka: '', cap: null, boy: null, sokuldu: false },
+        { dis: '16', marka: 'Venüs', cap: 4.3, boy: 13, sokuldu: true },
+      ],
+    }),
+    { 36: 'OMNIcon Ø4,3 × 10 mm', 46: 'marka / ölçü girilmedi' }
+  );
+  assert.deepEqual(C.disImplantOzetleri(null), {});
   // Geçmiş (tarihi belirsiz) söküm, takipteki implantı da sökülmüş yapar ve üst yapı beklenmez
   const gecmisSokum = d(
     [rec('2026-01-10', I.implant, '36'), rec('Belirsiz', I.sokum, '36', { not: '[Anamnez] [Tarih Belirsiz]' })],
