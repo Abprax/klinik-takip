@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { UserPlus, X } from 'lucide-react';
 import { transferKayitsizToPatient } from '../lib/api';
 import {
+  formatDisNoFdi,
   formatDateTR,
   formatTL,
   isKayitsizDisHasta,
@@ -209,7 +210,7 @@ export default function KayitsizHastaPanel({
                   />
                   <span className="min-w-0">
                     <span className="font-semibold text-slate-900">{r.islem}</span>
-                    {r.disNo && <span className="text-slate-500"> · Diş {r.disNo}</span>}
+                    {r.disNo && <span className="text-slate-500"> · Diş {formatDisNoFdi(r.disNo)}</span>}
                     <span className="block text-xs text-slate-500">
                       {r.tarih === 'Belirsiz' ? 'Tarih belirsiz' : formatDateTR(r.tarih)}
                       {r.toplamUcret > 0 && ` · ${formatTL(r.toplamUcret)}`}

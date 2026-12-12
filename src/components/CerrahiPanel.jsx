@@ -1,7 +1,8 @@
 import { FileText, Pencil, Ruler, Syringe, Trash2 } from 'lucide-react';
+import DisSemasi from './DisSemasi';
 import { implantOlcuMetni } from '../lib/cerrahi';
 import { useRole } from '../lib/role';
-import { formatDateTR, isImplantPlacementProcedure } from '../lib/utils';
+import { formatDisNoFdi, formatDateTR, isImplantPlacementProcedure } from '../lib/utils';
 import { BilgiBadge, BTN_ANA, BTN_SADE, CerrahiActions, CerrahiAsamaBadge, GorevBadge } from './CerrahiShared';
 
 const TOMO = { istendi: 'Tomo istendi', var: 'Tomo var' };
@@ -124,7 +125,7 @@ export default function CerrahiPanel({ item, klinikAdi, tabloHazir = true, onAct
             <div key={`${g.tur}${g.kaynak}`} className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <GorevBadge gorev={g} />
-                {g.dis && <span className="text-sm text-slate-600">Diş: {g.dis}</span>}
+                {g.dis && <span className="text-sm text-slate-600">Diş: <DisSemasi disNo={g.dis} size="xs" /></span>}
                 {(g.tur === 'ust_yapi' || g.tur === 'implant') && (
                   <span className="text-xs sm:text-sm text-slate-500">
                     {g.elle
@@ -151,7 +152,7 @@ export default function CerrahiPanel({ item, klinikAdi, tabloHazir = true, onAct
             <span className="text-slate-600">
               {a.islemler
                 .filter((i) => a.implantlar.length === 0 || !isImplantPlacementProcedure(i.islem))
-                .map((i) => [i.islem, i.disNo && `(${i.disNo})`].filter(Boolean).join(' '))
+                .map((i) => [i.islem, i.disNo && `(${formatDisNoFdi(i.disNo)})`].filter(Boolean).join(' '))
                 .join(' · ')}
             </span>
           </div>

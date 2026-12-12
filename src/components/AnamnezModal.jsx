@@ -14,6 +14,7 @@ import {
 import { FDI_LOWER, FDI_PRIMARY_LOWER, FDI_PRIMARY_UPPER, FDI_UPPER, KONSULTASYON_KAGIDI } from '../lib/constants';
 import { addAnamnezRecords } from '../lib/api';
 import {
+  formatDisNoFdi,
   buildNoteWithTags,
   computePatientOdontogram,
   formatDateTR,
@@ -431,7 +432,7 @@ export default function AnamnezModal({
                       )}
                       <span className="whitespace-nowrap">
                         {f.filmTuru}
-                        {f.disNo ? ` (${f.disNo})` : ''} · {formatDateTR(f.filmTarihi)}
+                        {f.disNo ? ` (${formatDisNoFdi(f.disNo)})` : ''} · {formatDateTR(f.filmTarihi)}
                       </span>
                     </button>
                   );

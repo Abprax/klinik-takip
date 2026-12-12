@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import DisSemasi from './DisSemasi';
 import * as XLSX from 'xlsx';
 import {
   ArrowDownToLine,
@@ -51,7 +52,7 @@ import {
 } from '../lib/labFlows';
 import { MONTHS_TR } from '../lib/constants';
 import { compareLabBeklenen, compareLabGidecek } from '../lib/labWhatsAppUtils';
-import { formatDateTR, formatDoctorName, parseIsoDateLocal, toIsoDateLocal } from '../lib/utils';
+import { formatDisNoFdi, formatDateTR, formatDoctorName, parseIsoDateLocal, toIsoDateLocal } from '../lib/utils';
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
 import LabFormModal from './LabFormModal';
 import { VakaModal } from './ProtezVakalariPanel';
@@ -466,7 +467,7 @@ export default function LabTab({
       'Protez Türü': i.protezTuru,
       İş: i.isAdi,
       Laboratuvar: i.lab,
-      'Diş No': i.disNo || '-',
+      'Diş No': formatDisNoFdi(i.disNo) || '-',
       Renk: i.renk || '-',
       Durum: getStatusLabel(i),
       Not: metaById.get(i.id)?.cleanNote || '',
@@ -776,7 +777,7 @@ export default function LabTab({
                       </div>
                       <div className="text-xs sm:text-sm text-slate-600 flex flex-wrap gap-x-3 gap-y-0.5">
                         <span>{item.protezTuru}</span>
-                        {item.disNo && <span>Diş: {item.disNo}</span>}
+                        {item.disNo && <span>Diş: <DisSemasi disNo={item.disNo} size="xs" /></span>}
                         {formattedItemDate && (
                           <span>
                             {datePrefix}: {formattedItemDate}
@@ -835,7 +836,7 @@ export default function LabTab({
                     </span>
                     {item.disNo && (
                       <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs font-semibold">
-                        Diş: {item.disNo}
+                        Diş: <DisSemasi disNo={item.disNo} size="xs" />
                       </span>
                     )}
                     {item.renk && (

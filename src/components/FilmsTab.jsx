@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Bell, FileArchive, HardDrive, MessageSquare, Pencil, Search, X } from 'lucide-react';
 import { getStorageProviderInfo } from '../lib/storageAdapter';
-import { formatDateTimeTR } from '../lib/utils';
+import { formatDisNoFdi, formatDateTimeTR } from '../lib/utils';
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
 import FilmUploadForm from './FilmUploadForm';
 import XrayViewer from './XrayViewer';
@@ -14,7 +14,7 @@ export function LightboxModal({ film, imageUrl, onClose, onEdit, onDelete }) {
         <div className="min-w-0">
           <div className="text-base sm:text-lg font-bold truncate">
             {film.hasta} — {film.filmTuru}
-            {film.disNo ? ` (Diş: ${film.disNo})` : ''}
+            {film.disNo ? ` (Diş: ${formatDisNoFdi(film.disNo)})` : ''}
           </div>
           <div className="text-xs sm:text-sm text-slate-300 truncate">
             Film Tarihi: {formatDateTimeTR(film.filmTarihi, film.filmSaati)}
@@ -314,7 +314,7 @@ export default function FilmsTab({
                     )}
                     <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-900/75 text-white">
                       {f.filmTuru}
-                      {f.disNo ? ` • ${f.disNo}` : ''}
+                      {f.disNo ? ` • ${formatDisNoFdi(f.disNo)}` : ''}
                     </span>
                     <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-md text-xs font-semibold bg-teal-600/90 text-white tabular-nums">
                       {formatDateTimeTR(f.filmTarihi, f.filmSaati)}

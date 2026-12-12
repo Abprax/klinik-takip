@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import DisSemasi from './DisSemasi';
 import {
   Activity,
   ArrowLeft,
@@ -27,6 +28,7 @@ import {
   toggleDoctorActive,
 } from '../lib/api';
 import {
+  formatDisNoFdi,
   formatDateTR,
   formatDoctorName,
   formatTL,
@@ -445,7 +447,7 @@ export default function DoctorsTab({
         Saat: rec.saat || '-',
         Hekim: doc ? formatDoctorName(doc) : 'Atanmamış',
         Hasta: rec.hasta,
-        'Diş No': rec.disNo || '-',
+        'Diş No': formatDisNoFdi(rec.disNo) || '-',
         Kategori: rec.kategori || '-',
         İşlem: rec.islem,
         Adet: rec.adet,
@@ -759,7 +761,7 @@ export default function DoctorsTab({
                             </span>
                             {rec.disNo && (
                               <span className="px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-100 text-slate-700">
-                                Diş: {rec.disNo}
+                                Diş: <DisSemasi disNo={rec.disNo} size="xs" />
                               </span>
                             )}
                             {meta.implantBrand && (
@@ -804,7 +806,7 @@ export default function DoctorsTab({
                         </span>
                         {rec.disNo && (
                           <span className="px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-100 text-slate-700">
-                            Diş: {rec.disNo}
+                            Diş: <DisSemasi disNo={rec.disNo} size="xs" />
                           </span>
                         )}
                         {meta.implantBrand && (

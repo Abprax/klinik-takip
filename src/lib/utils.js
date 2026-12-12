@@ -767,6 +767,68 @@ export function isSessionOnlyProcedure(islemName, tarife = []) {
   return lower === 'total' || lower === 'parsiyel' || lower === 'gece plağı';
 }
 
+// ---------------------------------------------------------------------------
+// FDI diş şeması sıralaması (hekimin gördüğü gibi):
+//   üst satır: 18 … 11 | 21 … 28     alt satır: 48 … 41 | 31 … 38
+// Süt dişleri (5x–8x) aynı kadranın daimi dişlerinin arasına, orta hatta biraz daha yakın yerleşir.
+// ---------------------------------------------------------------------------
+function fdiKonum(n) {
+  const q = Math.floor(n / 10);
+  const i = n % 10;
+  const sut = q >= 5;
+  return { kadran: sut ? q - 4 : q, poz: i - (sut ? 0.5 : 0) };
+}
+
+/** Diş listesini kadranlara ayırır; her kadran ekranda soldan sağa okunacak sırada. */
+export function splitTeethFdi(teeth = []) {
+  const uniq = [...new Set((teeth || []).map(Number).filter((n) => isValidFdiTooth(n)))];
+  const k = { 1: [], 2: [], 3: [], 4: [] };
+  uniq.forEach((n) => k[fdiKonum(n).kadran]?.push(n));
+  const desc = (a, b) => fdiKonum(b).poz - fdiKonum(a).poz;
+  const asc = (a, b) => fdiKonum(a).poz - fdiKonum(b).poz;
+  return {
+    ustSag: k[1].sort(desc),
+    ustSol: k[2].sort(asc),
+    altSag: k[4].sort(desc),
+    altSol: k[3].sort(asc),
+  };
+}
+
+/** Dişleri FDI okuma sırasına dizer: üst sağ → üst sol → alt sağ → alt sol. */
+export function sortTeethFdi(teeth = []) {
+  const s = splitTeethFdi(teeth);
+  return [...s.ustSag, ...s.ustSol, ...s.altSag, ...s.altSol];
+}
+
+/**
+ * Diş metnini ("37, 16, 36" / "Üst Çene, 36") ayrıştırır: açık yazılmış diş numaraları + diğer ifadeler
+ * (çene / bölge adları). Bölge adları dişlere açılmaz, olduğu gibi gösterilir.
+ */
+export function parseDisNoDisplay(disNo) {
+  const teeth = [];
+  const etiketler = [];
+  String(disNo || '')
+    .split(/[,;]+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .forEach((tok) => {
+      const parcalar = tok.split(/\s+/);
+      if (parcalar.every((p) => /^\d{2}$/.test(p) && isValidFdiTooth(Number(p)))) {
+        parcalar.forEach((p) => teeth.push(Number(p)));
+      } else {
+        etiketler.push(tok);
+      }
+    });
+  return { teeth: sortTeethFdi(teeth), etiketler };
+}
+
+/** Tek satırlık metin için diş listesi (FDI sırasıyla): "16, 15, 21, 47, 36" */
+export function formatDisNoFdi(disNo) {
+  const { teeth, etiketler } = parseDisNoDisplay(disNo);
+  if (teeth.length === 0) return String(disNo || '').trim();
+  return [...etiketler, teeth.join(', ')].join(', ');
+}
+
 export function parseRecordTeeth(disNoStr) {
   if (!disNoStr) return [];
   const raw = String(disNoStr).trim();

@@ -11,7 +11,7 @@ import {
   UserX,
 } from 'lucide-react';
 import { DAYS_TR, MONTHS_TR } from '../lib/constants';
-import { formatDateTR, formatDoctorName, formatTL, isHekimGunde, isUzmanHekim, parseIsoDateLocal, parseNoteMetadata } from '../lib/utils';
+import { formatDisNoFdi, formatDateTR, formatDoctorName, formatTL, isHekimGunde, isUzmanHekim, parseIsoDateLocal, parseNoteMetadata } from '../lib/utils';
 import { DoctorBadge } from './DoctorSelect';
 
 export default function TodayTab({
@@ -217,7 +217,7 @@ export default function TodayTab({
                     </div>
                     <div className="text-xs sm:text-sm text-slate-600 min-w-0 lg:truncate">
                       {appt.islem}
-                      {appt.disNo ? ` • Diş: ${appt.disNo}` : ''}
+                      {appt.disNo ? ` • Diş: ${formatDisNoFdi(appt.disNo)}` : ''}
                       {parseNoteMetadata(appt.not || '').cleanNote && (
                         <span className="ml-1.5 inline-block text-amber-900 bg-amber-50 border border-amber-200/80 rounded-md px-1.5">
                           📝 {parseNoteMetadata(appt.not || '').cleanNote}

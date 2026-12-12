@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Layers, X } from 'lucide-react';
 import { getProtezVakaVerisi, saveGecmisProtezAdimlari, setProtezOlayTarihi } from '../lib/api';
 import { buildDonusumAdimlari, buildProtezVakalari } from '../lib/protezVakalari';
-import { formatDateTR, toIsoDateLocal } from '../lib/utils';
+import { formatDateTR, sortTeethFdi, toIsoDateLocal } from '../lib/utils';
+import DisSemasi from './DisSemasi';
 
 // Vaka renkleri (diş şeması şeridi ve kart noktası)
 export const VAKA_RENKLERI = ['#6366f1', '#f59e0b', '#e11d48', '#0891b2', '#65a30d', '#c026d3', '#ea580c', '#0d9488'];
@@ -91,19 +92,7 @@ function sureText(gun) {
 
 function ToothChips({ teeth, color }) {
   if (!teeth.length) return null;
-  return (
-    <span className="inline-flex flex-wrap gap-1">
-      {teeth.map((t) => (
-        <span
-          key={t}
-          className="px-1.5 py-0.5 rounded-md text-xs font-bold border"
-          style={color ? { borderColor: color, color } : undefined}
-        >
-          {t}
-        </span>
-      ))}
-    </span>
-  );
+  return <DisSemasi teeth={teeth} color={color} />;
 }
 
 const KLINIKTE_YAPILDI_BTN =
@@ -269,7 +258,7 @@ export function VakaCard({ v, defaultOpen = false, onGecmis = null }) {
                         label: m.stage,
                         islem: m.islem,
                         recordId: '',
-                        disNo: v.teeth.join(', '),
+                        disNo: sortTeethFdi(v.teeth).join(', '),
                         teslim: Boolean(m.teslim),
                         required: false,
                         defaultChecked: m.eksik,
@@ -576,7 +565,7 @@ export default function ProtezVakalariPanel({
   const openDonusum = (m) =>
     setGecmis({
       mode: 'gecmis',
-      title: `${m.material} · ${m.teeth.join(' ') || '—'} — klinikte yapıldı`,
+      title: `${m.material} · ${sortTeethFdi(m.teeth).join(' ') || '—'} — klinikte yapıldı`,
       aciklama:
         'Hatırladığınız adımların tarihini girin, diğerlerinin işaretini kaldırın. Teslim tarihi zorunlu; anamnez kaydı teslim adımına dönüşür.',
       rows: buildDonusumAdimlari({
@@ -584,7 +573,7 @@ export default function ProtezVakalariPanel({
         teeth: m.teeth,
         protezRecordId: m.recordId,
         anamnezKayitlari,
-      }).map((r) => ({ ...r, key: `${r.key}-${r.islem}`, disNo: m.teeth.join(', '), defaultChecked: Boolean(r.recordId) })),
+      }).map((r) => ({ ...r, key: `${r.key}-${r.islem}`, disNo: sortTeethFdi(m.teeth).join(', '), defaultChecked: Boolean(r.recordId) })),
     });
 
   const openTekKayit = (a) =>
@@ -639,7 +628,7 @@ export default function ProtezVakalariPanel({
                 title={m.oncekiProtez ? 'Önceki protez: aynı dişlere sonradan yeni protez yapıldı' : 'Ağızda mevcut protez'}
               >
                 <span className={m.oncekiProtez ? 'line-through decoration-slate-300' : ''}>
-                  {m.material} · {m.teeth.join(' ') || '—'}
+                  {m.material} · {m.teeth.length ? <DisSemasi teeth={m.teeth} size="xs" /> : '—'}
                 </span>
                 {m.oncekiProtez && <span> (önceki)</span>}
                 {editable && m.anamnez && !m.oncekiProtez && (
@@ -654,7 +643,7 @@ export default function ProtezVakalariPanel({
                 key={a.recordId}
                 className="px-2.5 py-1 rounded-lg text-xs sm:text-sm border bg-slate-50 text-slate-700 border-slate-200"
               >
-                {a.islem} · {a.teeth.join(' ') || '—'}
+                {a.islem} · {a.teeth.length ? <DisSemasi teeth={a.teeth} size="xs" /> : '—'}
                 {editable && a.anamnez && (
                   <button type="button" onClick={() => openTekKayit(a)} className={KLINIKTE_YAPILDI_BTN}>
                     Klinikte yapıldı

@@ -1,5 +1,6 @@
 import { AlertCircle, CheckCircle2, Info, Pencil, Trash2 } from 'lucide-react';
-import { formatDateTR, formatTL, getTeslimFormuDurumu, parseNoteMetadata } from '../lib/utils';
+import { formatDateTR, formatTL, getTeslimFormuDurumu, parseNoteMetadata, sortTeethFdi } from '../lib/utils';
+import DisSemasi from './DisSemasi';
 import { DoctorBadge } from './DoctorSelect';
 
 export function SvgDefs() {
@@ -110,7 +111,7 @@ export function KanalUstuDolguBanner({
     <div className="rounded-xl border border-teal-200 bg-teal-50/50 px-3.5 py-2.5 space-y-2 text-xs">
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="font-bold text-slate-800">Kanal tedavisi yapılmış dişler:</span>
-        {evalResult.eligibleCanalTeeth.map((t) => {
+        {sortTeethFdi(evalResult.eligibleCanalTeeth).map((t) => {
           const isPaid = evalResult.canalMap[t]?.hasPaidCanalPrim;
           return (
             <span
@@ -132,7 +133,7 @@ export function KanalUstuDolguBanner({
 
       {evalResult.missingCanalTeeth.length > 0 ? (
         <div className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 font-semibold text-rose-800">
-          Kanal tedavisi olmayan dişler seçili: {evalResult.missingCanalTeeth.join(', ')}. Sadece kanal
+          Kanal tedavisi olmayan dişler seçili: {sortTeethFdi(evalResult.missingCanalTeeth).join(', ')}. Sadece kanal
           tedavisi yapılmış dişleri seçiniz.
         </div>
       ) : !isPlanMode && !isPrimsizOrAnamnez && evalResult.isMixedPrimEligibility ? (
@@ -235,8 +236,8 @@ export function RecordItemCard({ rec, doctors = [], onEdit, onDelete, onOpenPati
           )}
           <DoctorBadge doktorId={rec.doktorId} doctors={doctors} size="xs" />
           {rec.disNo && (
-            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-700">
-              Diş: {rec.disNo}
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-700">
+              Diş: <DisSemasi disNo={rec.disNo} size="xs" />
             </span>
           )}
           {meta.implantBrand && (

@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
+import DisSemasi from './DisSemasi';
 import { Download, Pencil, Search, Trash2 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { MONTHS_TR } from '../lib/constants';
 import { formatPaymentDateLabel, isApproxPaymentDate } from '../lib/paymentCard';
 import { PROCEDURE_CATEGORIES } from '../lib/procedureCatalog';
 import {
+  formatDisNoFdi,
   formatDateTR,
   formatDoctorName,
   formatTL,
@@ -112,7 +114,7 @@ export default function ReportTab({
       Saat: r.saat || '-',
       Hekim: getDocName(r.doktorId),
       Hasta: r.hasta,
-      'Diş No': r.disNo || '-',
+      'Diş No': formatDisNoFdi(r.disNo) || '-',
       Kategori: r.kategori || '-',
       İşlem: r.islem,
       Adet: r.adet,
@@ -389,7 +391,7 @@ export default function ReportTab({
                         </span>
                         {rec.disNo && (
                           <span className="px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-100 text-slate-700">
-                            Diş: {rec.disNo}
+                            Diş: <DisSemasi disNo={rec.disNo} size="xs" />
                           </span>
                         )}
                         {meta.implantBrand && (
@@ -435,7 +437,7 @@ export default function ReportTab({
                     </span>
                     {rec.disNo && (
                       <span className="px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-100 text-slate-700">
-                        Diş: {rec.disNo}
+                        Diş: <DisSemasi disNo={rec.disNo} size="xs" />
                       </span>
                     )}
                     {meta.implantBrand && (

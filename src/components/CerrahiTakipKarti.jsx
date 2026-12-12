@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import DisSemasi from './DisSemasi';
 import { Scissors } from 'lucide-react';
 import { useRole } from '../lib/role';
 import { BilgiButonu, BilgiEksikBadge, CerrahiActions, GorevBadge } from './CerrahiShared';
@@ -73,7 +74,7 @@ export default function CerrahiTakipKarti({ cerrahiData, onOpenPatient, onOpenTa
                 {i.acilGorevler.map((g) => (
                   <GorevBadge key={`${g.tur}${g.kaynak}`} gorev={g} />
                 ))}
-                {i.acilGorevler[0]?.dis && <span className="text-xs sm:text-sm text-slate-600">Diş: {i.acilGorevler[0].dis}</span>}
+                {i.acilGorevler[0]?.dis && <span className="text-xs sm:text-sm text-slate-600">Diş: <DisSemasi disNo={i.acilGorevler[0].dis} size="xs" /></span>}
                 {i.telefon && <span className="text-xs sm:text-sm text-slate-600 tabular-nums">{i.telefon}</span>}
               </div>
               {!isDoctor && (

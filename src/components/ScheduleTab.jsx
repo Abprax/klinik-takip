@@ -9,6 +9,7 @@ const SHIFT_SELECT_LABELS = {
   İzinli: 'İzinli (Çalışmıyor)',
 };
 import {
+  formatDisNoFdi,
   addDaysIso,
   formatDateTR,
   formatDoctorName,
@@ -484,10 +485,10 @@ export default function ScheduleTab({
                               <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
                                 <div
                                   className="flex-1 min-w-[7rem] text-xs sm:text-sm text-slate-700 truncate"
-                                  title={`${appt.islem || ''}${appt.disNo ? ` (${appt.disNo})` : ''}`}
+                                  title={`${appt.islem || ''}${appt.disNo ? ` (${formatDisNoFdi(appt.disNo)})` : ''}`}
                                 >
                                   {appt.islem}
-                                  {appt.disNo ? ` (${appt.disNo})` : ''}
+                                  {appt.disNo ? ` (${formatDisNoFdi(appt.disNo)})` : ''}
                                 </div>
                                 <div className="flex flex-wrap gap-1 shrink-0">
                                   {appt.durum === 'Planlandı' && (
@@ -637,7 +638,7 @@ export default function ScheduleTab({
                       </div>
                       <div className="text-xs sm:text-sm text-slate-600 min-w-0">
                         {appt.islem}
-                        {appt.disNo ? ` • Diş: ${appt.disNo}` : ''}
+                        {appt.disNo ? ` • Diş: ${formatDisNoFdi(appt.disNo)}` : ''}
                         {apptNote(appt) && (
                           <span className="ml-1.5 inline-block text-amber-900 bg-amber-50 border border-amber-200/80 rounded-md px-1.5">
                             📝 {apptNote(appt)}

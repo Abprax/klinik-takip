@@ -12,6 +12,7 @@ import {
 import { FDI_LOWER, FDI_PRIMARY_LOWER, FDI_PRIMARY_UPPER, FDI_UPPER } from '../lib/constants';
 import { addTreatmentPlanItemsBatch } from '../lib/api';
 import {
+  formatDisNoFdi,
   computePatientOdontogram,
   formatTL,
   getProcedureDefaultFee,
@@ -527,7 +528,7 @@ export default function TreatmentPlanBrushModal({
                     <div className="min-w-0">
                       <div className="font-bold text-slate-900 truncate">{it.islem}</div>
                       <div className="text-xs text-slate-500">
-                        Dişler: <strong className="text-slate-700">{it.disNo}</strong> ({it.adet} adet)
+                        Dişler: <strong className="text-slate-700">{formatDisNoFdi(it.disNo)}</strong> ({it.adet} adet)
                       </div>
                     </div>
                   </div>
@@ -604,7 +605,7 @@ export default function TreatmentPlanBrushModal({
               </div>
             ) : (
               <div className="font-medium text-indigo-900">
-                {resolvedPlanItems.map((it) => `${it.label}: ${it.disNo}`).join(' | ')}
+                {resolvedPlanItems.map((it) => `${it.label}: ${formatDisNoFdi(it.disNo)}`).join(' | ')}
               </div>
             )}
           </div>

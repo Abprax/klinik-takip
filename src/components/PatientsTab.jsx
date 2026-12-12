@@ -27,6 +27,7 @@ import { findOrtoItem, isOrtoKategori } from '../lib/orto';
 import { detectProcedureMeta } from '../lib/procedureCatalog';
 import { useRole } from '../lib/role';
 import {
+  formatDisNoFdi,
   computePatientOdontogram,
   formatDateTR,
   formatDateTimeTR,
@@ -1170,7 +1171,7 @@ export default function PatientsTab({
                       )}
                       <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-900/75 text-white">
                         {f.filmTuru}
-                        {f.disNo ? ` • ${f.disNo}` : ''}
+                        {f.disNo ? ` • ${formatDisNoFdi(f.disNo)}` : ''}
                       </span>
                       <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-md text-xs font-semibold bg-teal-600/90 text-white">
                         {formatDateTimeTR(f.filmTarihi, f.filmSaati)}

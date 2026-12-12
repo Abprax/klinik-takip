@@ -2,6 +2,41 @@
 // BAĞIMSIZ saf ESM: hiçbir dosyayı içe aktarmaz. whatsapp-bridge (Node) bu dosyayı doğrudan yükler;
 // uzantısız içe aktarmalar (ör. labFlows -> './procedureCatalog') Node'da köprüyü çökertir.
 
+// utils.js formatDisNoFdi'nin bağımsız kopyası: dişler FDI okuma sırasıyla
+// (üst sağ 18→11, üst sol 21→28, alt sağ 48→41, alt sol 31→38; süt dişleri kendi kadranında)
+function formatDisNoFdi(disNo) {
+  const raw = String(disNo || '').trim();
+  const teeth = [];
+  const etiketler = [];
+  raw
+    .split(/[,;]+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .forEach((tok) => {
+      const p = tok.split(/\s+/);
+      const ok = p.every((x) => {
+        if (!/^\d{2}$/.test(x)) return false;
+        const q = Math.floor(Number(x) / 10);
+        const i = Number(x) % 10;
+        return i >= 1 && ((q >= 1 && q <= 4 && i <= 8) || (q >= 5 && q <= 8 && i <= 5));
+      });
+      if (ok) p.forEach((x) => teeth.push(Number(x)));
+      else etiketler.push(tok);
+    });
+  if (teeth.length === 0) return raw;
+  const konum = (n) => {
+    const q = Math.floor(n / 10);
+    const sut = q >= 5;
+    const kadran = sut ? q - 4 : q;
+    const poz = (n % 10) - (sut ? 0.5 : 0);
+    // okuma sırası: kadran 1 (ters), 2, 4 (ters), 3
+    const blok = { 1: 0, 2: 1, 4: 2, 3: 3 }[kadran];
+    return blok * 100 + (kadran === 1 || kadran === 4 ? 10 - poz : poz);
+  };
+  const sirali = [...new Set(teeth)].sort((a, b) => konum(a) - konum(b));
+  return [...etiketler, sirali.join(', ')].join(', ');
+}
+
 const LAB_TARIH_BELIRSIZ = 'Belirsiz';
 const isLabTarihBelirsiz = (tarih) => tarih === LAB_TARIH_BELIRSIZ;
 // labFlows.js'teki LAB_NOTE_TAG_RE ile aynı: lab notundaki sistem etiketlerini temizler.
@@ -252,7 +287,7 @@ export function groupLabDigestItems(items = []) {
 function itemDetailLine(item, doctorName, extra = []) {
   const parts = [];
   if (item.protezTuru) parts.push(item.protezTuru);
-  if (item.disNo) parts.push(`Diş: ${item.disNo}`);
+  if (item.disNo) parts.push(`Diş: ${formatDisNoFdi(item.disNo)}`);
   if (item.renk) parts.push(`Renk: ${item.renk}`);
   if (doctorName) parts.push(`Hekim: ${doctorName}`);
   parts.push(...extra);

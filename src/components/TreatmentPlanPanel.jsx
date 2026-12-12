@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import DisSemasi from './DisSemasi';
 import { CheckCircle2, ClipboardCheck, Eye, EyeOff, Paintbrush, Plus, Trash2 } from 'lucide-react';
 import { FDI_PRIMARY_LOWER, FDI_PRIMARY_UPPER } from '../lib/constants';
 import { detectProcedureMeta, getDeliveryFollowUpIslem, TOMOGRAFI_REFERRAL_NOTE } from '../lib/procedureCatalog';
@@ -502,7 +503,7 @@ export default function TreatmentPlanPanel({
                   <DoctorBadge doktorId={p.doktorId} doctors={doctors} size="md" />
                   {p.disNo && (
                     <span className="px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-100 text-slate-700">
-                      Diş: {p.disNo}
+                      Diş: <DisSemasi disNo={p.disNo} size="xs" />
                     </span>
                   )}
                 </div>

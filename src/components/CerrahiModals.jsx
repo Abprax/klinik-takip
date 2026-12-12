@@ -32,6 +32,7 @@ import {
 } from '../lib/implantKatalog';
 import { aralikEkle } from '../lib/orto';
 import {
+  formatDisNoFdi,
   formatDateTR,
   isImplantPlacementProcedure,
   parseRecordTeeth,
@@ -614,7 +615,7 @@ function AmeliyatModal({ item, randevu, items, katalog, doctors, cerrahId, onClo
       <Hata>{error}</Hata>
       {ayniGun && (
         <Uyari>
-          Bu tarihte zaten ameliyat kaydı var: <b>{ayniGun.islemler.map((i) => `${i.islem} ${i.disNo}`.trim()).join(', ')}</b>.
+          Bu tarihte zaten ameliyat kaydı var: <b>{ayniGun.islemler.map((i) => `${i.islem} ${formatDisNoFdi(i.disNo)}`.trim()).join(', ')}</b>.
           Aynı işlemi ikinci kez girmeyin.
         </Uyari>
       )}

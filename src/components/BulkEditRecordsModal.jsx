@@ -9,6 +9,7 @@ import {
   parseNoteMetadata,
   toIsoDateLocal,
 } from '../lib/utils';
+import DisSemasi from './DisSemasi';
 import DoctorSelect from './DoctorSelect';
 import UnifiedProcedurePicker from './UnifiedProcedurePicker';
 
@@ -246,7 +247,7 @@ export default function BulkEditRecordsModal({
                     <span className="text-xs font-semibold text-teal-700 bg-teal-50 px-1.5 py-0.5 rounded">
                       {formatDateTR(r.tarih, r.not)}
                     </span>
-                    {r.disNo && <span className="text-xs text-slate-500">Diş {r.disNo}</span>}
+                    {r.disNo && <span className="text-xs text-slate-500">Diş <DisSemasi disNo={r.disNo} size="xs" /></span>}
                     <span className="font-medium truncate">{r.islem}</span>
                   </li>
                 ))}
