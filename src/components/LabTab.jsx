@@ -49,7 +49,7 @@ import {
   resolvePendingExpectsForLabItem,
 } from '../lib/labFlows';
 import { MONTHS_TR } from '../lib/constants';
-import { compareLabGidecek } from '../lib/labWhatsAppUtils';
+import { compareLabBeklenen, compareLabGidecek } from '../lib/labWhatsAppUtils';
 import { formatDateTR, formatDoctorName, parseIsoDateLocal, toIsoDateLocal } from '../lib/utils';
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
 import LabFormModal from './LabFormModal';
@@ -181,15 +181,9 @@ export default function LabTab({
     () =>
       items
         .filter((i) => i.yon === 'gelen' && i.durum === 'bekleniyor' && matchesFilters(i))
-        .sort(
-          (a, b) =>
-            (sentDateOf(a) || '9').localeCompare(sentDateOf(b) || '9') ||
-            (byId.get(a.kaynakId)?.createdAt || a.createdAt).localeCompare(
-              byId.get(b.kaynakId)?.createdAt || b.createdAt
-            ) ||
-            a.createdAt.localeCompare(b.createdAt)
-        ),
-    [items, matchesFilters, sentDateOf, byId]
+        // Veriliş günü eskiden yeniye; aynı gün kaynak işin randevu saatine göre.
+        .sort((a, b) => compareLabBeklenen(a, b, (i) => byId.get(i.kaynakId))),
+    [items, matchesFilters, byId]
   );
   const giden = useMemo(
     () =>
@@ -201,11 +195,8 @@ export default function LabTab({
             inPeriod(i.tarih, year, month) &&
             matchesFilters(i)
         )
-        // Labdan Beklenen ile aynı sıra: en uzun süredir labda olan (en eski veriliş) en üstte.
-        .sort(
-          (a, b) =>
-            (a.tarih || '9').localeCompare(b.tarih || '9') || a.createdAt.localeCompare(b.createdAt)
-        ),
+        // Labdan Beklenen ile aynı sıra: en eski veriliş en üstte; aynı gün randevu saatine göre.
+        .sort(compareLabGidecek),
     [items, year, month, matchesFilters]
   );
   const gelenActive = useMemo(

@@ -115,11 +115,12 @@ import {
   LAB_DIGEST_TUR_MANUEL,
   attachLabAppointmentTimes,
   buildLabDigestMessage,
+  compareLabBeklenen,
   compareLabGidecek,
   getLabDigestLabNames,
   groupLabDigestItems,
+  labAppointmentDates,
   labDigestLogTitle,
-  labGidecekDates,
   normalizeLabDigestDays,
   normalizeLabPhones,
 } from './labWhatsAppUtils';
@@ -4204,21 +4205,31 @@ export async function getLabIsleri() {
 }
 
 /**
- * Gönderim bekleyen işlere işlem günündeki randevu saatini ekler (aynı günün işleri randevu
- * listesindeki sıraya göre dizilsin diye). Randevular okunamazsa işler saatsiz döner.
+ * Giden işlere işlem günündeki randevu saatini ekler (aynı güne düşen işler randevu listesindeki
+ * sıraya göre dizilsin diye). Son bir yılın işlem günleri okunur; randevular okunamazsa işler saatsiz döner.
+ * onlyOpen: yalnız gönderim bekleyen ve labdan beklenen işlerin kaynakları.
  */
-async function withLabAppointmentTimes(rows) {
-  const dates = labGidecekDates(rows);
-  if (dates.length === 0) return rows;
+async function withLabAppointmentTimes(rows, { onlyOpen = false } = {}) {
+  const minDate = toIsoDateLocal(new Date(Date.now() - 365 * 86400000));
+  const dates = labAppointmentDates(rows, { minDate, onlyOpen });
+  if (dates.length === 0) return attachLabAppointmentTimes(rows, []);
   try {
-    const { data, error } = await supabase
-      .from('randevular')
-      .select('hasta, tarih, baslangic_saati, durum')
-      .in('tarih', dates);
-    if (error) throw error;
-    return attachLabAppointmentTimes(rows, data || []);
+    const appts = [];
+    for (let i = 0; i < dates.length; i += 100) {
+      const chunk = dates.slice(i, i + 100);
+      const { data, error } = await fetchAllRows(() =>
+        supabase
+          .from('randevular')
+          .select('id, hasta, tarih, baslangic_saati, durum')
+          .in('tarih', chunk)
+          .order('id')
+      );
+      if (error) throw error;
+      appts.push(...(data || []));
+    }
+    return attachLabAppointmentTimes(rows, appts);
   } catch {
-    return rows;
+    return attachLabAppointmentTimes(rows, []);
   }
 }
 
@@ -5593,7 +5604,7 @@ export async function getTodayDashboardData({ labWarnDays = 5 } = {}) {
       const isDelayed = daysWaiting !== null && daysWaiting >= safeLabWarn;
       return { ...item, sentDate, daysWaiting, isDelayed };
     })
-    .sort((a, b) => (a.sentDate || '9999-99-99').localeCompare(b.sentDate || '9999-99-99'));
+    .sort((a, b) => compareLabBeklenen(a, b, (i) => labById.get(i.kaynakId)));
 
   const delayedLabs = pendingLabs.filter((i) => i.isDelayed);
   const arrivedTodayLabs = labItems.filter(
@@ -7352,7 +7363,7 @@ export async function getLabDigestPreview({ settings: givenSettings = null } = {
   if (doctorRes.error) throw doctorRes.error;
 
   const doctorNameById = new Map((doctorRes.data || []).map((d) => [d.id, waDoctorFullName(d)]));
-  const groups = groupLabDigestItems(await withLabAppointmentTimes(labRes.data || []));
+  const groups = groupLabDigestItems(await withLabAppointmentTimes(labRes.data || [], { onlyOpen: true }));
   const todayIso = toIsoDateLocal(new Date());
 
   let todayLogs = [];

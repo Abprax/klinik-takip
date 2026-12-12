@@ -110,6 +110,7 @@ export function toLabDigestItem(row) {
     doktorId: row.doktorId ?? row.doktor_id ?? null,
     createdAt: String(row.createdAt ?? row.created_at ?? ''),
     randevuSaati: String(row.randevuSaati ?? row.randevu_saati ?? ''),
+    islemTarihi: String(row.islemTarihi || ''),
   };
 }
 
@@ -119,20 +120,48 @@ function labHastaKey(hasta) {
   return String(hasta || '').trim().toLocaleLowerCase('tr-TR');
 }
 
-/** Gönderim bekleyen (giden/bekleniyor) işlerin işlem tarihleri — o günlerin randevularını çekmek için. */
-export function labGidecekDates(rows = []) {
-  const dates = new Set();
-  for (const r of rows || []) {
-    if (r?.yon === 'giden' && r?.durum === 'bekleniyor' && ISO_RE.test(String(r.tarih || ''))) {
-      dates.add(r.tarih);
-    }
-  }
-  return [...dates];
+/** Zaman damgasının yerel (klinik saatiyle) YYYY-MM-DD günü. */
+function localIsoDay(ts) {
+  const d = new Date(String(ts || ''));
+  if (Number.isNaN(d.getTime())) return '';
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
 /**
- * Gönderim bekleyen işlere, hastanın işlem günündeki (iptal/gelmedi olmayan) en erken randevu saatini ekler.
- * appointmentRows: randevular satırları ({ hasta, tarih, baslangic_saati|baslangicSaati, durum }).
+ * Laba giden işin (giden) klinikteki işlem günü. Gönderim bekleyen işte tarih işlem günüdür;
+ * laba verilmiş işte tarih veriliş günü olduğundan işlem günü kaydın oluştuğu gündür
+ * (otomatik işler işlem tamamlanınca oluşur).
+ */
+function labIslemTarihi(row) {
+  const tarih = String(row?.tarih || '');
+  if (row?.durum === 'bekleniyor' && ISO_RE.test(tarih)) return tarih;
+  return localIsoDay(row?.createdAt ?? row?.created_at);
+}
+
+/** Giden işlerin işlem günleri — o günlerin randevularını çekmek için. minDate verilirse daha eskiler atlanır. */
+export function labAppointmentDates(rows = [], { minDate = '', onlyOpen = false } = {}) {
+  const list = rows || [];
+  const openSourceIds = new Set(
+    list
+      .filter((r) => r?.yon === 'gelen' && r?.durum === 'bekleniyor')
+      .map((r) => r.kaynakId ?? r.kaynak_id)
+      .filter(Boolean)
+  );
+  const dates = new Set();
+  for (const r of list) {
+    if (r?.yon !== 'giden') continue;
+    if (onlyOpen && r.durum !== 'bekleniyor' && !openSourceIds.has(r.id)) continue;
+    const day = labIslemTarihi(r);
+    if (ISO_RE.test(day) && (!minDate || day >= minDate)) dates.add(day);
+  }
+  return [...dates].sort();
+}
+
+/**
+ * Giden işlere işlem günü (islemTarihi) ve hastanın o gündeki (iptal/gelmedi olmayan) en erken
+ * randevu saatini (randevuSaati) ekler. appointmentRows: randevular satırları
+ * ({ hasta, tarih, baslangic_saati|baslangicSaati, durum }).
  */
 export function attachLabAppointmentTimes(rows = [], appointmentRows = []) {
   const earliest = new Map();
@@ -145,23 +174,49 @@ export function attachLabAppointmentTimes(rows = [], appointmentRows = []) {
     if (!prev || saat < prev) earliest.set(key, saat);
   }
   return (rows || []).map((r) => {
-    if (!(r?.yon === 'giden' && r?.durum === 'bekleniyor')) return r;
-    const saat = earliest.get(`${labHastaKey(r.hasta)}|${r.tarih}`) || '';
-    return saat ? { ...r, randevuSaati: saat } : r;
+    if (r?.yon !== 'giden') return r;
+    const islemTarihi = labIslemTarihi(r);
+    const saat = earliest.get(`${labHastaKey(r.hasta)}|${islemTarihi}`) || '';
+    return { ...r, islemTarihi, randevuSaati: saat };
   });
 }
 
 /**
- * Gönderim bekleyen sırası: işlem tarihi eskiden yeniye; aynı gün içinde randevu listesindeki
- * saat sırası (randevusu olmayan iş o günün sonunda); sonra giriş sırası.
+ * Aynı güne düşen giden işlerin sırası: işlem günü, o günün randevu listesindeki saat
+ * (randevusu olmayan iş o günün sonunda), sonra giriş sırası.
  */
+export function compareLabByAppointment(a, b) {
+  const ia = String(a?.islemTarihi || labIslemTarihi(a) || '9999-99-99');
+  const ib = String(b?.islemTarihi || labIslemTarihi(b) || '9999-99-99');
+  if (ia !== ib) return ia.localeCompare(ib);
+  const sa = String(a?.randevuSaati ?? a?.randevu_saati ?? '') || '99:99';
+  const sb = String(b?.randevuSaati ?? b?.randevu_saati ?? '') || '99:99';
+  if (sa !== sb) return sa.localeCompare(sb);
+  return String(a?.createdAt ?? a?.created_at ?? '').localeCompare(String(b?.createdAt ?? b?.created_at ?? ''));
+}
+
+/** Gönderim bekleyen / laba giden sırası: tarih eskiden yeniye; aynı gün randevu saatine göre. */
 export function compareLabGidecek(a, b) {
   const ta = String(a?.tarih || '') || '9999-99-99';
   const tb = String(b?.tarih || '') || '9999-99-99';
   if (ta !== tb) return ta.localeCompare(tb);
-  const sa = String(a?.randevuSaati ?? a?.randevu_saati ?? '') || '99:99';
-  const sb = String(b?.randevuSaati ?? b?.randevu_saati ?? '') || '99:99';
-  if (sa !== sb) return sa.localeCompare(sb);
+  return compareLabByAppointment(a, b);
+}
+
+/**
+ * Labdan beklenen sırası: laba veriliş günü eskiden yeniye; aynı gün, kaynak (giden) işin randevu
+ * saatine göre. sourceOf(item) kaynak giden kaydı döner.
+ */
+export function compareLabBeklenen(a, b, sourceOf) {
+  const srcA = sourceOf(a);
+  const srcB = sourceOf(b);
+  const da = String(srcA?.tarih || '') || '9999-99-99';
+  const db = String(srcB?.tarih || '') || '9999-99-99';
+  if (da !== db) return da.localeCompare(db);
+  if (srcA && srcB && srcA !== srcB) {
+    const c = compareLabByAppointment(srcA, srcB);
+    if (c) return c;
+  }
   return String(a?.createdAt ?? a?.created_at ?? '').localeCompare(String(b?.createdAt ?? b?.created_at ?? ''));
 }
 
@@ -186,12 +241,10 @@ export function groupLabDigestItems(items = []) {
       get(item.lab).beklenen.push({ ...item, sentDate: source?.tarih || '' });
     }
   }
+  const sourceOf = (item) => (item.kaynakId ? byId.get(item.kaynakId) : null);
   for (const g of groups.values()) {
     g.gidecek.sort(compareLabGidecek);
-    g.beklenen.sort(
-      (a, b) =>
-        (a.sentDate || '9999').localeCompare(b.sentDate || '9999') || a.createdAt.localeCompare(b.createdAt)
-    );
+    g.beklenen.sort((a, b) => compareLabBeklenen(a, b, sourceOf));
   }
   return groups;
 }
