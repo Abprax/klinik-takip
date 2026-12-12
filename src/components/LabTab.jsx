@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Clock,
   FileSpreadsheet,
+  Layers,
   MessageCircle,
   Package,
   Pencil,
@@ -53,6 +54,7 @@ import { compareLabBeklenen, compareLabGidecek } from '../lib/labWhatsAppUtils';
 import { formatDateTR, formatDoctorName, parseIsoDateLocal, toIsoDateLocal } from '../lib/utils';
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
 import LabFormModal from './LabFormModal';
+import { VakaModal } from './ProtezVakalariPanel';
 import { ConfirmModal } from './SharedUI';
 
 const SECTIONS = [
@@ -109,6 +111,7 @@ export default function LabTab({
   const [query, setQuery] = useState('');
 
   const [form, setForm] = useState({ open: false, mode: 'send', initial: null });
+  const [vakaTarget, setVakaTarget] = useState(null);
   const [gittiTarget, setGittiTarget] = useState(null);
   const [gittiTarih, setGittiTarih] = useState(todayIso);
   const [gittiExpects, setGittiExpects] = useState([]);
@@ -1129,6 +1132,14 @@ export default function LabTab({
                     )}
                     <button
                       type="button"
+                      onClick={() => setVakaTarget(item)}
+                      title="Vaka: bu işin klinik ve lab adımları (kronolojik)"
+                      className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition"
+                    >
+                      <Layers className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setForm({ open: true, mode: 'edit', initial: item })}
                       title="Düzenle"
                       className="p-1.5 text-slate-400 hover:text-teal-600 hover:bg-teal-50 rounded-lg transition"
@@ -1150,6 +1161,10 @@ export default function LabTab({
           )}
         </div>
       </div>
+
+      {vakaTarget && (
+        <VakaModal hasta={vakaTarget.hasta} labId={vakaTarget.id} onClose={() => setVakaTarget(null)} />
+      )}
 
       {/* Laba Verildi Onay Modalı */}
       {gittiTarget && (

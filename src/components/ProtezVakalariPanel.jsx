@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, Layers } from 'lucide-react';
+import { ChevronDown, ChevronRight, Layers, X } from 'lucide-react';
 import { getProtezVakaVerisi } from '../lib/api';
 import { buildProtezVakalari } from '../lib/protezVakalari';
 import { formatDateTR, toIsoDateLocal } from '../lib/utils';
@@ -200,6 +200,62 @@ export function VakaCard({ v, defaultOpen = false }) {
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Lab sayfasından açılan vaka penceresi: lab kaydının ait olduğu vaka (bulunamazsa hastanın tüm vakaları). */
+export function VakaModal({ hasta, labId = '', onClose }) {
+  const { data, error } = useProtezVakalari(hasta, null);
+  const vakalar = data?.vakalar || [];
+  const ait = labId
+    ? vakalar.filter((v) => [...v.events, ...v.sonrasi].some((e) => e.labId === labId))
+    : [];
+  const shown = ait.length ? ait : vakalar;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-2 sm:p-4" onClick={onClose}>
+      <div
+        className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b border-slate-100">
+          <div className="flex items-center gap-2 min-w-0">
+            <Layers className="w-5 h-5 text-indigo-600 shrink-0" />
+            <h3 className="text-base sm:text-lg font-bold text-slate-900 truncate">{hasta} — Protez Vakası</h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            title="Kapat"
+            className="shrink-0 p-2 rounded-xl border border-slate-200 bg-white text-slate-500 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-2">
+          {error ? (
+            <p className="text-sm text-rose-600">{error}</p>
+          ) : !data ? (
+            <p className="text-sm text-slate-400">Yükleniyor...</p>
+          ) : shown.length === 0 ? (
+            <p className="text-sm text-slate-400">Bu hasta için protez vakası bulunamadı.</p>
+          ) : (
+            <>
+              {labId && !ait.length && (
+                <p className="text-sm text-slate-500">Bu lab kaydı bir vakaya bağlanamadı; hastanın tüm vakaları:</p>
+              )}
+              {shown.map((v) => (
+                <VakaCard key={v.id} v={v} defaultOpen={ait.length > 0 || !v.teslim} />
+              ))}
+              {ait.length > 0 && vakalar.length > ait.length && (
+                <p className="pt-1 text-xs sm:text-sm text-slate-400">
+                  Hastanın diğer {vakalar.length - ait.length} vakası hasta sayfasındaki Protezler bölümünde.
+                </p>
+              )}
+            </>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
