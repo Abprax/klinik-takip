@@ -106,6 +106,7 @@ export default function LabTab({
   const [loaded, setLoaded] = useState(false);
   const [section, setSection] = useState('gidecek');
   const [gelenView, setGelenView] = useState('active');
+  const [gidenView, setGidenView] = useState('labda');
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [labFilter, setLabFilter] = useState('');
@@ -191,7 +192,15 @@ export default function LabTab({
         .sort((a, b) => compareLabBeklenen(a, b, (i) => byId.get(i.kaynakId))),
     [items, matchesFilters, byId]
   );
-  const giden = useMemo(
+  // Hâlâ labda: beklenen dönüşlerinden en az biri gelmemiş (hiç beklenen yoksa da gösterilir).
+  const isStillAtLab = useCallback(
+    (i) => {
+      const children = childrenBySource.get(i.id) || [];
+      return children.length === 0 || children.some((c) => c.durum !== 'geldi');
+    },
+    [childrenBySource]
+  );
+  const gidenTumu = useMemo(
     () =>
       items
         .filter(
@@ -205,6 +214,17 @@ export default function LabTab({
         .sort(compareLabGidecek),
     [items, year, month, matchesFilters]
   );
+  // "Labda olanlar" ay/yıl filtresinden bağımsız: geçen ay verilip hâlâ gelmeyen de görünür.
+  const gidenLabda = useMemo(
+    () =>
+      items
+        .filter(
+          (i) => i.yon === 'giden' && i.durum === 'gitti' && isStillAtLab(i) && matchesFilters(i)
+        )
+        .sort(compareLabGidecek),
+    [items, isStillAtLab, matchesFilters]
+  );
+  const giden = gidenView === 'labda' ? gidenLabda : gidenTumu;
   const gelenActive = useMemo(
     () =>
       items
@@ -245,7 +265,7 @@ export default function LabTab({
 
   const counts = {
     gidecek: gidecek.length,
-    giden: giden.length,
+    giden: gidenLabda.length,
     beklenen: beklenen.length,
     gelen: gelenActive.length,
   };
@@ -483,7 +503,8 @@ export default function LabTab({
     return arr;
   }, [now]);
 
-  const showPeriodFilter = section === 'giden' || (section === 'gelen' && gelenView === 'closed');
+  const showPeriodFilter =
+    (section === 'giden' && gidenView === 'tumu') || (section === 'gelen' && gelenView === 'closed');
 
   return (
     <section className="space-y-3">
@@ -628,6 +649,40 @@ export default function LabTab({
             );
           })}
         </div>
+
+        {section === 'giden' && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+            <div className="inline-flex rounded-xl bg-slate-100 p-1 gap-1">
+              <button
+                type="button"
+                onClick={() => setGidenView('labda')}
+                className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition ${
+                  gidenView === 'labda'
+                    ? 'bg-white text-teal-700 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Labda Olanlar ({gidenLabda.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setGidenView('tumu')}
+                className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition ${
+                  gidenView === 'tumu'
+                    ? 'bg-white text-teal-700 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Tümü – Aylık Kayıt ({gidenTumu.length})
+              </button>
+            </div>
+            <span className="text-xs sm:text-sm text-slate-500">
+              {gidenView === 'labda'
+                ? 'Laba verilmiş ve dönüşü henüz gelmemiş işler (tüm aylar).'
+                : 'Seçilen dönemde laba verilen tüm işler; geri gelenler dahil.'}
+            </span>
+          </div>
+        )}
 
         {section === 'gelen' && (
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
