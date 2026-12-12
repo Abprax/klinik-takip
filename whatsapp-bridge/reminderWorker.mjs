@@ -12,6 +12,7 @@ import {
   computeReminderWindow,
   isWithinSendWindow,
   normalizeTurkishPhoneToE164,
+  pickReminderPhoneRaw,
   pickTemplateForAppointment,
   renderReminderMessage,
 } from '../src/lib/whatsappReminderUtils.js';
@@ -461,7 +462,7 @@ export function createReminderWorker({ supabase, ensureSupabaseUser, pollInterva
 
     const [patientList, doctorRows, logRows] = await Promise.all([
       fetchAllRows(() =>
-        supabase.from('hastalar').select('id, hasta_adi, telefon').eq('user_id', userId).order('id')
+        supabase.from('hastalar').select('*').eq('user_id', userId).order('id')
       ),
       supabase.from('doktorlar').select('id, ad_soyad, unvan').eq('user_id', userId),
       supabase
@@ -479,7 +480,8 @@ export function createReminderWorker({ supabase, ensureSupabaseUser, pollInterva
     const phoneByPatient = new Map();
     for (const p of patientList || []) {
       const key = String(p.hasta_adi || '').trim().toLocaleLowerCase('tr-TR');
-      if (key && !phoneByPatient.has(key)) phoneByPatient.set(key, p.telefon || '');
+      // İletişim kişisi (2. telefon) seçiliyse hatırlatma ona gider.
+      if (key && !phoneByPatient.has(key)) phoneByPatient.set(key, pickReminderPhoneRaw(p).raw);
     }
     const doctorById = new Map();
     for (const d of doctorRows.data || []) {

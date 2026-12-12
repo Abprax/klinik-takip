@@ -103,6 +103,7 @@ import {
   DEFAULT_REMINDER_TEMPLATES,
   isBridgeOnline,
   normalizeTurkishPhoneToE164,
+  pickReminderPhoneRaw,
   pickTemplateForAppointment,
   renderReminderMessage,
 } from './whatsappReminderUtils';
@@ -197,6 +198,9 @@ function mapPatientRow(row) {
     hastaAdi: row.hasta_adi || '',
     protokolNo: row.protokol_no || '',
     telefon: row.telefon || '',
+    telefon2: row.telefon2 || '',
+    iletisimKisi: row.iletisim_kisi || '',
+    hatirlatmaIletisim: row.hatirlatma_iletisim === true,
     tcNo: row.tc_no || '',
     dogumTarihi: row.dogum_tarihi || '',
     doktorId: row.doktor_id || '',
@@ -972,6 +976,8 @@ export async function getPatientsOverview() {
     entry.id = r.id;
     entry.protokolNo = r.protokol_no || '';
     entry.telefon = r.telefon || '';
+    entry.telefon2 = r.telefon2 || '';
+    entry.iletisimKisi = r.iletisim_kisi || '';
     entry.tcNo = r.tc_no || '';
     entry.dogumTarihi = r.dogum_tarihi || '';
     entry.doktorId = r.doktor_id || '';
@@ -1406,6 +1412,12 @@ export async function savePatientProfile(payload) {
     doktor_gecmisi: doktorGecmisi,
     not_text: String(payload?.not || '').trim(),
   };
+  // 2. telefon alanları yalnızca formdan gelince yazılır; diğer çağrılar (hızlı hekim değişimi vb.) silmez.
+  if (payload && 'telefon2' in payload) {
+    row.telefon2 = String(payload.telefon2 || '').trim();
+    row.iletisim_kisi = String(payload.iletisimKisi || '').trim();
+    row.hatirlatma_iletisim = Boolean(row.telefon2) && payload.hatirlatmaIletisim === true;
+  }
 
   if (targetRow) {
     const oldName = targetRow.hasta_adi;
@@ -6920,7 +6932,7 @@ export async function getUpcomingAppointmentReminders({ daysAhead = 3 } = {}) {
         .order('baslangic_saati')
         .order('id')
     ),
-    fetchAllRows(() => supabase.from('hastalar').select('id, hasta_adi, telefon').order('id')),
+    fetchAllRows(() => supabase.from('hastalar').select('*').order('id')),
     supabase.from('doktorlar').select('id, ad_soyad, unvan'),
     getWaReminderSettings(),
   ]);
@@ -6934,7 +6946,10 @@ export async function getUpcomingAppointmentReminders({ daysAhead = 3 } = {}) {
   const phoneByName = new Map();
   (patientRes.data || []).forEach((p) => {
     const key = String(p.hasta_adi || '').trim().toLocaleLowerCase('tr-TR');
-    if (key && !phoneByName.has(key)) phoneByName.set(key, String(p.telefon || '').trim());
+    if (key && !phoneByName.has(key)) {
+      const pick = pickReminderPhoneRaw(p);
+      phoneByName.set(key, { ...pick, kisi: String(p.iletisim_kisi || '').trim() });
+    }
   });
 
   const doctorById = new Map((doctorRes.data || []).map((d) => [d.id, waDoctorFullName(d)]));
@@ -6978,8 +6993,11 @@ export async function getUpcomingAppointmentReminders({ daysAhead = 3 } = {}) {
 
   const items = appointments.map((appointment) => {
     const doctorName = doctorById.get(appointment.doktorId) || '';
-    const phoneRaw = phoneByName.get(String(appointment.hasta || '').trim().toLocaleLowerCase('tr-TR')) || '';
+    const pick = phoneByName.get(String(appointment.hasta || '').trim().toLocaleLowerCase('tr-TR'));
+    const phoneRaw = pick?.raw || '';
     const phoneInfo = normalizeTurkishPhoneToE164(phoneRaw);
+    // Hatırlatma iletişim kişisine gidiyorsa listede belirtilir (örn. "Kızı Ayşe").
+    const iletisimKisi = pick?.iletisim ? pick.kisi || 'İletişim kişisi' : '';
 
     const logs = logsByKey.get(waApptKey(appointment.id, appointment.tarih, appointment.baslangicSaati)) || [];
     let latestLog = null;
@@ -6997,6 +7015,7 @@ export async function getUpcomingAppointmentReminders({ daysAhead = 3 } = {}) {
       doctorName,
       phoneRaw,
       phoneInfo,
+      iletisimKisi,
       status: latestLog?.durum || '',
       latestLog,
       previewText,
@@ -7172,7 +7191,14 @@ export async function retryWaReminderLog(logItem) {
   if (!isLabLog && !normalizeTurkishPhoneToE164(rawPhone).valid && logItem.hasta) {
     try {
       const profile = await getPatientProfileByName(logItem.hasta);
-      if (profile?.telefon) rawPhone = profile.telefon;
+      const pick = profile
+        ? pickReminderPhoneRaw({
+            telefon: profile.telefon,
+            telefon2: profile.telefon2,
+            hatirlatma_iletisim: profile.hatirlatmaIletisim,
+          })
+        : null;
+      if (pick?.raw) rawPhone = pick.raw;
     } catch {
       // Profil okunamazsa mevcut telefonla devam edilir
     }

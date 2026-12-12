@@ -14,6 +14,9 @@ export default function PatientProfileModal({
   const [hastaAdi, setHastaAdi] = useState('');
   const [protokolNo, setProtokolNo] = useState('');
   const [telefon, setTelefon] = useState('');
+  const [telefon2, setTelefon2] = useState('');
+  const [iletisimKisi, setIletisimKisi] = useState('');
+  const [hatirlatmaIletisim, setHatirlatmaIletisim] = useState(true);
   const [tcNo, setTcNo] = useState('');
   const [dogumTarihi, setDogumTarihi] = useState('');
   const [doktorId, setDoktorId] = useState('');
@@ -25,6 +28,10 @@ export default function PatientProfileModal({
     setHastaAdi(initialProfile?.hastaAdi || '');
     setProtokolNo(initialProfile?.protokolNo || '');
     setTelefon(formatTurkishPhoneInput(initialProfile?.telefon || ''));
+    setTelefon2(formatTurkishPhoneInput(initialProfile?.telefon2 || ''));
+    setIletisimKisi(initialProfile?.iletisimKisi || '');
+    // Yeni girilen iletişim kişisine hatırlatma varsayılan olarak gider.
+    setHatirlatmaIletisim(initialProfile?.telefon2 ? initialProfile.hatirlatmaIletisim === true : true);
     setTcNo(initialProfile?.tcNo || '');
     setDogumTarihi(initialProfile?.dogumTarihi || '');
     setDoktorId(initialProfile?.doktorId || '');
@@ -46,6 +53,9 @@ export default function PatientProfileModal({
       hastaAdi: hastaAdi.trim(),
       protokolNo: protokolNo.trim(),
       telefon: telefon.trim(),
+      telefon2: telefon2.trim(),
+      iletisimKisi: iletisimKisi.trim(),
+      hatirlatmaIletisim,
       tcNo: tcNo.trim(),
       dogumTarihi,
       doktorId,
@@ -129,6 +139,43 @@ export default function PatientProfileModal({
                 className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm outline-none focus:bg-white focus:border-teal-500"
               />
             </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 space-y-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  2. Telefon (İletişim Kişisi)
+                </label>
+                <PhoneInput value={telefon2} onChange={setTelefon2} />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Kim?</label>
+                <input
+                  type="text"
+                  value={iletisimKisi}
+                  onChange={(e) => setIletisimKisi(e.target.value)}
+                  placeholder="Örn: Kızı Ayşe, Annesi (veli)"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-teal-500"
+                />
+              </div>
+            </div>
+            {telefon2.trim() && (
+              <label className="flex items-start gap-2 text-xs text-slate-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={hatirlatmaIletisim}
+                  onChange={(e) => setHatirlatmaIletisim(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-teal-600"
+                />
+                <span>
+                  Randevu hatırlatma mesajları bu numaraya gitsin
+                  <span className="block text-[11px] text-slate-500">
+                    İşaretli değilse hastanın kendi numarasına gider; hastanın numarası yoksa yine bu numaraya gider.
+                  </span>
+                </span>
+              </label>
+            )}
           </div>
 
           <DoctorSelect

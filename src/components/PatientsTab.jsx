@@ -212,6 +212,7 @@ export default function PatientsTab({
       return (
         p.hastaAdi.toLocaleLowerCase('tr-TR').includes(q) ||
         String(p.telefon || '').toLocaleLowerCase('tr-TR').includes(q) ||
+        String(p.telefon2 || '').toLocaleLowerCase('tr-TR').includes(q) ||
         String(p.protokolNo || '').toLocaleLowerCase('tr-TR').includes(q) ||
         String(p.tcNo || '').toLocaleLowerCase('tr-TR').includes(q)
       );
@@ -422,6 +423,19 @@ export default function PatientsTab({
                     <span className="inline-flex items-center gap-1.5 text-slate-700 font-semibold">
                       <Phone className="w-4 h-4 text-teal-600" />
                       {profile.telefon}
+                    </span>
+                  )}
+                  {profile.telefon2 && (
+                    <span
+                      className="inline-flex items-center gap-1.5 text-slate-700 font-semibold"
+                      title={profile.hatirlatmaIletisim ? 'Randevu hatırlatmaları bu numaraya gidiyor' : ''}
+                    >
+                      <Phone className="w-4 h-4 text-sky-600" />
+                      {profile.telefon2}
+                      <span className="font-normal text-slate-500">
+                        ({profile.iletisimKisi || 'İletişim kişisi'}
+                        {profile.hatirlatmaIletisim ? ' · hatırlatma buna' : ''})
+                      </span>
                     </span>
                   )}
                   {profile.tcNo && <span>TC: {profile.tcNo}</span>}

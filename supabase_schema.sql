@@ -74,6 +74,11 @@ alter table public.hastalar add column if not exists doktor_gecmisi jsonb not nu
 alter table public.hastalar add column if not exists not_text text not null default '';
 -- Ortak hesap (aile / eşler): aynı anahtarı taşıyan hastalar tek ödeme kartını paylaşır.
 alter table public.hastalar add column if not exists ortak_hesap text not null default '';
+-- İkinci telefon / iletişim kişisi (yaşlı hastanın kızı, çocuk hastanın velisi...).
+-- hatirlatma_iletisim = true ise randevu hatırlatmaları iletişim kişisine gider.
+alter table public.hastalar add column if not exists telefon2 text not null default '';
+alter table public.hastalar add column if not exists iletisim_kisi text not null default '';
+alter table public.hastalar add column if not exists hatirlatma_iletisim boolean not null default false;
 
 create unique index if not exists idx_hastalar_user_name_lower
   on public.hastalar (user_id, lower(hasta_adi));

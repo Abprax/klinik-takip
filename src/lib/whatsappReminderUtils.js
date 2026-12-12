@@ -104,6 +104,19 @@ export function normalizeTurkishPhoneToE164(raw) {
   return invalidPhone(raw, 'Telefon numarası biçimi tanınmadı (ör. 05XX XXX XX XX).');
 }
 
+// Hatırlatmanın gideceği numara (hastalar satırı: telefon, telefon2, hatirlatma_iletisim).
+// İletişim kişisi seçiliyse ve numarası geçerliyse ona; değilse hastaya. Hastanın geçerli
+// cep numarası yoksa iletişim kişisinin numarası yedek olarak kullanılır.
+export function pickReminderPhoneRaw(row) {
+  const own = String(row?.telefon || '').trim();
+  const contact = String(row?.telefon2 || '').trim();
+  const contactValid = contact && normalizeTurkishPhoneToE164(contact).valid;
+  if (contactValid && row?.hatirlatma_iletisim === true) return { raw: contact, iletisim: true };
+  if (own && normalizeTurkishPhoneToE164(own).valid) return { raw: own, iletisim: false };
+  if (contactValid) return { raw: contact, iletisim: true };
+  return { raw: own, iletisim: false };
+}
+
 // Ulusal biçim: 0XXX XXX XX XX (4-3-2-2). Sonda asla fazladan boşluk bırakmaz.
 function groupTurkishNational(digits) {
   const d = digits.slice(0, 11);
