@@ -4496,6 +4496,27 @@ export async function closeLabGelen(id, { nextStageName = '', tarih = toIsoDateL
 }
 
 /**
+ * Lab işindeki protez implant üstü mü? İşin dişlerinden biri hastanın implant dişiyse
+ * (İmplant Yerleştirme ya da "İmplant Üstü …" kaydı) evet. Diş girilmemişse: hastanın sabit
+ * protez kayıtlarının hepsi implant üstüyse evet.
+ */
+function isImplantSupportedLabItem(item, recs = []) {
+  const isImplantRec = (islem) => {
+    const s = String(islem || '').trim();
+    return isImplantPlacementProcedure(s) || s.toLocaleLowerCase('tr-TR').startsWith('implant üstü');
+  };
+  const itemTeeth = parseRecordTeeth(item?.disNo || '');
+  if (itemTeeth.length > 0) {
+    const implantTeeth = new Set(
+      recs.filter((r) => isImplantRec(r.islem)).flatMap((r) => parseRecordTeeth(r.dis_no || ''))
+    );
+    return itemTeeth.some((t) => implantTeeth.has(t));
+  }
+  const sabit = recs.filter((r) => /kron|köprü|implant üstü/i.test(String(r.islem || '')));
+  return sabit.length > 0 && sabit.every((r) => isImplantRec(r.islem));
+}
+
+/**
  * Lab sayfasında gelen iş kapatılınca (Teslim Edildi / Sonraki Aşama / RPT) ilgili klinik
  * aşamayı hastaya işler. Aynı gün aynı işlem zaten kayıtlıysa tekrar eklemez.
  * Not: closeLabGelen'e bağlı değildir; klinikten laba giden otomasyon çift kayıt üretmesin.
@@ -4508,7 +4529,7 @@ export async function recordClinicStageForLabClose(item, { delivered = false, ne
 
   const { data: recRows, error } = await supabase
     .from(kayitOkumaTablosu())
-    .select('islem, tarih, hasta')
+    .select('islem, tarih, hasta, dis_no')
     .ilike('hasta', escapeLikePattern(hasta));
   if (error) throw error;
   const recs = (recRows || []).filter(
@@ -4521,6 +4542,7 @@ export async function recordClinicStageForLabClose(item, { delivered = false, ne
     delivered,
     nextStageName,
     patientIslemler: recs.map((r) => String(r.islem || '').trim()),
+    implantDestekli: isImplantSupportedLabItem(item, recs),
   });
 
   const tarifeList = await ensureDefaultTarife();
