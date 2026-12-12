@@ -1991,6 +1991,76 @@ export async function addAnamnezRecords(hastaAdi, items = [], doktorId = '') {
   };
 }
 
+/**
+ * Protez vakası geçmişini tamamlar (primsiz, laba işlenmez, randevuya yansımaz):
+ * - convert: anamnez kaydını klinik kaydına çevirir (tarih verilir, [Anamnez]/[Tarih Belirsiz] kalkar,
+ *   istenirse işlem adı aşamalı ada çevrilir, ör. "Porselen Kron / Köprü" → "… — Glaze / Bitim … (Teslim)").
+ * - add: geçmiş tarihli yeni aşama kayıtları ekler.
+ * items: { recordId?, islem, tarih, disNo?, teslim? }
+ */
+export async function saveGecmisProtezAdimlari({ hasta, doktorId = '', convert = [], add = [] } = {}) {
+  const hastaAdi = String(hasta || '').trim();
+  if (!hastaAdi) throw new Error('Hasta adı eksik.');
+  const todayIso = toIsoDateLocal(new Date());
+  const checkDate = (t) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(t || ''))) throw new Error('Lütfen her adım için tarih seçiniz.');
+    if (t > todayIso) throw new Error('Geçmiş adımın tarihi bugünden ileri olamaz.');
+  };
+  [...convert, ...add].forEach((it) => checkDate(it.tarih));
+
+  for (const it of convert) {
+    const id = String(it.recordId || '').trim();
+    if (!id) continue;
+    const { data: row, error } = await supabase.from('kayitlar').select('*').eq('id', id).single();
+    if (error) throw error;
+    const meta = parseNoteMetadata(row.not_text || '');
+    const islem = String(it.islem || row.islem || '').trim();
+    const patch = {
+      tarih: it.tarih,
+      islem,
+      kategori: detectProcedureMeta(islem).kategori,
+      not_text: buildNoteWithTags({
+        not: meta.cleanNote,
+        isPrimsiz: true,
+        implantBrand: meta.implantBrand,
+        teslimFormu: meta.teslimFormu,
+        revisedTo: meta.revisedTo,
+      }),
+    };
+    if (it.teslim) patch.teslim_durumu = 'Teslim Edildi';
+    const { error: upErr } = await supabase.from('kayitlar').update(patch).eq('id', id);
+    if (upErr) throw upErr;
+  }
+
+  if (add.length) {
+    const rows = add.map((it) => {
+      const islem = String(it.islem || '').trim();
+      return {
+        tarih: it.tarih,
+        saat: '',
+        hasta: hastaAdi,
+        doktor_id: doktorId || null,
+        dis_no: String(it.disNo || '').trim(),
+        islem,
+        kategori: detectProcedureMeta(islem).kategori,
+        adet: 1,
+        birim_prim: 0,
+        toplam_prim: 0,
+        birim_ucret: 0,
+        toplam_ucret: 0,
+        not_text: buildNoteWithTags({ not: 'Geçmişe dönük eklendi', isPrimsiz: true }),
+        teslim_durumu: it.teslim ? 'Teslim Edildi' : '',
+        simantasyon_durumu: '',
+      };
+    });
+    const { error } = await supabase.from('kayitlar').insert(rows);
+    if (error) throw error;
+  }
+
+  const n = convert.length + add.length;
+  return { success: true, message: `${n} geçmiş adım kaydedildi (primsiz, laba işlenmedi).` };
+}
+
 export async function updateRecord(payload) {
   const id = String(payload?.id || '').trim();
   if (!id) throw new Error('Güncellenecek kayıt ID bilgisi eksik.');

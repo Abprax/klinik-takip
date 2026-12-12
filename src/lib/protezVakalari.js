@@ -107,6 +107,46 @@ export function classifyProtezIslem(islem) {
   return { kind: 'asama', aile: mat.aile, material: mat.name, stage, stageKey };
 }
 
+/**
+ * Anamnez protezini vakaya dönüştürme adımları: malzemenin aşamaları (kontrol hariç), implant üstüde
+ * başta implant yerleştirme. Aynı dişlerde bağsız anamnez kaydı (implant / iyileşme başlığı vb.) varsa
+ * o adım yeni kayıt yerine o kaydın dönüştürülmesiyle karşılanır. Teslim adımı anamnez protez kaydının kendisidir.
+ * @returns [{ key, label, islem, recordId, teslim, required }]
+ */
+export function buildDonusumAdimlari({ material, teeth = [], protezRecordId = '', anamnezKayitlari = [] }) {
+  const mat = MATERIALS.get(trLower(material));
+  if (!mat) return [];
+  const toothSet = new Set(teeth);
+  const used = new Set();
+  const findAnamnez = (key) => {
+    const hit = (anamnezKayitlari || []).find(
+      (a) =>
+        !used.has(a.recordId) &&
+        a.stageKey === key &&
+        (!a.teeth.length || !toothSet.size || a.teeth.some((t) => toothSet.has(t)))
+    );
+    if (hit) used.add(hit.recordId);
+    return hit || null;
+  };
+  const rows = [];
+  if (mat.aile === 'implant') {
+    const hit = findAnamnez('cerrahi');
+    rows.push({ key: 'cerrahi', label: 'İmplant Yerleştirme', islem: hit?.islem || 'İmplant Yerleştirme', recordId: hit?.recordId || '', teslim: false, required: false });
+  }
+  for (const stage of mat.stages) {
+    const key = stageKeyOf(stage);
+    if (key === 'kontrol') continue;
+    const islem = `${mat.name} — ${stage}`;
+    if (key === 'teslim') {
+      rows.push({ key, label: stage, islem, recordId: protezRecordId, teslim: true, required: true });
+      continue;
+    }
+    const hit = findAnamnez(key);
+    rows.push({ key, label: stage, islem: hit?.islem || islem, recordId: hit?.recordId || '', teslim: false, required: false });
+  }
+  return rows;
+}
+
 /** Lab protez türünün ailesi. */
 export function labTuruAilesi(protezTuru) {
   const t = trLower(protezTuru);
@@ -492,6 +532,8 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
     .map((x) => ({
       recordId: x.rec.id,
       islem: x.rec.islem,
+      stageKey: x.cls.kind === 'cerrahi' ? 'cerrahi' : x.cls.stageKey || '',
+      material: x.cls.material || '',
       aile: x.cls.aile,
       teeth: [...x.teeth].sort((a, b) => a - b),
       tarih: x.tarih,

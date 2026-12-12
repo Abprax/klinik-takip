@@ -835,7 +835,20 @@ export default function PatientsTab({
         </div>
 
         {/* Protezler: birlikte yapılan protez işleri (vaka) ve zaman çizelgeleri */}
-        <ProtezVakalariPanel data={protezVaka.data} error={protezVaka.error} toothFilter={toothFilter} />
+        <ProtezVakalariPanel
+          data={protezVaka.data}
+          error={protezVaka.error}
+          toothFilter={toothFilter}
+          editable={!isDoctor}
+          hastaAdi={d.hastaAdi}
+          doktorId={profile.doktorId || ''}
+          onChanged={async () => {
+            await onPatientRecordAdded?.();
+          }}
+          showLoading={showLoading}
+          hideLoading={hideLoading}
+          showToast={showToast}
+        />
 
         {/* Kronolojik İşlem Geçmişi */}
         <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
