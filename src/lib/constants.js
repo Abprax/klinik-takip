@@ -65,12 +65,14 @@ export const KONSULTASYON_KAGIDI = 'Konsültasyon Kağıdı';
 
 export const FILM_TYPES = ['Panoramik', 'Periapikal', 'Bitewing', 'CBCT', 'Fotoğraf', KONSULTASYON_KAGIDI];
 
-// Film türüne göre cihaz ölçeği (CS Imaging'den tam görüntü olarak aktarılan filmler için).
-// mmGenislik: görüntünün tüm genişliği kaç mm'ye denk geliyor (çözünürlükten bağımsız).
-// enBoy: referans filmin genişlik/yükseklik oranı; oranı tutmayan (kırpılmış) filme uygulanmaz.
-// Değer, film görüntüleyicide "Tüm panoramiklerde kullan" ile bulunup buraya yazılır.
+// Film türüne göre cihaz ölçeği. Panoramik: Carestream CS 8100 / CS Imaging 8.
+// DICOM PixelSpacing (0028,0030) = 0.0795660040 mm (sensör 0,1 mm / büyütme 553/440 = 1,2568),
+// 2021-2026 tüm PX dosyalarında aynı. Orijinal film ~2800 x 1316 piksel.
+// Yüklenen filmler küçültüldüğü için ölçek YÜKSEKLİKTEN hesaplanır (yarım kalan çekimlerde
+// genişlik azalır, yükseklik değişmez): mm/piksel = mmPikselDogal * dogalYukseklik / görüntü yüksekliği.
+// Ortalama değerdir; panoramikte büyütme bölgeye/duruşa göre değişir (özellikle yatay) → "yaklaşık".
 export const FILM_CIHAZ_OLCEKLERI = {
-  Panoramik: null, // ör. { mmGenislik: 270.5, enBoy: 2.05 }
+  Panoramik: { mmPikselDogal: 0.079566004, dogalYukseklik: 1316, dogalGenislik: 2800 },
 };
 
 export const IMPLANT_BRANDS = ['OMNIcon', 'Venüs', 'Medigma', 'Straumann', 'Osstem', 'Nobel', 'Diğer'];

@@ -45,32 +45,19 @@ function writeCalibration(key, mmPerPx) {
   }
 }
 
-// Cihaz ölçeği: önce bu cihazda kaydedilen (localStorage), yoksa koddaki sabit
-const DEVICE_PREFIX = 'xray-calib-device:';
-const ASPECT_TOLERANCE = 0.03;
+// Cihaz ölçeği (constants.js): yükseklikten hesaplanır. Görüntü orijinalden daha "yatık"
+// ise (en/boy oranı > orijinal oran + %3) yüksekliği kırpılmış sayılır ve uygulanmaz.
+// Yarım kalan çekimlerde yalnızca genişlik azaldığı için oran küçülür; onlara uygulanır.
+const HEIGHT_CROP_TOLERANCE = 0.03;
 
-function readDeviceScale(filmType) {
-  if (!filmType) return null;
-  try {
-    const raw = localStorage.getItem(DEVICE_PREFIX + filmType);
-    if (raw) {
-      const v = JSON.parse(raw);
-      if (Number(v?.mmGenislik) > 0) return { mmGenislik: Number(v.mmGenislik), enBoy: Number(v.enBoy) || null, local: true };
-    }
-  } catch {
-    /* yoksa koddaki sabit */
-  }
+function deviceMmPerPx(filmType, natural) {
   const c = FILM_CIHAZ_OLCEKLERI[filmType];
-  return c && Number(c.mmGenislik) > 0 ? { mmGenislik: Number(c.mmGenislik), enBoy: Number(c.enBoy) || null, local: false } : null;
-}
-
-function writeDeviceScale(filmType, value) {
-  try {
-    if (value) localStorage.setItem(DEVICE_PREFIX + filmType, JSON.stringify(value));
-    else localStorage.removeItem(DEVICE_PREFIX + filmType);
-  } catch {
-    /* depolama yoksa yalnızca bu oturumda */
+  if (!c || !natural?.h) return { scale: null, rejected: false, defined: Boolean(c) };
+  const nativeAspect = c.dogalGenislik / c.dogalYukseklik;
+  if (natural.w / natural.h > nativeAspect * (1 + HEIGHT_CROP_TOLERANCE)) {
+    return { scale: null, rejected: true, defined: true };
   }
+  return { scale: (c.mmPikselDogal * c.dogalYukseklik) / natural.h, rejected: false, defined: true };
 }
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -98,16 +85,10 @@ export default function XrayViewer({
   // Kalibrasyon "görüntü genişliği başına mm" olarak saklanır; böylece küçük önizleme
   // ile tam çözünürlüklü dosya arasında geçişte ölçek bozulmaz.
   const [mmPerWidth, setMmPerWidth] = useState(() => readCalibration(calibrationKey));
-  const [deviceScale, setDeviceScale] = useState(() => readDeviceScale(filmType));
-  const supportsDeviceScale = Boolean(filmType) && Object.prototype.hasOwnProperty.call(FILM_CIHAZ_OLCEKLERI, filmType);
-  const aspectOk =
-    deviceScale && natural
-      ? !deviceScale.enBoy || Math.abs(natural.w / natural.h / deviceScale.enBoy - 1) <= ASPECT_TOLERANCE
-      : false;
-  const deviceUsable = Boolean(deviceScale && natural && aspectOk);
-  const calibSource = mmPerWidth ? 'film' : deviceUsable ? 'device' : null;
-  const effectiveMmPerWidth = mmPerWidth || (deviceUsable ? deviceScale.mmGenislik : null);
-  const mmPerPx = effectiveMmPerWidth && natural ? effectiveMmPerWidth / natural.w : null;
+  // Öncelik: bu filme yapılan elle kalibrasyon > cihaz ölçeği (yalnız tanımlı film türlerinde)
+  const device = deviceMmPerPx(filmType, natural);
+  const calibSource = mmPerWidth ? 'film' : device.scale ? 'device' : null;
+  const mmPerPx = natural ? (mmPerWidth ? mmPerWidth / natural.w : device.scale) : null;
 
   const [brightness, setBrightness] = useState(100);
   const [contrast, setContrast] = useState(100);
@@ -124,9 +105,8 @@ export default function XrayViewer({
     setDraft(null);
     setCalibLine(null);
     setMmPerWidth(readCalibration(calibrationKey));
-    setDeviceScale(readDeviceScale(filmType));
     setMode('pan');
-  }, [src, calibrationKey, filmType]);
+  }, [src, calibrationKey]);
 
   const fitToView = useCallback(() => {
     const el = containerRef.current;
@@ -328,8 +308,7 @@ export default function XrayViewer({
     setMmPerWidth(v);
     writeCalibration(calibrationKey, v);
     setCalibLine(null);
-    // Cihaz ölçeği tanımlanabilen türde "tüm filmlerde kullan" düğmesi görünsün diye bu modda kal
-    if (!supportsDeviceScale) setMode('ruler');
+    setMode('ruler');
   };
 
   const clearCalibration = () => {
@@ -337,25 +316,10 @@ export default function XrayViewer({
     writeCalibration(calibrationKey, null);
   };
 
-  // Bu filmin kalibrasyonunu aynı türdeki tüm filmler için cihaz ölçeği yap
-  const saveAsDeviceScale = () => {
-    if (!mmPerWidth || !natural || !filmType) return;
-    const value = {
-      mmGenislik: Number(mmPerWidth.toFixed(2)),
-      enBoy: Number((natural.w / natural.h).toFixed(3)),
-    };
-    writeDeviceScale(filmType, value);
-    setDeviceScale({ ...value, local: true });
-  };
-
-  const clearDeviceScale = () => {
-    writeDeviceScale(filmType, null);
-    setDeviceScale(readDeviceScale(filmType));
-  };
-
+  // Panoramik ölçümleri ortalama büyütmeye dayandığı için "yaklaşık" (≈) gösterilir
   const formatLen = (line) => {
     const px = dist(line.a, line.b);
-    if (mmPerPx) return `${(px * mmPerPx).toFixed(1)} mm`;
+    if (mmPerPx) return `≈ ${(px * mmPerPx).toFixed(1).replace('.', ',')} mm`;
     return `${Math.round(px)} px`;
   };
 
@@ -539,55 +503,33 @@ export default function XrayViewer({
                 Yeniden çiz
               </button>
             </>
-          ) : mmPerWidth ? (
-            <span className="font-semibold text-emerald-300">
-              ✓ Bu film kalibre edildi. Cetvel artık mm gösterir.
-              {supportsDeviceScale ? ' İsterseniz bu ölçeği aynı türdeki tüm filmlerde kullanabilirsiniz.' : ''}
-            </span>
           ) : (
             <span>
-              Uzunluğu bilinen bir nesnenin (ör. ağızdaki implant) iki ucu arasına çizgi çekin. Panoramikte büyütme bölgeye göre
-              değiştiği için ölçeceğiniz bölgeye yakın bir nesne seçin.
+              Boyu bilinen bir nesnenin (implant, metal bilye) iki ucu arasına çizgi çekin. Elle kalibrasyon yalnız bu filmde
+              geçerlidir ve en doğru sonucu nesnenin bulunduğu bölgede verir.
             </span>
           )}
-          <div className="ml-auto flex flex-wrap items-center gap-1.5">
-            {mmPerWidth && supportsDeviceScale && (
-              <button
-                type="button"
-                onClick={saveAsDeviceScale}
-                className="px-2 py-1 rounded-md bg-teal-500 font-bold text-slate-950"
-                title={`Bu ölçek, aynı oranda (kırpılmamış) tüm ${filmType} filmlerine otomatik uygulanır`}
-              >
-                Tüm {filmType.toLocaleLowerCase('tr-TR')} filmlerinde kullan
-              </button>
-            )}
-            {mmPerWidth && (
-              <button type="button" onClick={clearCalibration} className="px-2 py-1 rounded-md bg-slate-800 font-semibold text-amber-200">
-                Bu filmin kalibrasyonunu kaldır
-              </button>
-            )}
-            {deviceScale?.local && (
-              <button type="button" onClick={clearDeviceScale} className="px-2 py-1 rounded-md bg-slate-800 font-semibold text-amber-200">
-                Cihaz ölçeğini kaldır
-              </button>
-            )}
-          </div>
-          {deviceScale && (
-            <div className="basis-full text-[11px] text-amber-200/80">
-              Cihaz ölçeği ({filmType}): genişlik {deviceScale.mmGenislik} mm, oran {deviceScale.enBoy ?? '—'}
-              {deviceScale.local ? ' — bu cihazda kayıtlı' : ''}
-              {!aspectOk && natural ? ' — bu film farklı oranda (kırpılmış olabilir), uygulanmadı' : ''}
-            </div>
+          {mmPerWidth && (
+            <button
+              type="button"
+              onClick={clearCalibration}
+              className="ml-auto px-2 py-1 rounded-md bg-slate-800 font-semibold text-amber-200"
+            >
+              {device.defined ? 'Elle kalibrasyonu kaldır (cihaz ölçeğine dön)' : 'Kalibrasyonu kaldır'}
+            </button>
           )}
         </div>
       )}
 
-      {mode === 'ruler' && !mmPerPx && (
+      {mode === 'ruler' && (
         <div className="px-3 py-1.5 bg-slate-900 border-b border-slate-800 text-xs text-amber-200">
-          {deviceScale && natural && !aspectOk
-            ? 'Bu film standart oranda değil (kırpılmış olabilir), cihaz ölçeği uygulanmadı. '
-            : 'Ölçümler piksel olarak gösteriliyor. '}
-          mm için <b>Kalibre</b> ile bilinen bir uzunluk tanımlayın.
+          {calibSource === 'device' &&
+            'Cihaz ölçeği (CS 8100) kullanılıyor; ortalama değerdir, özellikle yatay ölçümler yanılabilir. Kritik ölçümde boyu bilinen bir nesneyle Kalibre edin.'}
+          {calibSource === 'film' && 'Bu filme yapılan elle kalibrasyon kullanılıyor; en doğrusu kalibre edilen nesnenin bölgesindedir.'}
+          {!calibSource &&
+            (device.rejected
+              ? 'Bu filmin yüksekliği kırpılmış görünüyor, cihaz ölçeği uygulanmadı. mm için Kalibre ile bilinen bir uzunluk tanımlayın.'
+              : 'Ölçümler piksel olarak gösteriliyor. mm için Kalibre ile bilinen bir uzunluk tanımlayın.')}
         </div>
       )}
 
