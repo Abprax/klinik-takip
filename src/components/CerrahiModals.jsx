@@ -545,18 +545,14 @@ function AmeliyatModal({ item, randevu, items, katalog, doctors, cerrahId, onClo
             { dis, marka: f.implantlar.at(-1)?.marka || item.marka || '', cap: '', boy: '', ref: '', lot: '', immediat: false },
           ],
     });
-  // Yeni implant yoksa ek işlemin dişi hastanın mevcut implant dişleriyle başlar (ör. sonradan girilen sinüs lifting)
+  // Ek işlemin dişleri tıklanarak seçilir: bu ameliyatın yeni implantları + hastadaki implantlar
+  const ekDisAdaylari = [...new Set([...implantDisleri, ...kilitli])].sort((a, b) => Number(a) - Number(b));
+  // Yeni implant girildiyse ek işlem o dişlerle başlar; yalnızca eski implant varsa diş seçilmeden açılır
   const ekToggle = (islem) =>
     set({
       ekIslemler: f.ekIslemler.some((e) => e.islem === islem)
         ? f.ekIslemler.filter((e) => e.islem !== islem)
-        : [
-            ...f.ekIslemler,
-            {
-              islem,
-              disNo: islem === CERRAHI_ISLEM.sokum ? '' : (implantDisleri.length ? implantDisleri : kilitli).join(', '),
-            },
-          ],
+        : [...f.ekIslemler, { islem, disNo: islem === CERRAHI_ISLEM.sokum ? '' : implantDisleri.join(', ') }],
     });
 
   return (
@@ -695,20 +691,56 @@ function AmeliyatModal({ item, randevu, items, katalog, doctors, cerrahId, onClo
             );
           })}
         </div>
-        {f.ekIslemler.map((e) => (
-          <label key={e.islem} className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_14rem] items-center gap-x-3 gap-y-1 text-sm text-slate-800">
-            <span className="font-semibold">{e.islem}</span>
-            <input
-              type="text"
-              value={e.disNo}
-              onChange={(ev) =>
-                set({ ekIslemler: f.ekIslemler.map((x) => (x.islem === e.islem ? { ...x, disNo: ev.target.value } : x)) })
-              }
-              placeholder="Diş no, örn: 36, 37"
-              className={INPUT}
-            />
-          </label>
-        ))}
+        {f.ekIslemler.map((e) => {
+          const ekDisler = parseRecordTeeth(e.disNo).map(String);
+          const disYaz = (disNo) =>
+            set({ ekIslemler: f.ekIslemler.map((x) => (x.islem === e.islem ? { ...x, disNo } : x)) });
+          // Söküm hastadaki implant listesinden seçilir; diğer işlemlerde implant dişleri tıklanarak seçilir
+          const secenekler = e.islem === CERRAHI_ISLEM.sokum ? [] : ekDisAdaylari;
+          const disTikla = (dis) =>
+            disYaz(
+              (ekDisler.includes(dis) ? ekDisler.filter((d) => d !== dis) : [...ekDisler, dis])
+                .sort((a, b) => Number(a) - Number(b))
+                .join(', ')
+            );
+          return (
+            <div key={e.islem} className="rounded-xl border border-slate-200 p-2.5 space-y-2 text-sm text-slate-800">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold">{e.islem}</span>
+                {secenekler.length > 0 && (
+                  <div role="group" aria-label={`${e.islem} dişleri`} className="flex flex-wrap gap-1">
+                    {secenekler.map((dis) => {
+                      const secili = ekDisler.includes(dis);
+                      return (
+                        <button
+                          key={dis}
+                          type="button"
+                          aria-pressed={secili}
+                          onClick={() => disTikla(dis)}
+                          className={`min-w-[2.75rem] px-2 py-1 rounded-lg border text-sm font-bold tabular-nums transition ${
+                            secili
+                              ? 'border-indigo-600 bg-indigo-600 text-white'
+                              : 'border-slate-300 bg-white text-slate-700 hover:border-indigo-400'
+                          }`}
+                        >
+                          {dis}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+              <input
+                type="text"
+                aria-label={`${e.islem} diş numaraları`}
+                value={e.disNo}
+                onChange={(ev) => disYaz(ev.target.value)}
+                placeholder={secenekler.length ? 'Başka diş varsa yazın, örn: 14' : 'Diş no, örn: 36, 37'}
+                className={INPUT}
+              />
+            </div>
+          );
+        })}
       </div>
       <Field label="Not">
         <input type="text" value={f.not} onChange={(e) => set({ not: e.target.value })} placeholder="Örn: 35 Ncm tork, kapama vidası takıldı" className={INPUT} />
