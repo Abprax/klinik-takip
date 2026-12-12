@@ -145,9 +145,15 @@ export function hesaplaCerrahiDurum({
   bilgiTakibi = false,
   todayIso,
 }) {
+  // Anamnez / tarihi belirsiz kayıtlarda tarih alanı "Belirsiz" olabilir: bunlar tarihsiz ('') tutulur
   const tumKayitlar = records
     .map((r) => ({ ...r, ad: trLower(r.islem), meta: parseNoteMetadata(r.not), dis: disler(r.disNo) }))
-    .filter((r) => ISO.test(r.tarih || '') && r.tarih <= todayIso);
+    .map((r) => (ISO.test(r.tarih || '') || !(r.meta.isAnamnez || r.meta.isTarihBelirsiz) ? r : { ...r, tarih: '' }))
+    .filter(
+      (r) =>
+        (ISO.test(r.tarih || '') && r.tarih <= todayIso) ||
+        (r.tarih === '' && (r.meta.isAnamnez || r.meta.isTarihBelirsiz))
+    );
   const kayitlar = tumKayitlar.filter((r) => !r.meta.isAnamnez && !r.meta.isTarihBelirsiz);
 
   const ameliyatKayitlari = kayitlar.filter((r) => AMELIYAT.has(r.ad));

@@ -91,6 +91,20 @@ try {
     '2026-04-10'
   );
   assert.equal(anamnezProtez.implantlar[0].ustYapida, true);
+  // Tarih alanına "Belirsiz" yazılmış anamnez implantı da listelenir; tarihsiz anamnez dışı kayıt sayılmaz
+  const belirsizTarih = d(
+    [
+      rec('Belirsiz', I.implant, '15, 16, 45', { not: '[Anamnez] [Marka: Belirsiz] [Tarih Belirsiz]' }),
+      rec('2026-12-12', 'İmplant Üstü Porselen — Simantasyon / Vidalama ve Teslim', '16, 15, 45'),
+      rec('', I.implant, '11'),
+    ],
+    '2026-12-12'
+  );
+  assert.deepEqual(
+    [belirsizTarih.implantlar.map((i) => i.dis), belirsizTarih.olcuEksik, belirsizTarih.gorevler.length, belirsizTarih.takipEdilir],
+    [['15', '16', '45'], 3, 0, true]
+  );
+  assert.ok(belirsizTarih.implantlar.every((i) => i.eski && i.ustYapida && i.tarih === ''));
   // Yeni ameliyat + eski implant: eski implant ameliyatın altında görünmez
   const karisik = d([rec('2026-01-10', I.implant, '36'), rec('2026-01-10', I.implant, '46', { not: '[Anamnez]' })], '2026-01-12');
   assert.deepEqual([karisik.ameliyatlar[0].implantlar.map((i) => i.dis), karisik.implantlar.length], [['36'], 2]);
