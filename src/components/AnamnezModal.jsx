@@ -409,7 +409,7 @@ export default function AnamnezModal({
 
         <div className="flex flex-col xl:flex-row gap-4 xl:flex-1 xl:min-h-0">
         {filmPanelVisible && (
-          <div className="shrink-0 xl:w-[46%] h-[55vh] sm:h-[60vh] xl:h-auto flex flex-col rounded-2xl border border-slate-300 overflow-hidden bg-slate-950">
+          <div className="always-dark shrink-0 xl:w-[46%] h-[55vh] sm:h-[60vh] xl:h-auto flex flex-col rounded-2xl border border-slate-300 overflow-hidden bg-slate-950">
             {viewableFilms.length > 1 && (
               <div className="shrink-0 flex gap-1.5 overflow-x-auto px-2 py-1.5 bg-slate-900 border-b border-slate-800">
                 {viewableFilms.map((f) => {

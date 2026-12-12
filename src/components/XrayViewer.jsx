@@ -379,8 +379,8 @@ export default function XrayViewer({
     <div
       className={
         fullscreen
-          ? 'fixed inset-0 z-[70] flex flex-col bg-slate-950'
-          : `flex flex-col bg-slate-950 overflow-hidden ${className}`
+          ? 'always-dark fixed inset-0 z-[70] flex flex-col bg-slate-950'
+          : `always-dark flex flex-col bg-slate-950 overflow-hidden ${className}`
       }
     >
       <div className="flex flex-wrap items-center gap-1.5 px-2 py-1.5 bg-slate-900 border-b border-slate-800">

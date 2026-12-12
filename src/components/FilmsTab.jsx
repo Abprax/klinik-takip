@@ -9,7 +9,7 @@ import XrayViewer from './XrayViewer';
 export function LightboxModal({ film, imageUrl, onClose, onEdit, onDelete }) {
   if (!film) return null;
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-slate-950/95 text-white">
+    <div className="always-dark fixed inset-0 z-50 flex flex-col bg-slate-950/95 text-white">
       <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b border-white/10">
         <div className="min-w-0">
           <div className="text-base sm:text-lg font-bold truncate">
