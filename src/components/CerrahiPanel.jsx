@@ -8,7 +8,8 @@ const TOMO = { istendi: 'Tomo istendi', var: 'Tomo var' };
 const GIRILMEDI = <span className="text-amber-700">girilmedi</span>;
 
 function ImplantTablosu({ implantlar, eski = false }) {
-  const durum = (i) => (i.sokuldu ? 'Söküldü' : i.ustYapida ? 'Üst yapı başladı' : eski ? '—' : 'İyileşiyor');
+  const PROTEZ = { takildi: 'Protez takıldı', cikti: 'Protez çıktı', devam: 'Üst yapı devam ediyor' };
+  const durum = (i) => (i.sokuldu ? 'Söküldü' : PROTEZ[i.protez] || (eski ? '—' : 'İyileşiyor'));
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm text-left">

@@ -104,7 +104,15 @@ try {
     [belirsizTarih.implantlar.map((i) => i.dis), belirsizTarih.olcuEksik, belirsizTarih.gorevler.length, belirsizTarih.takipEdilir],
     [['15', '16', '45'], 3, 0, true]
   );
-  assert.ok(belirsizTarih.implantlar.every((i) => i.eski && i.ustYapida && i.tarih === ''));
+  assert.ok(belirsizTarih.implantlar.every((i) => i.eski && i.ustYapida && i.tarih === '' && i.protez === 'takildi'));
+  // Protez durumu dişin son protez işlemine göre
+  const pd = (ek) => d([rec('2026-01-10', I.implant, '36'), ...ek], '2026-12-12').implantlar[0].protez;
+  assert.equal(pd([]), '');
+  assert.equal(pd([rec('2026-04-10', baslik, '36')]), 'devam');
+  assert.equal(pd([rec('2026-04-10', baslik, '36'), rec('2026-05-10', 'İmplant Üstü Porselen — Simantasyon / Vidalama ve Teslim', '36')]), 'takildi');
+  assert.equal(pd([rec('2026-05-10', 'İmplant Üstü Porselen — Simantasyon / Vidalama ve Teslim', '36'), rec('2026-06-10', 'İmplant Üstü Protez Desimantasyonu (Abutment ile Çıktı)', '36')]), 'cikti');
+  assert.equal(pd([rec('2026-06-10', 'İmplant Üstü Protez Desimantasyonu (Abutment ile Çıktı)', '36'), rec('2026-06-20', 'İmplant Üstü Protez Resimantasyonu / Vidalama', '36')]), 'takildi');
+  assert.equal(pd([rec('2026-05-10', 'İmplant Üstü Porselen — Simantasyon / Vidalama ve Teslim', '46')]), ''); // başka diş
   // Yeni ameliyat + eski implant: eski implant ameliyatın altında görünmez
   const karisik = d([rec('2026-01-10', I.implant, '36'), rec('2026-01-10', I.implant, '46', { not: '[Anamnez]' })], '2026-01-12');
   assert.deepEqual([karisik.ameliyatlar[0].implantlar.map((i) => i.dis), karisik.implantlar.length], [['36'], 2]);

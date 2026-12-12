@@ -183,9 +183,21 @@ export function hesaplaCerrahiDurum({
   const implantlar = [...yerlestirme, ...eskiYerlestirme]
     .flatMap((r) => {
       const eski = r.meta.isAnamnez || r.meta.isTarihBelirsiz;
-      const sonra = (eski ? tumUstYapilar : ustYapilar).filter((u) => eski || u.tarih >= r.tarih);
+      const sonra = (eski ? tumUstYapilar : ustYapilar)
+        .filter((u) => eski || u.tarih >= r.tarih)
+        .sort((a, b) => a.tarih.localeCompare(b.tarih)); // tarihsiz (anamnez) kayıtlar en eskidir
       const sokuldu = (d) =>
         (eski ? tumSokumler : sokumler).some((s) => (eski || s.tarih > r.tarih) && kesisir(s.dis, d ? [d] : []));
+      // Dişin son protez işlemi: teslim / resimantasyon → takıldı, desimantasyon → çıktı, diğerleri → devam ediyor
+      const protezDurumu = (d) => {
+        const son = sonra.filter((u) => kesisir(u.dis, d ? [d] : [])).at(-1);
+        if (!son) return '';
+        if (son.ad.includes('desimantasyon')) return 'cikti';
+        if (son.ad.includes('teslim') || son.ad.includes('resimantasyon')) return 'takildi';
+        // Anamnezde aşamasız girilen protez ("İmplant Üstü Porselen") ağızda olan protezdir
+        if ((son.meta.isAnamnez || son.meta.isTarihBelirsiz) && !son.ad.includes(' — ')) return 'takildi';
+        return 'devam';
+      };
       const satir = (d) => {
         const o = olcuByKey.get(`${r.id}|${d || r.disNo}`);
         return {
@@ -201,6 +213,7 @@ export function hesaplaCerrahiDurum({
           lot: o?.lot || '',
           olcuEksik: !(o?.marka || r.meta.implantBrand) || !o?.cap || !o?.boy,
           ustYapida: sonra.some((u) => kesisir(u.dis, d ? [d] : [])),
+          protez: protezDurumu(d),
           sokuldu: sokuldu(d),
         };
       };
