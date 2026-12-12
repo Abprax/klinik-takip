@@ -65,6 +65,14 @@ export const KONSULTASYON_KAGIDI = 'Konsültasyon Kağıdı';
 
 export const FILM_TYPES = ['Panoramik', 'Periapikal', 'Bitewing', 'CBCT', 'Fotoğraf', KONSULTASYON_KAGIDI];
 
+// Film türüne göre cihaz ölçeği (CS Imaging'den tam görüntü olarak aktarılan filmler için).
+// mmGenislik: görüntünün tüm genişliği kaç mm'ye denk geliyor (çözünürlükten bağımsız).
+// enBoy: referans filmin genişlik/yükseklik oranı; oranı tutmayan (kırpılmış) filme uygulanmaz.
+// Değer, film görüntüleyicide "Tüm panoramiklerde kullan" ile bulunup buraya yazılır.
+export const FILM_CIHAZ_OLCEKLERI = {
+  Panoramik: null, // ör. { mmGenislik: 270.5, enBoy: 2.05 }
+};
+
 export const IMPLANT_BRANDS = ['OMNIcon', 'Venüs', 'Medigma', 'Straumann', 'Osstem', 'Nobel', 'Diğer'];
 
 // Markaların çap / boy listesi (mm). Liste girilen markada ölçü listeden seçilir; girilmeyende elle yazılır.

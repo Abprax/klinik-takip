@@ -49,7 +49,7 @@ export function LightboxModal({ film, imageUrl, onClose, onEdit, onDelete }) {
         </div>
       </div>
 
-      <XrayViewer src={imageUrl} calibrationKey={film.storagePath || String(film.id || '')} className="flex-1 min-h-0" />
+      <XrayViewer src={imageUrl} calibrationKey={film.storagePath || String(film.id || '')} filmType={film.filmTuru || ''} className="flex-1 min-h-0" />
 
       {film.not && (
         <div className="px-4 py-2.5 text-xs sm:text-sm text-slate-300 text-center border-t border-white/10">
