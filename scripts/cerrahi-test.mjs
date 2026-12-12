@@ -113,6 +113,24 @@ try {
   assert.equal(pd([rec('2026-05-10', 'İmplant Üstü Porselen — Simantasyon / Vidalama ve Teslim', '36'), rec('2026-06-10', 'İmplant Üstü Protez Desimantasyonu (Abutment ile Çıktı)', '36')]), 'cikti');
   assert.equal(pd([rec('2026-06-10', 'İmplant Üstü Protez Desimantasyonu (Abutment ile Çıktı)', '36'), rec('2026-06-20', 'İmplant Üstü Protez Resimantasyonu / Vidalama', '36')]), 'takildi');
   assert.equal(pd([rec('2026-05-10', 'İmplant Üstü Porselen — Simantasyon / Vidalama ve Teslim', '46')]), ''); // başka diş
+  // Geçmiş (tarihi belirsiz) söküm, takipteki implantı da sökülmüş yapar ve üst yapı beklenmez
+  const gecmisSokum = d(
+    [rec('2026-01-10', I.implant, '36'), rec('Belirsiz', I.sokum, '36', { not: '[Anamnez] [Tarih Belirsiz]' })],
+    '2026-04-10'
+  );
+  assert.deepEqual([gecmisSokum.implantlar[0].sokuldu, g(gecmisSokum, 'ust_yapi')], [true, undefined]);
+  // Önceden yapılmış implantın dişine sonradan (tarihli) girilen sinüs lifting "implant zamanı" görevi açmaz
+  const sonradanSinus = d(
+    [rec('Belirsiz', I.implant, '16', { not: '[Anamnez] [Tarih Belirsiz]' }), rec('2026-01-10', I.kapaliSinus, '16')],
+    '2026-08-01'
+  );
+  assert.equal(g(sonradanSinus, 'implant'), undefined);
+  // Geçmiş olarak girilen sinüs lifting hiç görev açmaz
+  const gecmisSinus = d(
+    [rec('Belirsiz', I.implant, '16', { not: '[Anamnez] [Tarih Belirsiz]' }), rec('Belirsiz', I.kapaliSinus, '16', { not: '[Anamnez] [Tarih Belirsiz]' })],
+    '2026-08-01'
+  );
+  assert.deepEqual([gecmisSinus.gorevler.length, gecmisSinus.ameliyatlar.length], [0, 0]);
   // Yeni ameliyat + eski implant: eski implant ameliyatın altında görünmez
   const karisik = d([rec('2026-01-10', I.implant, '36'), rec('2026-01-10', I.implant, '46', { not: '[Anamnez]' })], '2026-01-12');
   assert.deepEqual([karisik.ameliyatlar[0].implantlar.map((i) => i.dis), karisik.implantlar.length], [['36'], 2]);

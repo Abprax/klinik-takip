@@ -6233,11 +6233,26 @@ export async function saveImplantOlculeri(implantlar) {
 }
 
 // Ameliyat: her işlem türü + marka için ayrı kayıt, her implant için ayrı ölçü satırı
-// implantlar: [{ dis, marka, cap, boy, lot, immediat }] · ekIslemler: [{ islem, disNo }]
-export async function saveAmeliyat({ item, randevu = null, tarih, doktorId, implantlar = [], ekIslemler = [], not = '' }) {
-  if (!ISO_DATE_RE.test(tarih || '')) throw new Error('Geçerli bir tarih seçiniz.');
-  if (tarih > toIsoDateLocal(new Date())) throw new Error('İleri tarihli ameliyat işlenemez; randevu oluşturun.');
-  if (!doktorId) throw new Error('Ameliyatı yapan hekimi seçiniz.');
+// implantlar: [{ dis, marka, cap, boy, ref, lot, immediat }] · ekIslemler: [{ islem, disNo, not }]
+// gecmis: tarihi bilinmeyen eski işlem → anamnez + "Tarih Belirsiz" (takip, hatırlatma ve prim oluşmaz)
+export async function saveAmeliyat({
+  item,
+  randevu = null,
+  tarih,
+  doktorId,
+  implantlar = [],
+  ekIslemler = [],
+  not = '',
+  gecmis = false,
+}) {
+  if (gecmis) tarih = 'Belirsiz';
+  else {
+    if (!ISO_DATE_RE.test(tarih || '')) throw new Error('Geçerli bir tarih seçiniz.');
+    if (tarih > toIsoDateLocal(new Date())) throw new Error('İleri tarihli ameliyat işlenemez; randevu oluşturun.');
+    if (!doktorId) throw new Error('Ameliyatı yapan hekimi seçiniz.');
+  }
+  const bosDis = ekIslemler.find((e) => e.islem === CERRAHI_ISLEM.sokum && !String(e.disNo || '').trim());
+  if (bosDis) throw new Error('Sökülen implantın dişini seçiniz.');
   if (implantlar.length + ekIslemler.length === 0) throw new Error('En az bir implant veya işlem seçiniz.');
   implantlar.forEach(implantOlcuRow);
   const { error: tabloErr } = await supabase.from('implantlar').select('id').limit(1);
@@ -6256,6 +6271,7 @@ export async function saveAmeliyat({ item, randevu = null, tarih, doktorId, impl
       islem: e.islem,
       disNo: String(e.disNo || '').trim(),
       adet: Math.max(1, /çene|bölge/i.test(e.disNo || '') ? 1 : parseRecordTeeth(e.disNo).length),
+      ekNot: String(e.not || '').trim(),
     })),
     ...[...gruplar.values()].map((g) => ({
       islem: g.islem,
@@ -6278,7 +6294,12 @@ export async function saveAmeliyat({ item, randevu = null, tarih, doktorId, impl
         islem: is.islem,
         adet: is.adet,
         primsiz: hasPrimsizTag(randevu?.not),
-        not: buildNoteWithTags({ not: yazilan === 0 ? not : '', implantBrand: is.marka || '' }),
+        anamnez: gecmis,
+        not: buildNoteWithTags({
+          not: [yazilan === 0 ? not : '', is.ekNot].filter(Boolean).join(' · '),
+          implantBrand: is.marka || '',
+          isTarihBelirsiz: gecmis,
+        }),
       });
       yazilan += 1;
       if (is.liste) {
@@ -6289,6 +6310,7 @@ export async function saveAmeliyat({ item, randevu = null, tarih, doktorId, impl
       }
     }
     await implantRefleriniOgren(implantlar);
+    if (gecmis) return { success: true, message: `${item.hasta}: geçmiş işlem kaydedildi.` };
     // Kart bugün açılıp geçmiş tarihli ameliyat giriliyorsa ameliyat öncesi aşama kapatılır
     if (item.kartId && AMELIYAT_ONCESI.includes(item.kartAsama) && tarih < item.asamaTarihi) {
       await saveCerrahiKart({ hasta: item.hasta, asama: 'takip', asamaTarihi: tarih });

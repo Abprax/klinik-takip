@@ -158,7 +158,6 @@ export function hesaplaCerrahiDurum({
 
   const ameliyatKayitlari = kayitlar.filter((r) => AMELIYAT.has(r.ad));
   const yerlestirme = kayitlar.filter((r) => isImplantPlacementProcedure(r.islem));
-  const sokumler = kayitlar.filter((r) => r.ad === trLower(CERRAHI_ISLEM.sokum));
   const ustYapilar = kayitlar.filter((r) => r.ad.startsWith('implant üstü'));
   const basliklar = ustYapilar.filter((r) => r.ad.includes('iyileşme başlığı'));
   // Dişe daha önce protez işlemi girildiyse (ör. protez abutment ile çıktı, diş eti kapandı) başlık yeniden açılmıştır:
@@ -186,8 +185,12 @@ export function hesaplaCerrahiDurum({
       const sonra = (eski ? tumUstYapilar : ustYapilar)
         .filter((u) => eski || u.tarih >= r.tarih)
         .sort((a, b) => a.tarih.localeCompare(b.tarih)); // tarihsiz (anamnez) kayıtlar en eskidir
+      // Tarihi bilinmeyen (anamnez) söküm her implantı kapatır; tarihli söküm yalnızca kendinden önceki implantı
       const sokuldu = (d) =>
-        (eski ? tumSokumler : sokumler).some((s) => (eski || s.tarih > r.tarih) && kesisir(s.dis, d ? [d] : []));
+        tumSokumler.some(
+          (s) =>
+            (eski || s.meta.isAnamnez || s.meta.isTarihBelirsiz || s.tarih > r.tarih) && kesisir(s.dis, d ? [d] : [])
+        );
       // Dişin son protez işlemi: teslim / resimantasyon → takıldı, desimantasyon → çıktı, diğerleri → devam ediyor
       const protezDurumu = (d) => {
         const son = sonra.filter((u) => kesisir(u.dis, d ? [d] : [])).at(-1);
@@ -350,6 +353,8 @@ export function hesaplaCerrahiDurum({
         GREFT.has(r.ad) &&
         acik(r.tarih) &&
         !yerlestirme.some((y) => y.tarih >= r.tarih && (y.tarih === r.tarih || kesisir(y.dis, r.dis))) &&
+        // Dişte önceden yapılmış (anamnez) implant varsa greft sonrası implant beklenmez
+        !eskiYerlestirme.some((y) => kesisir(y.dis, r.dis)) &&
         !ustYapilar.some((u) => u.tarih > r.tarih && kesisir(u.dis, r.dis))
     )
     .forEach((r) => {

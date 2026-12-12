@@ -18,6 +18,7 @@ import {
   CERRAHI_EK_ISLEMLER,
   CERRAHI_ISLEM,
   gunEkle,
+  implantOlcuMetni,
   PANSUMAN_GUN,
 } from '../lib/cerrahi';
 import { cerrahiBilgiMetni, printCerrahiBilgi } from '../lib/cerrahiTalimat';
@@ -424,22 +425,28 @@ function ImplantSatirlari({ satirlar, onChange, onSil = null, immediatSecimi = f
   );
 }
 
-function DisSecici({ secili, onToggle }) {
+/** kilitli: implantı zaten olan dişler (sökülmeden yeni implant girilemez) */
+function DisSecici({ secili, onToggle, kilitli = [] }) {
   return (
     <div role="group" aria-label="İmplant yapılan dişler" className="space-y-1 overflow-x-auto pb-1">
       {[FDI_UPPER, FDI_LOWER].map((sira) => (
         <div key={sira[0]} className="grid gap-1 min-w-[34rem]" style={{ gridTemplateColumns: 'repeat(16, minmax(0, 1fr))' }}>
           {sira.map((d) => {
             const aktif = secili.includes(String(d));
+            const dolu = !aktif && kilitli.includes(String(d));
             return (
               <button
                 key={d}
                 type="button"
                 aria-pressed={aktif}
+                disabled={dolu}
+                title={dolu ? 'Bu dişte implant var. Söküldüyse aşağıdaki listeden "Söküldü" seçin.' : undefined}
                 onClick={() => onToggle(String(d))}
                 className={`py-1.5 rounded-lg border text-sm font-bold tabular-nums transition ${
                   aktif
                     ? 'border-indigo-600 bg-indigo-600 text-white'
+                    : dolu
+                    ? 'border-slate-300 bg-slate-200 text-slate-500 cursor-not-allowed'
                     : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-400'
                 }`}
               >
@@ -472,16 +479,59 @@ function ameliyatForm(item, randevu, cerrahId) {
     ekIslemler:
       randevu && CERRAHI_EK_ISLEMLER.includes(randevu.islem) ? [{ islem: randevu.islem, disNo: randevu.disNo || '' }] : [],
     not: stripPrimsizTag(randevu?.not),
+    gecmis: false,
   };
 }
+
+/** "OMNIcon Ø4,3 × 8 mm · REF C-4308 · LOT AC1240407" */
+function implantOzeti(i) {
+  return [
+    [i.marka || 'marka girilmedi', implantOlcuMetni(i)].filter(Boolean).join(' '),
+    i.ref && `REF ${i.ref}`,
+    i.lot && `LOT ${i.lot}`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+const PROTEZ_DURUMU = { takildi: 'protez takılı', cikti: 'protez çıktı', devam: 'üst yapı devam ediyor' };
 
 function AmeliyatModal({ item, randevu, items, katalog, doctors, cerrahId, onClose, onSaved, onAmeliyatSaved, showToast }) {
   const [f, setF] = useState(() => ameliyatForm(item, randevu, cerrahId));
   const kullanilan = useMemo(() => kullanilanOlculer(items), [items]);
   const { saving, error, kaydet } = useKaydet({ showToast, onSaved, onClose });
   const set = (patch) => setF((s) => ({ ...s, ...patch }));
-  const ayniGun = item.ameliyatlar.find((a) => a.tarih === f.tarih);
+  const ayniGun = !f.gecmis && item.ameliyatlar.find((a) => a.tarih === f.tarih);
   const implantDisleri = f.implantlar.map((i) => i.dis);
+  // Hastada duran implantlar (ölçüleriyle): yeniden girilmez, söküm buradan seçilir
+  const mevcut = item.implantlar.filter((i) => !i.sokuldu && i.dis);
+  const sokum = f.ekIslemler.find((e) => e.islem === CERRAHI_ISLEM.sokum);
+  const sokulenler = sokum ? parseRecordTeeth(sokum.disNo).map(String) : [];
+  const kilitli = mevcut.map((i) => i.dis).filter((d) => !sokulenler.includes(d));
+  const sokumToggle = (dis) => {
+    const yeni = sokulenler.includes(dis) ? sokulenler.filter((d) => d !== dis) : [...sokulenler, dis];
+    // Sökümü geri alınan dişe girilmiş yeni implant satırı kaldırılır
+    const implantlar = f.implantlar.filter((i) => yeni.includes(i.dis) || !mevcut.some((m) => m.dis === i.dis));
+    const digerleri = f.ekIslemler.filter((e) => e.islem !== CERRAHI_ISLEM.sokum);
+    set({
+      implantlar,
+      ekIslemler: yeni.length ? [...digerleri, { islem: CERRAHI_ISLEM.sokum, disNo: yeni.join(', ') }] : digerleri,
+    });
+  };
+  // Söküm kaydının notuna sökülen implantın bilgisi kendiliğinden yazılır
+  const gonderilecek = () => ({
+    ...f,
+    not: f.not.trim(),
+    ekIslemler: f.ekIslemler.map((e) => {
+      if (e.islem !== CERRAHI_ISLEM.sokum) return e;
+      const bilgi = parseRecordTeeth(e.disNo)
+        .map(String)
+        .map((d) => mevcut.find((m) => m.dis === d))
+        .filter((m) => m && (m.marka || m.cap || m.ref || m.lot))
+        .map((m) => `${m.dis}: ${implantOzeti(m)}`);
+      return bilgi.length ? { ...e, not: `Sökülen implant ${bilgi.join('; ')}` } : e;
+    }),
+  });
   const eksik = f.implantlar.filter((i) => !i.marka || !i.cap || !i.boy).length;
   // Kaydı engellemez; sticker'daki REF / LOT unutulmasın diye uyarır
   const stickersiz = f.implantlar.filter((i) => !String(i.ref || '').trim() || !String(i.lot || '').trim()).length;
@@ -495,11 +545,18 @@ function AmeliyatModal({ item, randevu, items, katalog, doctors, cerrahId, onClo
             { dis, marka: f.implantlar.at(-1)?.marka || item.marka || '', cap: '', boy: '', ref: '', lot: '', immediat: false },
           ],
     });
+  // Yeni implant yoksa ek işlemin dişi hastanın mevcut implant dişleriyle başlar (ör. sonradan girilen sinüs lifting)
   const ekToggle = (islem) =>
     set({
       ekIslemler: f.ekIslemler.some((e) => e.islem === islem)
         ? f.ekIslemler.filter((e) => e.islem !== islem)
-        : [...f.ekIslemler, { islem, disNo: islem === CERRAHI_ISLEM.sokum ? '' : implantDisleri.join(', ') }],
+        : [
+            ...f.ekIslemler,
+            {
+              islem,
+              disNo: islem === CERRAHI_ISLEM.sokum ? '' : (implantDisleri.length ? implantDisleri : kilitli).join(', '),
+            },
+          ],
     });
 
   return (
@@ -509,8 +566,9 @@ function AmeliyatModal({ item, randevu, items, katalog, doctors, cerrahId, onClo
       onSubmit={(e) => {
         e.preventDefault();
         kaydet(
-          () => saveAmeliyat({ item, randevu, ...f, not: f.not.trim() }),
-          () => onAmeliyatSaved(item.hasta, f.tarih)
+          () => saveAmeliyat({ item, randevu, ...gonderilecek() }),
+          // Geçmiş kayıtta bilgilendirme formu açılmaz
+          f.gecmis ? null : () => onAmeliyatSaved(item.hasta, f.tarih)
         );
       }}
       footer={
@@ -537,13 +595,76 @@ function AmeliyatModal({ item, randevu, items, katalog, doctors, cerrahId, onClo
       )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <Field label="Ameliyat Tarihi">
-          <input type="date" required max={bugunIso()} value={f.tarih} onChange={(e) => set({ tarih: e.target.value })} className={INPUT} />
+          <input
+            type="date"
+            required={!f.gecmis}
+            disabled={f.gecmis}
+            max={bugunIso()}
+            value={f.gecmis ? '' : f.tarih}
+            onChange={(e) => set({ tarih: e.target.value })}
+            className={`${INPUT} disabled:bg-slate-100 disabled:text-slate-400`}
+          />
+          <label className="mt-1.5 inline-flex items-center gap-1.5 text-sm text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={f.gecmis}
+              onChange={(e) => set({ gecmis: e.target.checked })}
+              className="w-4 h-4 accent-indigo-600"
+            />
+            Geçmişte yapıldı, tarihi bilinmiyor
+          </label>
         </Field>
-        <DoctorSelect id="ameliyatDoktor" label="Ameliyatı Yapan" value={f.doktorId} onChange={(doktorId) => set({ doktorId })} doctors={doctors} />
+        <DoctorSelect
+          id="ameliyatDoktor"
+          label={f.gecmis ? 'Yapan Hekim (biliniyorsa)' : 'Ameliyatı Yapan'}
+          value={f.doktorId}
+          onChange={(doktorId) => set({ doktorId })}
+          doctors={doctors}
+        />
       </div>
+      {f.gecmis && (
+        <Uyari>
+          Geçmiş kayıt olarak girilir: dikiş, kontrol ve üst yapı hatırlatması oluşturmaz, prim yazılmaz.
+        </Uyari>
+      )}
+      {mevcut.length > 0 && (
+        <div className="space-y-1.5">
+          <span className="block text-xs font-semibold text-slate-600">
+            Hastadaki implantlar (bilgileri kayıtlı, yeniden girmeyin). Söküldüyse işaretleyin.
+          </span>
+          <div className="rounded-xl border border-slate-200 divide-y divide-slate-100">
+            {mevcut.map((i) => {
+              const secili = sokulenler.includes(i.dis);
+              return (
+                <div key={`${i.kayitId}${i.dis}`} className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-sm">
+                  <span className="min-w-0">
+                    <b className="text-slate-900">Diş {i.dis}</b>
+                    <span className="ml-2 text-slate-700">{implantOzeti(i)}</span>
+                    {PROTEZ_DURUMU[i.protez] && <span className="ml-2 text-slate-500">({PROTEZ_DURUMU[i.protez]})</span>}
+                  </span>
+                  <button
+                    type="button"
+                    aria-pressed={secili}
+                    onClick={() => sokumToggle(i.dis)}
+                    className={`px-2.5 py-1 rounded-lg border text-xs font-semibold transition ${
+                      secili
+                        ? 'border-rose-600 bg-rose-600 text-white'
+                        : 'border-slate-300 bg-white text-slate-700 hover:border-rose-400'
+                    }`}
+                  >
+                    {secili ? 'Söküldü ✓' : 'Söküldü'}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
       <div className="space-y-2">
-        <span className="block text-xs font-semibold text-slate-600">İmplant yapılan dişlere dokunun</span>
-        <DisSecici secili={implantDisleri} onToggle={disToggle} />
+        <span className="block text-xs font-semibold text-slate-600">
+          {mevcut.length ? 'Yeni implant yapıldıysa dişlere dokunun' : 'İmplant yapılan dişlere dokunun'}
+        </span>
+        <DisSecici secili={implantDisleri} onToggle={disToggle} kilitli={kilitli} />
         <ImplantSatirlari
           satirlar={f.implantlar}
           onChange={(implantlar) => set({ implantlar })}
@@ -556,7 +677,8 @@ function AmeliyatModal({ item, randevu, items, katalog, doctors, cerrahId, onClo
       <div className="space-y-2">
         <span className="block text-xs font-semibold text-slate-600">Yapılan diğer işlemler</span>
         <div className="flex flex-wrap gap-1.5">
-          {CERRAHI_EK_ISLEMLER.map((islem) => {
+          {/* Hastada kayıtlı implant varsa söküm yukarıdaki listeden seçilir */}
+          {CERRAHI_EK_ISLEMLER.filter((islem) => !(mevcut.length && islem === CERRAHI_ISLEM.sokum && !sokum)).map((islem) => {
             const aktif = f.ekIslemler.some((e) => e.islem === islem);
             return (
               <button
