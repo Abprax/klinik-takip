@@ -108,6 +108,24 @@ try {
   });
   assert.deepEqual(liste.map((i) => [i.hasta, i.hastaId]), [['Ayşe Işık', 'h1'], ['Can', 'h2']]);
 
+  // Protezi abutment ile çıkan dişte yeniden açılan başlık cerrahi takibi değildir
+  const pr = 'İmplant Üstü Porselen — ';
+  const protezli = [
+    rec('2025-06-01', `${pr}İyileşme Başlığı (Gingiva Former) Açma / Takma`, '36'),
+    rec('2025-06-12', `${pr}Ölçü Postu ile Ölçü (1. Ölçü)`, '36'),
+    rec('2025-07-01', `${pr}Simantasyon / Vidalama ve Teslim`, '36'),
+  ];
+  const yeniden = (ek, gun = '2026-01-12') => d([...protezli, ...ek], gun);
+  const desiman = rec('2026-01-10', 'İmplant Üstü Protez Desimantasyonu (Abutment ile Çıktı)', '36');
+  const tekrarBaslik = rec('2026-01-10', `${pr}İyileşme Başlığı (Gingiva Former) Açma / Takma`, '36');
+  assert.equal(g(yeniden([desiman, tekrarBaslik]), 'baslik'), undefined);
+  assert.equal(yeniden([desiman, tekrarBaslik]).takipEdilir, false);
+  assert.equal(g(yeniden([tekrarBaslik]), 'baslik'), undefined); // desimantasyon girilmese de protezden anlaşılır
+  // Başka dişte ilk kez açılan başlık takip edilmeye devam eder
+  assert.ok(g(yeniden([rec('2026-01-10', `${pr}İyileşme Başlığı (Gingiva Former) Açma / Takma`, '46')]), 'baslik'));
+  // İlk açılış (öncesinde protez işlemi yok) takip edilir
+  assert.ok(g(d([protezli[0]], '2025-06-08'), 'baslik'));
+
   // Bilgilendirme formu: elle teslim > köprünün gönderdiği > sırada > hata > verilmedi
   const log = (durum, createdAt, x = {}) => ({ id: `l${createdAt}`, tarih: '2026-01-10', durum, hata: '', zaman: '', createdAt, ...x });
   const bd = (bilgiler, loglar, gun = '2026-01-12', o = {}) =>

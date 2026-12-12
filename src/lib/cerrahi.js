@@ -150,6 +150,10 @@ export function hesaplaCerrahiDurum({
   const sokumler = kayitlar.filter((r) => r.ad === trLower(CERRAHI_ISLEM.sokum));
   const ustYapilar = kayitlar.filter((r) => r.ad.startsWith('implant üstü'));
   const basliklar = ustYapilar.filter((r) => r.ad.includes('iyileşme başlığı'));
+  // Dişe daha önce protez işlemi girildiyse (ör. protez abutment ile çıktı, diş eti kapandı) başlık yeniden açılmıştır:
+  // ameliyat sonrası takip değildir, hastayı cerrahi listesine almaz.
+  const yenidenAcilis = (b) =>
+    ustYapilar.some((u) => u !== b && u.tarih <= b.tarih && !basliklar.includes(u) && kesisir(u.dis, b.dis));
   const alimlar = kayitlar.filter((r) => r.ad.startsWith('alveolit pansumanı')).map((r) => r.tarih);
   const kontroller = kayitlar.filter((r) => r.ad === trLower(CERRAHI_ISLEM.kontrol)).map((r) => r.tarih);
 
@@ -226,7 +230,7 @@ export function hesaplaCerrahiDurum({
     dikisTarihleri.set(r.tarih, g);
   };
   kayitlar.filter((r) => DIKISLI.has(r.ad) || r.ad.startsWith('sütür atma')).forEach((r) => dikisEkle(r, 'dikis'));
-  basliklar.forEach((r) => dikisEkle(r, 'baslik'));
+  basliklar.filter((r) => !yenidenAcilis(r)).forEach((r) => dikisEkle(r, 'baslik'));
   dikisTarihleri.forEach((g, tarih) => {
     const gecen = gunFarki(tarih, todayIso);
     if (!acik(tarih) || gecen > (g.tur === 'baslik' ? BASLIK_UNUTULDU : DIKIS_UNUTULDU)) return;
