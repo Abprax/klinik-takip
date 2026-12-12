@@ -3,7 +3,7 @@
 // uzantısız içe aktarmalar (ör. labFlows -> './procedureCatalog') Node'da köprüyü çökertir.
 
 // utils.js formatDisNoFdi'nin bağımsız kopyası: dişler FDI okuma sırasıyla
-// (üst sağ 18→11, üst sol 21→28, alt sağ 48→41, alt sol 31→38; süt dişleri kendi kadranında)
+// (kadran 1 → 2 → 3 → 4: 18→11, 21→28, 38→31, 41→48; süt dişleri kendi kadranında)
 function formatDisNoFdi(disNo) {
   const raw = String(disNo || '').trim();
   const teeth = [];
@@ -29,9 +29,8 @@ function formatDisNoFdi(disNo) {
     const sut = q >= 5;
     const kadran = sut ? q - 4 : q;
     const poz = (n % 10) - (sut ? 0.5 : 0);
-    // okuma sırası: kadran 1 (ters), 2, 4 (ters), 3
-    const blok = { 1: 0, 2: 1, 4: 2, 3: 3 }[kadran];
-    return blok * 100 + (kadran === 1 || kadran === 4 ? 10 - poz : poz);
+    // kadran sırası 1 → 2 → 3 → 4, ağız etrafında kesintisiz: 18…11, 21…28, 38…31, 41…48
+    return kadran * 100 + (kadran === 1 || kadran === 3 ? 10 - poz : poz);
   };
   const sirali = [...new Set(teeth)].sort((a, b) => konum(a) - konum(b));
   return [...etiketler, sirali.join(', ')].join(', ');

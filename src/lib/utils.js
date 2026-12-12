@@ -794,10 +794,13 @@ export function splitTeethFdi(teeth = []) {
   };
 }
 
-/** Dişleri FDI okuma sırasına dizer: üst sağ → üst sol → alt sağ → alt sol. */
+/**
+ * Tek satır için FDI kadran sırası 1 → 2 → 3 → 4, ağız etrafında kesintisiz:
+ * 18…11, 21…28, 38…31, 41…48
+ */
 export function sortTeethFdi(teeth = []) {
   const s = splitTeethFdi(teeth);
-  return [...s.ustSag, ...s.ustSol, ...s.altSag, ...s.altSol];
+  return [...s.ustSag, ...s.ustSol, ...[...s.altSol].reverse(), ...[...s.altSag].reverse()];
 }
 
 /**
