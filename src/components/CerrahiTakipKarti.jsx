@@ -10,6 +10,7 @@ const BASLIKLAR = [
   ['kontrol', 'aylık kontrol'],
   ['ust_yapi', 'üst yapı zamanı'],
   ['implant', 'implant zamanı'],
+  ['yeniden', 'protez yeniden takılacak'],
 ];
 
 /** Ana sayfa: dikişi, aylık kontrolü veya üst yapı zamanı gelen ve randevusu olmayan cerrahi hastaları */

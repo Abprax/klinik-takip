@@ -13,6 +13,7 @@ const FILTRELER = [
   { id: 'kontrol', label: 'Aylık Kontrol', test: acil(['kontrol']) },
   { id: 'ustyapi', label: 'Üst Yapı Zamanı', test: acil(['ust_yapi', 'implant', 'baslik']) },
   { id: 'iyilesen', label: 'İyileşme Bekleyen', test: (i) => i.gorevler.some((g) => ['ust_yapi', 'implant'].includes(g.tur)) },
+  { id: 'protez', label: 'Protez Yeniden Takılacak', test: (i) => i.gorevler.some((g) => g.tur === 'yeniden') },
   { id: 'bilgi', label: 'Bilgilendirme Verilmedi', test: (i) => i.bilgiEksik.length > 0 },
   { id: 'olcu', label: 'Ölçüsü Eksik', test: (i) => i.olcuEksik > 0 },
   { id: 'biten', label: 'Tamamlanan / Vazgeçen', test: (i) => ['bitti', 'birakti'].includes(i.asama) },

@@ -119,8 +119,21 @@ try {
   const desiman = rec('2026-01-10', 'İmplant Üstü Protez Desimantasyonu (Abutment ile Çıktı)', '36');
   const tekrarBaslik = rec('2026-01-10', `${pr}İyileşme Başlığı (Gingiva Former) Açma / Takma`, '36');
   assert.equal(g(yeniden([desiman, tekrarBaslik]), 'baslik'), undefined);
-  assert.equal(yeniden([desiman, tekrarBaslik]).takipEdilir, false);
   assert.equal(g(yeniden([tekrarBaslik]), 'baslik'), undefined); // desimantasyon girilmese de protezden anlaşılır
+  // Onun yerine 7-10 gün sonra "protez yeniden takılacak" hatırlatılır; hasta ameliyat hastası görünmez
+  const tekrar = yeniden([desiman, tekrarBaslik]);
+  assert.deepEqual([g(tekrar, 'yeniden').durum, g(tekrar, 'yeniden').dis, tekrar.asama], ['bekliyor', '36', 'protez']);
+  assert.equal(g(yeniden([desiman, tekrarBaslik], '2026-01-17'), 'yeniden').durum, 'zamani');
+  assert.equal(g(yeniden([desiman, tekrarBaslik], '2026-01-21'), 'yeniden').durum, 'gecmis');
+  assert.equal(g(yeniden([desiman, tekrarBaslik], '2026-01-17'), 'kontrol'), undefined);
+  // Resimantasyon girilince kapanır, hasta listeden çıkar
+  const takildi = yeniden([desiman, tekrarBaslik, rec('2026-01-18', 'İmplant Üstü Protez Resimantasyonu / Vidalama', '36')], '2026-01-19');
+  assert.deepEqual([g(takildi, 'yeniden'), takildi.takipEdilir], [undefined, false]);
+  // Başka dişe girilen protez işlemi kapatmaz
+  assert.ok(g(yeniden([desiman, tekrarBaslik, rec('2026-01-18', 'İmplant Üstü Protez Resimantasyonu / Vidalama', '46')], '2026-01-19'), 'yeniden'));
+  assert.equal(C.cerrahiRandevuTaslagi(tekrar, g(tekrar, 'yeniden'), { todayIso: '2026-01-12' }).islem, 'İmplant Üstü Protez Resimantasyonu / Vidalama');
+  // Ameliyat takibindeki hastada aşama "Ameliyat Oldu" kalır
+  assert.equal(yeniden([desiman, tekrarBaslik, rec('2026-01-10', I.implant, '46')]).asama, 'takip');
   // Başka dişte ilk kez açılan başlık takip edilmeye devam eder
   assert.ok(g(yeniden([rec('2026-01-10', `${pr}İyileşme Başlığı (Gingiva Former) Açma / Takma`, '46')]), 'baslik'));
   // İlk açılış (öncesinde protez işlemi yok) takip edilir

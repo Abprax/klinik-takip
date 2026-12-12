@@ -142,7 +142,7 @@ function KartModal({ item, hasta, items, patients, doctors, cerrahId, onClose, o
   const kartli = yeni && items.some((i) => i.kartId && key(i.hasta) === key(f.hasta));
   const iyilesen = item?.gorevler.some((g) => g.tur === 'ust_yapi' || g.tur === 'implant');
   const asamalar = item?.ameliyatlar.length
-    ? CERRAHI_ASAMALAR
+    ? CERRAHI_ASAMALAR.filter((a) => a.id !== 'protez')
     : CERRAHI_ASAMALAR.filter((a) => AMELIYAT_ONCESI.includes(a.id) || a.id === 'birakti');
 
   const submit = (siradaki) => {
