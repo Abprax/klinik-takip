@@ -3755,7 +3755,7 @@ export async function saveAppointment(payload) {
       }
     );
     const baseMsg = id ? 'Randevu güncellendi.' : 'Randevu çizelgeye eklendi.';
-    return { success: true, message: `${baseMsg} ${done.message}`, lab: done.lab, undoneRecCount, labUndo };
+    return { success: true, id: id || newApptId, message: `${baseMsg} ${done.message}`, lab: done.lab, undoneRecCount, labUndo };
   }
 
   if (durum === 'Tamamlandı') {
@@ -3819,6 +3819,7 @@ export async function saveAppointment(payload) {
     .join(' ');
   return {
     success: true,
+    id: id || newApptId,
     message: [baseMsg, undoMsg, labResult?.message || ''].filter(Boolean).join(' '),
     undoneRecCount,
     labUndo,

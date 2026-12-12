@@ -248,8 +248,13 @@ export default function AppointmentModal({
 
   const isImplantPlace = isImplantPlacementProcedure(islem);
   // Randevu bu kayıtta "Tamamlandı"ya çekiliyorsa protez aşaması laba işlenir
-  const askLab =
-    durum === 'Tamamlandı' && editingAppt?.durum !== 'Tamamlandı' && hasLabAutomation(islem);
+  const completingNow = durum === 'Tamamlandı' && editingAppt?.durum !== 'Tamamlandı';
+  // Dentin provası / teslim aşaması: "teslim edildi mi, laba mı gidiyor, teslim formu" soruları
+  // kayıttan sonra "Geldi" penceresinde sorulur (App.handleSaveAppointment)
+  const islemMeta = islem ? detectProcedureMeta(islem, tarife) : null;
+  const asksDeliveryAfterSave =
+    completingNow && Boolean(islemMeta && (islemMeta.deliveryFollowUp || islemMeta.isDeliveryStage));
+  const askLab = completingNow && !asksDeliveryAfterSave && hasLabAutomation(islem);
 
   const handleSubmit = () => {
     setFormError('');
@@ -485,6 +490,11 @@ export default function AppointmentModal({
           </label>
 
           {askLab && <LabActionChoice islem={islem} value={labAction} onChange={setLabAction} compact />}
+          {asksDeliveryAfterSave && (
+            <div className="rounded-xl border border-violet-200 bg-violet-50/60 px-3 py-2 text-sm font-semibold text-violet-900">
+              Kaydedince teslim / lab soruları (teslim edildi mi, laba gidiyor mu) ayrıca sorulacak.
+            </div>
+          )}
 
           {isKanalUstu && (
             <KanalUstuDolguBanner

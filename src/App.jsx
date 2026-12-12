@@ -1184,15 +1184,28 @@ export default function App() {
     if (isDoctor && apptModalState.editingAppt && denyIfNotOwn(apptModalState.editingAppt.doktorId, 'randevu')) {
       return;
     }
+    // Dentin provası / teslim aşaması bu kayıtta tamamlanıyorsa randevu önce tamamlanmadan kaydedilir,
+    // ardından "Geldi" ile aynı pencere açılır (teslim edildi mi, laba gidiyor mu, teslim formu, prim)
+    const prevDurum = apptModalState.editingAppt?.durum || '';
+    const islemMeta = detectProcedureMeta(payload.islem, tarife);
+    const viaArrivalPrompt =
+      payload.durum === 'Tamamlandı' &&
+      prevDurum !== 'Tamamlandı' &&
+      Boolean(islemMeta.deliveryFollowUp || islemMeta.isDeliveryStage);
+    const savePayload = viaArrivalPrompt ? { ...payload, durum: 'Planlandı', labAction: '' } : payload;
     setApptModalState((s) => ({ ...s, open: false }));
     showLoading('Randevu kaydediliyor...');
     try {
-      const res = await saveAppointment(payload);
-      showToast(res.message || 'Randevu kaydedildi.', 'success');
+      const res = await saveAppointment(savePayload);
+      if (!viaArrivalPrompt) showToast(res.message || 'Randevu kaydedildi.', 'success');
       await loadSchedule(scheduleView, scheduleDate);
       setPatientsLoaded(false);
       await loadAppData(year, month);
       loadTodayDashboard({ silent: true });
+      if (viaArrivalPrompt && res?.id) {
+        hideLoading();
+        await handleAppointmentArrived({ ...savePayload, id: res.id });
+      }
     } catch (err) {
       showToast(err.message || 'Randevu kaydedilemedi.', 'error');
     } finally {
