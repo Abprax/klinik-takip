@@ -94,34 +94,92 @@ function getClinicalStageRank(islemName) {
   return 50;
 }
 
-function comparePatientRecords(a, b, order = 'desc') {
+// Sıralı tedavi serisi: kanal (normal / RT ayrı) ve protez aşamaları
+function getSeriAilesi(islemName) {
+  const lower = String(islemName || '').trim().toLocaleLowerCase('tr-TR');
+  if (/kanal başlangıcı|kanal ara seansı|kanal dolumu|pansuman/.test(lower)) {
+    return lower.includes('(rt)') ? 'kanal-rt' : 'kanal';
+  }
+  // Protez: aynı malzemenin aşamaları ("Porselen Kron — Dentin Provası" → "protez:porselen kron")
+  if (lower.includes(' — ')) return `protez:${lower.split(' — ')[0].trim()}`;
+  return '';
+}
+
+/**
+ * Sıralama girdileri. Tarihi girilmemiş kanal / protez adımı, aynı dişteki aynı serinin tarihli bir
+ * adımına bağlanır (önce kendisinden sonraki en erken adım, yoksa önceki en geç adım): o adımın
+ * tarih + saatini alır ve aşama sırasına göre hemen önüne / arkasına yerleşir. Bağlanacak adım yoksa
+ * tarihsizler bölümünde diş + seri olarak bir arada, aşama sırasıyla durur.
+ */
+function buildPatientSortEntries(records = []) {
+  const entries = records.map((rec) => {
+    const meta = parseNoteMetadata(rec.not);
+    const aile = meta.isAnamnez || meta.revisedTo ? '' : getSeriAilesi(rec.islem);
+    const teeth = parseRecordTeeth(rec.disNo);
+    return {
+      rec,
+      anamnez: meta.isAnamnez,
+      unknown: isUnknownRecordDate(rec),
+      tarih: String(rec.tarih || '').trim(),
+      saat: rec.saat || '',
+      rank: getClinicalStageRank(rec.islem),
+      aile,
+      teeth,
+      grup: aile && teeth.length ? `${aile}:${String(Math.min(...teeth)).padStart(2, '0')}` : '',
+    };
+  });
+  const tarihliSeri = entries.filter((e) => !e.unknown && !e.anamnez && e.aile);
+  entries.forEach((e) => {
+    if (!e.unknown || e.anamnez || !e.aile || e.teeth.length === 0) return;
+    const ilgili = tarihliSeri.filter((x) => x.aile === e.aile && x.teeth.some((t) => e.teeth.includes(t)));
+    const sonraki = ilgili.filter((x) => x.rank > e.rank).sort((a, b) => a.tarih.localeCompare(b.tarih))[0];
+    const anchor =
+      sonraki || ilgili.filter((x) => x.rank < e.rank).sort((a, b) => b.tarih.localeCompare(a.tarih))[0];
+    if (!anchor) return;
+    e.unknown = false;
+    e.tarih = anchor.tarih;
+    e.saat = anchor.saat;
+    e.grup = anchor.grup;
+  });
+  // Aynı tarih + saatteki seri, en erken aşamasının sırasında tek blok olarak durur
+  const blokKey = (e) => `${e.unknown ? '?' : `${e.tarih}|${e.saat}`}|${e.grup}`;
+  const blokRank = new Map();
+  entries.forEach((e) => {
+    if (!e.grup) return;
+    const k = blokKey(e);
+    blokRank.set(k, Math.min(blokRank.get(k) ?? Infinity, e.rank));
+  });
+  entries.forEach((e) => {
+    e.blokRank = e.grup ? blokRank.get(blokKey(e)) : e.rank;
+  });
+  return entries;
+}
+
+function comparePatientEntries(a, b, order = 'desc') {
   // Anamnez (mevcut ağız durumu) kayıtları sıralama yönünden bağımsız her zaman en altta
-  const aAnamnez = parseNoteMetadata(a?.not).isAnamnez;
-  const bAnamnez = parseNoteMetadata(b?.not).isAnamnez;
-  if (aAnamnez !== bAnamnez) return aAnamnez ? 1 : -1;
-  const aUnknown = isUnknownRecordDate(a);
-  const bUnknown = isUnknownRecordDate(b);
+  if (a.anamnez !== b.anamnez) return a.anamnez ? 1 : -1;
+  const aUnknown = a.unknown;
+  const bUnknown = b.unknown;
   if (aUnknown !== bUnknown) {
     return order === 'desc' ? (aUnknown ? 1 : -1) : aUnknown ? -1 : 1;
   }
   const dir = order === 'desc' ? -1 : 1;
   if (!aUnknown && !bUnknown) {
-    const da = String(a?.tarih || '').trim();
-    const db = String(b?.tarih || '').trim();
-    if (da !== db) return dir * da.localeCompare(db);
-    const ta = getRecordStartMinutes(a?.saat);
-    const tb = getRecordStartMinutes(b?.saat);
+    if (a.tarih !== b.tarih) return dir * a.tarih.localeCompare(b.tarih);
+    const ta = getRecordStartMinutes(a.saat);
+    const tb = getRecordStartMinutes(b.saat);
     if (ta !== tb) {
       if (ta === null) return 1;
       if (tb === null) return -1;
       return dir * (ta - tb);
     }
   }
-  const rankA = getClinicalStageRank(a?.islem);
-  const rankB = getClinicalStageRank(b?.islem);
-  if (rankA !== rankB) return dir * (rankA - rankB);
-  const ca = String(a?.olusturmaZamani || '');
-  const cb = String(b?.olusturmaZamani || '');
+  // Aynı seri + diş bir arada (tarihsizler bölümünde ve aynı tarih/saatte), içinde aşama sırasıyla
+  if (a.blokRank !== b.blokRank) return dir * (a.blokRank - b.blokRank);
+  if (a.grup !== b.grup) return a.grup.localeCompare(b.grup);
+  if (a.rank !== b.rank) return dir * (a.rank - b.rank);
+  const ca = String(a.rec?.olusturmaZamani || '');
+  const cb = String(b.rec?.olusturmaZamani || '');
   if (ca !== cb) {
     if (!ca) return 1;
     if (!cb) return -1;
@@ -408,7 +466,11 @@ export default function PatientsTab({
       toothFilter !== null
         ? d.records.filter((r) => parseRecordTeeth(r.disNo).includes(toothFilter))
         : d.records;
-    const filteredRecs = [...baseRecs].sort((a, b) => comparePatientRecords(a, b, detailSortOrder));
+    // Bağlama tüm kayıtlarla yapılır (diş filtresinden bağımsız), sonra filtre uygulanır
+    const sortEntryById = new Map(buildPatientSortEntries(d.records).map((e) => [e.rec.id, e]));
+    const filteredRecs = [...baseRecs].sort((a, b) =>
+      comparePatientEntries(sortEntryById.get(a.id), sortEntryById.get(b.id), detailSortOrder)
+    );
     // Toplu düzenleme: yalnız ekranda görünen (filtreye uyan) seçili kayıtlar düzenlenir
     const bulkSelectedRecs = filteredRecs.filter((r) => bulkSelected.has(r.id));
     const allVisibleSelected = filteredRecs.length > 0 && bulkSelectedRecs.length === filteredRecs.length;
