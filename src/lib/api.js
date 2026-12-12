@@ -2550,6 +2550,28 @@ export async function reviseRecord(payload) {
   };
 }
 
+/** Toplu silme: seçili kayıtları tek tek siler (yetkisi olmayan / bulunamayan kayıt hata listesine yazılır). */
+export async function bulkDeleteRecords(records = []) {
+  const list = (records || []).filter((r) => r?.id);
+  if (list.length === 0) throw new Error('Silinecek kayıt seçilmedi.');
+  let ok = 0;
+  const hatalar = [];
+  for (const rec of list) {
+    try {
+      await deleteByIdChecked('kayitlar', rec.id);
+      ok += 1;
+    } catch (err) {
+      hatalar.push(`${rec.islem}${rec.disNo ? ` (${rec.disNo})` : ''}: ${err.message || err}`);
+    }
+  }
+  return {
+    success: hatalar.length === 0,
+    count: ok,
+    errors: hatalar,
+    message: `${ok} kayıt silindi.` + (hatalar.length ? ` ${hatalar.length} kayıt silinemedi.` : ''),
+  };
+}
+
 export async function deleteRecord(id) {
   if (!id) throw new Error('Silinecek kayıt ID bilgisi eksik.');
   await deleteByIdChecked('kayitlar', id);

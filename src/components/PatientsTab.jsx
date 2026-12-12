@@ -18,6 +18,7 @@ import {
 import { FDI_PRIMARY_LOWER, FDI_PRIMARY_UPPER } from '../lib/constants';
 import {
   analyzeXrayImage,
+  bulkDeleteRecords,
   savePatientProfile,
 } from '../lib/api';
 import { odemeGecikmeMetni } from './OdemeTakipKarti';
@@ -53,7 +54,7 @@ import PatientPaymentsPanel from './PatientPaymentsPanel';
 import PatientProfileModal from './PatientProfileModal';
 import ProtezVakalariPanel, { useProtezVakalari, vakaToothMarkers } from './ProtezVakalariPanel';
 import QuickAddTab from './QuickAddTab';
-import { RecordItemCard } from './SharedUI';
+import { ConfirmModal, RecordItemCard } from './SharedUI';
 import TreatmentPlanPanel from './TreatmentPlanPanel';
 
 function getRecordStartMinutes(saatStr) {
@@ -182,12 +183,34 @@ export default function PatientsTab({
   const [bulkMode, setBulkMode] = useState(false);
   const [bulkSelected, setBulkSelected] = useState(() => new Set());
   const [showBulkModal, setShowBulkModal] = useState(false);
+  const [bulkDeleteRecs, setBulkDeleteRecs] = useState(null);
   const detailHastaAdi = currentPatientDetail?.hastaAdi || '';
   useEffect(() => {
     setBulkMode(false);
     setBulkSelected(new Set());
     setShowBulkModal(false);
+    setBulkDeleteRecs(null);
   }, [detailHastaAdi]);
+
+  const handleBulkDelete = async () => {
+    const recs = bulkDeleteRecs || [];
+    setBulkDeleteRecs(null);
+    if (recs.length === 0) return;
+    showLoading(`${recs.length} kayıt siliniyor...`);
+    try {
+      const res = await bulkDeleteRecords(recs);
+      showToast(
+        res.errors?.length ? `${res.message} ${res.errors.slice(0, 2).join(' · ')}` : res.message,
+        res.errors?.length ? 'error' : 'success'
+      );
+      setBulkSelected(new Set());
+      await onPatientRecordAdded?.();
+    } catch (err) {
+      showToast(err.message || 'Kayıtlar silinemedi.', 'error');
+    } finally {
+      hideLoading();
+    }
+  };
 
   const [anamnezInitialFindings, setAnamnezInitialFindings] = useState(null);
   const [anamnezXrayUrl, setAnamnezXrayUrl] = useState('');
@@ -957,6 +980,15 @@ export default function PatientsTab({
                 <button
                   type="button"
                   disabled={bulkSelectedRecs.length === 0}
+                  onClick={() => setBulkDeleteRecs(bulkSelectedRecs)}
+                  className="inline-flex items-center gap-1 px-3 py-1 rounded-lg border border-rose-200 bg-white text-rose-700 text-xs sm:text-sm font-bold hover:bg-rose-50 disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Seçilenleri Sil ({bulkSelectedRecs.length})
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkSelectedRecs.length === 0}
                   onClick={() => setShowBulkModal(true)}
                   className="px-3 py-1 rounded-lg bg-teal-600 text-white text-xs sm:text-sm font-bold hover:bg-teal-700 disabled:opacity-40 disabled:cursor-not-allowed"
                 >
@@ -1005,6 +1037,14 @@ export default function PatientsTab({
             )}
           </div>
         </div>
+
+        <ConfirmModal
+          open={Boolean(bulkDeleteRecs)}
+          title="Seçili Kayıtları Sil"
+          message={`${bulkDeleteRecs?.length || 0} işlem kaydı kalıcı olarak silinecek. Bu işlem geri alınamaz. Emin misiniz?`}
+          onConfirm={handleBulkDelete}
+          onCancel={() => setBulkDeleteRecs(null)}
+        />
 
         <BulkEditRecordsModal
           open={showBulkModal}
