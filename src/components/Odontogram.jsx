@@ -324,6 +324,8 @@ export default function Odontogram({
   onClearTeeth,
   onDetailToothClick,
   implantOzetleri = {},
+  // Detay modunda dişin altına/üstüne renkli şerit (ör. protez vakası rengi): { [num]: { color, title } }
+  toothMarkers = {},
 }) {
   const [hoveredTooth, setHoveredTooth] = useState(null);
   const isLg = size === 'lg';
@@ -402,6 +404,13 @@ export default function Odontogram({
             <span
               className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-sky-500 ring-1 ring-white z-10"
               title={`${filmCount} film`}
+            />
+          )}
+          {toothMarkers[num] && (
+            <span
+              className={`absolute left-1 right-1 h-1 rounded-full z-10 ${isUpper ? 'bottom-0.5' : 'top-0.5'}`}
+              style={{ backgroundColor: toothMarkers[num].color }}
+              title={toothMarkers[num].title || undefined}
             />
           )}
           {isUpper ? (

@@ -49,6 +49,7 @@ import OrtoPanel from './OrtoPanel';
 import { OrtoTag } from './OrtoShared';
 import PatientPaymentsPanel from './PatientPaymentsPanel';
 import PatientProfileModal from './PatientProfileModal';
+import ProtezVakalariPanel, { useProtezVakalari, vakaToothMarkers } from './ProtezVakalariPanel';
 import QuickAddTab from './QuickAddTab';
 import { RecordItemCard } from './SharedUI';
 import TreatmentPlanPanel from './TreatmentPlanPanel';
@@ -259,6 +260,12 @@ export default function PatientsTab({
     });
   }, [patientsOverview, searchQuery, doctorFilter, onlyDebtors, onlyOdemeyen, onlyOrto, ortoByName, onlyCerrahi, cerrahiByName, sortMode]);
 
+  // Protez vakaları (hasta sayfası "Protezler" bölümü + diş şeması şeritleri)
+  const protezVaka = useProtezVakalari(
+    currentPatientDetail?.hastaAdi || '',
+    currentPatientDetail?.records || null
+  );
+
   const handleSaveProfile = async (payload) => {
     setShowProfileModal(false);
     showLoading('Hasta kartı kaydediliyor...');
@@ -330,6 +337,7 @@ export default function PatientsTab({
   // Detail View
   if (currentPatientDetail) {
     const d = currentPatientDetail;
+    const vakaMarkers = vakaToothMarkers(protezVaka.data);
     const profile = d.profile || {};
     const odoMap = computePatientOdontogram(d.records);
     let hasPrimary = false;
@@ -804,6 +812,7 @@ export default function PatientsTab({
             activeToothFilter={toothFilter}
             showPrimaryTeeth={hasPrimary}
             implantOzetleri={disImplantOzetleri(cerrahiItem)}
+            toothMarkers={vakaMarkers}
             onDetailToothClick={(num) => {
               const next = toothFilter === num ? null : num;
               setToothFilter(next);
@@ -824,6 +833,9 @@ export default function PatientsTab({
             </div>
           )}
         </div>
+
+        {/* Protezler: birlikte yapılan protez işleri (vaka) ve zaman çizelgeleri */}
+        <ProtezVakalariPanel data={protezVaka.data} error={protezVaka.error} toothFilter={toothFilter} />
 
         {/* Kronolojik İşlem Geçmişi */}
         <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">

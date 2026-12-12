@@ -4205,6 +4205,45 @@ export async function getLabIsleri() {
 }
 
 /**
+ * Protez vakaları için hastanın lab hareketleri, planlı randevuları ve (verilmezse) klinik kayıtları.
+ * Vakalar istemcide buildProtezVakalari ile hesaplanır.
+ */
+export async function getProtezVakaVerisi(hastaAdi, { withRecords = true } = {}) {
+  const target = String(hastaAdi || '').trim();
+  if (!target) throw new Error('Hasta adı belirtilmelidir.');
+  const lower = target.toLocaleLowerCase('tr-TR');
+  const same = (r) => String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') === lower;
+  const todayIso = toIsoDateLocal(new Date());
+  const [labRes, apptRes, recRes] = await Promise.all([
+    fetchAllRows(() =>
+      supabase.from('lab_isleri').select('*').ilike('hasta', escapeLikePattern(target)).order('created_at').order('id')
+    ),
+    fetchAllRows(() =>
+      supabase
+        .from('randevular')
+        .select('*')
+        .ilike('hasta', escapeLikePattern(target))
+        .gte('tarih', todayIso)
+        .eq('durum', 'Planlandı')
+        .order('id')
+    ),
+    withRecords
+      ? fetchAllRows(() =>
+          supabase.from(kayitOkumaTablosu()).select('*').ilike('hasta', escapeLikePattern(target)).order('id')
+        )
+      : Promise.resolve({ data: null, error: null }),
+  ]);
+  if (labRes.error) throw labRes.error;
+  if (apptRes.error) throw apptRes.error;
+  if (recRes.error) throw recRes.error;
+  return {
+    labItems: (labRes.data || []).filter(same).map(mapLabRow),
+    appointments: (apptRes.data || []).filter(same).map(mapAppointmentRow),
+    records: recRes.data ? recRes.data.filter(same).map(mapRecordRow) : null,
+  };
+}
+
+/**
  * Giden işlere işlem günündeki randevu saatini ekler (aynı güne düşen işler randevu listesindeki
  * sıraya göre dizilsin diye). Son bir yılın işlem günleri okunur; randevular okunamazsa işler saatsiz döner.
  * onlyOpen: yalnız gönderim bekleyen ve labdan beklenen işlerin kaynakları.
