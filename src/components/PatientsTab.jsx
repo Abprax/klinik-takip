@@ -97,6 +97,8 @@ function getClinicalStageRank(islemName) {
 // Sıralı tedavi serisi: kanal (normal / RT ayrı) ve protez aşamaları
 function getSeriAilesi(islemName) {
   const lower = String(islemName || '').trim().toLocaleLowerCase('tr-TR');
+  // Kanal üstü dolgu: normal ya da RT kanalın son adımı (obturasyondan sonra)
+  if (lower.includes('kanal üstü dolgu')) return 'kanal-ustu';
   if (/kanal başlangıcı|kanal ara seansı|kanal dolumu|pansuman/.test(lower)) {
     return lower.includes('(rt)') ? 'kanal-rt' : 'kanal';
   }
@@ -125,13 +127,19 @@ function buildPatientSortEntries(records = []) {
       rank: getClinicalStageRank(rec.islem),
       aile,
       teeth,
-      grup: aile && teeth.length ? `${aile}:${String(Math.min(...teeth)).padStart(2, '0')}` : '',
+      // Kanal (normal / RT / kanal üstü dolgu) aynı dişte tek blok
+      grup: aile && teeth.length ? `${aile.startsWith('kanal') ? 'kanal' : aile}:${String(Math.min(...teeth)).padStart(2, '0')}` : '',
     };
   });
+  // Kanal üstü dolgu hem normal hem RT kanal serisine bağlanabilir
+  const ayniSeri = (x, e) =>
+    x.aile === e.aile ||
+    (e.aile === 'kanal-ustu' && x.aile.startsWith('kanal')) ||
+    (x.aile === 'kanal-ustu' && e.aile.startsWith('kanal'));
   const tarihliSeri = entries.filter((e) => !e.unknown && !e.anamnez && e.aile);
   entries.forEach((e) => {
     if (!e.unknown || e.anamnez || !e.aile || e.teeth.length === 0) return;
-    const ilgili = tarihliSeri.filter((x) => x.aile === e.aile && x.teeth.some((t) => e.teeth.includes(t)));
+    const ilgili = tarihliSeri.filter((x) => ayniSeri(x, e) && x.teeth.some((t) => e.teeth.includes(t)));
     const sonraki = ilgili.filter((x) => x.rank > e.rank).sort((a, b) => a.tarih.localeCompare(b.tarih))[0];
     const anchor =
       sonraki || ilgili.filter((x) => x.rank < e.rank).sort((a, b) => b.tarih.localeCompare(a.tarih))[0];
