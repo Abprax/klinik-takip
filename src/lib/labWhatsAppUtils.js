@@ -109,7 +109,60 @@ export function toLabDigestItem(row) {
     kaynakId: row.kaynakId ?? row.kaynak_id ?? null,
     doktorId: row.doktorId ?? row.doktor_id ?? null,
     createdAt: String(row.createdAt ?? row.created_at ?? ''),
+    randevuSaati: String(row.randevuSaati ?? row.randevu_saati ?? ''),
   };
+}
+
+const RANDEVU_HARIC_DURUMLAR = new Set(['İptal', 'Gelmedi']);
+
+function labHastaKey(hasta) {
+  return String(hasta || '').trim().toLocaleLowerCase('tr-TR');
+}
+
+/** Gönderim bekleyen (giden/bekleniyor) işlerin işlem tarihleri — o günlerin randevularını çekmek için. */
+export function labGidecekDates(rows = []) {
+  const dates = new Set();
+  for (const r of rows || []) {
+    if (r?.yon === 'giden' && r?.durum === 'bekleniyor' && ISO_RE.test(String(r.tarih || ''))) {
+      dates.add(r.tarih);
+    }
+  }
+  return [...dates];
+}
+
+/**
+ * Gönderim bekleyen işlere, hastanın işlem günündeki (iptal/gelmedi olmayan) en erken randevu saatini ekler.
+ * appointmentRows: randevular satırları ({ hasta, tarih, baslangic_saati|baslangicSaati, durum }).
+ */
+export function attachLabAppointmentTimes(rows = [], appointmentRows = []) {
+  const earliest = new Map();
+  for (const a of appointmentRows || []) {
+    if (RANDEVU_HARIC_DURUMLAR.has(String(a?.durum || '').trim())) continue;
+    const saat = String(a?.baslangicSaati ?? a?.baslangic_saati ?? '').slice(0, 5);
+    if (!saat) continue;
+    const key = `${labHastaKey(a.hasta)}|${a.tarih}`;
+    const prev = earliest.get(key);
+    if (!prev || saat < prev) earliest.set(key, saat);
+  }
+  return (rows || []).map((r) => {
+    if (!(r?.yon === 'giden' && r?.durum === 'bekleniyor')) return r;
+    const saat = earliest.get(`${labHastaKey(r.hasta)}|${r.tarih}`) || '';
+    return saat ? { ...r, randevuSaati: saat } : r;
+  });
+}
+
+/**
+ * Gönderim bekleyen sırası: işlem tarihi eskiden yeniye; aynı gün içinde randevu listesindeki
+ * saat sırası (randevusu olmayan iş o günün sonunda); sonra giriş sırası.
+ */
+export function compareLabGidecek(a, b) {
+  const ta = String(a?.tarih || '') || '9999-99-99';
+  const tb = String(b?.tarih || '') || '9999-99-99';
+  if (ta !== tb) return ta.localeCompare(tb);
+  const sa = String(a?.randevuSaati ?? a?.randevu_saati ?? '') || '99:99';
+  const sb = String(b?.randevuSaati ?? b?.randevu_saati ?? '') || '99:99';
+  if (sa !== sb) return sa.localeCompare(sb);
+  return String(a?.createdAt ?? a?.created_at ?? '').localeCompare(String(b?.createdAt ?? b?.created_at ?? ''));
 }
 
 /**
@@ -134,10 +187,7 @@ export function groupLabDigestItems(items = []) {
     }
   }
   for (const g of groups.values()) {
-    g.gidecek.sort(
-      (a, b) =>
-        (a.tarih || '9999').localeCompare(b.tarih || '9999') || a.createdAt.localeCompare(b.createdAt)
-    );
+    g.gidecek.sort(compareLabGidecek);
     g.beklenen.sort(
       (a, b) =>
         (a.sentDate || '9999').localeCompare(b.sentDate || '9999') || a.createdAt.localeCompare(b.createdAt)

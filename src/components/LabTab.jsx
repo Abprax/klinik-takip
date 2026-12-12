@@ -49,6 +49,7 @@ import {
   resolvePendingExpectsForLabItem,
 } from '../lib/labFlows';
 import { MONTHS_TR } from '../lib/constants';
+import { compareLabGidecek } from '../lib/labWhatsAppUtils';
 import { formatDateTR, formatDoctorName, parseIsoDateLocal, toIsoDateLocal } from '../lib/utils';
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
 import LabFormModal from './LabFormModal';
@@ -172,11 +173,8 @@ export default function LabTab({
     () =>
       items
         .filter((i) => i.yon === 'giden' && i.durum === 'bekleniyor' && matchesFilters(i))
-        .sort(
-          (a, b) =>
-            (a.tarih || '9999-99-99').localeCompare(b.tarih || '9999-99-99') ||
-            a.createdAt.localeCompare(b.createdAt)
-        ),
+        // İşlem tarihi eskiden yeniye; aynı gün randevu listesindeki saat sırasıyla.
+        .sort(compareLabGidecek),
     [items, matchesFilters]
   );
   const beklenen = useMemo(

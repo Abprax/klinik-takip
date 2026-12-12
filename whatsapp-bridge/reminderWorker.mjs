@@ -20,8 +20,10 @@ import {
   LAB_DIGEST_EMPTY_MESSAGE,
   LAB_DIGEST_TUR_GUNLUK,
   buildLabDigestMessage,
+  attachLabAppointmentTimes,
   groupLabDigestItems,
   labDigestLogTitle,
+  labGidecekDates,
   labDigestTimeToMinutes,
   normalizeLabDigestDays,
   normalizeLabPhones,
@@ -624,7 +626,18 @@ export function createReminderWorker({ supabase, ensureSupabaseUser, pollInterva
     const doctorNameById = new Map(
       (doctorRes.data || []).map((d) => [d.id, `${d.unvan || ''} ${d.ad_soyad || ''}`.trim()])
     );
-    const groups = groupLabDigestItems(labRows);
+    // Aynı günün gönderim bekleyen işleri randevu listesindeki saat sırasıyla dizilir.
+    let labRowsWithTimes = labRows;
+    const gidecekDates = labGidecekDates(labRows);
+    if (gidecekDates.length > 0) {
+      const { data: apptRows, error: apptErr } = await supabase
+        .from('randevular')
+        .select('hasta, tarih, baslangic_saati, durum')
+        .eq('user_id', userId)
+        .in('tarih', gidecekDates);
+      if (!apptErr) labRowsWithTimes = attachLabAppointmentTimes(labRows, apptRows || []);
+    }
+    const groups = groupLabDigestItems(labRowsWithTimes);
 
     for (const { lab, phone } of pending) {
       const g = groups.get(lab) || { gidecek: [], beklenen: [] };

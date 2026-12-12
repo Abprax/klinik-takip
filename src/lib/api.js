@@ -113,10 +113,13 @@ import {
 import {
   LAB_DIGEST_DEFAULTS,
   LAB_DIGEST_TUR_MANUEL,
+  attachLabAppointmentTimes,
   buildLabDigestMessage,
+  compareLabGidecek,
   getLabDigestLabNames,
   groupLabDigestItems,
   labDigestLogTitle,
+  labGidecekDates,
   normalizeLabDigestDays,
   normalizeLabPhones,
 } from './labWhatsAppUtils';
@@ -4196,7 +4199,27 @@ export async function getLabIsleri() {
     supabase.from('lab_isleri').select('*').order('created_at', { ascending: true }).order('id')
   );
   if (error) throw error;
-  return { items: (data || []).map(mapLabRow), tableMissing: false };
+  const items = await withLabAppointmentTimes((data || []).map(mapLabRow));
+  return { items, tableMissing: false };
+}
+
+/**
+ * Gönderim bekleyen işlere işlem günündeki randevu saatini ekler (aynı günün işleri randevu
+ * listesindeki sıraya göre dizilsin diye). Randevular okunamazsa işler saatsiz döner.
+ */
+async function withLabAppointmentTimes(rows) {
+  const dates = labGidecekDates(rows);
+  if (dates.length === 0) return rows;
+  try {
+    const { data, error } = await supabase
+      .from('randevular')
+      .select('hasta, tarih, baslangic_saati, durum')
+      .in('tarih', dates);
+    if (error) throw error;
+    return attachLabAppointmentTimes(rows, data || []);
+  } catch {
+    return rows;
+  }
 }
 
 function buildPendingChildRows(parentRow, expects = []) {
@@ -5578,7 +5601,7 @@ export async function getTodayDashboardData({ labWarnDays = 5 } = {}) {
   );
   const waitingPickupLabs = labItems
     .filter((i) => i.yon === 'giden' && i.durum === 'bekleniyor')
-    .sort((a, b) => (a.tarih || '9999-99-99').localeCompare(b.tarih || '9999-99-99'));
+    .sort(compareLabGidecek);
   const readyInClinicLabs = labItems
     .filter((i) => i.yon === 'gelen' && i.durum === 'geldi' && !parseLabNoteMetadata(i.not).isClosed)
     .sort((a, b) => (a.tarih || '9999-99-99').localeCompare(b.tarih || '9999-99-99'));
@@ -7329,7 +7352,7 @@ export async function getLabDigestPreview({ settings: givenSettings = null } = {
   if (doctorRes.error) throw doctorRes.error;
 
   const doctorNameById = new Map((doctorRes.data || []).map((d) => [d.id, waDoctorFullName(d)]));
-  const groups = groupLabDigestItems(labRes.data || []);
+  const groups = groupLabDigestItems(await withLabAppointmentTimes(labRes.data || []));
   const todayIso = toIsoDateLocal(new Date());
 
   let todayLogs = [];
