@@ -6,6 +6,7 @@ import {
   getRptStage,
   getRptStageOptions,
   isRptAction,
+  LAB_KARARI_ITEM,
   REVIZYON_STEP_NAME,
 } from '../lib/labFlows';
 
@@ -41,6 +42,20 @@ export function RptStagePicker({ islem, value, onChange }) {
             </button>
           );
         })}
+        <button
+          type="button"
+          onClick={() => onChange(buildRptAction(LAB_KARARI_ITEM))}
+          className={`text-left rounded-lg border border-dashed px-2.5 py-1.5 text-sm font-semibold transition sm:col-span-2 ${
+            selected === LAB_KARARI_ITEM
+              ? 'border-amber-500 bg-amber-500 text-white'
+              : 'border-amber-300 bg-white text-slate-700 hover:border-amber-400'
+          }`}
+        >
+          Lab karar verecek
+          <span className={`block text-[11px] font-normal ${selected === LAB_KARARI_ITEM ? 'text-white/90' : 'text-slate-500'}`}>
+            Hangi aşamanın geldiği, iş labdan gelince seçilir
+          </span>
+        </button>
       </div>
     </div>
   );

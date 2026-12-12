@@ -268,7 +268,21 @@ export function getNextOutgoingStepForGelen(protezTuru, gelenIsAdi) {
   return flow?.nextStepByGelen?.[gelenIsAdi] || null;
 }
 
-const LAB_NOTE_TAG_RE = /\s*\[(?:LabBeklenen|HastaBilgilendirildi|SonrakiAsama|TeslimEdildi|OtoKayit)(?::[^\]]*)?\]/gi;
+// RPT'de dönüş aşamasına lab karar verir: beklenen kalem bu adla durur, iş gelince gelen aşama seçilir.
+export const LAB_KARARI_ITEM = 'Aşama Belirsiz (Lab Kararı)';
+
+export function isLabKarariItem(isAdi) {
+  return String(isAdi || '').trim() === LAB_KARARI_ITEM;
+}
+
+/** Labın kararıyla gelebilecek aşamalar (abutment ayırma ve belirsiz kalem hariç) */
+export function getLabKarariStageOptions(protezTuru) {
+  return (getLabType(protezTuru)?.flow?.gelenItems || []).filter(
+    (g) => !isAbutmentAyirmaItem(g) && !isLabKarariItem(g)
+  );
+}
+
+const LAB_NOTE_TAG_RE = /\s*\[(?:LabBeklenen|HastaBilgilendirildi|SonrakiAsama|TeslimEdildi|OtoKayit|LabKarari)(?::[^\]]*)?\]/gi;
 
 export function parseLabNoteMetadata(rawNot) {
   const text = String(rawNot || '');
@@ -311,6 +325,9 @@ export function parseLabNoteMetadata(rawNot) {
         .filter(Boolean)
     : [];
 
+  // Bu gelen iş "Lab karar verecek" olarak beklendi; aşaması geldiğinde seçildi (geri alınırca belirsize döner)
+  const labKarari = /\[LabKarari\]/i.test(text);
+
   const cleanNote = text
     .replace(LAB_NOTE_TAG_RE, '')
     .replace(/[ \t]+\n/g, '\n')
@@ -327,6 +344,7 @@ export function parseLabNoteMetadata(rawNot) {
     deliveredDate,
     isClosed: Boolean(stageMatch || deliveredMatch),
     autoRecordIds,
+    labKarari,
     cleanNote,
   };
 }
@@ -341,6 +359,7 @@ export function buildLabNoteWithMeta({
   delivered = false,
   deliveredDate = '',
   autoRecordIds = [],
+  labKarari = false,
 } = {}) {
   const clean = parseLabNoteMetadata(not).cleanNote;
   const tags = [];
@@ -372,6 +391,8 @@ export function buildLabNoteWithMeta({
   if (autoIds.length > 0) {
     tags.push(`[OtoKayit:${autoIds.join('|')}]`);
   }
+
+  if (labKarari) tags.push('[LabKarari]');
 
   return [clean, ...tags].filter(Boolean).join('\n');
 }

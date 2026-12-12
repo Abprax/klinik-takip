@@ -40,7 +40,9 @@ import {
   LAB_TARIH_BELIRSIZ,
   REVIZYON_STEP_NAME,
   getLabType,
+  getLabKarariStageOptions,
   isAbutmentAyirmaItem,
+  isLabKarariItem,
   getNextOutgoingStepForGelen,
   isLabTarihBelirsiz,
   parseLabNoteMetadata,
@@ -115,6 +117,8 @@ export default function LabTab({
   const [geldiTarih, setGeldiTarih] = useState(todayIso);
   const [geldiNot, setGeldiNot] = useState('');
   const [geldiBelirsiz, setGeldiBelirsiz] = useState(false);
+  // "Lab karar verecek" beklenen işte labdan gelen aşama
+  const [geldiAsama, setGeldiAsama] = useState('');
   const [deleteTarget, setDeleteTarget] = useState(null);
 
   const load = useCallback(async () => {
@@ -387,11 +391,21 @@ export default function LabTab({
       return;
     }
     const target = geldiTarget;
+    const labKarari = isLabKarariItem(target.isAdi);
+    if (labKarari && !geldiAsama) {
+      showToast?.('Lütfen labdan hangi aşamanın geldiğini seçiniz.', 'error');
+      return;
+    }
     const finalTarih = geldiBelirsiz ? LAB_TARIH_BELIRSIZ : geldiTarih;
     const ok = await runAction(
       'Kaydediliyor...',
-      () => markLabGeldi(target.id, { tarih: finalTarih, not: geldiNot }),
-      `${target.hasta} — ${target.isAdi} Gelen İşlere alındı.`
+      () =>
+        markLabGeldi(target.id, {
+          tarih: finalTarih,
+          not: geldiNot,
+          gelenAsama: labKarari ? geldiAsama : '',
+        }),
+      `${target.hasta} — ${labKarari ? geldiAsama : target.isAdi} Gelen İşlere alındı.`
     );
     if (ok) setGeldiTarget(null);
   };
@@ -991,6 +1005,7 @@ export default function LabTab({
                           setGeldiTarih(todayIso);
                           setGeldiNot(meta.cleanNote);
                           setGeldiBelirsiz(false);
+                          setGeldiAsama('');
                         }}
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold transition"
                       >
@@ -1257,6 +1272,31 @@ export default function LabTab({
             <p className="text-base text-slate-700">
               <strong>{geldiTarget.hasta}</strong> — {geldiTarget.isAdi}
             </p>
+            {isLabKarariItem(geldiTarget.isAdi) && (
+              <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2">
+                <div className="text-sm font-bold text-amber-900">Labdan hangi aşama geldi? *</div>
+                <p className="text-xs text-amber-800">
+                  Dönüş aşamasına lab karar vermişti. Seçilen aşama sonraki adımlarda (teslim, sonraki aşama,
+                  hastaya kayıt) kullanılır.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  {getLabKarariStageOptions(geldiTarget.protezTuru).map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => setGeldiAsama(st)}
+                      className={`text-left rounded-lg border px-2.5 py-1.5 text-sm font-semibold transition ${
+                        geldiAsama === st
+                          ? 'border-amber-500 bg-amber-500 text-white'
+                          : 'border-amber-200 bg-white text-slate-700 hover:border-amber-400'
+                      }`}
+                    >
+                      {st}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             <div>
               <label className="block text-sm font-semibold text-slate-600 mb-1">Geliş Tarihi</label>
               <input

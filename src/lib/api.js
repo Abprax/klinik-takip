@@ -86,9 +86,12 @@ import {
   getAutoLabAction,
   getDefaultExpectsForStep,
   getLabAutomationForProcedure,
+  getLabKarariStageOptions,
   getRptStage,
   isLabActionNotDelivered,
+  isLabKarariItem,
   isRptAction,
+  LAB_KARARI_ITEM,
   LABS,
   parseLabNoteMetadata,
   planClinicRecordsForLabClose,
@@ -4400,13 +4403,37 @@ export async function addLabGelen({ durum = 'geldi', ...fields }) {
   return mapLabRow(row);
 }
 
-export async function markLabGeldi(id, { tarih, not } = {}) {
+/**
+ * Labdan beklenen iş geldi. "Lab karar verecek" (aşama belirsiz) beklenen işte gelen aşama
+ * (gelenAsama) zorunludur: iş o aşamaya çevrilir ve [LabKarari] etiketiyle işaretlenir
+ * (Geri Al ile tekrar belirsize döner). Sonraki adımlar (teslim, sonraki aşama, hastaya
+ * klinik kayıt) seçilen aşamaya göre normal akışla yürür.
+ */
+export async function markLabGeldi(id, { tarih, not, gelenAsama = '' } = {}) {
   const cleanId = String(id || '').trim();
   const cleanTarih = String(tarih || '').trim();
   if (!cleanId) throw new Error('Kayıt ID eksik.');
   if (!cleanTarih) throw new Error('Geliş tarihini seçiniz.');
+  const { data: existing, error: fetchErr } = await supabase
+    .from('lab_isleri')
+    .select('is_adi, protez_turu, not_text')
+    .eq('id', cleanId)
+    .eq('yon', 'gelen')
+    .single();
+  if (fetchErr) throw fetchErr;
+
   const patch = { durum: 'geldi', tarih: cleanTarih };
-  if (not !== undefined) patch.not_text = String(not || '').trim();
+  const rawNot = not !== undefined ? String(not || '').trim() : existing?.not_text || '';
+  if (isLabKarariItem(existing?.is_adi)) {
+    const asama = String(gelenAsama || '').trim();
+    if (!asama || !getLabKarariStageOptions(existing.protez_turu).includes(asama)) {
+      throw new Error('Labdan hangi aşamanın geldiğini seçiniz.');
+    }
+    patch.is_adi = asama;
+    patch.not_text = buildLabNoteWithMeta({ not: rawNot, labKarari: true });
+  } else if (not !== undefined) {
+    patch.not_text = rawNot;
+  }
   const { data: row, error } = await supabase
     .from('lab_isleri')
     .update(patch)
@@ -4433,9 +4460,12 @@ export async function revertLabGeldi(id) {
   // Teslim / ilerletme ile hastaya otomatik işlenen kayıtlar da geri alınır
   const removedCount = await deleteLabAutoRecords(meta.autoRecordIds);
 
+  const patch = { durum: 'bekleniyor', tarih: '', not_text: cleanNote };
+  // Aşaması geldiğinde seçilmiş "Lab karar verecek" işi tekrar belirsiz beklemeye döner
+  if (meta.labKarari) patch.is_adi = LAB_KARARI_ITEM;
   const { data: row, error } = await supabase
     .from('lab_isleri')
-    .update({ durum: 'bekleniyor', tarih: '', not_text: cleanNote })
+    .update(patch)
     .eq('id', cleanId)
     .eq('yon', 'gelen')
     .select('*')

@@ -5,7 +5,15 @@
 const LAB_TARIH_BELIRSIZ = 'Belirsiz';
 const isLabTarihBelirsiz = (tarih) => tarih === LAB_TARIH_BELIRSIZ;
 // labFlows.js'teki LAB_NOTE_TAG_RE ile aynı: lab notundaki sistem etiketlerini temizler.
-const LAB_NOTE_TAG_RE = /\s*\[(?:LabBeklenen|HastaBilgilendirildi|SonrakiAsama|TeslimEdildi)(?::[^\]]*)?\]/gi;
+const LAB_NOTE_TAG_RE = /\s*\[(?:LabBeklenen|HastaBilgilendirildi|SonrakiAsama|TeslimEdildi|OtoKayit|LabKarari)(?::[^\]]*)?\]/gi;
+// labFlows.js'teki LAB_KARARI_ITEM ile aynı: RPT'de dönüş aşamasına lab karar verir.
+const LAB_KARARI_ITEM = 'Aşama Belirsiz (Lab Kararı)';
+const LAB_KARARI_TEXT = 'Revizyon – dönüş aşamasına siz karar veriniz';
+
+function waitsLabDecision(rawNot) {
+  const m = String(rawNot || '').match(/\[LabBeklenen:\s*([^\]]*)\]/i);
+  return Boolean(m && m[1].split('|').some((s) => s.trim() === LAB_KARARI_ITEM));
+}
 
 function cleanLabNote(rawNot) {
   return String(rawNot || '')
@@ -191,6 +199,7 @@ export function buildLabDigestMessage({
       if (item.tarih && !isLabTarihBelirsiz(item.tarih) && formatDateDots(item.tarih)) {
         extra.push(`Hazırlık: ${formatDateDots(item.tarih)}`);
       }
+      if (waitsLabDecision(item.not)) extra.push('Dönüş aşamasına siz karar veriniz');
       const detail = itemDetailLine(item, doctorOf(item.doktorId), extra);
       if (detail) lines.push(`   ${detail}`);
       const note = cleanLabNote(item.not);
@@ -202,7 +211,7 @@ export function buildLabDigestMessage({
     lines.push('');
     lines.push(`⏳ *Sizden beklenen işler (${beklenen.length})*`);
     beklenen.forEach((item, idx) => {
-      lines.push(`${idx + 1}. *${item.hasta}* – ${item.isAdi}`);
+      lines.push(`${idx + 1}. *${item.hasta}* – ${item.isAdi === LAB_KARARI_ITEM ? LAB_KARARI_TEXT : item.isAdi}`);
       const extra = [];
       if (item.sentDate && formatDateDots(item.sentDate)) {
         const days = daysBetweenIso(item.sentDate, todayIso);

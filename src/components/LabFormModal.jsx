@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import {
   LAB_GROUPS,
+  LAB_KARARI_ITEM,
   LAB_TARIH_BELIRSIZ,
   LABS,
   REVIZYON_STEP_NAME,
@@ -497,6 +498,16 @@ export default function LabFormModal({
                         {g}
                       </button>
                     ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setError('');
+                        setBeklenenler([LAB_KARARI_ITEM]);
+                      }}
+                      className={`${chipCls(beklenenler.length === 1 && beklenenler[0] === LAB_KARARI_ITEM)} sm:col-span-2 border-dashed`}
+                    >
+                      Lab karar verecek (aşama iş gelince seçilir)
+                    </button>
                   </div>
                 </div>
               )}
@@ -615,7 +626,10 @@ export default function LabFormModal({
                     </p>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                    {(flow?.gelenItems || []).map((item) => (
+                    {[
+                      ...(flow?.gelenItems || []),
+                      ...(beklenenler.includes(LAB_KARARI_ITEM) ? [LAB_KARARI_ITEM] : []),
+                    ].map((item) => (
                       <label
                         key={item}
                         className="flex items-center gap-2 cursor-pointer select-none rounded-lg bg-white border border-amber-200 px-3 py-2"
