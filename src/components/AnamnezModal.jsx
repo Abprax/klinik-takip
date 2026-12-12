@@ -6,13 +6,12 @@ import {
   ArrowRight,
   Check,
   Eraser,
+  Image as ImageIcon,
   RotateCcw,
   Sparkles,
   X,
-  ZoomIn,
-  ZoomOut,
 } from 'lucide-react';
-import { FDI_LOWER, FDI_PRIMARY_LOWER, FDI_PRIMARY_UPPER, FDI_UPPER } from '../lib/constants';
+import { FDI_LOWER, FDI_PRIMARY_LOWER, FDI_PRIMARY_UPPER, FDI_UPPER, KONSULTASYON_KAGIDI } from '../lib/constants';
 import { addAnamnezRecords } from '../lib/api';
 import {
   buildNoteWithTags,
@@ -23,6 +22,9 @@ import {
   toIsoDateLocal,
 } from '../lib/utils';
 import Odontogram from './Odontogram';
+import XrayViewer from './XrayViewer';
+
+const filmSortKey = (f) => `${f.filmTarihi || ''} ${f.filmSaati || ''}`;
 
 export const ANAMNEZ_BRUSHES = [
   { id: 'cekim', label: 'Çekim', islem: 'Çekim', badge: 'X', colorCls: 'border-rose-300 bg-rose-50 text-rose-800', activeCls: 'border-rose-600 bg-rose-600 text-white ring-2 ring-rose-500/30' },
@@ -82,8 +84,11 @@ export default function AnamnezModal({
   patientDetail,
   initialFindings = null,
   xrayImageUrl = '',
+  xrayFilmId = null,
   aiResult = null,
   patientFilms = [],
+  filmUrlCache = {},
+  onEnsureFilmUrl = null,
   onAnalyzeFilm = null,
   onClose,
   onSaved,
@@ -97,9 +102,22 @@ export default function AnamnezModal({
   const [shiftTargetTooth, setShiftTargetTooth] = useState(null);
   const [showAiBanner, setShowAiBanner] = useState(true);
   const [selectedFilmId, setSelectedFilmId] = useState('');
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
-  const dragRef = useRef({ active: false, startX: 0, startY: 0, origX: 0, origY: 0 });
+  const [viewerFilmId, setViewerFilmId] = useState('');
+  const [viewerUrl, setViewerUrl] = useState('');
+  const [showFilm, setShowFilm] = useState(true);
+  const filmUrlCacheRef = useRef(filmUrlCache);
+  filmUrlCacheRef.current = filmUrlCache;
+
+  // Anamnez için bakılabilecek filmler (konsültasyon kâğıdı hariç), yeniden eskiye
+  const viewableFilms = useMemo(
+    () =>
+      (patientFilms || [])
+        .filter((f) => f && f.storagePath && f.filmTuru !== KONSULTASYON_KAGIDI)
+        .sort((a, b) => filmSortKey(b).localeCompare(filmSortKey(a))),
+    [patientFilms]
+  );
+  const viewableFilmsRef = useRef(viewableFilms);
+  viewableFilmsRef.current = viewableFilms;
 
   useEffect(() => {
     if (!open) return;
@@ -107,10 +125,42 @@ export default function AnamnezModal({
     setDraftMap(normalizeInitialFindings(initialFindings));
     setShiftTargetTooth(null);
     setShowAiBanner(Boolean(aiResult));
-    setZoom(1);
-    setPan({ x: 0, y: 0 });
     setSelectedFilmId('');
   }, [open, initialFindings, aiResult, xrayImageUrl]);
+
+  // Pencere açılınca: AI'ın baktığı film, yoksa en yeni panoramik, yoksa en yeni film
+  useEffect(() => {
+    if (!open) return;
+    const films = viewableFilmsRef.current;
+    const fromAi = xrayFilmId != null ? films.find((f) => String(f.id) === String(xrayFilmId)) : null;
+    const pick = fromAi || films.find((f) => f.filmTuru === 'Panoramik') || films[0] || null;
+    setViewerFilmId(pick ? String(pick.id) : '');
+    setShowFilm(true);
+  }, [open, xrayFilmId]);
+
+  // Seçilen filmin tam çözünürlüklü adresini getir (önce küçük önizleme gösterilir)
+  useEffect(() => {
+    if (!open) return undefined;
+    const film = viewableFilmsRef.current.find((f) => String(f.id) === String(viewerFilmId));
+    if (!film) {
+      setViewerUrl(xrayImageUrl || '');
+      return undefined;
+    }
+    if (xrayImageUrl && xrayFilmId != null && String(film.id) === String(xrayFilmId)) {
+      setViewerUrl(xrayImageUrl);
+      return undefined;
+    }
+    let cancelled = false;
+    setViewerUrl((film.thumbPath && filmUrlCacheRef.current[film.thumbPath]) || '');
+    Promise.resolve(onEnsureFilmUrl ? onEnsureFilmUrl(film) : filmUrlCacheRef.current[film.storagePath])
+      .then((u) => {
+        if (!cancelled && u) setViewerUrl(u);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [open, viewerFilmId, xrayImageUrl, xrayFilmId, onEnsureFilmUrl]);
 
   const groupedPayloadItems = useMemo(() => {
     const byBrush = {};
@@ -297,11 +347,13 @@ export default function AnamnezModal({
   };
 
   const draftToothNumbers = Object.keys(draftMap).map(Number);
+  const viewerFilm = viewableFilms.find((f) => String(f.id) === String(viewerFilmId)) || null;
+  const filmPanelVisible = showFilm && (viewableFilms.length > 0 || Boolean(xrayImageUrl));
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-1.5 sm:p-2.5 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl w-[98vw] max-w-[2200px] p-4 sm:p-6 border border-slate-200 space-y-4 my-auto h-[95vh] overflow-y-auto">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+      <div className="bg-white rounded-2xl shadow-2xl w-[98vw] max-w-[2200px] p-4 sm:p-6 border border-slate-200 my-auto h-[95vh] overflow-y-auto xl:overflow-hidden flex flex-col gap-4">
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
           <div className="min-w-0">
             <h3 className="text-lg sm:text-xl font-extrabold text-slate-900">
               {patientDetail.hastaAdi} — Mevcut Ağız Durumu (Anamnez)
@@ -310,7 +362,21 @@ export default function AnamnezModal({
               Önce fırçayı seçin, ardından dişlere dokunun. Tüm kayıtlar 0 ₺ ve Tarih Belirsiz işlenir.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {(viewableFilms.length > 0 || xrayImageUrl) && (
+              <button
+                type="button"
+                onClick={() => setShowFilm((v) => !v)}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-sm font-semibold transition ${
+                  showFilm
+                    ? 'border-slate-800 bg-slate-800 text-white'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <ImageIcon className="w-4 h-4" />
+                {showFilm ? 'Filmi Gizle' : 'Filmi Göster'}
+              </button>
+            )}
             {patientFilms.length > 0 && onAnalyzeFilm && (
               <select
                 value={selectedFilmId}
@@ -341,69 +407,47 @@ export default function AnamnezModal({
           </div>
         </div>
 
-        {xrayImageUrl && (
-          <div className="rounded-2xl border border-slate-200 bg-slate-950 overflow-hidden">
-            <div className="px-3 py-2 bg-slate-900 border-b border-slate-800 flex items-center justify-between gap-2">
-              <span className="text-sm font-semibold text-slate-200 flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-teal-400" />
-                Röntgen Önizlemesi ({Math.round(zoom * 100)}%)
-              </span>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setZoom((z) => Math.max(1, Number((z - 0.5).toFixed(2))))}
-                  className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200"
-                >
-                  <ZoomOut className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setZoom((z) => Math.min(4, Number((z + 0.5).toFixed(2))))}
-                  className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200"
-                >
-                  <ZoomIn className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setZoom(1);
-                    setPan({ x: 0, y: 0 });
-                  }}
-                  className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200"
-                >
-                  Sıfırla
-                </button>
+        <div className="flex flex-col xl:flex-row gap-4 xl:flex-1 xl:min-h-0">
+        {filmPanelVisible && (
+          <div className="shrink-0 xl:w-[46%] h-[55vh] sm:h-[60vh] xl:h-auto flex flex-col rounded-2xl border border-slate-300 overflow-hidden bg-slate-950">
+            {viewableFilms.length > 1 && (
+              <div className="shrink-0 flex gap-1.5 overflow-x-auto px-2 py-1.5 bg-slate-900 border-b border-slate-800">
+                {viewableFilms.map((f) => {
+                  const active = String(f.id) === String(viewerFilmId);
+                  const thumb = filmUrlCache[f.thumbPath || f.storagePath] || '';
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setViewerFilmId(String(f.id))}
+                      className={`shrink-0 inline-flex items-center gap-1.5 rounded-lg px-1.5 py-1 text-xs font-semibold transition ${
+                        active ? 'bg-teal-500 text-slate-950' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                      }`}
+                    >
+                      {thumb ? (
+                        <img src={thumb} alt="" className="w-8 h-6 object-cover rounded" draggable={false} />
+                      ) : (
+                        <ImageIcon className="w-4 h-4" />
+                      )}
+                      <span className="whitespace-nowrap">
+                        {f.filmTuru}
+                        {f.disNo ? ` (${f.disNo})` : ''} · {formatDateTR(f.filmTarihi)}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
-            </div>
-            <div
-              onMouseDown={(e) => {
-                if (zoom <= 1) return;
-                dragRef.current = { active: true, startX: e.clientX, startY: e.clientY, origX: pan.x, origY: pan.y };
-              }}
-              onMouseMove={(e) => {
-                if (!dragRef.current.active) return;
-                setPan({
-                  x: dragRef.current.origX + (e.clientX - dragRef.current.startX),
-                  y: dragRef.current.origY + (e.clientY - dragRef.current.startY),
-                });
-              }}
-              onMouseUp={() => { dragRef.current.active = false; }}
-              onMouseLeave={() => { dragRef.current.active = false; }}
-              className={`relative h-64 sm:h-72 xl:h-[34vh] flex items-center justify-center overflow-hidden select-none ${
-                zoom > 1 ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'
-              }`}
-            >
-              <img
-                src={xrayImageUrl}
-                alt="Röntgen Önizleme"
-                draggable={false}
-                style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
-                className="max-h-full max-w-full object-contain"
-              />
-            </div>
+            )}
+            <XrayViewer
+              src={viewerUrl}
+              calibrationKey={viewerFilm?.storagePath || ''}
+              className="flex-1 min-h-0"
+              emptyText={viewerFilm || xrayImageUrl ? 'Film yükleniyor...' : 'Film seçilmedi'}
+            />
           </div>
         )}
 
+        <div className="flex-1 min-w-0 space-y-4 xl:overflow-y-auto xl:pr-1">
         {aiResult && showAiBanner && (
           <div className="rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 space-y-1.5">
             <div className="flex items-start justify-between gap-2">
@@ -559,6 +603,8 @@ export default function AnamnezModal({
               Anamnez Olarak Kaydet (0 ₺)
             </button>
           </div>
+        </div>
+        </div>
         </div>
       </div>
     </div>

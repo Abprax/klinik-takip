@@ -1128,6 +1128,23 @@ export default function App() {
     });
   };
 
+  // Filmin tam çözünürlüklü imzalı URL'sini getirir (gerekirse yeniden imzalar)
+  const ensureFilmUrl = useCallback(
+    async (film) => {
+      const path = film?.storagePath;
+      if (!path) return '';
+      if (!isFilmUrlFresh(path)) {
+        try {
+          await signFilmPaths([path]);
+        } catch {
+          /* aşağıda önbellekteki/küçük görsel kullanılır */
+        }
+      }
+      return filmUrlCacheRef.current[path] || (film.thumbPath ? filmUrlCacheRef.current[film.thumbPath] : '') || '';
+    },
+    [isFilmUrlFresh, signFilmPaths]
+  );
+
   const handleOpenLightbox = async (film) => {
     setLightboxFilm(film);
     if (film.storagePath && !isFilmUrlFresh(film.storagePath)) {
@@ -1828,6 +1845,7 @@ export default function App() {
             onEditRecord={(rec) => setEditingRecord(rec)}
             onDeleteRecord={handleAskDeleteRecord}
             onOpenLightbox={handleOpenLightbox}
+            onEnsureFilmUrl={ensureFilmUrl}
             onEditFilm={(film) => setEditingFilm(film)}
             onDeleteFilm={handleAskDeleteFilm}
             onOpenToothModal={(num) => setToothModalNum(num)}

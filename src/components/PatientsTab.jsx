@@ -136,6 +136,7 @@ export default function PatientsTab({
   onEditRecord,
   onDeleteRecord,
   onOpenLightbox,
+  onEnsureFilmUrl,
   onEditFilm,
   onDeleteFilm,
   onOpenToothModal,
@@ -173,6 +174,7 @@ export default function PatientsTab({
 
   const [anamnezInitialFindings, setAnamnezInitialFindings] = useState(null);
   const [anamnezXrayUrl, setAnamnezXrayUrl] = useState('');
+  const [anamnezXrayFilmId, setAnamnezXrayFilmId] = useState(null);
   const [anamnezAiResult, setAnamnezAiResult] = useState(null);
 
   // Ortak hesaba bağlanabilecek kayıtlı hasta adları
@@ -303,7 +305,7 @@ export default function PatientsTab({
     if (!film) return;
     showLoading('Röntgen yapay zekâ tarafından inceleniyor...');
     try {
-      const url = filmUrlCache[film.storagePath] || '';
+      const url = (await onEnsureFilmUrl?.(film)) || filmUrlCache[film.storagePath] || '';
       const res = await analyzeXrayImage({
         storagePath: film.storagePath,
         imageUrl: url,
@@ -312,6 +314,7 @@ export default function PatientsTab({
       hideLoading();
       setAnamnezInitialFindings(res?.findings || null);
       setAnamnezXrayUrl(url);
+      setAnamnezXrayFilmId(film.id);
       setAnamnezAiResult({
         summary: res?.summary || '',
         warnings: res?.warnings || [],
@@ -479,6 +482,7 @@ export default function PatientsTab({
                 onClick={() => {
                   setAnamnezInitialFindings(null);
                   setAnamnezXrayUrl('');
+                  setAnamnezXrayFilmId(null);
                   setAnamnezAiResult(null);
                   setShowAnamnezModal(true);
                 }}
@@ -709,8 +713,11 @@ export default function PatientsTab({
           patientDetail={d}
           initialFindings={anamnezInitialFindings}
           xrayImageUrl={anamnezXrayUrl}
+          xrayFilmId={anamnezXrayFilmId}
           aiResult={anamnezAiResult}
           patientFilms={d.films || []}
+          filmUrlCache={filmUrlCache}
+          onEnsureFilmUrl={onEnsureFilmUrl}
           onAnalyzeFilm={handleAnalyzeFilmForAnamnez}
           onClose={() => setShowAnamnezModal(false)}
           onSaved={async () => {

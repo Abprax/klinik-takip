@@ -4,6 +4,7 @@ import { getStorageProviderInfo } from '../lib/storageAdapter';
 import { formatDateTimeTR } from '../lib/utils';
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
 import FilmUploadForm from './FilmUploadForm';
+import XrayViewer from './XrayViewer';
 
 export function LightboxModal({ film, imageUrl, onClose, onEdit, onDelete }) {
   if (!film) return null;
@@ -48,22 +49,7 @@ export function LightboxModal({ film, imageUrl, onClose, onEdit, onDelete }) {
         </div>
       </div>
 
-      <div
-        className="flex-1 flex items-center justify-center p-3 sm:p-6 overflow-auto"
-        onClick={(e) => {
-          if (e.target === e.currentTarget) onClose();
-        }}
-      >
-        {imageUrl ? (
-          <img
-            src={imageUrl}
-            alt="Hasta Radyografisi"
-            className="max-h-full max-w-full object-contain rounded-lg shadow-2xl"
-          />
-        ) : (
-          <div className="text-sm text-slate-300">Görsel yükleniyor...</div>
-        )}
-      </div>
+      <XrayViewer src={imageUrl} calibrationKey={film.storagePath || String(film.id || '')} className="flex-1 min-h-0" />
 
       {film.not && (
         <div className="px-4 py-2.5 text-xs sm:text-sm text-slate-300 text-center border-t border-white/10">
