@@ -21,7 +21,14 @@ import {
   PANSUMAN_GUN,
 } from '../lib/cerrahi';
 import { cerrahiBilgiMetni, printCerrahiBilgi } from '../lib/cerrahiTalimat';
-import { FDI_LOWER, FDI_UPPER, IMPLANT_BRANDS, IMPLANT_OLCULERI } from '../lib/constants';
+import { FDI_LOWER, FDI_UPPER, IMPLANT_BRANDS } from '../lib/constants';
+import {
+  katalogBirlestir,
+  MARKA_OLCULERI,
+  markaRefleri,
+  refUyarisi,
+  satirEslestir,
+} from '../lib/implantKatalog';
 import { aralikEkle } from '../lib/orto';
 import {
   formatDateTR,
@@ -48,6 +55,7 @@ const TOMO = [
 ];
 const key = (s) => String(s || '').trim().toLocaleLowerCase('tr-TR');
 const bugunIso = () => toIsoDateLocal(new Date());
+const SABIT_KATALOG_LISTESI = katalogBirlestir();
 
 function Hata({ children }) {
   if (!children) return null;
@@ -278,7 +286,8 @@ function kullanilanOlculer(items) {
 
 function OlcuInput({ ad, alan, satir, kullanilan, onChange }) {
   const yaz = (n) => String(n).replace('.', ',');
-  const liste = IMPLANT_OLCULERI[satir.marka]?.[alan];
+  const olcu = MARKA_OLCULERI[satir.marka];
+  const liste = olcu?.kesin ? olcu[alan] : null;
   const deger = satir[alan] === null ? '' : yaz(satir[alan] ?? '');
   const etiket = `${satir.dis} ${ad} (mm)`;
   if (liste?.length) {
@@ -294,7 +303,7 @@ function OlcuInput({ ad, alan, satir, kullanilan, onChange }) {
     );
   }
   const listId = `olcu-${alan}-${satir.dis}-${satir.kayitId || ''}`;
-  const oneriler = [...(kullanilan[satir.marka]?.[alan] || [])].sort((a, b) => a - b);
+  const oneriler = [...new Set([...(olcu?.[alan] || []), ...(kullanilan[satir.marka]?.[alan] || [])])].sort((a, b) => a - b);
   return (
     <>
       <input
@@ -316,17 +325,50 @@ function OlcuInput({ ad, alan, satir, kullanilan, onChange }) {
   );
 }
 
-function ImplantSatirlari({ satirlar, onChange, onSil = null, immediatSecimi = false, kullanilan }) {
-  const degistir = (idx, patch) => onChange(satirlar.map((s, i) => (i === idx ? { ...s, ...patch } : s)));
+/** REF: yazılınca çap / boy dolar; çap / boy seçilince REF dolar. Listede olmayan REF kaydedilince öğrenilir. */
+function RefInput({ satir, katalog, onChange }) {
+  const listId = `ref-${satir.dis}-${satir.kayitId || ''}`;
+  const refler = markaRefleri(katalog, satir.marka);
+  return (
+    <>
+      <input
+        type="text"
+        aria-label={`${satir.dis} REF kodu`}
+        list={listId}
+        value={satir.ref || ''}
+        onChange={(e) => onChange({ ref: e.target.value })}
+        placeholder="REF (ör. C-4310)"
+        autoCapitalize="characters"
+        className={INPUT}
+      />
+      <datalist id={listId}>
+        {refler.map((k) => (
+          <option key={`${k.marka}${k.anahtar}`} value={k.ref}>
+            {`${satir.marka ? '' : `${k.marka} `}Ø${String(k.cap).replace('.', ',')} × ${String(k.boy).replace('.', ',')}`}
+          </option>
+        ))}
+      </datalist>
+    </>
+  );
+}
+
+function ImplantSatirlari({ satirlar, onChange, onSil = null, immediatSecimi = false, kullanilan, katalog }) {
+  const degistir = (idx, patch) =>
+    onChange(satirlar.map((s, i) => (i === idx ? satirEslestir(katalog, s, patch) : s)));
   return (
     <div className="space-y-2">
       {satirlar.map((s, idx) => {
         const ust = satirlar[idx - 1];
+        const uyari = refUyarisi(katalog, s);
         return (
           <div key={`${s.kayitId || ''}${s.dis}`} className="rounded-xl border border-slate-200 p-2.5 space-y-2">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
               <b className="text-slate-900">{s.dis ? `Diş ${s.dis}` : 'Diş belirtilmemiş'}</b>
-              {s.tarih && <span className="text-slate-500 tabular-nums">{formatDateTR(s.tarih)}</span>}
+              {s.eski ? (
+                <span className="text-slate-500">Önceden yapılmış (anamnez)</span>
+              ) : (
+                s.tarih && <span className="text-slate-500 tabular-nums">{formatDateTR(s.tarih)}</span>
+              )}
               {immediatSecimi && (
                 <label className="inline-flex items-center gap-1.5 text-slate-700 cursor-pointer">
                   <input
@@ -341,7 +383,13 @@ function ImplantSatirlari({ satirlar, onChange, onSil = null, immediatSecimi = f
               {ust && (ust.marka || ust.cap || ust.boy) && (
                 <button
                   type="button"
-                  onClick={() => degistir(idx, { marka: ust.marka, cap: ust.cap, boy: ust.boy, lot: ust.lot })}
+                  onClick={() =>
+                    onChange(
+                      satirlar.map((x, i) =>
+                        i === idx ? { ...x, marka: ust.marka, cap: ust.cap, boy: ust.boy, ref: ust.ref || '', lot: ust.lot } : x
+                      )
+                    )
+                  }
                   className="text-xs font-semibold text-indigo-700 hover:underline"
                 >
                   Üsttekiyle aynı
@@ -353,8 +401,9 @@ function ImplantSatirlari({ satirlar, onChange, onSil = null, immediatSecimi = f
                 </button>
               )}
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
               <MarkaSelect aria-label={`${s.dis} marka`} value={s.marka} onChange={(marka) => degistir(idx, { marka })} />
+              <RefInput satir={s} katalog={katalog} onChange={(p) => degistir(idx, p)} />
               <OlcuInput ad="Çap" alan="cap" satir={s} kullanilan={kullanilan} onChange={(p) => degistir(idx, p)} />
               <OlcuInput ad="Boy" alan="boy" satir={s} kullanilan={kullanilan} onChange={(p) => degistir(idx, p)} />
               <input
@@ -362,10 +411,12 @@ function ImplantSatirlari({ satirlar, onChange, onSil = null, immediatSecimi = f
                 aria-label={`${s.dis} lot numarası`}
                 value={s.lot}
                 onChange={(e) => degistir(idx, { lot: e.target.value })}
-                placeholder="Lot no (varsa)"
+                placeholder="LOT"
+                autoCapitalize="characters"
                 className={INPUT}
               />
             </div>
+            {uyari && <p className="text-xs sm:text-sm font-semibold text-rose-700">{uyari} REF'i veya ölçüyü kontrol edin.</p>}
           </div>
         );
       })}
@@ -410,6 +461,7 @@ function ameliyatForm(item, randevu, cerrahId) {
     marka: item.marka || '',
     cap: '',
     boy: '',
+    ref: '',
     lot: '',
     immediat: randevu?.islem === CERRAHI_ISLEM.immediat,
   });
@@ -423,7 +475,7 @@ function ameliyatForm(item, randevu, cerrahId) {
   };
 }
 
-function AmeliyatModal({ item, randevu, items, doctors, cerrahId, onClose, onSaved, onAmeliyatSaved, showToast }) {
+function AmeliyatModal({ item, randevu, items, katalog, doctors, cerrahId, onClose, onSaved, onAmeliyatSaved, showToast }) {
   const [f, setF] = useState(() => ameliyatForm(item, randevu, cerrahId));
   const kullanilan = useMemo(() => kullanilanOlculer(items), [items]);
   const { saving, error, kaydet } = useKaydet({ showToast, onSaved, onClose });
@@ -431,12 +483,17 @@ function AmeliyatModal({ item, randevu, items, doctors, cerrahId, onClose, onSav
   const ayniGun = item.ameliyatlar.find((a) => a.tarih === f.tarih);
   const implantDisleri = f.implantlar.map((i) => i.dis);
   const eksik = f.implantlar.filter((i) => !i.marka || !i.cap || !i.boy).length;
+  // Kaydı engellemez; sticker'daki REF / LOT unutulmasın diye uyarır
+  const stickersiz = f.implantlar.filter((i) => !String(i.ref || '').trim() || !String(i.lot || '').trim()).length;
 
   const disToggle = (dis) =>
     set({
       implantlar: implantDisleri.includes(dis)
         ? f.implantlar.filter((i) => i.dis !== dis)
-        : [...f.implantlar, { dis, marka: f.implantlar.at(-1)?.marka || item.marka || '', cap: '', boy: '', lot: '', immediat: false }],
+        : [
+            ...f.implantlar,
+            { dis, marka: f.implantlar.at(-1)?.marka || item.marka || '', cap: '', boy: '', ref: '', lot: '', immediat: false },
+          ],
     });
   const ekToggle = (islem) =>
     set({
@@ -458,9 +515,12 @@ function AmeliyatModal({ item, randevu, items, doctors, cerrahId, onClose, onSav
       }}
       footer={
         <>
-          {eksik > 0 && (
+          {(eksik > 0 || stickersiz > 0) && (
             <span className="mr-auto self-center text-sm font-semibold text-amber-700">
-              {eksik} implantın marka / ölçüsü eksik, sonra da girilebilir
+              {[eksik > 0 && `${eksik} implantın marka / ölçüsü eksik`, stickersiz > 0 && `${stickersiz} implantın REF / LOT'u boş`]
+                .filter(Boolean)
+                .join(' · ')}
+              , sonra da girilebilir
             </span>
           )}
           <button type="button" onClick={onClose} className={KAPAT}>Vazgeç</button>
@@ -490,6 +550,7 @@ function AmeliyatModal({ item, randevu, items, doctors, cerrahId, onClose, onSav
           onSil={disToggle}
           immediatSecimi
           kullanilan={kullanilan}
+          katalog={katalog}
         />
       </div>
       <div className="space-y-2">
@@ -534,7 +595,7 @@ function AmeliyatModal({ item, randevu, items, doctors, cerrahId, onClose, onSav
   );
 }
 
-function OlcuModal({ item, items, onClose, onSaved, showToast }) {
+function OlcuModal({ item, items, katalog, onClose, onSaved, showToast }) {
   const [ilk] = useState(item.implantlar);
   const [satirlar, setSatirlar] = useState(ilk);
   const kullanilan = useMemo(() => kullanilanOlculer(items), [items]);
@@ -561,7 +622,7 @@ function OlcuModal({ item, items, onClose, onSaved, showToast }) {
       }
     >
       <Hata>{error}</Hata>
-      <ImplantSatirlari satirlar={satirlar} onChange={setSatirlar} kullanilan={kullanilan} />
+      <ImplantSatirlari satirlar={satirlar} onChange={setSatirlar} kullanilan={kullanilan} katalog={katalog} />
     </Modal>
   );
 }
@@ -1003,6 +1064,7 @@ export default function CerrahiModals({ acik, cerrahiData, ...props }) {
       key={`${tur}${hedef.item?.hasta || ''}`}
       {...hedef}
       items={cerrahiData?.items || []}
+      katalog={cerrahiData?.implantKatalog || SABIT_KATALOG_LISTESI}
       cerrahId={cerrahiData?.cerrahId || ''}
       klinikAdi={cerrahiData?.klinikAdi}
       kopruBagli={Boolean(cerrahiData?.kopruBagli)}

@@ -177,6 +177,12 @@ export default function CerrahiTab({ cerrahiData, error = '', loading = false, o
                           {i.olcuEksik > 0 && <span className="text-amber-700 font-semibold"> · {i.olcuEksik} ölçü eksik</span>}
                         </div>
                       )}
+                      {!i.sonAmeliyat && i.implantlar.length > 0 && (
+                        <div className="text-slate-500">
+                          Önceden yapılmış {i.implantlar.length} implant
+                          {i.olcuEksik > 0 && <span className="text-amber-700 font-semibold"> · {i.olcuEksik} ölçü eksik</span>}
+                        </div>
+                      )}
                     </div>
                     <div className="flex flex-wrap gap-1 min-w-0">
                       {i.bekleyenAsama && i.randevu && (

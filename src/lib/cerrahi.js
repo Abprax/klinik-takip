@@ -167,10 +167,19 @@ export function hesaplaCerrahiDurum({
   const acik = (tarih) => !kapanis || tarih > kapanis;
 
   const olcuByKey = new Map(olculer.map((o) => [`${o.kayitId}|${o.disNo}`, o]));
-  const implantlar = yerlestirme
+  // Anamnez / tarihi belirsiz implantlar (başka yerde ya da sistem öncesi yapılmış) yalnızca ölçü girmek için
+  // listelenir: ameliyat, görev ve hatırlatma oluşturmaz. Tarihleri kaydın giriliş tarihidir.
+  const eskiYerlestirme = tumKayitlar.filter(
+    (r) => isImplantPlacementProcedure(r.islem) && (r.meta.isAnamnez || r.meta.isTarihBelirsiz)
+  );
+  const tumUstYapilar = tumKayitlar.filter((r) => r.ad.startsWith('implant üstü'));
+  const tumSokumler = tumKayitlar.filter((r) => r.ad === trLower(CERRAHI_ISLEM.sokum));
+  const implantlar = [...yerlestirme, ...eskiYerlestirme]
     .flatMap((r) => {
-      const sonra = ustYapilar.filter((u) => u.tarih >= r.tarih);
-      const sokuldu = (d) => sokumler.some((s) => s.tarih > r.tarih && kesisir(s.dis, d ? [d] : []));
+      const eski = r.meta.isAnamnez || r.meta.isTarihBelirsiz;
+      const sonra = (eski ? tumUstYapilar : ustYapilar).filter((u) => eski || u.tarih >= r.tarih);
+      const sokuldu = (d) =>
+        (eski ? tumSokumler : sokumler).some((s) => (eski || s.tarih > r.tarih) && kesisir(s.dis, d ? [d] : []));
       const satir = (d) => {
         const o = olcuByKey.get(`${r.id}|${d || r.disNo}`);
         return {
@@ -178,9 +187,11 @@ export function hesaplaCerrahiDurum({
           tarih: r.tarih,
           dis: d ? String(d) : r.disNo || '',
           immediat: r.ad === trLower(CERRAHI_ISLEM.immediat),
+          eski,
           marka: o?.marka || r.meta.implantBrand || '',
           cap: o?.cap ?? null,
           boy: o?.boy ?? null,
+          ref: o?.ref || '',
           lot: o?.lot || '',
           olcuEksik: !(o?.marka || r.meta.implantBrand) || !o?.cap || !o?.boy,
           ustYapida: sonra.some((u) => kesisir(u.dis, d ? [d] : [])),
@@ -189,7 +200,7 @@ export function hesaplaCerrahiDurum({
       };
       return r.dis.length ? r.dis.map(satir) : [satir(0)];
     })
-    .sort((a, b) => tarihAzalan(a, b) || a.dis.localeCompare(b.dis));
+    .sort((a, b) => a.eski - b.eski || tarihAzalan(a, b) || a.dis.localeCompare(b.dis));
 
   // Aynı gün yapılanlar tek ameliyattır
   const ameliyatlar = [...new Set(ameliyatKayitlari.map((r) => r.tarih))]
@@ -199,7 +210,7 @@ export function hesaplaCerrahiDurum({
         tarih,
         doktorId: gun.find((r) => r.doktorId)?.doktorId || '',
         islemler: gun.map((r) => ({ id: r.id, islem: r.islem, disNo: r.disNo || '', not: r.meta.cleanNote })),
-        implantlar: implantlar.filter((i) => i.tarih === tarih),
+        implantlar: implantlar.filter((i) => i.tarih === tarih && !i.eski),
         bilgi: bilgiTakibi ? bilgiDurumu(tarih, bilgiler, bilgiLoglari) : null,
       };
     })

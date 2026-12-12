@@ -42,6 +42,7 @@ import {
   isCerrahiAmeliyat,
   isCerrahUzmanlik,
 } from './cerrahi';
+import { katalogBirlestir, ogrenilecekler, refDuzelt } from './implantKatalog';
 import { hesaplaOdemeDurumu } from './odemeTakip';
 import { buildOrtoListe, isOrtoKategori, ORTO_CENELER, ORTO_KATEGORI, varsayilanAralik } from './orto';
 import {
@@ -5943,7 +5944,7 @@ export async function getCerrahiData() {
   const todayIso = toIsoDateLocal(new Date());
   const kayitSorgu = (suz) => () =>
     suz(supabase.from(kayitOkumaTablosu()).select('id, hasta, tarih, islem, dis_no, doktor_id, not_text')).order('id');
-  const [doctors, hastaRes, kartRes, olcuRes, cerrahiRes, implantRes, digerRes, randevuRes, waAyar, bilgiRes, bilgiLogRes] =
+  const [doctors, hastaRes, kartRes, olcuRes, cerrahiRes, implantRes, digerRes, randevuRes, waAyar, bilgiRes, bilgiLogRes, katalogRes] =
     await Promise.all([
     getDoctors(),
     fetchAllRows(() => supabase.from('hastalar').select('id, hasta_adi, telefon').order('id')),
@@ -5969,6 +5970,8 @@ export async function getCerrahiData() {
         .eq('tur', CERRAHI_BILGI_TUR)
         .order('id')
     ),
+    // REF listesi okunamazsa yalnızca bilinen markalar kullanılır, cerrahi listesi yine açılır
+    implantKatalogOku().catch(() => ({ katalog: katalogBirlestir([]), katalogHazir: false })),
   ]);
   const err = [hastaRes, cerrahiRes, implantRes, digerRes, randevuRes].find((r) => r.error)?.error;
   if (err) throw err;
@@ -6022,6 +6025,7 @@ export async function getCerrahiData() {
       marka: o.marka || '',
       cap: o.cap === null ? null : Number(o.cap),
       boy: o.boy === null ? null : Number(o.boy),
+      ref: o.ref || '',
       lot: o.lot || '',
     })),
     records: [...records.values()],
@@ -6051,6 +6055,7 @@ export async function getCerrahiData() {
     kopruBagli: Boolean(waAyar && isBridgeOnline(waAyar.kopruDurumu, waAyar.kopruSonGorulme)),
     klinikAdi: waAyar?.klinikAdi || 'Kliniğimiz',
     cerrahId: doctors.find((d) => d.aktif !== false && cerrahlar.has(d.id))?.id || '',
+    implantKatalog: katalogRes.katalog,
     items,
   };
 }
@@ -6175,15 +6180,39 @@ function implantOlcuRow(i) {
     cap: sayi(i.cap, 'çap', 15),
     boy: sayi(i.boy, 'boy', 70),
     lot: String(i.lot || '').trim(),
+    ref: refDuzelt(i.ref),
     updated_at: new Date().toISOString(),
   };
 }
 
-// implantlar: [{ kayitId, dis, marka, cap, boy, lot }]
+/** Bilinen + öğrenilen REF listesi. Tablo kurulmadıysa yalnızca bilinen markalar. */
+async function implantKatalogOku() {
+  const { data, error } = await fetchAllRows(() =>
+    supabase.from('implant_katalog').select('marka, ref, cap, boy').order('id')
+  );
+  if (error && !isMissingColumnOrTableError(error)) throw error;
+  return { katalog: katalogBirlestir(error ? [] : data || []), katalogHazir: !error };
+}
+
+// Kaydedilen implantların listede olmayan REF'leri markanın listesine eklenir (bir sonraki sefer kendiliğinden dolar).
+// Öğrenme başarısız olsa da implant kaydı geçerlidir; hata yutulur.
+async function implantRefleriniOgren(implantlar) {
+  try {
+    const { katalog, katalogHazir } = await implantKatalogOku();
+    const yeni = ogrenilecekler(katalog, implantlar);
+    if (!katalogHazir || yeni.length === 0) return;
+    await supabase.from('implant_katalog').upsert(yeni, { onConflict: 'user_id,marka,ref_anahtar', ignoreDuplicates: true });
+  } catch {
+    /* öğrenilemedi: bir sonraki kayıtta tekrar denenir */
+  }
+}
+
+// implantlar: [{ kayitId, dis, marka, cap, boy, ref, lot }]
 export async function saveImplantOlculeri(implantlar) {
   const rows = implantlar.map((i) => ({ ...implantOlcuRow(i), kayit_id: i.kayitId }));
   const { error } = await supabase.from('implantlar').upsert(rows, { onConflict: 'kayit_id,dis_no' });
   if (error) throw cerrahiHatasi(error);
+  await implantRefleriniOgren(implantlar);
 
   // Marka, diş şeması ve raporların okuduğu kayıt notunda da aynı kalmalı (kayıttaki dişlerin markası tekse)
   for (const kayitId of new Set(rows.map((r) => r.kayit_id))) {
@@ -6259,6 +6288,7 @@ export async function saveAmeliyat({ item, randevu = null, tarih, doktorId, impl
         if (error) throw new Error(`implant ölçüleri yazılamadı, "Ölçüleri Gir" ile tamamlayın (${error.message})`);
       }
     }
+    await implantRefleriniOgren(implantlar);
     // Kart bugün açılıp geçmiş tarihli ameliyat giriliyorsa ameliyat öncesi aşama kapatılır
     if (item.kartId && AMELIYAT_ONCESI.includes(item.kartAsama) && tarih < item.asamaTarihi) {
       await saveCerrahiKart({ hasta: item.hasta, asama: 'takip', asamaTarihi: tarih });
@@ -6429,6 +6459,7 @@ const BACKUP_TABLES = [
   { name: 'cerrahi_bilgilendirmeler', order: 'created_at' },
   { name: 'kayitlar', order: 'created_at' },
   { name: 'implantlar', order: 'created_at' },
+  { name: 'implant_katalog', order: 'created_at' },
   { name: 'odemeler', order: 'created_at' },
   { name: 'tedavi_planlari', order: 'created_at' },
   { name: 'vardiyalar', order: 'tarih' },
@@ -6587,6 +6618,13 @@ export async function restoreBackupData(backupJson) {
     const rows = withUser(implantRows).map(({ id: _id, ...rest }) => rest);
     await upsertInChunks('implantlar', rows, { onConflict: 'kayit_id,dis_no' });
     stats.implantlar = rows.length;
+  }
+
+  const katalogRows = rowsOf('implant_katalog');
+  if (katalogRows.length > 0) {
+    const rows = withUser(katalogRows).map(({ id: _id, ...rest }) => rest);
+    await upsertInChunks('implant_katalog', rows, { onConflict: 'user_id,marka,ref_anahtar', ignoreDuplicates: true });
+    stats.implant_katalog = rows.length;
   }
 
   const vardiyaRows = rowsOf('vardiyalar');

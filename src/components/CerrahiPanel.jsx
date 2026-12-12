@@ -5,11 +5,45 @@ import { formatDateTR, isImplantPlacementProcedure } from '../lib/utils';
 import { BilgiBadge, BTN_ANA, BTN_SADE, CerrahiActions, CerrahiAsamaBadge, GorevBadge } from './CerrahiShared';
 
 const TOMO = { istendi: 'Tomo istendi', var: 'Tomo var' };
+const GIRILMEDI = <span className="text-amber-700">girilmedi</span>;
+
+function ImplantTablosu({ implantlar, eski = false }) {
+  const durum = (i) => (i.sokuldu ? 'Söküldü' : i.ustYapida ? 'Üst yapı başladı' : eski ? '—' : 'İyileşiyor');
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm text-left">
+        <thead className="text-xs text-slate-500">
+          <tr>
+            {['Diş', 'Marka', 'Çap × Boy', 'REF', 'LOT', 'Durum'].map((b) => (
+              <th key={b} className="px-3.5 py-1.5 font-semibold">{b}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {implantlar.map((i) => (
+            <tr key={`${i.kayitId}${i.dis}`}>
+              <td className="px-3.5 py-1.5 font-bold text-slate-900">
+                {i.dis || '—'}
+                {i.immediat && <span className="ml-1.5 text-xs font-semibold text-slate-500">çek-at</span>}
+              </td>
+              <td className="px-3.5 py-1.5">{i.marka || GIRILMEDI}</td>
+              <td className="px-3.5 py-1.5 tabular-nums whitespace-nowrap">{implantOlcuMetni(i) || GIRILMEDI}</td>
+              <td className="px-3.5 py-1.5 whitespace-nowrap">{i.ref || '—'}</td>
+              <td className="px-3.5 py-1.5 whitespace-nowrap">{i.lot || '—'}</td>
+              <td className="px-3.5 py-1.5 whitespace-nowrap">{durum(i)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 /** Hasta kartındaki cerrahi bölümü */
 export default function CerrahiPanel({ item, klinikAdi, tabloHazir = true, onAction }) {
   const { isDoctor } = useRole();
   const yazabilir = !isDoctor && tabloHazir;
+  const eskiler = item.implantlar.filter((i) => i.eski);
   const plan = [
     item.planlanan,
     item.implantSayisi && `${item.implantSayisi} implant`,
@@ -120,39 +154,18 @@ export default function CerrahiPanel({ item, klinikAdi, tabloHazir = true, onAct
                 .join(' · ')}
             </span>
           </div>
-          {a.implantlar.length > 0 && (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm text-left">
-                <thead className="text-xs text-slate-500">
-                  <tr>
-                    {['Diş', 'Marka', 'Çap × Boy', 'Lot', 'Durum'].map((b) => (
-                      <th key={b} className="px-3.5 py-1.5 font-semibold">{b}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {a.implantlar.map((i) => (
-                    <tr key={`${i.kayitId}${i.dis}`}>
-                      <td className="px-3.5 py-1.5 font-bold text-slate-900">
-                        {i.dis || '—'}
-                        {i.immediat && <span className="ml-1.5 text-xs font-semibold text-slate-500">çek-at</span>}
-                      </td>
-                      <td className="px-3.5 py-1.5">{i.marka || <span className="text-amber-700">girilmedi</span>}</td>
-                      <td className="px-3.5 py-1.5 tabular-nums whitespace-nowrap">
-                        {implantOlcuMetni(i) || <span className="text-amber-700">girilmedi</span>}
-                      </td>
-                      <td className="px-3.5 py-1.5">{i.lot || '—'}</td>
-                      <td className="px-3.5 py-1.5 whitespace-nowrap">
-                        {i.sokuldu ? 'Söküldü' : i.ustYapida ? 'Üst yapı başladı' : 'İyileşiyor'}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          {a.implantlar.length > 0 && <ImplantTablosu implantlar={a.implantlar} />}
         </div>
       ))}
+      {eskiler.length > 0 && (
+        <div className="rounded-xl border border-slate-200 overflow-hidden">
+          <div className="px-3.5 py-2 bg-slate-50 text-sm">
+            <b className="text-slate-900">Önceden yapılmış implantlar</b>
+            <span className="ml-2 text-slate-600">anamnez olarak girildi, takip edilmez</span>
+          </div>
+          <ImplantTablosu implantlar={eskiler} eski />
+        </div>
+      )}
       {item.not && <p className="text-sm text-slate-600">{item.not}</p>}
     </section>
   );

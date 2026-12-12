@@ -75,8 +75,25 @@ try {
   assert.equal(g(d(greft, '2026-05-25'), 'implant').durum, 'zamani');
   assert.equal(g(d([...greft, rec('2026-07-11', I.implant, '36')], '2026-07-12'), 'implant'), undefined);
 
-  // Anamnez ve tarihi belirsiz implantlar sayılmaz
-  assert.equal(d([rec('2026-01-10', I.implant, '36', { not: '[Anamnez] [Tarih Belirsiz]' })], '2026-04-10').takipEdilir, false);
+  // Anamnez ve tarihi belirsiz implantlar takip / görev oluşturmaz; yalnızca ölçü girmek için listelenir
+  const anamnezImp = d([rec('2026-01-10', I.implant, '36, 46', { not: '[Anamnez] [Tarih Belirsiz]' })], '2026-04-10');
+  assert.deepEqual(
+    [anamnezImp.gorevler.length, anamnezImp.ameliyatlar.length, anamnezImp.implantlar.length, anamnezImp.olcuEksik, anamnezImp.asama],
+    [0, 0, 2, 2, 'bitti']
+  );
+  assert.ok(anamnezImp.implantlar.every((i) => i.eski));
+  // Protezi yapılmış eski implant "üst yapı başladı" görünür (giriş tarihinden önce de olsa)
+  const anamnezProtez = d(
+    [
+      rec('2026-03-01', I.implant, '36', { not: '[Anamnez]' }),
+      rec('2026-02-01', 'İmplant Üstü Porselen', '36', { not: '[Anamnez]' }),
+    ],
+    '2026-04-10'
+  );
+  assert.equal(anamnezProtez.implantlar[0].ustYapida, true);
+  // Yeni ameliyat + eski implant: eski implant ameliyatın altında görünmez
+  const karisik = d([rec('2026-01-10', I.implant, '36'), rec('2026-01-10', I.implant, '46', { not: '[Anamnez]' })], '2026-01-12');
+  assert.deepEqual([karisik.ameliyatlar[0].implantlar.map((i) => i.dis), karisik.implantlar.length], [['36'], 2]);
 
   // Ameliyat öncesi aşama, ameliyat girilince kendiliğinden kapanır; kayıt silinirse geri gelir
   const hazir = { id: 'c', asama: 'hazir', asamaTarihi: '2026-01-05' };
@@ -156,6 +173,54 @@ try {
   assert.equal(g(d([...eski, rec('2026-12-10', I.sokum, '15')], '2026-12-12'), 'baslik'), undefined);
   // Takipten çıkarılan hastada tekrar çıkmaz
   assert.equal(g(d(eski, '2026-12-12', { kart: { id: 'c', asama: 'bitti', asamaTarihi: '2026-12-05' } }), 'baslik'), undefined);
+
+  // İmplant REF listesi
+  const K = await vite.ssrLoadModule('/src/lib/implantKatalog.js');
+  const kat = K.katalogBirlestir([
+    { marka: 'Venüs', ref: 'SLV 4313', cap: 4.3, boy: 13 },
+    { marka: 'OMNIcon', ref: 'c4310', cap: 9, boy: 9 }, // sabit listedekini ezemez
+  ]);
+  assert.equal(K.SABIT_KATALOG.length, 16);
+  assert.deepEqual(['C-3208', 'C-3708', 'C-4310', 'C-5011', 'C-5013'].map((r) => K.SABIT_KATALOG.some((k) => k.ref === r)), [true, true, true, true, true]);
+  assert.deepEqual([K.refBul(kat, 'OMNIcon', 'c 4310').cap, K.refBul(kat, 'OMNIcon', 'C4310').boy], [4.3, 10]);
+  assert.equal(K.refBul(kat, 'OMNIcon', 'C-5011').boy, 11.5);
+  assert.equal(K.refBul(kat, '', 'slv-4313').marka, 'Venüs'); // marka boşsa tek eşleşmeden bulunur
+  assert.equal(K.refBul(kat, 'OMNIcon', 'SLV 4313'), null);
+  // REF yazınca ölçü, ölçü seçince REF dolar
+  const bos = { dis: '36', marka: 'OMNIcon', cap: '', boy: '', ref: '', lot: '' };
+  assert.deepEqual(
+    (({ cap, boy }) => [cap, boy])(K.satirEslestir(kat, bos, { ref: 'C-3708' })),
+    [3.7, 8]
+  );
+  const capli = K.satirEslestir(kat, bos, { cap: '4,3' });
+  assert.equal(capli.ref, '');
+  assert.equal(K.satirEslestir(kat, capli, { boy: '10' }).ref, 'C-4310');
+  const venus = K.satirEslestir(kat, { ...bos, marka: '' }, { ref: 'SLV 4313' });
+  assert.deepEqual([venus.marka, venus.cap, venus.boy], ['Venüs', 4.3, 13]);
+  // Ölçü değişince eski (listedeki) REF silinir; bilinmeyen REF'e dokunulmaz
+  const omni = K.satirEslestir(kat, bos, { ref: 'C-4310' });
+  assert.equal(K.satirEslestir(kat, omni, { boy: '9' }).ref, '');
+  const yeniRef = K.satirEslestir(kat, { ...bos, marka: 'Venüs' }, { ref: 'SLV 3710' });
+  assert.equal(K.satirEslestir(kat, yeniRef, { cap: '3,7' }).ref, 'SLV 3710');
+  // Marka değişince başka markanın REF'i silinir
+  assert.equal(K.satirEslestir(kat, omni, { marka: 'Venüs' }).ref, '');
+  // Uyarı: REF listede başka ölçüyle kayıtlı
+  assert.match(K.refUyarisi(kat, { marka: 'OMNIcon', ref: 'C-4310', cap: 5, boy: 10 }), /Ø4,3 × 10/);
+  assert.equal(K.refUyarisi(kat, { marka: 'OMNIcon', ref: 'C-4310', cap: '4,3', boy: '10' }), '');
+  assert.equal(K.refUyarisi(kat, { marka: 'Venüs', ref: 'SLV 3710', cap: 3.7, boy: 10 }), '');
+  // Öğrenme: yalnızca yeni, eksiksiz, markalı REF'ler
+  assert.deepEqual(
+    K.ogrenilecekler(kat, [
+      { marka: 'Venüs', ref: ' slv  3710 ', cap: '3,7', boy: '10' },
+      { marka: 'Venüs', ref: 'SLV-3710', cap: 3.7, boy: 10 }, // aynısı
+      { marka: 'Venüs', ref: 'SLV 4313', cap: 4.3, boy: 13 }, // zaten var
+      { marka: 'OMNIcon', ref: 'C-4310', cap: 5, boy: 10 }, // çelişen, bilinen REF
+      { marka: '', ref: 'X1', cap: 4, boy: 10 },
+      { marka: 'Diğer', ref: 'X2', cap: 4, boy: 10 },
+      { marka: 'Medigma', ref: 'M1', cap: 4, boy: '' },
+    ]),
+    [{ marka: 'Venüs', ref: 'SLV 3710', ref_anahtar: 'SLV3710', cap: 3.7, boy: 10 }]
+  );
 
   // Bilgilendirme formu: elle teslim > köprünün gönderdiği > sırada > hata > verilmedi
   const log = (durum, createdAt, x = {}) => ({ id: `l${createdAt}`, tarih: '2026-01-10', durum, hata: '', zaman: '', createdAt, ...x });

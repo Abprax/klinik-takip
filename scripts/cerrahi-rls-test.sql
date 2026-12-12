@@ -143,6 +143,46 @@ begin
 end $$;
 reset role;
 
+-- İMPLANT REF LİSTESİ
+select set_config('request.jwt.claims', json_build_object('sub', (select v from _ctx where k = 'klinik'), 'role', 'authenticated')::text, true);
+set local role authenticated;
+do $$
+begin
+  update public.implantlar set ref = 'C-4310' where dis_no = '__T__';
+  insert into _sonuc (test, beklenen, gercek) values ('Y: implanta REF yazar', 'C-4310',
+    (select ref from public.implantlar where dis_no = '__T__'));
+  insert into public.implant_katalog (marka, ref, ref_anahtar, cap, boy) values ('__TEST__', 'SLV 4313', 'SLV4313', 4.3, 13);
+  insert into _sonuc (test, beklenen, gercek) values ('Y: REF listesine ekler', '1',
+    (select count(*)::text from public.implant_katalog where marka = '__TEST__'));
+  begin
+    insert into public.implant_katalog (marka, ref, ref_anahtar, cap, boy) values ('__TEST__', 'SLV-4313', 'SLV4313', 4.3, 11);
+    insert into _sonuc (test, beklenen, gercek) values ('Y: aynı REF ikinci kez', 'engel', 'İZİN');
+  exception when unique_violation then insert into _sonuc (test, beklenen, gercek) values ('Y: aynı REF ikinci kez', 'engel', 'engel'); end;
+end $$;
+reset role;
+
+select set_config('request.jwt.claims', json_build_object('sub', (select v from _ctx where k = 'uid'), 'role', 'authenticated')::text, true);
+set local role authenticated;
+do $$
+begin
+  insert into _sonuc (test, beklenen, gercek) values ('D: REF listesini görür', '1',
+    (select count(*)::text from public.implant_katalog where marka = '__TEST__'));
+  begin
+    insert into public.implant_katalog (marka, ref, ref_anahtar, cap, boy) values ('__TEST_D__', 'X1', 'X1', 4, 10);
+    insert into _sonuc (test, beklenen, gercek) values ('D: REF listesine ekleyemez', 'engel', 'İZİN');
+  exception when others then insert into _sonuc (test, beklenen, gercek) values ('D: REF listesine ekleyemez', 'engel', 'engel'); end;
+end $$;
+reset role;
+
+select set_config('request.jwt.claims', json_build_object('sub', (select v from _ctx where k = 'yabanci'), 'role', 'authenticated')::text, true);
+set local role authenticated;
+do $$
+begin
+  insert into _sonuc (test, beklenen, gercek) values ('X: REF listesini göremez', '0',
+    (select count(*)::text from public.implant_katalog));
+end $$;
+reset role;
+
 -- Kayıt silinince implant ölçüsü de silinir
 delete from public.kayitlar where id = (select v::uuid from _ctx where k = 'kayit');
 insert into _sonuc (test, beklenen, gercek) values ('Kayıt silinince implant silinir', '0', (select count(*)::text from public.implantlar where dis_no = '__T__'));

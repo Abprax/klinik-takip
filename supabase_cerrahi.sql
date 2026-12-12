@@ -143,6 +143,45 @@ create policy cerrahi_bilgilendirmeler_sil on public.cerrahi_bilgilendirmeler fo
 revoke all on public.cerrahi_bilgilendirmeler from anon, authenticated;
 grant select, insert, update, delete on public.cerrahi_bilgilendirmeler to authenticated, service_role;
 
+-- ---------------------------------------------------------------------
+-- İmplant REF kodu ve markaların REF → çap / boy listesi
+--  * implantlar.ref: sticker'daki REF (ör. C-4310, SLV 4313). LOT ayrıca tutulur.
+--  * implant_katalog: kullanılırken öğrenilen eşleşmeler. Bilinen markaların listesi
+--    uygulamanın içindedir (src/lib/implantKatalog.js), buraya yalnızca yeni REF'ler yazılır.
+--  * ref_anahtar: boşluk / tire / nokta atılmış büyük harf REF (C-4310 = C4310 = c 4310).
+-- ---------------------------------------------------------------------
+alter table public.implantlar add column if not exists ref text not null default '';
+
+create table if not exists public.implant_katalog (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default public.current_klinik_id() references auth.users(id) on delete cascade,
+  marka text not null check (length(trim(marka)) > 0),
+  ref text not null check (length(trim(ref)) > 0),
+  ref_anahtar text not null check (ref_anahtar ~ '^[A-Z0-9ÇĞİÖŞÜ]+$'),
+  cap numeric not null check (cap > 0 and cap < 15),
+  boy numeric not null check (boy > 0 and boy < 70),
+  created_at timestamptz not null default now(),
+  unique (user_id, marka, ref_anahtar)
+);
+
+alter table public.implant_katalog enable row level security;
+drop policy if exists implant_katalog_sec on public.implant_katalog;
+drop policy if exists implant_katalog_ekle on public.implant_katalog;
+drop policy if exists implant_katalog_guncelle on public.implant_katalog;
+drop policy if exists implant_katalog_sil on public.implant_katalog;
+create policy implant_katalog_sec on public.implant_katalog for select to authenticated
+  using (user_id = (select public.current_klinik_id()));
+create policy implant_katalog_ekle on public.implant_katalog for insert to authenticated
+  with check (user_id = (select public.current_klinik_id()) and (select public.is_yonetici()));
+create policy implant_katalog_guncelle on public.implant_katalog for update to authenticated
+  using (user_id = (select public.current_klinik_id()) and (select public.is_yonetici()))
+  with check (user_id = (select public.current_klinik_id()) and (select public.is_yonetici()));
+create policy implant_katalog_sil on public.implant_katalog for delete to authenticated
+  using (user_id = (select public.current_klinik_id()) and (select public.is_yonetici()));
+
+revoke all on public.implant_katalog from anon, authenticated;
+grant select, insert, update, delete on public.implant_katalog to authenticated, service_role;
+
 -- Aynı ameliyatın formu köprüyle ikinci kez gönderilemez
 create unique index if not exists idx_wa_cerrahi_bilgi_unique
   on public.wa_hatirlatma_loglari (user_id, hasta, randevu_tarihi)

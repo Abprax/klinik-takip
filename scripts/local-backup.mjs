@@ -82,6 +82,7 @@ async function run() {
     'cerrahi_bilgilendirmeler',
     'kayitlar',
     'implantlar',
+    'implant_katalog',
     'odemeler',
     'tedavi_planlari',
     'vardiyalar',
