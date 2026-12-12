@@ -94,6 +94,10 @@ function getClinicalStageRank(islemName) {
 }
 
 function comparePatientRecords(a, b, order = 'desc') {
+  // Anamnez (mevcut ağız durumu) kayıtları sıralama yönünden bağımsız her zaman en altta
+  const aAnamnez = parseNoteMetadata(a?.not).isAnamnez;
+  const bAnamnez = parseNoteMetadata(b?.not).isAnamnez;
+  if (aAnamnez !== bAnamnez) return aAnamnez ? 1 : -1;
   const aUnknown = isUnknownRecordDate(a);
   const bUnknown = isUnknownRecordDate(b);
   if (aUnknown !== bUnknown) {
