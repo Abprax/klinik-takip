@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ChevronRight,
   ClipboardList,
   History,
   ImagePlus,
+  ListChecks,
   Pencil,
   Phone,
   Plus,
@@ -38,6 +39,7 @@ import {
   timeToMinutes,
 } from '../lib/utils';
 import AnamnezModal from './AnamnezModal';
+import BulkEditRecordsModal from './BulkEditRecordsModal';
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
 import FilmUploadForm from './FilmUploadForm';
 import HastaSaglikVeRecete from './HastaSaglikVeRecete';
@@ -172,6 +174,16 @@ export default function PatientsTab({
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [editingProfile, setEditingProfile] = useState(null);
   const [showDoctorHistory, setShowDoctorHistory] = useState(false);
+  // İşlem geçmişinde toplu hızlı düzenleme (seçim modu + seçili kayıt id'leri)
+  const [bulkMode, setBulkMode] = useState(false);
+  const [bulkSelected, setBulkSelected] = useState(() => new Set());
+  const [showBulkModal, setShowBulkModal] = useState(false);
+  const detailHastaAdi = currentPatientDetail?.hastaAdi || '';
+  useEffect(() => {
+    setBulkMode(false);
+    setBulkSelected(new Set());
+    setShowBulkModal(false);
+  }, [detailHastaAdi]);
 
   const [anamnezInitialFindings, setAnamnezInitialFindings] = useState(null);
   const [anamnezXrayUrl, setAnamnezXrayUrl] = useState('');
@@ -370,6 +382,16 @@ export default function PatientsTab({
         ? d.records.filter((r) => parseRecordTeeth(r.disNo).includes(toothFilter))
         : d.records;
     const filteredRecs = [...baseRecs].sort((a, b) => comparePatientRecords(a, b, detailSortOrder));
+    // Toplu düzenleme: yalnız ekranda görünen (filtreye uyan) seçili kayıtlar düzenlenir
+    const bulkSelectedRecs = filteredRecs.filter((r) => bulkSelected.has(r.id));
+    const allVisibleSelected = filteredRecs.length > 0 && bulkSelectedRecs.length === filteredRecs.length;
+    const toggleBulkRecord = (id) =>
+      setBulkSelected((prev) => {
+        const next = new Set(prev);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        return next;
+      });
 
     const getDocNameById = (id) => {
       if (!id) return 'Atanmamış';
@@ -859,7 +881,24 @@ export default function PatientsTab({
               </h3>
               <span className="text-sm font-medium text-slate-500">({filteredRecs.length} işlem)</span>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {!isDoctor && filteredRecs.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBulkMode((v) => !v);
+                    setBulkSelected(new Set());
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs sm:text-sm font-semibold transition mr-1 ${
+                    bulkMode
+                      ? 'border-amber-500 bg-amber-50 text-amber-900'
+                      : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                  }`}
+                >
+                  <ListChecks className="w-4 h-4" />
+                  {bulkMode ? 'Seçimi Kapat' : 'Toplu Düzenle'}
+                </button>
+              )}
               <span className="text-xs font-semibold text-slate-400 mr-0.5">Sırala:</span>
               <button
                 type="button"
@@ -885,11 +924,70 @@ export default function PatientsTab({
               </button>
             </div>
           </div>
+          {bulkMode && filteredRecs.length > 0 && (
+            <div className="sticky top-0 z-10 px-4 sm:px-5 py-2 border-b border-amber-200 bg-amber-50/95 backdrop-blur flex flex-wrap items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-800 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={allVisibleSelected}
+                  onChange={(e) =>
+                    setBulkSelected(e.target.checked ? new Set(filteredRecs.map((r) => r.id)) : new Set())
+                  }
+                  className="w-4 h-4 accent-teal-600"
+                />
+                Tümünü seç
+                <span className="text-xs font-medium text-slate-500">
+                  ({bulkSelectedRecs.length} / {filteredRecs.length} seçili)
+                </span>
+              </label>
+              <div className="flex items-center gap-2">
+                {bulkSelectedRecs.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setBulkSelected(new Set())}
+                    className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-50"
+                  >
+                    Seçimi Temizle
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={bulkSelectedRecs.length === 0}
+                  onClick={() => setShowBulkModal(true)}
+                  className="px-3 py-1 rounded-lg bg-teal-600 text-white text-xs sm:text-sm font-bold hover:bg-teal-700 disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  Seçilenleri Düzenle ({bulkSelectedRecs.length})
+                </button>
+              </div>
+            </div>
+          )}
           <div className="divide-y divide-slate-100">
             {filteredRecs.length === 0 ? (
               <div className="p-6 text-center text-sm text-slate-400">
                 Bu hasta için işlem kaydı bulunmuyor.
               </div>
+            ) : bulkMode ? (
+              filteredRecs.map((r) => (
+                <div
+                  key={r.id}
+                  onClick={() => toggleBulkRecord(r.id)}
+                  className={`flex items-start cursor-pointer ${bulkSelected.has(r.id) ? 'bg-teal-50/70' : ''}`}
+                >
+                  <div className="pl-3 sm:pl-4 pt-3.5">
+                    <input
+                      type="checkbox"
+                      checked={bulkSelected.has(r.id)}
+                      onChange={() => toggleBulkRecord(r.id)}
+                      onClick={(e) => e.stopPropagation()}
+                      className="w-4 h-4 accent-teal-600"
+                      aria-label="Kaydı seç"
+                    />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <RecordItemCard rec={r} doctors={doctors} />
+                  </div>
+                </div>
+              ))
             ) : (
               filteredRecs.map((r) => (
                 <RecordItemCard
@@ -903,6 +1001,21 @@ export default function PatientsTab({
             )}
           </div>
         </div>
+
+        <BulkEditRecordsModal
+          open={showBulkModal}
+          records={bulkSelectedRecs}
+          doctors={doctors}
+          tarife={tarife}
+          onClose={() => setShowBulkModal(false)}
+          onSaved={async (res) => {
+            if (res?.success) setBulkSelected(new Set());
+            await onPatientRecordAdded?.();
+          }}
+          showLoading={showLoading}
+          hideLoading={hideLoading}
+          showToast={showToast}
+        />
 
         {/* Hasta Filmleri */}
         <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">

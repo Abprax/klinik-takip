@@ -807,7 +807,7 @@ export default function EditRecordModal({
               <div className="sm:col-span-4">
                 <DoctorSelect
                   id="editDoctor"
-                  label="Hekim"
+                  label={noteMeta.isAnamnez ? 'Hekim (anamnez kaydına yazılmaz)' : 'Hekim'}
                   value={doktorId}
                   onChange={setDoktorId}
                   doctors={doctors}

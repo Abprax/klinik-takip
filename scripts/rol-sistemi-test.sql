@@ -37,6 +37,9 @@ select 'odeme', o.id::text from public.odemeler o where o.user_id = (select v::u
 -- Beklenen sayılar (süper kullanıcı gözüyle)
 insert into _ctx select 'n_kayit', count(*)::text from public.kayitlar where user_id = (select v::uuid from _ctx where k = 'klinik');
 insert into _ctx select 'n_kayit_D', count(*)::text from public.kayitlar where user_id = (select v::uuid from _ctx where k = 'klinik') and doktor_id = (select v::uuid from _ctx where k = 'D');
+-- Doktor tabloda kendi kayıtlarına ek olarak hekimsiz 0 ₺ kayıtları (anamnez, otomatik kanal adımları) da görür
+insert into _ctx select 'n_kayit_D_tablo', count(*)::text from public.kayitlar where user_id = (select v::uuid from _ctx where k = 'klinik')
+  and (doktor_id = (select v::uuid from _ctx where k = 'D') or (doktor_id is null and birim_prim = 0 and toplam_prim = 0));
 insert into _ctx select 'n_hasta', count(*)::text from public.hastalar where user_id = (select v::uuid from _ctx where k = 'klinik');
 insert into _ctx select 'n_randevu', count(*)::text from public.randevular where user_id = (select v::uuid from _ctx where k = 'klinik');
 insert into _ctx select 'n_odeme', count(*)::text from public.odemeler where user_id = (select v::uuid from _ctx where k = 'klinik');
@@ -109,7 +112,7 @@ insert into _sonuc (test, beklenen, gercek) values
   ('D: tüm ödemeler (okuma)', (select v from _ctx where k = 'n_odeme'), (select count(*)::text from public.odemeler)),
   ('D: tüm filmler', (select v from _ctx where k = 'n_film'), (select count(*)::text from public.filmler)),
   ('D: storage dosyaları', (select v from _ctx where k = 'n_obj'), (select count(*)::text from storage.objects where bucket_id = 'hasta-filmleri')),
-  ('D: kayitlar tablosu = yalnız kendi', (select v from _ctx where k = 'n_kayit_D'), (select count(*)::text from public.kayitlar)),
+  ('D: kayitlar tablosu = kendi + hekimsiz 0 ₺', (select v from _ctx where k = 'n_kayit_D_tablo'),(select count(*)::text from public.kayitlar)),
   ('D: kayitlar_gorunum = tümü', (select v from _ctx where k = 'n_kayit'), (select count(*)::text from public.kayitlar_gorunum)),
   ('D: başkasının primi görünür satır', '0', (select count(*)::text from public.kayitlar_gorunum where doktor_id is distinct from (select v::uuid from _ctx where k = 'D') and (birim_prim is not null or toplam_prim is not null))),
   ('D: kendi primi görünür', (select v from _ctx where k = 'n_kayit_D'), (select count(*)::text from public.kayitlar_gorunum where doktor_id = (select v::uuid from _ctx where k = 'D') and toplam_prim is not null)),
@@ -135,7 +138,29 @@ begin
   exception when others then
     insert into _sonuc (test, beklenen, gercek) values ('D: başka hekim adına kayıt', 'engel', 'engel');
   end;
+  -- Hekimsiz 0 ₺ anamnez / tarihi belirsiz kayıt (insert + returning)
+  begin
+    insert into public.kayitlar (tarih, hasta, islem, doktor_id, not_text) values ('Belirsiz', '__ROL_TEST__', 'TEST', null, '[Tarih Belirsiz] test') returning id into v_id;
+    insert into _sonuc (test, beklenen, gercek) values ('D: hekimsiz 0 ₺ tarihi belirsiz kayıt ekle', 'izin', 'izin');
+  exception when others then
+    insert into _sonuc (test, beklenen, gercek) values ('D: hekimsiz 0 ₺ tarihi belirsiz kayıt ekle', 'izin', 'ENGEL: ' || sqlerrm);
+  end;
+  -- Hekimsiz ama primli kayıt
+  begin
+    insert into public.kayitlar (tarih, hasta, islem, doktor_id, not_text, birim_prim, toplam_prim) values ('Belirsiz', '__ROL_TEST__', 'TEST', null, '[Anamnez]', 100, 100);
+    insert into _sonuc (test, beklenen, gercek) values ('D: hekimsiz primli kayıt', 'engel', 'İZİN VERİLDİ');
+  exception when others then
+    insert into _sonuc (test, beklenen, gercek) values ('D: hekimsiz primli kayıt', 'engel', 'engel');
+  end;
+  -- Hekimsiz etiketsiz kayıt
+  begin
+    insert into public.kayitlar (tarih, hasta, islem, doktor_id) values (public.klinik_bugun(), '__ROL_TEST__', 'TEST', null);
+    insert into _sonuc (test, beklenen, gercek) values ('D: hekimsiz normal kayıt', 'engel', 'İZİN VERİLDİ');
+  exception when others then
+    insert into _sonuc (test, beklenen, gercek) values ('D: hekimsiz normal kayıt', 'engel', 'engel');
+  end;
   -- Kendi bugünkü kaydını düzenle
+  v_id := (select v::uuid from _ctx where k = 'D_bugun_kayit');
   update public.kayitlar set not_text = 'duzenlendi' where id = v_id;
   get diagnostics n = row_count;
   insert into _sonuc (test, beklenen, gercek) values ('D: kendi bugünkü kaydını düzenle', '1', n::text);

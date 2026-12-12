@@ -1724,13 +1724,14 @@ export async function addRecord(payload) {
   const isUnknownDate = String(payload?.tarih || '').trim() === 'Belirsiz';
   const tarih = isUnknownDate ? 'Belirsiz' : String(payload?.tarih || '').trim();
   const hasta = String(payload?.hasta || '').trim();
-  const doktorId = String(payload?.doktorId || '').trim() || null;
+  const primsiz = Boolean(payload?.primsiz);
+  const anamnez = Boolean(payload?.anamnez);
+  // Anamnez (mevcut ağız durumu) kayıtları hekime bağlanmaz
+  const doktorId = anamnez ? null : String(payload?.doktorId || '').trim() || null;
   const disNo = String(payload?.disNo || '').trim();
   const islem = String(payload?.islem || '').trim();
   const adet = Number(payload?.adet);
   let not = String(payload?.not || '').trim();
-  const primsiz = Boolean(payload?.primsiz);
-  const anamnez = Boolean(payload?.anamnez);
   // Saat girilmemiş (tarihi belli) işlemler de randevu listesine düşsün diye o anki slota yerleştirilir
   let saat = tarih === 'Belirsiz' ? '' : String(payload?.saat || '').trim();
   if (!saat && !anamnez && /^\d{4}-\d{2}-\d{2}$/.test(tarih)) {
@@ -1877,6 +1878,7 @@ export async function addRecord(payload) {
     tarih,
     action: labAction,
   });
+  const kanalAdim = anamnez ? null : await ensureKanalOnAdimlariSafe({ hasta, disNo, islem });
 
   const baseMsg =
     kanalUstuEval?.primBlocked && !primsiz && !anamnez
@@ -1884,13 +1886,91 @@ export async function addRecord(payload) {
       : followUpRecord
       ? `Dentin provası ve teslim kaydı (${followUpRecord.islem.split(' — ')[1] || 'Teslim'}) kaydedildi.`
       : 'İşlem başarıyla kaydedildi.';
+  const msg = [baseMsg, labResult?.message, kanalAdim?.message].filter(Boolean).join(' ');
   return {
     success: true,
-    message: labResult?.message ? `${baseMsg} ${labResult.message}` : baseMsg,
+    message: msg,
     record: savedRecord,
     followUpRecord,
     lab: labResult,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Kanal adım takibi: dolum girilince eksik ön adımlar (başlangıç + şekillendirme)
+// tarihi belirsiz, hekimsiz, 0 ₺ kayıt olarak eklenir. Normal ve RT ayrı sayılır.
+// Diş başına: dolum sayısı kadar başlangıç / ara seans bulunmalı; eksik olan eklenir.
+// ---------------------------------------------------------------------------
+const KANAL_ON_ADIMLAR = {
+  normal: ['Kanal Başlangıcı (Ekstirpasyon & Pulpa Açımı)', 'Kanal Ara Seansı (Biyomekanik Preparasyon)'],
+  rt: ['Kanal Başlangıcı (RT)', 'Kanal Ara Seansı (RT)'],
+};
+
+function kanalAdimTuru(islem) {
+  const l = String(islem || '').toLocaleLowerCase('tr-TR');
+  const tur = l.includes('(rt)') ? 'rt' : 'normal';
+  if (l.includes('kanal dolumu')) return { tur, adim: 'dolum' };
+  if (l.includes('kanal başlangıcı')) return { tur, adim: 'baslangic' };
+  if (l.includes('kanal ara seansı')) return { tur, adim: 'sekillendirme' };
+  return null;
+}
+
+export function isKanalDolumuIslem(islem) {
+  return kanalAdimTuru(islem)?.adim === 'dolum';
+}
+
+export async function ensureKanalOnAdimlari({ hasta, disNo, islem }) {
+  const dolum = kanalAdimTuru(islem);
+  if (!dolum || dolum.adim !== 'dolum') return 0;
+  const teeth = parseRecordTeeth(disNo);
+  if (!hasta || teeth.length === 0) return 0;
+  const records = (await fetchPatientRecordsByName(hasta)).filter((r) => {
+    const m = parseNoteMetadata(r.not);
+    return !m.isAnamnez && !m.revisedTo && kanalAdimTuru(r.islem)?.tur === dolum.tur;
+  });
+  const [baslangicIslem, sekillendirmeIslem] = KANAL_ON_ADIMLAR[dolum.tur];
+  const rows = [];
+  for (const tooth of teeth) {
+    const say = { dolum: 0, baslangic: 0, sekillendirme: 0 };
+    records.forEach((r) => {
+      if (parseRecordTeeth(r.disNo).includes(tooth)) say[kanalAdimTuru(r.islem).adim] += 1;
+    });
+    const eksik = [];
+    if (say.baslangic < say.dolum) eksik.push(baslangicIslem);
+    if (say.sekillendirme < say.dolum) eksik.push(sekillendirmeIslem);
+    eksik.forEach((adimIslem) =>
+      rows.push({
+        tarih: 'Belirsiz',
+        saat: '',
+        hasta,
+        doktor_id: null,
+        dis_no: String(tooth),
+        islem: adimIslem,
+        kategori: detectProcedureMeta(adimIslem).kategori,
+        adet: 1,
+        birim_prim: 0,
+        toplam_prim: 0,
+        birim_ucret: 0,
+        toplam_ucret: 0,
+        not_text: buildNoteWithTags({ not: 'Kanal dolumuyla otomatik eklendi', isTarihBelirsiz: true }),
+        teslim_durumu: '',
+        simantasyon_durumu: '',
+      })
+    );
+  }
+  if (rows.length === 0) return 0;
+  const { error } = await supabase.from('kayitlar').insert(rows);
+  if (error) throw error;
+  return rows.length;
+}
+
+async function ensureKanalOnAdimlariSafe(args) {
+  try {
+    const n = await ensureKanalOnAdimlari(args);
+    return n ? { count: n, message: `${n} kanal adımı (başlangıç / şekillendirme) tarihi belirsiz ve hekimsiz eklendi.` } : null;
+  } catch (err) {
+    return { count: 0, error: true, message: `Kanal adımları eklenemedi: ${err.message || err}` };
+  }
 }
 
 /**
@@ -1949,6 +2029,7 @@ async function insertDeliveryFollowUpRecord({
   return rec;
 }
 
+// Anamnez kayıtları hekime bağlanmaz (mevcut ağız durumu); doktorId yalnızca hasta kartı oluşturulurken kullanılır
 export async function addAnamnezRecords(hastaAdi, items = [], doktorId = '') {
   const hasta = String(hastaAdi || '').trim();
   if (!hasta) throw new Error('Hasta adı eksik.');
@@ -1961,7 +2042,7 @@ export async function addAnamnezRecords(hastaAdi, items = [], doktorId = '') {
     tarih: validDate,
     saat: '',
     hasta,
-    doktor_id: doktorId || null,
+    doktor_id: null,
     dis_no: String(it.disNo || '').trim(),
     islem: String(it.islem || '').trim(),
     kategori: detectProcedureMeta(it.islem).kategori,
@@ -2105,13 +2186,15 @@ export async function updateRecord(payload) {
   const tarihRaw = String(payload?.tarih || '').trim();
   const tarih = tarihRaw === 'Belirsiz' ? 'Belirsiz' : tarihRaw;
   const hasta = String(payload?.hasta || '').trim();
-  const doktorId = String(payload?.doktorId || '').trim() || null;
+  const not = String(payload?.not || '').trim();
+  // Anamnez kayıtları hekime bağlanmaz (doktor hesabı RLS gereği kendi kaydını hekimsiz yapamaz; onda hekim korunur)
+  const doktorId =
+    parseNoteMetadata(not).isAnamnez && !isDoctorRole() ? null : String(payload?.doktorId || '').trim() || null;
   const disNo = String(payload?.disNo || '').trim();
   const islem = String(payload?.islem || '').trim();
   const adet = Number(payload?.adet);
   const birimPrim = Number(payload?.birimPrim);
   const birimUcret = Math.max(0, Number(payload?.birimUcret || 0));
-  const not = String(payload?.not || '').trim();
   const teslimDurumu = String(payload?.teslimDurumu || '').trim();
   const simantasyonDurumu = String(payload?.simantasyonDurumu || '').trim();
   const saat = tarih === 'Belirsiz' ? '' : String(payload?.saat || '').trim();
@@ -2137,7 +2220,7 @@ export async function updateRecord(payload) {
 
   const { data: oldRow } = await supabase
     .from('kayitlar')
-    .select('saat, islem, teslim_durumu')
+    .select('saat, islem, dis_no, teslim_durumu')
     .eq('id', id)
     .single();
   const existingSaat = oldRow?.saat || '';
@@ -2239,10 +2322,20 @@ export async function updateRecord(payload) {
       ? await applyLabAutomationSafe({ hasta, doktorId, islem, disNo, tarih, action: labAction })
       : null;
 
+  // İşlem kanal dolumuna çevrildiyse (ya da dolumun dişi değiştiyse) eksik ön adımlar eklenir
+  const kanalAdim =
+    !notMeta.isAnamnez &&
+    !notMeta.revisedTo &&
+    isKanalDolumuIslem(islem) &&
+    (oldRow?.islem !== islem || String(oldRow?.dis_no || '') !== disNo)
+      ? await ensureKanalOnAdimlariSafe({ hasta, disNo, islem })
+      : null;
+
   let message = followUpRecord
     ? `Kayıt güncellendi ve teslim kaydı (${deliveryFollowUp.split(' — ')[1] || 'Teslim'}) eklendi.`
     : 'Kayıt başarıyla güncellendi.';
   if (labResult?.message) message += ` ${labResult.message}`;
+  if (kanalAdim?.message) message += ` ${kanalAdim.message}`;
   if (followUpWarning) message += followUpWarning;
 
   return {
@@ -2251,6 +2344,107 @@ export async function updateRecord(payload) {
     record: updatedRecord,
     followUpRecord,
     lab: labResult,
+  };
+}
+
+/**
+ * Toplu hızlı düzenleme: seçili kayıtlara ortak tarih / saat / hekim / işlem uygular.
+ * changes: { tarih?: 'YYYY-AA-GG' | 'Belirsiz', saat?: string, doktorId?: string, islem?: string }
+ *   (anahtar yoksa o alan değişmez). Her kayıt updateRecord ile tek tek kaydedilir (prim, randevu, kanal adımları).
+ * - İşlem değişirse prim tarifeden yeniden hesaplanır (primsiz / anamnez / revize kayıtta 0), hasta ücreti
+ *   işlemin varsayılan ücretine döner (tek kayıt düzenlemesindeki gibi).
+ * - Anamnez kayıtlarına hekim ve saat yazılmaz.
+ */
+export async function bulkUpdateRecords(records = [], changes = {}) {
+  const list = (records || []).filter((r) => r?.id);
+  if (list.length === 0) throw new Error('Düzenlenecek kayıt seçilmedi.');
+  const has = (k) => Object.prototype.hasOwnProperty.call(changes, k);
+  if (has('tarih') && changes.tarih !== 'Belirsiz' && !/^\d{4}-\d{2}-\d{2}$/.test(String(changes.tarih || ''))) {
+    throw new Error('Geçerli bir tarih seçiniz.');
+  }
+  if (has('islem') && !String(changes.islem || '').trim()) throw new Error('Lütfen bir işlem seçiniz.');
+  if (!['tarih', 'saat', 'doktorId', 'islem'].some(has)) throw new Error('Değiştirilecek bir alan seçiniz.');
+  const tarifeList = has('islem') ? await ensureDefaultTarife() : [];
+
+  let ok = 0;
+  const hatalar = [];
+  const ekMesajlar = new Set();
+  for (const rec of list) {
+    try {
+      const meta = parseNoteMetadata(rec.not);
+      let tarih = rec.tarih;
+      let saat = rec.saat || '';
+      let belirsiz = rec.tarih === 'Belirsiz' || meta.isTarihBelirsiz;
+      if (has('tarih')) {
+        belirsiz = changes.tarih === 'Belirsiz';
+        tarih = changes.tarih;
+        if (belirsiz) saat = '';
+      }
+      if (has('saat') && !belirsiz && !meta.isAnamnez) saat = String(changes.saat || '').trim();
+      const not = buildNoteWithTags({
+        not: meta.cleanNote,
+        isPrimsiz: meta.isPrimsiz,
+        isAnamnez: meta.isAnamnez,
+        implantBrand: meta.implantBrand,
+        isTarihBelirsiz: belirsiz,
+        revisedTo: meta.revisedTo,
+        teslimFormu: meta.teslimFormu,
+      });
+      const doktorId = meta.isAnamnez ? '' : has('doktorId') ? changes.doktorId || '' : rec.doktorId || '';
+
+      let islem = rec.islem;
+      let birimPrim = Number(rec.birimPrim) || 0;
+      let birimUcret = Number(rec.birimUcret) || 0;
+      let teslimDurumu = rec.teslimDurumu || '';
+      let simantasyonDurumu = rec.simantasyonDurumu || '';
+      const yeniIslem = has('islem') ? String(changes.islem).trim() : '';
+      if (yeniIslem && yeniIslem !== rec.islem) {
+        islem = yeniIslem;
+        const m = detectProcedureMeta(islem, tarifeList);
+        if (islem.toLocaleLowerCase('tr-TR').includes('kanal dolumu')) teslimDurumu = 'Kanal Tamamlandı';
+        else if (!m.isDeliveryStage && !m.isEndo) teslimDurumu = '';
+        if (!m.needsSimanQuestion) simantasyonDurumu = '';
+        if (meta.isPrimsiz || meta.isAnamnez || meta.revisedTo) birimPrim = 0;
+        else if (m.isDeliveryStage && teslimDurumu !== 'Teslim Edildi') birimPrim = 0;
+        else {
+          const unit = getToothBasedUnitPrim(islem, rec.disNo, getSelectedToothCount(rec.disNo) || 1, tarifeList);
+          birimPrim = unit !== null ? unit : 0;
+        }
+        birimUcret = meta.isAnamnez || meta.revisedTo ? 0 : getProcedureDefaultFee(islem, tarifeList);
+      }
+
+      const res = await updateRecord({
+        id: rec.id,
+        tarih,
+        saat,
+        hasta: rec.hasta,
+        doktorId,
+        disNo: rec.disNo || '',
+        islem,
+        adet: Math.max(1, Number(rec.adet) || 1),
+        birimPrim,
+        birimUcret,
+        not,
+        teslimDurumu,
+        simantasyonDurumu,
+        labAction: '',
+        teslimFormu: '',
+      });
+      const kanal = String(res?.message || '').match(/\d+ kanal adımı[^.]*\./);
+      if (kanal) ekMesajlar.add('Eksik kanal adımları eklendi.');
+      ok += 1;
+    } catch (err) {
+      hatalar.push(`${rec.islem}${rec.disNo ? ` (${rec.disNo})` : ''}: ${err.message || err}`);
+    }
+  }
+  return {
+    success: hatalar.length === 0,
+    count: ok,
+    errors: hatalar,
+    message:
+      `${ok} kayıt güncellendi.` +
+      (ekMesajlar.size ? ` ${[...ekMesajlar].join(' ')}` : '') +
+      (hatalar.length ? ` ${hatalar.length} kayıt güncellenemedi.` : ''),
   };
 }
 
@@ -2343,10 +2537,15 @@ export async function reviseRecord(payload) {
 
   const savedNewRecord = mapRecordRow(inserted);
   await syncRecordToAppointment(savedNewRecord, 30);
+  const kanalAdim = await ensureKanalOnAdimlariSafe({
+    hasta: oldRecord.hasta,
+    disNo: oldRecord.disNo || '',
+    islem: newIslem,
+  });
 
   return {
     success: true,
-    message: `İşlem "${newIslem}" olarak revize edildi.`,
+    message: [`İşlem "${newIslem}" olarak revize edildi.`, kanalAdim?.message].filter(Boolean).join(' '),
     record: savedNewRecord,
   };
 }

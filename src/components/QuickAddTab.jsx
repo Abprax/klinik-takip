@@ -432,7 +432,7 @@ export default function QuickAddTab({
       showToast('Lütfen listeden bir işlem seçiniz.', 'error');
       return;
     }
-    if (!doktorId && doctors.length > 0) {
+    if (!doktorId && doctors.length > 0 && !anamnez) {
       showToast('Lütfen işlemi yapan hekimi seçiniz.', 'error');
       return;
     }
@@ -667,7 +667,7 @@ export default function QuickAddTab({
           <div className="sm:col-span-6 xl:col-span-3">
             <DoctorSelect
               id="quickAddDoctor"
-              label="İşlemi Yapan Hekim *"
+              label={anamnez ? 'Hekim (anamnez kaydına yazılmaz)' : 'İşlemi Yapan Hekim *'}
               value={doktorId}
               onChange={setDoktorId}
               doctors={doctors}
