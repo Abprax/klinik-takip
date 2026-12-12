@@ -425,28 +425,34 @@ function ImplantSatirlari({ satirlar, onChange, onSil = null, immediatSecimi = f
   );
 }
 
-/** kilitli: implantı zaten olan dişler (sökülmeden yeni implant girilemez) */
-function DisSecici({ secili, onToggle, kilitli = [] }) {
+/**
+ * Boş diş → yeni implant (mor). İmplantı olan diş (kilitli) → işlem yapılacak mevcut implant (turuncu):
+ * aşağıda seçilen sinüs lifting, greft vb. bu dişlere uygulanır.
+ */
+function DisSecici({ secili, onToggle, kilitli = [], seciliMevcut = [], onMevcutToggle = null }) {
   return (
-    <div role="group" aria-label="İmplant yapılan dişler" className="space-y-1 overflow-x-auto pb-1">
+    <div role="group" aria-label="Dişler" className="space-y-1 overflow-x-auto pb-1">
       {[FDI_UPPER, FDI_LOWER].map((sira) => (
         <div key={sira[0]} className="grid gap-1 min-w-[34rem]" style={{ gridTemplateColumns: 'repeat(16, minmax(0, 1fr))' }}>
           {sira.map((d) => {
-            const aktif = secili.includes(String(d));
-            const dolu = !aktif && kilitli.includes(String(d));
+            const dis = String(d);
+            const aktif = secili.includes(dis);
+            const dolu = !aktif && kilitli.includes(dis);
+            const mevcutSecili = dolu && seciliMevcut.includes(dis);
             return (
               <button
                 key={d}
                 type="button"
-                aria-pressed={aktif}
-                disabled={dolu}
-                title={dolu ? 'Bu dişte implant var. Söküldüyse aşağıdaki listeden "Söküldü" seçin.' : undefined}
-                onClick={() => onToggle(String(d))}
+                aria-pressed={aktif || mevcutSecili}
+                title={dolu ? 'Bu dişte implant var: seçerseniz aşağıdaki işlemler bu implanta girilir.' : undefined}
+                onClick={() => (dolu ? onMevcutToggle?.(dis) : onToggle(dis))}
                 className={`py-1.5 rounded-lg border text-sm font-bold tabular-nums transition ${
                   aktif
                     ? 'border-indigo-600 bg-indigo-600 text-white'
+                    : mevcutSecili
+                    ? 'border-amber-500 bg-amber-500 text-white'
                     : dolu
-                    ? 'border-slate-300 bg-slate-200 text-slate-500 cursor-not-allowed'
+                    ? 'border-amber-300 bg-amber-50 text-amber-900 hover:border-amber-500'
                     : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-400'
                 }`}
               >
@@ -480,8 +486,11 @@ function ameliyatForm(item, randevu, cerrahId) {
       randevu && CERRAHI_EK_ISLEMLER.includes(randevu.islem) ? [{ islem: randevu.islem, disNo: randevu.disNo || '' }] : [],
     not: stripPrimsizTag(randevu?.not),
     gecmis: false,
+    seciliMevcut: [], // işlem yapılacak, hastada zaten olan implant dişleri
   };
 }
+
+const disSirala = (list) => [...new Set(list)].sort((a, b) => Number(a) - Number(b));
 
 /** "OMNIcon Ø4,3 × 8 mm · REF C-4308 · LOT AC1240407" */
 function implantOzeti(i) {
@@ -516,6 +525,19 @@ function AmeliyatModal({ item, randevu, items, katalog, doctors, cerrahId, onClo
     set({
       implantlar,
       ekIslemler: yeni.length ? [...digerleri, { islem: CERRAHI_ISLEM.sokum, disNo: yeni.join(', ') }] : digerleri,
+      seciliMevcut: f.seciliMevcut.filter((d) => !yeni.includes(d)),
+    });
+  };
+  // Şemada implantı olan diş seçilince / bırakılınca seçili işlemlerin (söküm hariç) dişleri de güncellenir
+  const mevcutToggle = (dis) => {
+    const ekle = !f.seciliMevcut.includes(dis);
+    set({
+      seciliMevcut: ekle ? [...f.seciliMevcut, dis] : f.seciliMevcut.filter((d) => d !== dis),
+      ekIslemler: f.ekIslemler.map((e) => {
+        if (e.islem === CERRAHI_ISLEM.sokum) return e;
+        const disler = parseRecordTeeth(e.disNo).map(String);
+        return { ...e, disNo: disSirala(ekle ? [...disler, dis] : disler.filter((d) => d !== dis)).join(', ') };
+      }),
     });
   };
   // Söküm kaydının notuna sökülen implantın bilgisi kendiliğinden yazılır
@@ -546,14 +568,21 @@ function AmeliyatModal({ item, randevu, items, katalog, doctors, cerrahId, onClo
           ],
     });
   // Ek işlemin dişleri tıklanarak seçilir: bu ameliyatın yeni implantları + hastadaki implantlar
-  const ekDisAdaylari = [...new Set([...implantDisleri, ...kilitli])].sort((a, b) => Number(a) - Number(b));
-  // Yeni implant girildiyse ek işlem o dişlerle başlar; yalnızca eski implant varsa diş seçilmeden açılır
+  const ekDisAdaylari = disSirala([...implantDisleri, ...kilitli]);
+  // Ek işlem şemada seçili dişlerle başlar: yeni implantlar + seçilen mevcut implantlar
   const ekToggle = (islem) =>
     set({
       ekIslemler: f.ekIslemler.some((e) => e.islem === islem)
         ? f.ekIslemler.filter((e) => e.islem !== islem)
-        : [...f.ekIslemler, { islem, disNo: islem === CERRAHI_ISLEM.sokum ? '' : implantDisleri.join(', ') }],
+        : [
+            ...f.ekIslemler,
+            {
+              islem,
+              disNo: islem === CERRAHI_ISLEM.sokum ? '' : disSirala([...implantDisleri, ...f.seciliMevcut]).join(', '),
+            },
+          ],
     });
+  const islemsizSecim = f.seciliMevcut.length > 0 && !f.ekIslemler.some((e) => e.islem !== CERRAHI_ISLEM.sokum);
 
   return (
     <Modal
@@ -658,9 +687,22 @@ function AmeliyatModal({ item, randevu, items, katalog, doctors, cerrahId, onClo
       )}
       <div className="space-y-2">
         <span className="block text-xs font-semibold text-slate-600">
-          {mevcut.length ? 'Yeni implant yapıldıysa dişlere dokunun' : 'İmplant yapılan dişlere dokunun'}
+          {mevcut.length
+            ? 'Dişlere dokunun: boş diş yeni implant ekler; turuncu (implantı olan) diş seçilirse aşağıdaki işlemler o implanta girilir'
+            : 'İmplant yapılan dişlere dokunun'}
         </span>
-        <DisSecici secili={implantDisleri} onToggle={disToggle} kilitli={kilitli} />
+        <DisSecici
+          secili={implantDisleri}
+          onToggle={disToggle}
+          kilitli={kilitli}
+          seciliMevcut={f.seciliMevcut}
+          onMevcutToggle={mevcutToggle}
+        />
+        {islemsizSecim && (
+          <p className="text-sm font-semibold text-amber-700">
+            {disSirala(f.seciliMevcut).join(', ')} seçildi: yapılan işlemi aşağıdan seçin (ör. Kapalı Sinüs Lifting).
+          </p>
+        )}
         <ImplantSatirlari
           satirlar={f.implantlar}
           onChange={(implantlar) => set({ implantlar })}
