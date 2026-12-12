@@ -145,9 +145,10 @@ export function hesaplaCerrahiDurum({
   bilgiTakibi = false,
   todayIso,
 }) {
-  const kayitlar = records
+  const tumKayitlar = records
     .map((r) => ({ ...r, ad: trLower(r.islem), meta: parseNoteMetadata(r.not), dis: disler(r.disNo) }))
-    .filter((r) => ISO.test(r.tarih || '') && r.tarih <= todayIso && !r.meta.isAnamnez && !r.meta.isTarihBelirsiz);
+    .filter((r) => ISO.test(r.tarih || '') && r.tarih <= todayIso);
+  const kayitlar = tumKayitlar.filter((r) => !r.meta.isAnamnez && !r.meta.isTarihBelirsiz);
 
   const ameliyatKayitlari = kayitlar.filter((r) => AMELIYAT.has(r.ad));
   const yerlestirme = kayitlar.filter((r) => isImplantPlacementProcedure(r.islem));
@@ -248,6 +249,31 @@ export function hesaplaCerrahiDurum({
       son: gunEkle(tarih, DIKIS_MAX),
       haber: DIKIS_HABER,
     });
+  });
+
+  // Anamnez / tarihi belirsiz girilen başlık: dişe protez işlemi girilmemişse ölçü zamanı gelmiş sayılır.
+  // Dişte başka protez kaydı (eski ya da yeni, anamnez dahil) veya söküm varsa beklenmez.
+  const eskiBasliklar = new Map();
+  tumKayitlar
+    .filter((r) => (r.meta.isAnamnez || r.meta.isTarihBelirsiz) && r.ad.startsWith('implant üstü') && r.ad.includes('iyileşme başlığı'))
+    .filter((r) => acik(r.tarih))
+    .forEach((r) => {
+      const dis = r.dis.filter(
+        (d) =>
+          !tumKayitlar.some(
+            (u) =>
+              ((u.ad.startsWith('implant üstü') && !u.ad.includes('iyileşme başlığı')) || u.ad === trLower(CERRAHI_ISLEM.sokum)) &&
+              kesisir(u.dis, [d])
+          )
+      );
+      if (r.dis.length && dis.length === 0) return;
+      if (!r.dis.length && tumKayitlar.some((u) => u.ad.startsWith('implant üstü') && !u.ad.includes('iyileşme başlığı'))) return;
+      const set = eskiBasliklar.get(r.tarih) || new Set();
+      dis.forEach((d) => set.add(d));
+      eskiBasliklar.set(r.tarih, set);
+    });
+  eskiBasliklar.forEach((disSet, kaynak) => {
+    ekle({ tur: 'baslik', kaynak, dis: [...disSet].join(', '), belirsiz: true, tarih: todayIso, son: todayIso, haber: DIKIS_HABER });
   });
 
   // Yeniden açılan başlık: 7-10 gün sonra protez yeniden takılır. Dişe sonradan protez işlemi

@@ -139,6 +139,24 @@ try {
   // İlk açılış (öncesinde protez işlemi yok) takip edilir
   assert.ok(g(d([protezli[0]], '2025-06-08'), 'baslik'));
 
+  // Anamnez / tarihi belirsiz girilen başlık: protez aşaması girilmemişse ölçü zamanı gelmiştir
+  const an = '[Anamnez] [Tarih Belirsiz]';
+  const eski = [
+    rec('2026-12-04', I.implant, '15, 36', { not: an }),
+    rec('2026-12-04', 'İmplant Üstü Porselen', '36', { not: an }),
+    rec('2026-12-04', 'İmplant Üstü Porselen — İyileşme Başlığı Açma', '15', { not: an }),
+  ];
+  const eskiD = d(eski, '2026-12-12');
+  assert.deepEqual([g(eskiD, 'baslik').durum, g(eskiD, 'baslik').dis, g(eskiD, 'baslik').belirsiz, eskiD.takipEdilir], ['zamani', '15', true, true]);
+  assert.equal(eskiD.gorevler.length, 1);
+  // Ölçü girilince kapanır
+  assert.equal(g(d([...eski, rec('2026-12-13', `${pr}Ölçü Postu ile Ölçü (1. Ölçü)`, '15')], '2026-12-14'), 'baslik'), undefined);
+  // Dişte protez kaydı (anamnez dahil) ya da söküm varsa beklenmez
+  assert.equal(g(d([...eski, rec('2026-12-04', 'İmplant Üstü Porselen', '15', { not: an })], '2026-12-12'), 'baslik'), undefined);
+  assert.equal(g(d([...eski, rec('2026-12-10', I.sokum, '15')], '2026-12-12'), 'baslik'), undefined);
+  // Takipten çıkarılan hastada tekrar çıkmaz
+  assert.equal(g(d(eski, '2026-12-12', { kart: { id: 'c', asama: 'bitti', asamaTarihi: '2026-12-05' } }), 'baslik'), undefined);
+
   // Bilgilendirme formu: elle teslim > köprünün gönderdiği > sırada > hata > verilmedi
   const log = (durum, createdAt, x = {}) => ({ id: `l${createdAt}`, tarih: '2026-01-10', durum, hata: '', zaman: '', createdAt, ...x });
   const bd = (bilgiler, loglar, gun = '2026-01-12', o = {}) =>
