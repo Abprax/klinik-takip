@@ -2,6 +2,8 @@ import {
   IMPLANT_DESIMANTASYON_ISLEM,
   IMPLANT_RESIMANTASYON_ISLEM,
   PROTEZ_3LEVEL,
+  PROTEZ_TAMIR_ISLEM,
+  SABIT_PROTEZ_RESIMANTASYON_ISLEM,
 } from './procedureCatalog';
 
 export const LABS = ['Osman Abi', 'Hacı Abi', 'Diğer Lab'];
@@ -87,7 +89,44 @@ const MONOLITIK_VARIANTS_SABIT = [
 // Mum duvarda kapanış kaydı alındıktan sonra diş dizimi için laba geri gönderim
 const KAPANIS_STEP = { name: 'Kapanış Kaydı Sonrası (Diş Dizimi)', expects: ['Mum Duvar / Dişli Prova'] };
 
-const HAREKETLI_TAMIR ={ name: 'Tamir / Besleme', expects: ['Tamir Edilmiş Protez'] };
+const TAMIR_EDILMIS_PROTEZ = 'Tamir Edilmiş Protez';
+const HAREKETLI_TAMIR = { name: 'Tamir / Besleme', expects: [TAMIR_EDILMIS_PROTEZ] };
+
+// "Protez Tamiri / Kırık Onarımı": çıkan protez laba tamire gider
+// (sabit: porselen yığma vb. → Osman Abi; hareketli: kaide kırığı, diş ekleme vb. → Hacı Abi)
+export const SABIT_TAMIR_TURU = 'Sabit Protez Tamiri';
+export const HAREKETLI_TAMIR_TURU = 'Hareketli Protez Tamiri';
+const SABIT_TAMIR_STEP = { name: 'Porselen Tamiri / Yığma', expects: [TAMIR_EDILMIS_PROTEZ] };
+
+const TAMIR_GROUP = {
+  title: 'Protez Tamiri',
+  types: [
+    {
+      name: SABIT_TAMIR_TURU,
+      flow: {
+        lab: 'Osman Abi',
+        steps: [SABIT_TAMIR_STEP, REVIZYON_STEP],
+        gelenItems: [TAMIR_EDILMIS_PROTEZ],
+        nextStepByGelen: {},
+      },
+    },
+    {
+      name: HAREKETLI_TAMIR_TURU,
+      flow: {
+        lab: 'Hacı Abi',
+        steps: [HAREKETLI_TAMIR, REVIZYON_STEP],
+        gelenItems: [TAMIR_EDILMIS_PROTEZ],
+        nextStepByGelen: {},
+      },
+    },
+  ],
+};
+
+// Tamir işleminde sorulan "nerede tamir edildi?" yanıtları ('none' = ağız içinde, laba gitmez)
+export const TAMIR_LAB_ACTIONS = {
+  tamir_sabit: { protezTuru: SABIT_TAMIR_TURU, lab: 'Osman Abi', step: SABIT_TAMIR_STEP.name },
+  tamir_hareketli: { protezTuru: HAREKETLI_TAMIR_TURU, lab: 'Hacı Abi', step: HAREKETLI_TAMIR.name },
+};
 
 const IMPLANT_GROUP = {
   title: 'İmplant Destekli Sabit Protez (Kron / Köprü)',
@@ -199,6 +238,7 @@ export const LAB_GROUPS = [
       },
     ],
   },
+  TAMIR_GROUP,
 ];
 
 export const LAB_TYPES = LAB_GROUPS.flatMap((g) => g.types);
@@ -395,6 +435,19 @@ export function getLabAutomationForProcedure(islem) {
       stage: '',
     };
   }
+  // Protez tamiri: ağız içinde mi tamir edildi, laba mı gidiyor (sabit / hareketli) girişte sorulur
+  if (clean === PROTEZ_TAMIR_ISLEM) {
+    return {
+      protezTuru: '',
+      isTamir: true,
+      lab: '',
+      nextStep: '',
+      glazeStep: '',
+      isDelivery: false,
+      material: '',
+      stage: '',
+    };
+  }
   if (!clean.includes(' — ')) return null;
   const [material, stageRaw = ''] = clean.split(' — ');
   const protezTuru = MATERIAL_TO_LAB_TYPE[material.trim()];
@@ -496,6 +549,14 @@ export function planClinicRecordsForLabClose({
   if (isAdi === AYRILMIS_PROTEZ_ITEM) {
     return delivered ? [{ islem: IMPLANT_RESIMANTASYON_ISLEM, teslimEdildi: false, primsiz: true }] : [];
   }
+  // Labda tamir edilen sabit protez geri geldi → klinikte yeniden simante edilir (primsiz).
+  // Hareketli protez tamiri hastaya verilir; ayrıca klinik kayıt gerekmez.
+  if (protezTuru === SABIT_TAMIR_TURU) {
+    return delivered && isAdi === TAMIR_EDILMIS_PROTEZ
+      ? [{ islem: SABIT_PROTEZ_RESIMANTASYON_ISLEM, teslimEdildi: false, primsiz: true }]
+      : [];
+  }
+  if (protezTuru === HAREKETLI_TAMIR_TURU) return [];
 
   const mat = resolveClinicMaterial(protezTuru, patientIslemler);
   if (!mat) return [];
@@ -563,8 +624,17 @@ export function getRptStageOptions(islem) {
   return (getLabType(info?.protezTuru)?.flow?.gelenItems || []).filter((g) => !isAbutmentAyirmaItem(g));
 }
 
-/** RPT seçilmiş ama aşaması seçilmemişse hata mesajı; değilse '' */
+/**
+ * Lab sorusunun yanıtı eksikse hata mesajı; değilse ''.
+ * - RPT seçilmiş ama aşaması seçilmemiş
+ * - Protez tamirinde "nerede tamir edildi?" seçilmemiş
+ */
 export function getRptStageError(islem, action) {
+  if (getLabAutomationForProcedure(islem)?.isTamir) {
+    return action === 'none' || TAMIR_LAB_ACTIONS[action]
+      ? ''
+      : 'Lütfen protezin ağız içinde mi tamir edildiğini yoksa laba mı gideceğini seçiniz.';
+  }
   if (!isRptAction(action) || getRptStage(action)) return '';
   return getRptStageOptions(islem).length > 0
     ? 'Lütfen RPT için hangi aşamanın labdan tekrar geleceğini seçiniz.'
@@ -574,6 +644,7 @@ export function getRptStageError(islem, action) {
 /** "Tamamlandı" / "RPT" yanıtına göre laba gidecek iş adı ('' = laba iş yok) */
 export function resolveLabStepForAction(info, action) {
   if (!info || !action || action === 'none') return '';
+  if (info.isTamir) return TAMIR_LAB_ACTIONS[action]?.step || '';
   if (isRptAction(action)) return REVIZYON_STEP_NAME;
   if (action === 'glaze') return info.glazeStep || GLAZE_STEP.name;
   return info.nextStep || '';

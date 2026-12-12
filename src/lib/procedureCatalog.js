@@ -106,6 +106,8 @@ export const IMPLANT_DESIMANTASYON_ISLEM = 'İmplant Üstü Protez Desimantasyon
 export const IMPLANT_RESIMANTASYON_ISLEM = 'İmplant Üstü Protez Resimantasyonu / Vidalama';
 // Düşen kron / köprünün yeniden simante edilmesi (diş bazlı)
 export const SABIT_PROTEZ_RESIMANTASYON_ISLEM = 'Diş Destekli Sabit Protez Resimantasyonu';
+// Kırık protez: ağız içinde (dolguyla) tamir edilir ya da çıkmışsa laba gönderilir (girişte sorulur)
+export const PROTEZ_TAMIR_ISLEM = 'Protez Tamiri / Kırık Onarımı';
 
 export const PROTEZ_3LEVEL = [
   {
@@ -370,7 +372,7 @@ export const PROCEDURE_TREE = [
       {
         name: 'Tamir & Bakım',
         items: [
-          'Protez Tamiri / Kırık Onarımı',
+          PROTEZ_TAMIR_ISLEM,
           'Protez Besleme (Reline)',
           IMPLANT_RESIMANTASYON_ISLEM,
           SABIT_PROTEZ_RESIMANTASYON_ISLEM,
@@ -506,7 +508,7 @@ const RAW_DEFAULT_TARIFE = [
   { islem_adi: 'Gece Plağı', kategori: 'Protez', alt_kategori: 'Aparey', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
   { islem_adi: 'Simantasyon', kategori: 'Protez', alt_kategori: 'Simantasyon', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
   { islem_adi: KRON_KOPRU_SOKUMU_ISLEM, kategori: 'Protez', alt_kategori: 'Söküm', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Protez Tamiri / Kırık Onarımı', kategori: 'Protez', alt_kategori: 'Tamir & Bakım', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
+  { islem_adi: PROTEZ_TAMIR_ISLEM, kategori: 'Protez', alt_kategori: 'Tamir & Bakım', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
   { islem_adi: 'Protez Besleme (Reline)', kategori: 'Protez', alt_kategori: 'Tamir & Bakım', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
   { islem_adi: IMPLANT_DESIMANTASYON_ISLEM, kategori: 'Protez', alt_kategori: 'Söküm', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
   { islem_adi: IMPLANT_RESIMANTASYON_ISLEM, kategori: 'Protez', alt_kategori: 'Tamir & Bakım', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },

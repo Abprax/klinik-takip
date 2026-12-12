@@ -55,7 +55,13 @@ export default function LabActionChoice({ islem, value, onChange, compact = fals
   const info = getLabAutomationForProcedure(islem);
   if (!info) return null;
 
-  const options = info.isDesimante
+  const options = info.isTamir
+    ? [
+        { id: 'none', label: 'Ağız İçinde Tamir', hint: 'Dolguyla kapatıldı, laba gitmez' },
+        { id: 'tamir_sabit', label: 'Laba — Sabit Protez', hint: 'Osman Abi: porselen yığma vb.' },
+        { id: 'tamir_hareketli', label: 'Laba — Hareketli Protez', hint: 'Hacı Abi: kaide kırığı, diş ekleme vb.' },
+      ]
+    : info.isDesimante
     ? [
         { id: 'done', label: 'Laba Gönder', hint: `Laba: ${info.nextStep}` },
         { id: 'none', label: 'Laba İşleme', hint: 'Lab listesine dokunma' },
@@ -82,7 +88,9 @@ export default function LabActionChoice({ islem, value, onChange, compact = fals
       <div className="flex items-center gap-2 text-sm font-bold text-violet-900">
         <FlaskConical className="w-4 h-4 shrink-0" />
         <span>
-          {info.isDesimante
+          {info.isTamir
+            ? 'Protez nerede tamir edildi? *'
+            : info.isDesimante
             ? 'Lab: Protez ve abutment ayrılmak üzere laba gidecek mi?'
             : `Lab: ${info.protezTuru} — iş tamamlandı mı, RPT mi?`}
         </span>

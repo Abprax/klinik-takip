@@ -94,6 +94,7 @@ import {
   REVIZYON_STEP_NAME,
   resolveLabStepForAction,
   resolvePendingExpectsForLabItem,
+  TAMIR_LAB_ACTIONS,
 } from './labFlows';
 import {
   buildWaMeUrl,
@@ -4746,8 +4747,12 @@ export async function applyLabAutomation({ hasta, doktorId = '', islem, disNo = 
   const hastaLower = cleanHasta.toLocaleLowerCase('tr-TR');
   const isoTarih = /^\d{4}-\d{2}-\d{2}$/.test(String(tarih || '')) ? tarih : toIsoDateLocal(new Date());
   const step = resolveLabStepForAction(info, action);
+  const tamir = info.isTamir ? TAMIR_LAB_ACTIONS[action] : null;
+  if (info.isTamir && !tamir) return null;
   const protezTuru = info.isDesimante
     ? await resolvePatientImplantLabType(cleanHasta)
+    : tamir
+    ? tamir.protezTuru
     : info.protezTuru;
 
   const { data: rows, error } = await supabase
@@ -4761,8 +4766,8 @@ export async function applyLabAutomation({ hasta, doktorId = '', islem, disNo = 
     .map(mapLabRow);
 
   // Labdan gelmiş, henüz kapatılmamış işler (bu seansta kullanıldı).
-  // Desimante protez teslim edilmiş eski bir iştir; açık lab işlerine dokunulmaz.
-  const openArrived = info.isDesimante
+  // Desimante / tamire giden protez teslim edilmiş eski bir iştir; açık lab işlerine dokunulmaz.
+  const openArrived = info.isDesimante || tamir
     ? []
     : items.filter(
         (it) => it.yon === 'gelen' && it.durum === 'geldi' && !parseLabNoteMetadata(it.not).isClosed
@@ -4798,7 +4803,7 @@ export async function applyLabAutomation({ hasta, doktorId = '', islem, disNo = 
     hasta: cleanHasta,
     doktorId,
     protezTuru,
-    lab: [...items].reverse().find((it) => it.lab)?.lab || info.lab,
+    lab: tamir ? tamir.lab : [...items].reverse().find((it) => it.lab)?.lab || info.lab,
     isAdi: step,
     disNo,
     renk: lastRenk,
