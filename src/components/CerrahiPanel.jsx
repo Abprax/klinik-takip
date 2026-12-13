@@ -1,4 +1,4 @@
-import { FileText, Pencil, Ruler, Syringe, Trash2 } from 'lucide-react';
+import { CalendarDays, FileText, Pencil, Ruler, Syringe, Trash2 } from 'lucide-react';
 import DisSemasi from './DisSemasi';
 import { implantOlcuMetni } from '../lib/cerrahi';
 import { useRole } from '../lib/role';
@@ -16,7 +16,7 @@ function ImplantTablosu({ implantlar, eski = false }) {
       <table className="w-full text-sm text-left">
         <thead className="text-xs text-slate-500">
           <tr>
-            {['Diş', 'Marka', 'Çap × Boy', 'REF', 'LOT', 'Durum'].map((b) => (
+            {['Diş', ...(eski ? ['Tarih'] : []), 'Marka', 'Çap × Boy', 'REF', 'LOT', 'Durum'].map((b) => (
               <th key={b} className="px-3.5 py-1.5 font-semibold">{b}</th>
             ))}
           </tr>
@@ -28,6 +28,11 @@ function ImplantTablosu({ implantlar, eski = false }) {
                 {i.dis || '—'}
                 {i.immediat && <span className="ml-1.5 text-xs font-semibold text-slate-500">çek-at</span>}
               </td>
+              {eski && (
+                <td className="px-3.5 py-1.5 tabular-nums whitespace-nowrap">
+                  {i.tarihBelirsiz ? <span className="text-slate-400">belirsiz</span> : formatDateTR(i.tarih)}
+                </td>
+              )}
               <td className="px-3.5 py-1.5">{i.marka || GIRILMEDI}</td>
               <td className="px-3.5 py-1.5 tabular-nums whitespace-nowrap">{implantOlcuMetni(i) || GIRILMEDI}</td>
               <td className="px-3.5 py-1.5 whitespace-nowrap">{i.ref || '—'}</td>
@@ -161,9 +166,15 @@ export default function CerrahiPanel({ item, klinikAdi, tabloHazir = true, onAct
       ))}
       {eskiler.length > 0 && (
         <div className="rounded-xl border border-slate-200 overflow-hidden">
-          <div className="px-3.5 py-2 bg-slate-50 text-sm">
+          <div className="px-3.5 py-2 bg-slate-50 text-sm flex flex-wrap items-center gap-x-2 gap-y-1">
             <b className="text-slate-900">Önceden yapılmış implantlar</b>
-            <span className="ml-2 text-slate-600">anamnez olarak girildi, takip edilmez</span>
+            <span className="text-slate-600">anamnez olarak girildi, takip edilmez</span>
+            {yazabilir && eskiler.some((i) => i.tarihBelirsiz && !i.sokuldu) && (
+              <button type="button" onClick={() => onAction('eskiTarih', item)} className={`${BTN_SADE} ml-auto`}>
+                <CalendarDays className="w-4 h-4" />
+                Tarih Gir
+              </button>
+            )}
           </div>
           <ImplantTablosu implantlar={eskiler} eski />
         </div>

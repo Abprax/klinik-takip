@@ -6676,6 +6676,98 @@ export async function saveImplantOlculeri(implantlar) {
   return { success: true, message: 'İmplant bilgileri kaydedildi.' };
 }
 
+/**
+ * Önceden yapılmış (anamnez / tarihi belirsiz) implantların bir kısmına ya da hepsine tarih verir.
+ * Kayıt anamnez kalır (takip, görev, prim oluşmaz); yalnızca [Tarih Belirsiz] kalkar.
+ * Seçilen dişler kaydın tüm dişleri değilse kayıt bölünür: seçilenler yeni kayda taşınır,
+ * ölçü satırları (marka / çap / boy / REF / LOT) da yeni kayda geçer.
+ */
+export async function setEskiImplantTarihi({ kayitId, disler = [], tarih }) {
+  if (!ISO_DATE_RE.test(String(tarih || ''))) throw new Error('Lütfen tarih seçiniz.');
+  if (tarih > toIsoDateLocal(new Date())) throw new Error('Tarih bugünden ileri olamaz.');
+  const { data: row, error } = await supabase.from('kayitlar').select('*').eq('id', kayitId).single();
+  if (error) throw error;
+  if (!isImplantPlacementProcedure(row.islem)) throw new Error('Bu kayıt implant yerleştirme kaydı değil.');
+  const meta = parseNoteMetadata(row.not_text || '');
+  if (!meta.isAnamnez && !meta.isTarihBelirsiz) throw new Error('Bu implantın tarihi zaten girilmiş.');
+
+  const tumDisler = parseRecordTeeth(row.dis_no).map(String);
+  const secilen = [...new Set(disler.map(String))].filter((d) => tumDisler.includes(d));
+  if (secilen.length === 0) throw new Error('En az bir implant seçiniz.');
+  const kalan = tumDisler.filter((d) => !secilen.includes(d));
+  const not = (implantBrand) =>
+    buildNoteWithTags({
+      not: meta.cleanNote,
+      isPrimsiz: meta.isPrimsiz,
+      isAnamnez: meta.isAnamnez,
+      implantBrand,
+      revisedTo: meta.revisedTo,
+    });
+
+  if (kalan.length === 0) {
+    const { data, error: upErr } = await supabase
+      .from('kayitlar')
+      .update({ tarih, not_text: not(meta.implantBrand) })
+      .eq('id', kayitId)
+      .select('id');
+    if (upErr) throw upErr;
+    if (!data || data.length === 0) throw new Error(YETKI_YOK_MESAJI);
+    return { success: true, message: `${secilen.length} implantın tarihi kaydedildi.` };
+  }
+
+  // Bölme: taşınan implantların markası tekse yeni kaydın marka etiketi o olur
+  const { data: olculer, error: olcuErr } = await supabase
+    .from('implantlar')
+    .select('id, dis_no, marka')
+    .eq('kayit_id', kayitId);
+  if (olcuErr) throw cerrahiHatasi(olcuErr);
+  const tasinan = (olculer || []).filter((o) => secilen.includes(String(o.dis_no)));
+  const markalar = new Set(tasinan.map((o) => String(o.marka || '').trim()));
+  const yeniMarka = markalar.size === 1 && [...markalar][0] ? [...markalar][0] : meta.implantBrand;
+  const disSayili = Number(row.adet) === tumDisler.length;
+
+  const { id: _id, created_at: _c, updated_at: _u, user_id: _uid, olusturan_id: _o, ...kopya } = row;
+  const { data: yeni, error: insErr } = await supabase
+    .from('kayitlar')
+    .insert({
+      ...kopya,
+      tarih,
+      dis_no: secilen.join(', '),
+      adet: disSayili ? secilen.length : row.adet,
+      not_text: not(yeniMarka),
+    })
+    .select('id')
+    .single();
+  if (insErr) throw insErr;
+
+  try {
+    const { data: upd, error: upErr } = await supabase
+      .from('kayitlar')
+      .update({ dis_no: kalan.join(', '), adet: disSayili ? kalan.length : row.adet })
+      .eq('id', kayitId)
+      .select('id');
+    if (upErr) throw upErr;
+    if (!upd || upd.length === 0) throw new Error(YETKI_YOK_MESAJI);
+    if (tasinan.length) {
+      const { error: mvErr } = await supabase
+        .from('implantlar')
+        .update({ kayit_id: yeni.id, updated_at: new Date().toISOString() })
+        .in('id', tasinan.map((o) => o.id));
+      if (mvErr) throw cerrahiHatasi(mvErr);
+    }
+  } catch (e) {
+    // Yarım kalan bölmede yeni kayıt geri alınır; eski kayıt ve ölçüler olduğu gibi kalır
+    await supabase.from('implantlar').update({ kayit_id: kayitId }).eq('kayit_id', yeni.id);
+    await supabase.from('kayitlar').update({ dis_no: row.dis_no, adet: row.adet }).eq('id', kayitId);
+    await supabase.from('kayitlar').delete().eq('id', yeni.id);
+    throw e;
+  }
+  return {
+    success: true,
+    message: `${secilen.join(', ')} implantlarının tarihi kaydedildi (diğer ${kalan.length} implant tarihsiz kaldı).`,
+  };
+}
+
 // Ameliyat: her işlem türü + marka için ayrı kayıt, her implant için ayrı ölçü satırı
 // implantlar: [{ dis, marka, cap, boy, ref, lot, immediat }] · ekIslemler: [{ islem, disNo, not }]
 // gecmis: tarihi bilinmeyen eski işlem → anamnez + "Tarih Belirsiz" (takip, hatırlatma ve prim oluşmaz)

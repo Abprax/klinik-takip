@@ -127,7 +127,7 @@ function EventRow({ e, onConvert = null, onTarih = null }) {
             className={KLINIKTE_YAPILDI_BTN}
             title="Bu adım klinikte yapıldıysa tarihini girip klinik kaydına çevirin (primsiz, laba işlenmez)"
           >
-            Klinikte yapıldı
+            Klinikte yapıldıysa tarih gir
           </button>
         )}
         {tarihGirilebilir && onTarih && (
@@ -633,7 +633,7 @@ export default function ProtezVakalariPanel({
                 {m.oncekiProtez && <span> (önceki)</span>}
                 {editable && m.anamnez && !m.oncekiProtez && (
                   <button type="button" onClick={() => openDonusum(m)} className={KLINIKTE_YAPILDI_BTN}>
-                    Klinikte yapıldı
+                    Klinikte yapıldıysa tarih gir
                   </button>
                 )}
               </span>
@@ -646,7 +646,7 @@ export default function ProtezVakalariPanel({
                 {a.islem} · {a.teeth.length ? <DisSemasi teeth={a.teeth} size="xs" /> : '—'}
                 {editable && a.anamnez && (
                   <button type="button" onClick={() => openTekKayit(a)} className={KLINIKTE_YAPILDI_BTN}>
-                    Klinikte yapıldı
+                    Klinikte yapıldıysa tarih gir
                   </button>
                 )}
               </span>

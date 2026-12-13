@@ -10,6 +10,7 @@ import {
   saveCerrahiKart,
   saveCerrahiKontrol,
   saveImplantOlculeri,
+  setEskiImplantTarihi,
   topluCerrahiKartiAc,
 } from '../lib/api';
 import {
@@ -824,6 +825,82 @@ function OlcuModal({ item, items, katalog, onClose, onSaved, showToast }) {
   );
 }
 
+/**
+ * Önceden yapılmış (anamnez) implantlara tarih verme. Seçilen implantlar kayıttan ayrılıp tarihli kayda
+ * taşınır (ölçüleriyle); anamnez kalır, takip / görev oluşmaz.
+ */
+function EskiTarihModal({ item, onClose, onSaved, showToast }) {
+  const adaylar = useMemo(() => item.implantlar.filter((i) => i.eski && i.tarihBelirsiz && !i.sokuldu && i.dis), [item]);
+  const anahtar = (i) => `${i.kayitId}|${i.dis}`;
+  // Ölçüsü girilmiş implantlar başta işaretli gelir
+  const [secili, setSecili] = useState(() => new Set(adaylar.filter((i) => i.cap || i.boy || i.lot).map(anahtar)));
+  const [tarih, setTarih] = useState('');
+  const { saving, error, kaydet } = useKaydet({ showToast, onSaved, onClose });
+  const toggle = (k) =>
+    setSecili((s) => {
+      const n = new Set(s);
+      if (n.has(k)) n.delete(k);
+      else n.add(k);
+      return n;
+    });
+
+  const submit = (e) => {
+    e.preventDefault();
+    const secilenler = adaylar.filter((i) => secili.has(anahtar(i)));
+    if (secilenler.length === 0) return showToast?.('En az bir implant seçiniz.', 'error');
+    if (!tarih) return showToast?.('Tarih seçiniz.', 'error');
+    const kayitlar = new Map();
+    secilenler.forEach((i) => kayitlar.set(i.kayitId, [...(kayitlar.get(i.kayitId) || []), i.dis]));
+    return kaydet(async () => {
+      let res;
+      for (const [kayitId, disler] of kayitlar) res = await setEskiImplantTarihi({ kayitId, disler, tarih });
+      return kayitlar.size === 1 ? res : { success: true, message: `${secilenler.length} implantın tarihi kaydedildi.` };
+    });
+  };
+
+  return (
+    <Modal
+      title={`${item.hasta} — Önceki İmplantlara Tarih`}
+      onClose={onClose}
+      onSubmit={submit}
+      footer={
+        <>
+          <button type="button" onClick={onClose} className={KAPAT}>Vazgeç</button>
+          <button type="submit" disabled={saving} className={KAYDET}>{saving ? 'Kaydediliyor...' : 'Kaydet'}</button>
+        </>
+      }
+    >
+      <Hata>{error}</Hata>
+      <p className="text-sm text-slate-600">
+        Tarihini bildiğiniz implantları seçin. Kayıt anamnez olarak kalır; takip, hatırlatma ve prim oluşmaz.
+        Seçilmeyenler tarihsiz kalır.
+      </p>
+      <div className="space-y-1.5">
+        {adaylar.map((i) => {
+          const k = anahtar(i);
+          return (
+            <label
+              key={k}
+              className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border px-3 py-2 cursor-pointer ${
+                secili.has(k) ? 'border-indigo-300 bg-indigo-50/50' : 'border-slate-200 bg-white'
+              }`}
+            >
+              <input type="checkbox" checked={secili.has(k)} onChange={() => toggle(k)} className="w-4 h-4 accent-indigo-600" />
+              <b className="text-slate-900 tabular-nums">{i.dis}</b>
+              <span className="text-sm text-slate-600">
+                {[i.marka, implantOlcuMetni(i), i.lot && `LOT ${i.lot}`].filter(Boolean).join(' · ') || 'ölçü girilmedi'}
+              </span>
+            </label>
+          );
+        })}
+      </div>
+      <Field label="Tarih">
+        <input type="date" value={tarih} max={bugunIso()} onChange={(e) => setTarih(e.target.value)} className={INPUT} required />
+      </Field>
+    </Modal>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Dikiş alımı / kontrol
 // ---------------------------------------------------------------------------
@@ -1246,6 +1323,7 @@ const PENCERELER = {
   kart: KartModal,
   ameliyat: AmeliyatModal,
   olcu: OlcuModal,
+  eskiTarih: EskiTarihModal,
   kontrol: KontrolModal,
   toplu: TopluModal,
   bilgi: BilgiModal,

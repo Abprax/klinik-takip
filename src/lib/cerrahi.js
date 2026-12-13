@@ -206,6 +206,7 @@ export function hesaplaCerrahiDurum({
         return {
           kayitId: r.id,
           tarih: r.tarih,
+          tarihBelirsiz: r.meta.isTarihBelirsiz,
           dis: d ? String(d) : r.disNo || '',
           immediat: r.ad === trLower(CERRAHI_ISLEM.immediat),
           eski,
