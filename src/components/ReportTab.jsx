@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import DisSemasi from './DisSemasi';
 import { Download, Pencil, Search, Trash2 } from 'lucide-react';
-import * as XLSX from 'xlsx';
 import { MONTHS_TR } from '../lib/constants';
+import { exportWorkbookToExcel } from '../lib/excelExport';
 import { formatPaymentDateLabel, isApproxPaymentDate } from '../lib/paymentCard';
 import { PROCEDURE_CATEGORIES } from '../lib/procedureCatalog';
 import {
@@ -98,7 +98,7 @@ export default function ReportTab({
       .reduce((s, p) => s + p.tutar, 0);
   }, [payments, doctorFilter]);
 
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
     if (!filteredRecords.length) {
       showToast('Dışa aktarılacak kayıt bulunmuyor.', 'error');
       return;
@@ -124,8 +124,7 @@ export default function ReportTab({
       Not: r.not || '',
     }));
 
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Aylık Kayıtlar');
+    const sheets = [{ name: 'Aylık Kayıtlar', rows }];
 
     if (payments.length > 0) {
       const payRows = payments.map((p) => ({
@@ -136,10 +135,14 @@ export default function ReportTab({
         Yöntem: p.tutar > 0 ? p.odemeYontemi : '-',
         Açıklama: p.aciklama || '',
       }));
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(payRows), 'Tahsilatlar');
+      sheets.push({ name: 'Tahsilatlar', rows: payRows });
     }
 
-    XLSX.writeFile(wb, `Klinik_Rapor_${MONTHS_TR[month - 1]}_${year}.xlsx`);
+    try {
+      await exportWorkbookToExcel({ fileName: `Klinik_Rapor_${MONTHS_TR[month - 1]}_${year}.xlsx`, sheets });
+    } catch (err) {
+      showToast?.(err?.message || 'Excel oluşturulamadı.', 'error');
+    }
   };
 
   return (

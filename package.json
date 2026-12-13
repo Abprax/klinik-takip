@@ -21,6 +21,7 @@
     "@supabase/supabase-js": "^2.49.1",
     "@tauri-apps/plugin-process": "^2.4.0",
     "@tauri-apps/plugin-updater": "^2.14.1",
+    "exceljs": "^4.4.0",
     "jszip": "^3.10.2",
     "lucide-react": "^0.475.0",
     "qrcode": "^1.5.4",

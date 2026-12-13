@@ -13,7 +13,7 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
+import { exportWorkbookToExcel } from '../lib/excelExport';
 import {
   DOCTOR_COLORS,
   DOCTOR_SPECIALTIES,
@@ -425,7 +425,7 @@ export default function DoctorsTab({
     }
   };
 
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
     const summaryRows = enrichedRows.map((r) => ({
       Hekim: r.doctor.id ? formatDoctorName(r.doctor) : 'Atanmamış',
       Uzmanlık: r.doctor.uzmanlik || '-',
@@ -437,8 +437,7 @@ export default function DoctorsTab({
       'Üretilen Hasta Ücreti (₺)': r.toplamUcret,
     }));
 
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryRows), 'Doktor Özeti');
+    const sheets = [{ name: 'Doktor Özeti', rows: summaryRows }];
 
     const allRecRows = (trackingData?.records || []).map((rec) => {
       const doc = doctorList.find((d) => d.id === rec.doktorId);
@@ -456,10 +455,17 @@ export default function DoctorsTab({
       };
     });
     if (allRecRows.length > 0) {
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(allRecRows), 'Tüm İşlemler');
+      sheets.push({ name: 'Tüm İşlemler', rows: allRecRows });
     }
 
-    XLSX.writeFile(wb, `Klinik_Doktor_Raporu_${dateRange.start}_${dateRange.end}.xlsx`);
+    try {
+      await exportWorkbookToExcel({
+        fileName: `Klinik_Doktor_Raporu_${dateRange.start}_${dateRange.end}.xlsx`,
+        sheets,
+      });
+    } catch (err) {
+      showToast?.(err?.message || 'Excel oluşturulamadı.', 'error');
+    }
   };
 
   const selectedDetail = useMemo(() => {

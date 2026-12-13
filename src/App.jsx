@@ -686,8 +686,8 @@ export default function App() {
     [hydrateFilmUrls]
   );
 
-  const loadPatientsOverview = useCallback(async () => {
-    showLoading('Hastalar yükleniyor...');
+  const loadPatientsOverview = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) showLoading('Hastalar yükleniyor...');
     try {
       const res = await getPatientsOverview();
       setPatientsOverview(res.patients || []);
@@ -695,9 +695,15 @@ export default function App() {
     } catch (err) {
       showToast(err.message || 'Hastalar yüklenemedi.', 'error');
     } finally {
-      hideLoading();
+      if (!silent) hideLoading();
     }
   }, [showLoading, hideLoading, showToast]);
+
+  // Orto / cerrahi listeleri de hastaların genel cari bilgisini kullanır
+  useEffect(() => {
+    if (!session || !role || role.rol === 'pasif' || patientsLoaded) return;
+    if (activeTab === 'orto' || activeTab === 'cerrahi') loadPatientsOverview({ silent: true });
+  }, [session, role, activeTab, patientsLoaded, loadPatientsOverview]);
 
   const loadFilmsList = useCallback(async () => {
     showLoading('Hasta filmleri yükleniyor...');
@@ -1765,6 +1771,8 @@ export default function App() {
             loading={ortoLoading}
             doctors={doctors}
             onRefresh={loadOrto}
+            patientsOverview={patientsOverview}
+            showToast={showToast}
             onOpenPatient={(hastaAdi) => {
               handleSwitchTab('hastalar');
               acilanListeRef.current = 'orto';
@@ -1782,6 +1790,8 @@ export default function App() {
             error={cerrahiError}
             loading={cerrahiLoading}
             onRefresh={loadCerrahi}
+            patientsOverview={patientsOverview}
+            showToast={showToast}
             onOpenPatient={(hastaAdi) => {
               handleSwitchTab('hastalar');
               acilanListeRef.current = 'cerrahi';

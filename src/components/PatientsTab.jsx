@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ChevronRight,
   ClipboardList,
+  FileSpreadsheet,
   History,
   ImagePlus,
   ListChecks,
@@ -21,9 +22,10 @@ import {
   bulkDeleteRecords,
   savePatientProfile,
 } from '../lib/api';
-import { odemeGecikmeMetni } from './OdemeTakipKarti';
-import { disImplantOzetleri, findCerrahiItem } from '../lib/cerrahi';
-import { findOrtoItem, isOrtoKategori } from '../lib/orto';
+import { odemeDurumuMetni, odemeGecikmeMetni } from './OdemeTakipKarti';
+import { cerrahiAsama, disImplantOzetleri, findCerrahiItem } from '../lib/cerrahi';
+import { exportWorkbookToExcel } from '../lib/excelExport';
+import { findOrtoItem, isOrtoKategori, ortoAsama } from '../lib/orto';
 import { detectProcedureMeta } from '../lib/procedureCatalog';
 import { useRole } from '../lib/role';
 import {
@@ -39,11 +41,13 @@ import {
   parseRecordTeeth,
   parseTimeRange,
   timeToMinutes,
+  toIsoDateLocal,
 } from '../lib/utils';
 import { protezAsamaSirasi } from '../lib/protezVakalari';
 import AnamnezModal from './AnamnezModal';
 import BulkEditRecordsModal from './BulkEditRecordsModal';
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
+import ExcelSheetModal from './ExcelSheetModal';
 import FilmUploadForm from './FilmUploadForm';
 import HastaSaglikVeRecete from './HastaSaglikVeRecete';
 import KayitsizHastaPanel from './KayitsizHastaPanel';
@@ -241,6 +245,7 @@ export default function PatientsTab({
   const [onlyOdemeyen, setOnlyOdemeyen] = useState(false);
   const [onlyOrto, setOnlyOrto] = useState(false);
   const [onlyCerrahi, setOnlyCerrahi] = useState(false);
+  const [showExcelModal, setShowExcelModal] = useState(false);
   const [sortMode, setSortMode] = useState('date_desc');
   const [detailSortOrder, setDetailSortOrder] = useState('desc');
   const [toothFilter, setToothFilter] = useState(null);
@@ -1250,6 +1255,54 @@ export default function PatientsTab({
   }
 
   // List View
+  const ortoOf = (p) => ortoByName.get(p.hastaAdi.trim().toLocaleLowerCase('tr-TR'));
+  const cerrahiOf = (p) => cerrahiByName.get(p.hastaAdi.trim().toLocaleLowerCase('tr-TR'));
+  const tumHastalar = [...(patientsOverview || [])].sort((a, b) => a.hastaAdi.localeCompare(b.hastaAdi, 'tr-TR'));
+  const excelSayfalari = [
+    { id: 'filtreli', label: 'Mevcut Filtreli Liste', liste: sortedPatients },
+    { id: 'tum', label: 'Tüm Hastalar', liste: tumHastalar },
+    { id: 'borclu', label: 'Borçlu Hastalar', liste: tumHastalar.filter((p) => (Number(p.bakiye) || 0) > 0) },
+    { id: 'odemeyen', label: '1 Aydır Ödemeyenler', liste: tumHastalar.filter((p) => p.odemeTakip?.gecikti) },
+    { id: 'orto', label: 'Ortodonti Hastaları', liste: tumHastalar.filter(ortoOf) },
+    { id: 'cerrahi', label: 'Cerrahi Hastaları', liste: tumHastalar.filter(cerrahiOf) },
+  ].map((s) => ({ ...s, count: s.liste.length }));
+
+  const excelSatiri = (p) => {
+    const hekim = doctors.find((d) => d.id === p.doktorId);
+    const orto = ortoOf(p);
+    const cerrahi = cerrahiOf(p);
+    return {
+      'Hasta Adı': p.hastaAdi,
+      'Protokol No': p.protokolNo || '',
+      Telefon: p.telefon || '',
+      'Sorumlu Hekim': hekim ? formatDoctorName(hekim) : 'Atanmamış',
+      'Toplam Ücret (₺)': Number(p.toplamTutar) || 0,
+      'Ödenen (₺)': Number(p.toplamOdenen) || 0,
+      'Kalan Borç (₺)': Number(p.bakiye) || 0,
+      'Ödeme Durumu': odemeDurumuMetni(p),
+      'Son İşlem Tarihi': formatDateTR(p.lastDate || p.sonTarih),
+      'Orto Durumu': orto ? ortoAsama(orto.asama).label : '',
+      'Cerrahi Durumu': cerrahi ? cerrahiAsama(cerrahi.asama).label : '',
+    };
+  };
+
+  const handleExportExcel = async (ids) => {
+    try {
+      const secilenler = excelSayfalari.filter((s) => ids.includes(s.id));
+      await exportWorkbookToExcel({
+        fileName: `Klinik_Hastalar_${toIsoDateLocal(new Date())}.xlsx`,
+        sheets: secilenler.map((s) => ({
+          name: s.label,
+          rows: s.liste.map(excelSatiri),
+          emptyHeaders: ['Hasta Adı', 'Protokol No', 'Telefon', 'Sorumlu Hekim', 'Toplam Ücret (₺)', 'Ödenen (₺)', 'Kalan Borç (₺)', 'Ödeme Durumu', 'Son İşlem Tarihi', 'Orto Durumu', 'Cerrahi Durumu'],
+        })),
+      });
+      setShowExcelModal(false);
+    } catch (err) {
+      showToast?.(err?.message || 'Excel oluşturulamadı.', 'error');
+    }
+  };
+
   const sortButtons = [
     { id: 'date_desc', label: 'Tarih: Yeniden Eskiye' },
     { id: 'date_asc', label: 'Tarih: Eskiden Yeniye' },
@@ -1347,6 +1400,15 @@ export default function PatientsTab({
           <div className="flex items-center gap-2">
             <h3 className="text-base font-bold text-slate-800">Kayıtlı Hastalar</h3>
             <span className="text-sm font-medium text-slate-500">{sortedPatients.length} hasta</span>
+            <button
+              type="button"
+              onClick={() => setShowExcelModal(true)}
+              disabled={!patientsOverview?.length}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 disabled:opacity-50 text-xs sm:text-sm font-semibold text-slate-700 transition"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              Excel
+            </button>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-xs font-semibold text-slate-400 mr-0.5">Sırala:</span>
@@ -1500,6 +1562,15 @@ export default function PatientsTab({
         onClose={() => setShowProfileModal(false)}
         onSave={handleSaveProfile}
       />
+
+      {showExcelModal && (
+        <ExcelSheetModal
+          sheets={excelSayfalari}
+          quick={{ label: 'Sadece Mevcut Liste', ids: ['filtreli'] }}
+          onClose={() => setShowExcelModal(false)}
+          onDownload={handleExportExcel}
+        />
+      )}
     </section>
   );
 }

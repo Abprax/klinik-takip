@@ -27,7 +27,7 @@ export function CerrahiTag({ item }) {
   );
 }
 
-function gorevDurumu(g) {
+export function gorevDurumu(g) {
   if (g.randevu) {
     return [`randevu ${formatDateTR(g.randevu.tarih)} ${g.randevu.baslangicSaati}`, 'bg-emerald-50 text-emerald-800 border-emerald-200'];
   }

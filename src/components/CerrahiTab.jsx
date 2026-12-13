@@ -1,8 +1,12 @@
-import { useMemo, useState } from 'react';
-import { ListPlus, RefreshCw, Search, Syringe, UserPlus } from 'lucide-react';
+import { useCallback, useMemo, useState } from 'react';
+import { FileSpreadsheet, ListPlus, RefreshCw, Search, Syringe, UserPlus } from 'lucide-react';
+import { cerrahiAsama, GOREV_TURLERI } from '../lib/cerrahi';
+import { exportWorkbookToExcel } from '../lib/excelExport';
 import { useRole } from '../lib/role';
-import { formatDateTR } from '../lib/utils';
-import { BilgiButonu, BilgiEksikBadge, BTN_SADE, CerrahiActions, CerrahiAsamaBadge, GorevBadge } from './CerrahiShared';
+import { formatDateTR, toIsoDateLocal } from '../lib/utils';
+import { BilgiButonu, BilgiEksikBadge, BTN_SADE, CerrahiActions, CerrahiAsamaBadge, GorevBadge, gorevDurumu } from './CerrahiShared';
+import ExcelSheetModal from './ExcelSheetModal';
+import { BorcFiltreleri, GenelBorcBilgisi, hastaBul, hastaHaritasi, odemeDurumuMetni } from './OdemeTakipKarti';
 
 const acil = (turler) => (i) => i.acilGorevler.some((g) => turler.includes(g.tur));
 const FILTRELER = [
@@ -23,21 +27,79 @@ const FILTRELER = [
 const GRID = 'xl:grid xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1.5fr)_minmax(0,1.9fr)_26rem] xl:gap-4 xl:items-center';
 const TOMO = { istendi: 'tomo istendi', var: 'tomo var' };
 
-export default function CerrahiTab({ cerrahiData, error = '', loading = false, onRefresh, onOpenPatient, onAction }) {
+export default function CerrahiTab({
+  cerrahiData,
+  error = '',
+  loading = false,
+  onRefresh,
+  onOpenPatient,
+  onAction,
+  patientsOverview = [],
+  showToast,
+}) {
   const { isDoctor } = useRole();
   const [secilen, setSecilen] = useState(null);
   const [arama, setArama] = useState('');
+  const [onlyDebtors, setOnlyDebtors] = useState(false);
+  const [onlyOdemeyen, setOnlyOdemeyen] = useState(false);
+  const [excelAcik, setExcelAcik] = useState(false);
   const items = useMemo(() => cerrahiData?.items || [], [cerrahiData]);
   const yazabilir = !isDoctor && cerrahiData?.tabloHazir;
+  const cari = useMemo(() => hastaHaritasi(patientsOverview), [patientsOverview]);
+  const borclu = useCallback((i) => (Number(hastaBul(cari, i.hasta)?.bakiye) || 0) > 0, [cari]);
+  const odemeyen = useCallback((i) => Boolean(hastaBul(cari, i.hasta)?.odemeTakip?.gecikti), [cari]);
 
   const sayilar = useMemo(() => Object.fromEntries(FILTRELER.map((f) => [f.id, items.filter(f.test).length])), [items]);
   const filtre = secilen || ['bugun', 'hazir'].find((id) => sayilar[id] > 0) || 'tumu';
   const liste = useMemo(() => {
     const q = arama.trim().toLocaleLowerCase('tr-TR');
-    return q
+    const temel = q
       ? items.filter((i) => i.hasta.toLocaleLowerCase('tr-TR').includes(q))
       : items.filter(FILTRELER.find((f) => f.id === filtre).test);
-  }, [items, filtre, arama]);
+    return temel.filter((i) => (!onlyDebtors || borclu(i)) && (!onlyOdemeyen || odemeyen(i)));
+  }, [items, filtre, arama, onlyDebtors, onlyOdemeyen, borclu, odemeyen]);
+
+  const excelSayfalari = [
+    ...FILTRELER.map((f) => ({ id: f.id, label: f.label, liste: items.filter(f.test) })),
+    { id: 'genel_borclu', label: 'Borçlu', liste: items.filter(borclu) },
+    { id: 'genel_odemeyen', label: '1 Aydır Ödemeyen', liste: items.filter(odemeyen) },
+  ].map((s) => ({ ...s, count: s.liste.length }));
+
+  const excelSatiri = (i) => {
+    const hasta = hastaBul(cari, i.hasta);
+    const implant = i.implantSayisi || i.implantlar.filter((x) => !x.sokuldu).length;
+    return {
+      Hasta: i.hasta,
+      Telefon: i.telefon || '',
+      Aşama: cerrahiAsama(i.asama).label,
+      'Plan / İmplant': [i.planlanan, implant ? `${implant} implant` : ''].filter(Boolean).join(' · '),
+      Marka: i.marka || '',
+      'Son Ameliyat': formatDateTR(i.sonAmeliyat),
+      'Sıradaki İşler': i.gorevler.map((g) => `${GOREV_TURLERI[g.tur]}: ${gorevDurumu(g)[0]}`).join('\n'),
+      Randevu: i.randevu ? `${formatDateTR(i.randevu.tarih)} ${i.randevu.baslangicSaati || ''}`.trim() : '',
+      'Ölçü Eksik': i.olcuEksik || '',
+      Bilgilendirme: i.bilgiEksik.length ? `Verilmedi (${i.bilgiEksik.map((t) => formatDateTR(t)).join(', ')})` : '',
+      'Genel Bakiye (₺)': hasta ? hasta.bakiye : '',
+      'Ödeme Durumu': odemeDurumuMetni(hasta),
+    };
+  };
+
+  const excelIndir = async (ids) => {
+    try {
+      const secilenler = excelSayfalari.filter((s) => ids.includes(s.id));
+      await exportWorkbookToExcel({
+        fileName: `Klinik_Cerrahi_${toIsoDateLocal(new Date())}.xlsx`,
+        sheets: secilenler.map((s) => ({
+          name: s.label,
+          rows: s.liste.map(excelSatiri),
+          emptyHeaders: ['Hasta', 'Telefon', 'Aşama', 'Plan / İmplant', 'Marka', 'Son Ameliyat', 'Sıradaki İşler', 'Randevu', 'Ölçü Eksik', 'Bilgilendirme', 'Genel Bakiye (₺)', 'Ödeme Durumu'],
+        })),
+      });
+      setExcelAcik(false);
+    } catch (err) {
+      showToast?.(err?.message || 'Excel oluşturulamadı.', 'error');
+    }
+  };
 
   return (
     <section className="space-y-3">
@@ -56,6 +118,15 @@ export default function CerrahiTab({ cerrahiData, error = '', loading = false, o
               className="p-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setExcelAcik(true)}
+              disabled={items.length === 0 || patientsOverview.length === 0}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 disabled:opacity-50 text-sm font-semibold text-slate-700 transition"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              Excel
             </button>
             {yazabilir && (
               <>
@@ -119,6 +190,12 @@ export default function CerrahiTab({ cerrahiData, error = '', loading = false, o
             ))}
           </div>
         </div>
+        <BorcFiltreleri
+          onlyDebtors={onlyDebtors}
+          onDebtors={setOnlyDebtors}
+          onlyOdemeyen={onlyOdemeyen}
+          onOdemeyen={setOnlyOdemeyen}
+        />
       </div>
 
       <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
@@ -156,6 +233,7 @@ export default function CerrahiTab({ cerrahiData, error = '', loading = false, o
                         <CerrahiAsamaBadge asama={i.asama} />
                       </div>
                       {i.telefon && <div className="text-xs sm:text-sm text-slate-500 tabular-nums">{i.telefon}</div>}
+                      <GenelBorcBilgisi patient={hastaBul(cari, i.hasta)} />
                     </div>
                     <div className="text-sm text-slate-700 min-w-0 space-y-0.5">
                       {i.bekleyenAsama && (
@@ -230,6 +308,15 @@ export default function CerrahiTab({ cerrahiData, error = '', loading = false, o
           </>
         )}
       </div>
+
+      {excelAcik && (
+        <ExcelSheetModal
+          sheets={excelSayfalari}
+          quick={{ label: 'Sadece Bu Sekme', ids: [filtre] }}
+          onClose={() => setExcelAcik(false)}
+          onDownload={excelIndir}
+        />
+      )}
     </section>
   );
 }

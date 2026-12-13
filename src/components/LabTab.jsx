@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import DisSemasi from './DisSemasi';
-import * as XLSX from 'xlsx';
 import {
   ArrowDownToLine,
   ArrowRight,
@@ -8,6 +7,8 @@ import {
   Bell,
   Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   FileSpreadsheet,
   Layers,
@@ -51,8 +52,17 @@ import {
   resolvePendingExpectsForLabItem,
 } from '../lib/labFlows';
 import { MONTHS_TR } from '../lib/constants';
+import { exportWorkbookToExcel } from '../lib/excelExport';
 import { compareLabBeklenen, compareLabGidecek } from '../lib/labWhatsAppUtils';
-import { formatDisNoFdi, formatDateTR, formatDoctorName, parseIsoDateLocal, toIsoDateLocal } from '../lib/utils';
+import {
+  addDaysIso,
+  formatDisNoFdi,
+  formatDateTR,
+  formatDoctorName,
+  getMondayOfWeek,
+  parseIsoDateLocal,
+  toIsoDateLocal,
+} from '../lib/utils';
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
 import LabFormModal from './LabFormModal';
 import { VakaModal } from './ProtezVakalariPanel';
@@ -81,6 +91,21 @@ const EXCEL_HEADERS = [
 
 const ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+const TIME_MODES = [
+  { id: 'all', label: 'Tüm Zamanlar' },
+  { id: 'day', label: 'Gün' },
+  { id: 'week', label: 'Hafta' },
+  { id: 'month', label: 'Ay' },
+];
+const TIME_NAV_CLS =
+  'p-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition';
+const TIME_FIELD_CLS =
+  'rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-sm font-semibold outline-none focus:bg-white focus:border-teal-500';
+
+// Dosya adında Türkçe karakter kullanılmaz
+const asciiTr = (s) =>
+  s.replace(/[çğışöüÇĞİŞÖÜ]/g, (c) => 'cgisouCGISOU'['çğışöüÇĞİŞÖÜ'.indexOf(c)]);
+
 // Diğer büyük pencerelerle (randevu, lab işi) aynı: tam ekrana yakın
 const BIG_MODAL_CLS =
   'bg-white rounded-2xl shadow-2xl border border-slate-200 w-[98vw] max-w-[2200px] h-[95vh] flex flex-col overflow-hidden';
@@ -94,14 +119,6 @@ const BIG_MODAL_FOOTER_CLS =
 function daysBetween(fromIso, toIso) {
   if (!ISO_RE.test(fromIso || '') || !ISO_RE.test(toIso || '')) return null;
   return Math.round((parseIsoDateLocal(toIso) - parseIsoDateLocal(fromIso)) / 86400000);
-}
-
-function inPeriod(tarih, year, month) {
-  if (isLabTarihBelirsiz(tarih)) return true;
-  if (!ISO_RE.test(tarih || '')) return false;
-  const [y, m] = tarih.split('-').map(Number);
-  if (y !== year) return false;
-  return month === 0 || m === month;
 }
 
 export default function LabTab({
@@ -120,6 +137,9 @@ export default function LabTab({
   const [section, setSection] = useState('gidecek');
   const [gelenView, setGelenView] = useState('active');
   const [gidenView, setGidenView] = useState('labda');
+  const [timeMode, setTimeMode] = useState('all');
+  const [dayIso, setDayIso] = useState(todayIso);
+  const [weekStart, setWeekStart] = useState(() => getMondayOfWeek(todayIso));
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [labFilter, setLabFilter] = useState('');
@@ -176,8 +196,34 @@ export default function LabTab({
   }, [items]);
   const sentDateOf = useCallback((item) => byId.get(item.kaynakId)?.tarih || '', [byId]);
 
+  // Seçili zaman aralığı; 'all' modunda kısıt yok
+  const range = useMemo(() => {
+    if (timeMode === 'day') return { from: dayIso, to: dayIso };
+    if (timeMode === 'week') return { from: weekStart, to: addDaysIso(weekStart, 6) };
+    if (timeMode === 'month') {
+      return {
+        from: toIsoDateLocal(new Date(year, month - 1, 1)),
+        to: toIsoDateLocal(new Date(year, month, 0)),
+      };
+    }
+    return null;
+  }, [timeMode, dayIso, weekStart, year, month]);
+  const isPeriod = range !== null;
+
+  // İşin kendi tarihi yoksa (labdan beklenen) laba veriliş tarihi esas alınır
+  const inRange = useCallback(
+    (i) => {
+      if (!range) return true;
+      if (isLabTarihBelirsiz(i.tarih)) return false;
+      const tarih = ISO_RE.test(i.tarih || '') ? i.tarih : sentDateOf(i);
+      return ISO_RE.test(tarih) && tarih >= range.from && tarih <= range.to;
+    },
+    [range, sentDateOf]
+  );
+
   const matchesFilters = useCallback(
     (i) => {
+      if (!inRange(i)) return false;
       if (labFilter && i.lab !== labFilter) return false;
       if (doctorFilter !== 'ALL' && i.doktorId !== doctorFilter) return false;
       const q = query.trim().toLocaleLowerCase('tr-TR');
@@ -188,7 +234,7 @@ export default function LabTab({
       }
       return true;
     },
-    [labFilter, doctorFilter, query, metaById]
+    [inRange, labFilter, doctorFilter, query, metaById]
   );
 
   const gidecek = useMemo(
@@ -218,18 +264,12 @@ export default function LabTab({
   const gidenTumu = useMemo(
     () =>
       items
-        .filter(
-          (i) =>
-            i.yon === 'giden' &&
-            i.durum === 'gitti' &&
-            inPeriod(i.tarih, year, month) &&
-            matchesFilters(i)
-        )
+        .filter((i) => i.yon === 'giden' && i.durum === 'gitti' && matchesFilters(i))
         // Labdan Beklenen ile aynı sıra: en eski veriliş en üstte; aynı gün randevu saatine göre.
         .sort(compareLabGidecek),
-    [items, year, month, matchesFilters]
+    [items, matchesFilters]
   );
-  // "Labda olanlar" ay/yıl filtresinden bağımsız: geçen ay verilip hâlâ gelmeyen de görünür.
+  // "Tüm Zamanlar"da geçen ay verilip hâlâ gelmeyen de görünür.
   const gidenLabda = useMemo(
     () =>
       items
@@ -266,7 +306,6 @@ export default function LabTab({
             i.yon === 'gelen' &&
             i.durum === 'geldi' &&
             metaById.get(i.id)?.isClosed &&
-            inPeriod(i.tarih, year, month) &&
             matchesFilters(i)
         )
         .sort(
@@ -275,15 +314,67 @@ export default function LabTab({
             b.tarih.localeCompare(a.tarih) ||
             b.createdAt.localeCompare(a.createdAt)
         ),
-    [items, metaById, year, month, matchesFilters]
+    [items, metaById, matchesFilters]
+  );
+  const gelenAll = useMemo(
+    () =>
+      [...gelenActive, ...gelenClosed].sort(
+        (a, b) =>
+          Number(isLabTarihBelirsiz(a.tarih)) - Number(isLabTarihBelirsiz(b.tarih)) ||
+          b.tarih.localeCompare(a.tarih) ||
+          b.createdAt.localeCompare(a.createdAt)
+      ),
+    [gelenActive, gelenClosed]
   );
 
+  // Dönem seçiliyken rozetler o dönemdeki bütün giden / gelen işleri sayar
   const counts = {
     gidecek: gidecek.length,
-    giden: gidenLabda.length,
+    giden: isPeriod ? gidenTumu.length : gidenLabda.length,
     beklenen: beklenen.length,
-    gelen: gelenActive.length,
+    gelen: isPeriod ? gelenAll.length : gelenActive.length,
   };
+
+  const changeTimeMode = (mode) => {
+    // Dönem seçilince o dönemdeki bütün giden / gelen işler görünsün
+    if ((mode === 'all') !== (timeMode === 'all')) {
+      setGidenView(mode === 'all' ? 'labda' : 'tumu');
+      setGelenView(mode === 'all' ? 'active' : 'all');
+    }
+    setTimeMode(mode);
+  };
+
+  const shiftPeriod = (delta) => {
+    if (timeMode === 'day') setDayIso((d) => addDaysIso(d, delta));
+    else if (timeMode === 'week') setWeekStart((d) => addDaysIso(d, delta * 7));
+    else {
+      const d = new Date(year, month - 1 + delta, 1);
+      setYear(d.getFullYear());
+      setMonth(d.getMonth() + 1);
+    }
+  };
+
+  const goToCurrentPeriod = () => {
+    setDayIso(todayIso);
+    setWeekStart(getMondayOfWeek(todayIso));
+    setYear(now.getFullYear());
+    setMonth(now.getMonth() + 1);
+  };
+
+  const periodLabel = !range
+    ? 'Tüm Zamanlar'
+    : timeMode === 'day'
+    ? formatDateTR(range.from)
+    : timeMode === 'week'
+    ? `${formatDateTR(range.from)} – ${formatDateTR(range.to)}`
+    : `${MONTHS_TR[month - 1]} ${year}`;
+  const periodSlug = !range
+    ? 'TumZamanlar'
+    : timeMode === 'day'
+    ? range.from
+    : timeMode === 'week'
+    ? `Hafta_${range.from}_${range.to}`
+    : `${asciiTr(MONTHS_TR[month - 1])}_${year}`;
 
   const runAction = async (message, fn, success) => {
     showLoading?.(message);
@@ -476,7 +567,9 @@ export default function LabTab({
       ? beklenen
       : gelenView === 'active'
       ? gelenActive
-      : gelenClosed;
+      : gelenView === 'closed'
+      ? gelenClosed
+      : gelenAll;
 
   const getStatusLabel = (item) => {
     if (item.yon === 'giden' && item.durum === 'bekleniyor') return 'Gönderim Bekliyor';
@@ -488,12 +581,16 @@ export default function LabTab({
 
   const excelSources = {
     gidecek: { list: gidecek },
-    giden: { list: giden, sub: gidenView === 'labda' ? 'Labda Olanlar' : 'Tümü' },
+    giden: isPeriod
+      ? { list: gidenTumu, sub: 'Dönemde laba verilenlerin tümü' }
+      : { list: giden, sub: gidenView === 'labda' ? 'Labda Olanlar' : 'Tümü' },
     beklenen: { list: beklenen },
-    gelen: {
-      list: gelenView === 'active' ? gelenActive : gelenClosed,
-      sub: gelenView === 'active' ? 'Klinikte Hazır' : 'Tamamlananlar',
-    },
+    gelen: isPeriod
+      ? { list: gelenAll, sub: 'Klinikte Hazır + Tamamlananlar' }
+      : {
+          list: gelenView === 'active' ? gelenActive : gelenClosed,
+          sub: gelenView === 'active' ? 'Klinikte Hazır' : 'Tamamlananlar',
+        },
   };
 
   const handleExportExcel = () => {
@@ -501,7 +598,7 @@ export default function LabTab({
     setExcelModalOpen(true);
   };
 
-  const downloadExcel = () => {
+  const downloadExcel = async () => {
     const selected = SECTIONS.filter((s) => excelTabs.includes(s.id));
     if (selected.every((s) => excelSources[s.id].list.length === 0)) {
       showToast?.('Seçilen sekmelerde dışa aktarılacak kayıt yok.', 'error');
@@ -523,29 +620,29 @@ export default function LabTab({
       Durum: getStatusLabel(i),
       Not: metaById.get(i.id)?.cleanNote || '',
     });
-    const wb = XLSX.utils.book_new();
-    selected.forEach(({ id, label }) => {
-      const rows = excelSources[id].list.map(toRow);
+    const sheets = selected.map(({ id, label }) => ({
+      name: label,
+      rows: excelSources[id].list.map(toRow),
       // Boş sekme de sayfa olarak kalır (yalnız başlık satırı)
-      const sheet = rows.length
-        ? XLSX.utils.json_to_sheet(rows)
-        : XLSX.utils.aoa_to_sheet([EXCEL_HEADERS]);
-      XLSX.utils.book_append_sheet(wb, sheet, label);
-    });
+      emptyHeaders: EXCEL_HEADERS,
+    }));
     const suffix =
       selected.length === SECTIONS.length ? 'Tumu' : selected.length === 1 ? selected[0].id : 'Secili';
-    XLSX.writeFile(wb, `Klinik_Lab_${suffix}_${todayIso}.xlsx`);
-    setExcelModalOpen(false);
+    try {
+      await exportWorkbookToExcel({ fileName: `Klinik_Lab_${suffix}_${periodSlug}.xlsx`, sheets });
+      setExcelModalOpen(false);
+    } catch (err) {
+      showToast?.(err?.message || 'Excel oluşturulamadı.', 'error');
+    }
   };
 
   const yearOptions = useMemo(() => {
     const arr = [];
-    for (let y = now.getFullYear() - 2; y <= now.getFullYear() + 1; y++) arr.push(y);
+    const first = Math.min(year, now.getFullYear() - 2);
+    const last = Math.max(year, now.getFullYear() + 1);
+    for (let y = first; y <= last; y++) arr.push(y);
     return arr;
-  }, [now]);
-
-  const showPeriodFilter =
-    (section === 'giden' && gidenView === 'tumu') || (section === 'gelen' && gelenView === 'closed');
+  }, [now, year]);
 
   return (
     <section className="space-y-3">
@@ -559,7 +656,7 @@ export default function LabTab({
           </div>
 
           <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-            <div className={showPeriodFilter ? 'sm:col-span-4 relative' : 'sm:col-span-5 relative'}>
+            <div className="sm:col-span-5 relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
@@ -569,7 +666,7 @@ export default function LabTab({
                 className="w-full rounded-xl border border-slate-300 bg-slate-50 pl-9 pr-3 py-2 text-sm focus:bg-white focus:border-teal-500 outline-none"
               />
             </div>
-            <div className={showPeriodFilter ? 'sm:col-span-3' : 'sm:col-span-4'}>
+            <div className="sm:col-span-4">
               <DoctorSelect
                 id="labDocFilter"
                 label=""
@@ -581,7 +678,7 @@ export default function LabTab({
                 onlyActive={false}
               />
             </div>
-            <div className={showPeriodFilter ? 'sm:col-span-2' : 'sm:col-span-3'}>
+            <div className="sm:col-span-3">
               <select
                 value={labFilter}
                 onChange={(e) => setLabFilter(e.target.value)}
@@ -595,33 +692,6 @@ export default function LabTab({
                 ))}
               </select>
             </div>
-            {showPeriodFilter && (
-              <div className="sm:col-span-3 flex gap-1.5">
-                <select
-                  value={month}
-                  onChange={(e) => setMonth(Number(e.target.value))}
-                  className="flex-1 min-w-0 rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-2 text-sm font-semibold outline-none"
-                >
-                  <option value={0}>Tüm Yıl</option>
-                  {MONTHS_TR.map((m, i) => (
-                    <option key={m} value={i + 1}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={year}
-                  onChange={(e) => setYear(Number(e.target.value))}
-                  className="w-24 rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-2 text-sm font-semibold outline-none"
-                >
-                  {yearOptions.map((y) => (
-                    <option key={y} value={y}>
-                      {y}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2 xl:shrink-0">
@@ -661,6 +731,82 @@ export default function LabTab({
               Yeni Lab İşi
             </button>
           </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div role="group" aria-label="Zaman Filtresi" className="inline-flex rounded-xl bg-slate-100 p-1 gap-1">
+            {TIME_MODES.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                aria-pressed={timeMode === m.id}
+                onClick={() => changeTimeMode(m.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition ${
+                  timeMode === m.id ? 'bg-white text-teal-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+
+          {isPeriod && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button type="button" onClick={() => shiftPeriod(-1)} aria-label="Önceki dönem" className={TIME_NAV_CLS}>
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              {timeMode === 'day' && (
+                <input
+                  type="date"
+                  aria-label="Gün"
+                  value={dayIso}
+                  onChange={(e) => e.target.value && setDayIso(e.target.value)}
+                  className={TIME_FIELD_CLS}
+                />
+              )}
+              {timeMode === 'week' && (
+                <span className="px-2.5 py-1.5 text-sm font-semibold text-slate-800 tabular-nums">{periodLabel}</span>
+              )}
+              {timeMode === 'month' && (
+                <>
+                  <select
+                    aria-label="Ay"
+                    value={month}
+                    onChange={(e) => setMonth(Number(e.target.value))}
+                    className={TIME_FIELD_CLS}
+                  >
+                    {MONTHS_TR.map((m, i) => (
+                      <option key={m} value={i + 1}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Yıl"
+                    value={year}
+                    onChange={(e) => setYear(Number(e.target.value))}
+                    className={TIME_FIELD_CLS}
+                  >
+                    {yearOptions.map((y) => (
+                      <option key={y} value={y}>
+                        {y}
+                      </option>
+                    ))}
+                  </select>
+                </>
+              )}
+              <button type="button" onClick={() => shiftPeriod(1)} aria-label="Sonraki dönem" className={TIME_NAV_CLS}>
+                <ChevronRight className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={goToCurrentPeriod}
+                className="px-3 py-1.5 rounded-lg border border-teal-200 bg-teal-50 hover:bg-teal-100 text-xs sm:text-sm font-semibold text-teal-800 transition"
+              >
+                {timeMode === 'day' ? 'Bugün' : timeMode === 'week' ? 'Bu Hafta' : 'Bu Ay'}
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
@@ -714,13 +860,17 @@ export default function LabTab({
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Tümü – Aylık Kayıt ({gidenTumu.length})
+                Tümü ({gidenTumu.length})
               </button>
             </div>
             <span className="text-xs sm:text-sm text-slate-500">
               {gidenView === 'labda'
-                ? 'Laba verilmiş ve dönüşü henüz gelmemiş işler (tüm aylar).'
-                : 'Seçilen dönemde laba verilen tüm işler; geri gelenler dahil.'}
+                ? isPeriod
+                  ? 'Seçilen dönemde laba verilip dönüşü henüz gelmemiş işler.'
+                  : 'Laba verilmiş ve dönüşü henüz gelmemiş işler (tüm zamanlar).'
+                : isPeriod
+                ? 'Seçilen dönemde laba verilen tüm işler; geri gelenler dahil.'
+                : 'Laba verilen tüm işler; geri gelenler dahil.'}
             </span>
           </div>
         )}
@@ -728,6 +878,17 @@ export default function LabTab({
         {section === 'gelen' && (
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
             <div className="inline-flex rounded-xl bg-slate-100 p-1 gap-1">
+              {isPeriod && (
+                <button
+                  type="button"
+                  onClick={() => setGelenView('all')}
+                  className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition ${
+                    gelenView === 'all' ? 'bg-white text-teal-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Tümü ({gelenAll.length})
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setGelenView('active')}
@@ -752,7 +913,9 @@ export default function LabTab({
               </button>
             </div>
             <span className="text-xs sm:text-sm text-slate-500">
-              {gelenView === 'active'
+              {gelenView === 'all'
+                ? 'Seçilen dönemde labdan gelen tüm işler.'
+                : gelenView === 'active'
                 ? 'Hastaya haber verilip sonraki aşamaya geçilene veya teslim edilene kadar burada kalır.'
                 : 'Sonraki aşamaya geçilen veya hastaya teslim edilerek kapatılan işler.'}
             </span>
@@ -777,7 +940,9 @@ export default function LabTab({
           {!loaded ? (
             <div className="lg:col-span-6 p-8 text-center text-sm text-slate-400">Yükleniyor...</div>
           ) : activeList.length === 0 ? (
-            <div className="lg:col-span-6 p-8 text-center text-sm text-slate-400">Kayıt bulunmuyor.</div>
+            <div className="lg:col-span-6 p-8 text-center text-sm text-slate-400">
+              {isPeriod ? `Kayıt bulunmuyor (${periodLabel}).` : 'Kayıt bulunmuyor.'}
+            </div>
           ) : (
             activeList.map((item) => {
               const meta = metaById.get(item.id) || parseLabNoteMetadata(item.not);
@@ -1483,6 +1648,7 @@ export default function LabTab({
                 Excel Dışa Aktar
               </h3>
               <p className="text-sm text-slate-600 mt-1">Excel dosyasına dahil edilecek sekmeleri seçin.</p>
+              <p className="text-sm font-semibold text-teal-800 mt-1 tabular-nums">Dönem: {periodLabel}</p>
             </div>
             <div className="flex items-center justify-between gap-2">
               <button

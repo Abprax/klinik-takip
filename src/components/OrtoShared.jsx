@@ -27,8 +27,8 @@ export function OrtoTag({ item }) {
   );
 }
 
-/** "5 gün geçti" / "2 gün kaldı" / "Randevu 15.12.2026" */
-export function TakipBadge({ item }) {
+/** "5 gün geçti" / "2 gün kaldı" / "Randevu 15.12.2026" → [metin, renk sınıfı] */
+export function takipDurumu(item) {
   let text = '';
   let cls = 'bg-slate-100 text-slate-600 border-slate-200';
   if (item.randevu) {
@@ -49,6 +49,11 @@ export function TakipBadge({ item }) {
     text = 'Randevu bekliyor';
     cls = 'bg-teal-50 text-teal-800 border-teal-200';
   }
+  return [text, cls];
+}
+
+export function TakipBadge({ item }) {
+  const [text, cls] = takipDurumu(item);
   if (!text) return null;
   return (
     <span className={`inline-flex px-2 py-0.5 rounded-md border text-xs font-bold whitespace-nowrap tabular-nums ${cls}`}>

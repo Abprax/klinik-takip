@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Cloud, Download, HardDriveDownload, RefreshCw, Upload, X } from 'lucide-react';
-import * as XLSX from 'xlsx';
 import { exportAllBackupData, restoreBackupData } from '../lib/api';
+import { exportWorkbookToExcel } from '../lib/excelExport';
 import { getStorageProviderInfo } from '../lib/storageAdapter';
 import { toIsoDateLocal } from '../lib/utils';
 
@@ -26,8 +26,7 @@ const ilacOzeti = (row) => ({
     : row.ilaclar,
 });
 
-export function triggerExcelBackupDownload(tables, fileName) {
-  const wb = XLSX.utils.book_new();
+export async function triggerExcelBackupDownload(tables, fileName) {
   const sheets = [
     { name: 'Doktorlar', rows: tables.doktorlar || [] },
     { name: 'Tarife', rows: tables.tarife || [] },
@@ -72,13 +71,7 @@ export function triggerExcelBackupDownload(tables, fileName) {
     },
   ];
 
-  sheets.forEach(({ name, rows }) => {
-    const safeRows = rows.length > 0 ? rows : [{ Bilgi: 'Kayıt bulunmuyor' }];
-    const ws = XLSX.utils.json_to_sheet(safeRows);
-    XLSX.utils.book_append_sheet(wb, ws, name);
-  });
-
-  XLSX.writeFile(wb, fileName);
+  await exportWorkbookToExcel({ fileName, sheets });
 }
 
 export default function BackupModal({
@@ -116,7 +109,7 @@ export default function BackupModal({
       const data = await exportAllBackupData();
       const today = toIsoDateLocal(new Date());
       triggerJsonDownload(data, `KlinikTakip_Yedek_${today}.json`);
-      triggerExcelBackupDownload(data.tables, `KlinikTakip_Yedek_${today}.xlsx`);
+      await triggerExcelBackupDownload(data.tables, `KlinikTakip_Yedek_${today}.xlsx`);
 
       const nowIso = new Date().toISOString();
       localStorage.setItem('klinik_takip_last_backup_at', nowIso);

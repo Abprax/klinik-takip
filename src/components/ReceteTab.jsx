@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import * as XLSX from 'xlsx';
+import { exportWorkbookToExcel } from '../lib/excelExport';
 import {
   Copy,
   Database,
@@ -386,8 +386,15 @@ export default function ReceteTab({
     if (target.kind === 'ilac') await runAction('Siliniyor...', () => deleteIlac(target.item.id), 'İlaç silindi.');
   };
 
-  const handleExportExcel = () => {
-    const wb = XLSX.utils.book_new();
+  const downloadSheet = async (fileName, name, rows) => {
+    try {
+      await exportWorkbookToExcel({ fileName, sheets: [{ name, rows }] });
+    } catch (err) {
+      showToast?.(err?.message || 'Excel oluşturulamadı.', 'error');
+    }
+  };
+
+  const handleExportExcel = async () => {
     if (section === 'ilaclar') {
       const list = ilacGroupTab === 'titck' ? titckResults : filteredClinicIlaclar;
       if (list.length === 0) {
@@ -404,8 +411,7 @@ export default function ReceteTab({
         Kullanım: i.kullanim || '',
         Açıklama: i.aciklama || i.firma || '',
       }));
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'İlaçlar');
-      XLSX.writeFile(wb, `Klinik_Ilaclar_${ilacGroupTab}.xlsx`);
+      await downloadSheet(`Klinik_Ilaclar_${ilacGroupTab}.xlsx`, 'İlaçlar', rows);
       return;
     }
 
@@ -419,8 +425,7 @@ export default function ReceteTab({
         Açıklama: p.aciklama || '',
         İlaçlar: p.ilaclar.map((i) => `${i.ad} (${i.adet} kutu) ${i.kullanim}`).join(' | '),
       }));
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Presetler');
-      XLSX.writeFile(wb, 'Klinik_Recete_Presetleri.xlsx');
+      await downloadSheet('Klinik_Recete_Presetleri.xlsx', 'Presetler', rows);
       return;
     }
 
@@ -439,8 +444,7 @@ export default function ReceteTab({
         Not: r.not || '',
       };
     });
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Reçeteler');
-    XLSX.writeFile(wb, `Klinik_Receteler_${year || 'TumYillar'}.xlsx`);
+    await downloadSheet(`Klinik_Receteler_${year || 'TumYillar'}.xlsx`, 'Reçeteler', rows);
   };
 
   return (

@@ -1,9 +1,12 @@
-import { useMemo, useState } from 'react';
-import { RefreshCw, Search, UserPlus } from 'lucide-react';
-import { ortoTedaviLabel } from '../lib/orto';
+import { useCallback, useMemo, useState } from 'react';
+import { FileSpreadsheet, RefreshCw, Search, UserPlus } from 'lucide-react';
+import { exportWorkbookToExcel } from '../lib/excelExport';
+import { ortoAsama, ortoTedaviLabel } from '../lib/orto';
 import { useRole } from '../lib/role';
-import { formatDateTR, formatDoctorName, formatTL } from '../lib/utils';
-import { AsamaBadge, OrtoActions, TakipBadge } from './OrtoShared';
+import { formatDateTR, formatDoctorName, formatTL, toIsoDateLocal } from '../lib/utils';
+import ExcelSheetModal from './ExcelSheetModal';
+import { BorcFiltreleri, GenelBorcBilgisi, hastaBul, hastaHaritasi, odemeDurumuMetni } from './OdemeTakipKarti';
+import { AsamaBadge, OrtoActions, TakipBadge, takipDurumu } from './OrtoShared';
 
 const RANDEVU_BEKLEYEN = (i) =>
   ['gecmis', 'yaklasan', 'belirsiz'].includes(i.takip) || (i.asama === 'hazir' && !i.randevu);
@@ -32,11 +35,20 @@ export default function OrtoTab({
   onNewKart,
   onRandevu,
   onSeans,
+  patientsOverview = [],
+  showToast,
 }) {
   const { isDoctor } = useRole();
   const [secilen, setSecilen] = useState(null);
   const [arama, setArama] = useState('');
+  const [onlyDebtors, setOnlyDebtors] = useState(false);
+  const [onlyOdemeyen, setOnlyOdemeyen] = useState(false);
+  const [excelAcik, setExcelAcik] = useState(false);
   const items = useMemo(() => ortoData?.items || [], [ortoData]);
+  // Genel cari (bütün tedaviler): orto kartındaki borçtan ayrı
+  const cari = useMemo(() => hastaHaritasi(patientsOverview), [patientsOverview]);
+  const borclu = useCallback((i) => (Number(hastaBul(cari, i.hasta)?.bakiye) || 0) > 0, [cari]);
+  const odemeyen = useCallback((i) => Boolean(hastaBul(cari, i.hasta)?.odemeTakip?.gecikti), [cari]);
 
   const sayilar = useMemo(
     () => Object.fromEntries(FILTRELER.map((f) => [f.id, items.filter(f.test).length])),
@@ -48,8 +60,53 @@ export default function OrtoTab({
     const q = arama.trim().toLocaleLowerCase('tr-TR');
     const test = FILTRELER.find((f) => f.id === filtre).test;
     // Arama bütün orto hastalarında yapılır
-    return q ? items.filter((i) => i.hasta.toLocaleLowerCase('tr-TR').includes(q)) : items.filter(test);
-  }, [items, filtre, arama]);
+    const temel = q ? items.filter((i) => i.hasta.toLocaleLowerCase('tr-TR').includes(q)) : items.filter(test);
+    return temel.filter((i) => (!onlyDebtors || borclu(i)) && (!onlyOdemeyen || odemeyen(i)));
+  }, [items, filtre, arama, onlyDebtors, onlyOdemeyen, borclu, odemeyen]);
+
+  const excelSayfalari = [
+    ...FILTRELER.map((f) => ({ id: f.id, label: f.label, liste: items.filter(f.test) })),
+    { id: 'genel_borclu', label: 'Borçlu', liste: items.filter(borclu) },
+    { id: 'genel_odemeyen', label: '1 Aydır Ödemeyen', liste: items.filter(odemeyen) },
+  ].map((s) => ({ ...s, count: s.liste.length }));
+
+  const excelSatiri = (i) => {
+    const hasta = hastaBul(cari, i.hasta);
+    return {
+      Hasta: i.hasta,
+      Telefon: i.telefon || '',
+      Aşama: ortoAsama(i.asama).label,
+      Tedavi: ortoTedaviLabel(i) || '',
+      Ay: i.kacinciAy || '',
+      'Takip Durumu': takipDurumu(i)[0],
+      'Son Kontrol': formatDateTR(i.sonKontrol),
+      'Sonraki Kontrol': formatDateTR(i.sonrakiKontrol),
+      Randevu: i.randevu ? `${formatDateTR(i.randevu.tarih)} ${i.randevu.baslangicSaati || ''}`.trim() : '',
+      'Orto Anlaşılan (₺)': i.anlasilan,
+      'Orto Ödenen (₺)': i.odenen,
+      'Orto Kalan (₺)': i.anlasilan > 0 ? i.kalan : '',
+      'Genel Bakiye (₺)': hasta ? hasta.bakiye : '',
+      'Ödeme Durumu': odemeDurumuMetni(hasta),
+      'Son Ödeme': formatDateTR(i.sonOdeme),
+    };
+  };
+
+  const excelIndir = async (ids) => {
+    try {
+      const secilenler = excelSayfalari.filter((s) => ids.includes(s.id));
+      await exportWorkbookToExcel({
+        fileName: `Klinik_Orto_${toIsoDateLocal(new Date())}.xlsx`,
+        sheets: secilenler.map((s) => ({
+          name: s.label,
+          rows: s.liste.map(excelSatiri),
+          emptyHeaders: ['Hasta', 'Telefon', 'Aşama', 'Tedavi', 'Ay', 'Takip Durumu', 'Son Kontrol', 'Sonraki Kontrol', 'Randevu', 'Orto Anlaşılan (₺)', 'Orto Ödenen (₺)', 'Orto Kalan (₺)', 'Genel Bakiye (₺)', 'Ödeme Durumu', 'Son Ödeme'],
+        })),
+      });
+      setExcelAcik(false);
+    } catch (err) {
+      showToast?.(err?.message || 'Excel oluşturulamadı.', 'error');
+    }
+  };
 
   // Gün sonunda hekime verilecek tutar: bugün alınan orto ödemelerindeki payı
   const bugun = useMemo(() => {
@@ -83,6 +140,15 @@ export default function OrtoTab({
               className="p-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setExcelAcik(true)}
+              disabled={items.length === 0 || patientsOverview.length === 0}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 disabled:opacity-50 text-sm font-semibold text-slate-700 transition"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              Excel
             </button>
             {!isDoctor && (
               <button
@@ -163,6 +229,12 @@ export default function OrtoTab({
             ))}
           </div>
         </div>
+        <BorcFiltreleri
+          onlyDebtors={onlyDebtors}
+          onDebtors={setOnlyDebtors}
+          onlyOdemeyen={onlyOdemeyen}
+          onOdemeyen={setOnlyOdemeyen}
+        />
       </div>
 
       <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
@@ -205,6 +277,7 @@ export default function OrtoTab({
                       <AsamaBadge asama={i.asama} />
                     </div>
                     {i.telefon && <div className="text-xs sm:text-sm text-slate-500 tabular-nums">{i.telefon}</div>}
+                    <GenelBorcBilgisi patient={hastaBul(cari, i.hasta)} />
                   </div>
                   <div className="text-sm text-slate-700 min-w-0">
                     {ortoTedaviLabel(i) || <span className="text-slate-400">Tedavi belirlenmedi</span>}
@@ -239,6 +312,15 @@ export default function OrtoTab({
           </>
         )}
       </div>
+
+      {excelAcik && (
+        <ExcelSheetModal
+          sheets={excelSayfalari}
+          quick={{ label: 'Sadece Bu Sekme', ids: [filtre] }}
+          onClose={() => setExcelAcik(false)}
+          onDownload={excelIndir}
+        />
+      )}
     </section>
   );
 }
