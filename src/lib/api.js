@@ -89,6 +89,7 @@ import {
   buildLabNoteWithMeta,
   getAutoLabAction,
   getDefaultExpectsForStep,
+  getDefaultLab,
   getLabAutomationForProcedure,
   getLabKarariStageOptions,
   getRptStage,
@@ -4915,6 +4916,99 @@ export async function addLabGelen({ durum = 'geldi', ...fields }) {
   if (error) throw error;
   await ensurePatientExists(base.hasta, { doktorId: base.doktor_id || '' }).catch(() => {});
   return mapLabRow(row);
+}
+
+/**
+ * Protez vakasında kaydı olmayan geçmiş lab hareketini tarihleriyle girer (veriliş ve / veya geliş).
+ * Kayıtlar kapalı girilir: beklenen iş açılmaz, gelen iş "Klinikte Hazır" listesine düşmez.
+ * - existingGelenId: kaynağı girilmemiş mevcut "gelen" kaydı yeni gönderime bağlanır (ikinci kayıt açılmaz).
+ * - existingGidenId: mevcut gönderimin yalnız geliş kaydı eklenir.
+ */
+export async function saveGecmisLabHareketi({
+  hasta,
+  doktorId = '',
+  lab = '',
+  protezTuru = '',
+  disNo = '',
+  gidenIsAdi = '',
+  gidenTarih = '',
+  gelenIsAdi = '',
+  gelenTarih = '',
+  existingGelenId = '',
+  existingGidenId = '',
+} = {}) {
+  const ortak = { hasta, doktorId, lab: lab || getDefaultLab(protezTuru), protezTuru, disNo };
+  const base = cleanLabFields(ortak);
+  if (!base.hasta) throw new Error('Hasta adı boş bırakılamaz.');
+  if (!gidenTarih && !gelenTarih) throw new Error('En az bir tarih giriniz.');
+  const today = toIsoDateLocal(new Date());
+  for (const t of [gidenTarih, gelenTarih]) {
+    if (t && !/^\d{4}-\d{2}-\d{2}$/.test(t)) throw new Error('Lütfen geçerli bir tarih seçiniz.');
+    if (t && t > today) throw new Error('Tarih bugünden ileri olamaz.');
+  }
+  if (gidenTarih && gelenTarih && gelenTarih < gidenTarih) {
+    throw new Error('Geliş tarihi veriliş tarihinden önce olamaz.');
+  }
+
+  // Bağlanacak mevcut kaydın tarihiyle çelişen giriş yapılmasın
+  const mevcutId = String((gidenTarih && existingGelenId) || (gelenTarih && existingGidenId) || '').trim();
+  if (mevcutId) {
+    const { data, error } = await supabase.from('lab_isleri').select('tarih').eq('id', mevcutId).single();
+    if (error) throw error;
+    const t = /^\d{4}-\d{2}-\d{2}$/.test(data?.tarih || '') ? data.tarih : '';
+    if (t && mevcutId === existingGelenId && !gelenTarih && t < gidenTarih) {
+      throw new Error('Veriliş tarihi, işin labdan geliş tarihinden sonra olamaz.');
+    }
+    if (t && mevcutId === existingGidenId && gelenTarih < t) {
+      throw new Error('Geliş tarihi veriliş tarihinden önce olamaz.');
+    }
+  }
+
+  let giden = null;
+  if (gidenTarih && !existingGidenId) {
+    if (!String(gidenIsAdi || '').trim()) throw new Error('Gönderilen iş adı eksik.');
+    const { data, error } = await supabase
+      .from('lab_isleri')
+      .insert({ ...base, ...cleanLabFields({ isAdi: gidenIsAdi, tarih: gidenTarih }), yon: 'giden', durum: 'gitti' })
+      .select('*')
+      .single();
+    if (error) throw error;
+    giden = data;
+  }
+
+  try {
+    if (existingGelenId) {
+      const patch = {};
+      if (giden) patch.kaynak_id = giden.id;
+      if (gelenTarih) patch.tarih = gelenTarih;
+      if (Object.keys(patch).length) {
+        const { error } = await supabase
+          .from('lab_isleri')
+          .update(patch)
+          .eq('id', existingGelenId)
+          .eq('yon', 'gelen')
+          .select('id')
+          .single();
+        if (error) throw error;
+      }
+    } else if (gelenTarih && String(gelenIsAdi || '').trim()) {
+      const { error } = await supabase.from('lab_isleri').insert({
+        ...base,
+        ...cleanLabFields({ isAdi: gelenIsAdi, tarih: gelenTarih }),
+        yon: 'gelen',
+        durum: 'geldi',
+        not_text: buildLabNoteWithMeta({ nextStageName: 'Geçmiş kayıt', nextStageDate: gelenTarih }),
+        kaynak_id: giden?.id || existingGidenId || null,
+      });
+      if (error) throw error;
+    }
+  } catch (err) {
+    if (giden) await supabase.from('lab_isleri').delete().eq('id', giden.id);
+    throw err;
+  }
+
+  await ensurePatientExists(base.hasta, { doktorId: base.doktor_id || '' }).catch(() => {});
+  return { success: true, message: 'Lab tarihleri kaydedildi.' };
 }
 
 /**

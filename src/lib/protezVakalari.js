@@ -14,6 +14,7 @@
 //   örtüşen vakanın çizelgesinde "anamnez" olarak görünür (vakaya dönüştürülebilir).
 // - Eksik adım ipucu yalnız devam eden vakada ve yalnız klinik adımlar için verilir.
 
+import { getDefaultExpectsForStep, getDefaultLab, getLabAutomationForProcedure, getLabType } from './labFlows';
 import { PROTEZ_3LEVEL, isImplantSokumu, isKronKopruSokumu, resolveProtezMaterialName } from './procedureCatalog';
 import {
   isImplantPlacementProcedure,
@@ -88,6 +89,30 @@ const TUR_SIRA = {
   'lab-bekleniyor': 4,
   planli: 9,
 };
+
+// Labdan gelen işin klinikte denendiği aşama (tarihsiz geliş bu adımın hemen önünde durur)
+const GELEN_PROVA_ASAMALARI = {
+  altyapı: ['altyapi'],
+  abutment: ['olcu2'],
+  'kişisel kaşık': ['olcu2'],
+  'iskelet (metal)': ['iskelet'],
+  'mum duvar / dişli prova': ['kapanis', 'disli'],
+  'dentin prova': ['dentin', 'teslim'],
+  "glaze'li protez": ['teslim'],
+  'geçici protez': ['gecici'],
+  'bitmiş protez': ['teslim'],
+  'gece plağı': ['teslim'],
+};
+
+/** Lab iş adı eşleştirme anahtarı: aynı işin yazım / malzeme farklarını birleştirir. */
+function labIsKey(isAdi) {
+  const t = trLower(isAdi);
+  if (t.startsWith('dentin prova')) return 'dentin prova';
+  if (t.endsWith('(prova sonrası)')) return '(prova sonrası)';
+  if (t.endsWith('altyapı')) return 'altyapı';
+  const olcu = t.match(/^[12]\. ölçü/);
+  return olcu ? olcu[0] : t;
+}
 
 export function stageKeyOf(text) {
   const s = trLower(text);
@@ -259,6 +284,191 @@ export function bolgeYazimi(disNo) {
   return /çene|bölge/i.test(s) && !/\d{2}\s*(,|$)/.test(s.replace(/\(\d\. bölge\)/gi, '')) ? s : '';
 }
 
+const klinikAsamaKey = (e) => (e.tur === 'klinik' ? stageKeyOf(String(e.islem || '').split(' — ')[1] || '') : '');
+
+/**
+ * Tarihi belirsiz "labdan geldi" işini denendiği klinik adımın hemen önüne taşır
+ * (kaynak gönderiminden önceye düşmez). events sıralı listedir, yerinde değiştirilir.
+ */
+function gelenleriYerlestir(events) {
+  const tasinacak = events.filter((e) => e.tur === 'lab-geldi' && e.tarihBelirsiz);
+  for (const g of tasinacak) {
+    const hedefler = GELEN_PROVA_ASAMALARI[labIsKey(g.isAdi)] || [];
+    const kaynak = events.find((e) => e.labId && e.labId === g.kaynakId);
+    const bas = kaynak ? events.indexOf(kaynak) + 1 : 0;
+    const hedef = events.find((e, i) => i >= bas && !e.anamnez && hedefler.includes(klinikAsamaKey(e)));
+    if (!hedef && events.indexOf(g) >= bas) continue;
+    events.splice(events.indexOf(g), 1);
+    events.splice(hedef ? events.indexOf(hedef) : events.indexOf(kaynak) + 1, 0, g);
+  }
+}
+
+/**
+ * Klinik adımın lab döngüsü: { protezTuru, gidenIsAdi, gelenIsAdi } ya da null (laba iş gitmeyen adım).
+ * Glaze'e gönderim burada üretilmez (bkz. eksikLabAdimlariniEkle).
+ */
+function labDongusu(e) {
+  let info = getLabAutomationForProcedure(e.islem);
+  if (!info) {
+    // Eski aşama adları ("İmplant Üstü Metal Prova") güncel aşama adıyla çözülür
+    const [matRaw] = String(e.islem || '').split(' — ');
+    const mat = getMaterialDef(matRaw);
+    const key = klinikAsamaKey(e);
+    const stage = key && mat?.stages.find((s) => stageKeyOf(s) === key);
+    if (stage) info = getLabAutomationForProcedure(`${mat.name} — ${stage}`);
+  }
+  if (!info?.nextStep || labIsKey(info.nextStep) === labIsKey("Glaze'e Gönderim")) return null;
+  const gelen = getDefaultExpectsForStep(info.protezTuru, info.nextStep, 0).find((x) => x !== 'Geçici Protez') || '';
+  return {
+    protezTuru: info.protezTuru,
+    gidenIsAdi: info.nextStep,
+    gelenIsAdi: gelen.startsWith('Dentin Prova') ? 'Dentin Prova' : gelen,
+  };
+}
+
+/** Lab kaydının protez türü akışındaki adım sırası (bilinmiyorsa -1). */
+function labAdimSirasi(protezTuru, e) {
+  const steps = getLabType(protezTuru)?.flow.steps || [];
+  const key = labIsKey(e.isAdi);
+  if (e.tur === 'lab-gitti') return steps.findIndex((s) => labIsKey(s.name) === key);
+  return steps.findIndex((s) =>
+    [...(s.expects || []), ...(s.variants || []).flatMap((x) => x.expects)].some((x) => labIsKey(x) === key)
+  );
+}
+
+/**
+ * Lab kaydı olmayan "laba verildi" / "labdan geldi" adımlarını çizelgeye ekler (tarihsiz, eksikLab).
+ * İlerlemiş adımda (sonraki aşama / lab hareketi / teslim var) eksik olan iki yön de, son adımda yalnız
+ * gönderim gösterilir. Sıra her zaman: klinik(N) → laba verildi → labdan geldi → klinik(N+1).
+ * events sıralı listedir, yerinde değiştirilir.
+ */
+function eksikLabAdimlariniEkle(events, { teslim, labs }) {
+  const donguler = new Map(); // aynı lab adımının tekrarlanan kayıtlarında son kayıt geçerli
+  for (const e of events) {
+    if (e.tur !== 'klinik' || e.anamnez) continue;
+    const d = labDongusu(e);
+    if (!d) continue;
+    const key = `${d.protezTuru}|${labIsKey(d.gidenIsAdi)}`;
+    donguler.delete(key);
+    donguler.set(key, { ...d, klinik: e });
+  }
+  const liste = [...donguler.values()];
+  const gidenler = events.filter((e) => e.tur === 'lab-gitti' || e.tur === 'lab-gidecek');
+  const gelenler = events.filter((e) => e.tur === 'lab-geldi' || e.tur === 'lab-bekleniyor');
+  const kullanilan = new Set();
+  const al = (list, pred) => {
+    const hit = list.find((e) => !kullanilan.has(e) && pred(e));
+    if (hit) kullanilan.add(hit);
+    return hit || null;
+  };
+  // Önce gönderimler ve onlara bağlı gelenler, sonra bağsız gelenler ada göre (her kayıt tek adıma sayılır)
+  for (const d of liste) {
+    d.giden = al(gidenler, (e) => labIsKey(e.isAdi) === labIsKey(d.gidenIsAdi));
+    if (!d.giden || !d.gelenIsAdi) continue;
+    const cocuk = (e) => e.kaynakId === d.giden.labId;
+    d.gelen =
+      al(gelenler, (e) => cocuk(e) && labIsKey(e.isAdi) === labIsKey(d.gelenIsAdi)) ||
+      al(gelenler, (e) => cocuk(e) && e.isAdi !== 'Geçici Protez');
+  }
+  for (const d of liste) {
+    if (d.gelen || !d.gelenIsAdi) continue;
+    d.gelen = al(gelenler, (e) => labIsKey(e.isAdi) === labIsKey(d.gelenIsAdi));
+  }
+
+  const satir = (yon, d, { disNo, label, ...extra }) => ({
+    tur: yon === 'giden' ? 'lab-eksik-gitti' : 'lab-eksik-geldi',
+    eksikLab: true,
+    tarih: '',
+    label: label || (yon === 'giden' ? `Laba verildi: ${d.gidenIsAdi}` : `Labdan geldi: ${d.gelenIsAdi}`),
+    gidenIsAdi: d.gidenIsAdi,
+    gelenIsAdi: d.gelenIsAdi,
+    protezTuru: d.protezTuru,
+    defaultLab: getDefaultLab(d.protezTuru),
+    lab: labs[0] || '',
+    disNo,
+    doktorId: d.klinik?.doktorId || '',
+    ...extra,
+  });
+  // Gerçek "gelen" kaydı, eklenen gönderim satırından önce kalmasın (tarihsiz olanlar taşınır)
+  const arkasinaAl = (gelen, onceki) => {
+    if (!gelen || !gelen.tarihBelirsiz || events.indexOf(gelen) > events.indexOf(onceki)) return;
+    events.splice(events.indexOf(gelen), 1);
+    events.splice(events.indexOf(onceki) + 1, 0, gelen);
+  };
+
+  for (const d of liste) {
+    const { klinik, giden, gelen } = d;
+    if (giden?.tur === 'lab-gidecek') continue; // gönderim Lab sayfasında sırada bekliyor
+    const sira = labAdimSirasi(d.protezTuru, { tur: 'lab-gitti', isAdi: d.gidenIsAdi });
+    const ilerledi =
+      teslim ||
+      gelen?.tur === 'lab-geldi' ||
+      events.some((e) => klinikAsamaKey(e) && e.asamaIdx > klinik.asamaIdx && klinik.asamaIdx >= 0) ||
+      events.some((e) => (e.tur === 'lab-gitti' || e.tur === 'lab-geldi') && labAdimSirasi(d.protezTuru, e) > sira);
+    let gidenSatiri = giden;
+    if (!giden) {
+      gidenSatiri = satir('giden', d, {
+        disNo: gelen?.disNo || klinik.disNo,
+        protezTuru: gelen?.protezTuru || d.protezTuru,
+        label: ilerledi ? '' : `Laba gönderim kaydı yok: ${d.gidenIsAdi}`,
+        sadeceGiden: !ilerledi,
+        gelenEksik: ilerledi && !gelen && Boolean(d.gelenIsAdi),
+        existingGelenId: gelen?.yetim ? gelen.labId : '',
+        gelenTarihiBos: Boolean(gelen?.yetim && gelen.tarihBelirsiz),
+        gelenIsAdi: gelen?.isAdi || d.gelenIsAdi,
+      });
+      events.splice(events.indexOf(klinik) + 1, 0, gidenSatiri);
+      arkasinaAl(gelen, gidenSatiri);
+    }
+    if (!gelen && ilerledi && d.gelenIsAdi) {
+      const yer = Math.max(events.indexOf(gidenSatiri), events.indexOf(klinik)) + 1;
+      events.splice(
+        yer,
+        0,
+        satir('gelen', d, {
+          disNo: giden?.disNo || klinik.disNo,
+          protezTuru: giden?.protezTuru || d.protezTuru,
+          gidenEksik: !giden,
+          existingGidenId: giden?.labId || '',
+        })
+      );
+    }
+  }
+
+  // Glaze'e gönderim yalnız glaze'siz dentin gelmiş ve ardından glaze / teslim yapılmışsa eksik sayılır
+  const glazesiz = events.find((e) => e.tur === 'lab-geldi' && trLower(e.isAdi).includes('glazesiz'));
+  if (!glazesiz) return;
+  const glazeGelen = events.find((e) => e.tur === 'lab-geldi' && trLower(e.isAdi) === "glaze'li protez") || null;
+  if (!teslim && !glazeGelen && !events.some((e) => !e.anamnez && klinikAsamaKey(e) === 'teslim')) return;
+  const d = { protezTuru: glazesiz.protezTuru, gidenIsAdi: "Glaze'e Gönderim", gelenIsAdi: "Glaze'li Protez" };
+  let giden = events.find((e) => (e.tur === 'lab-gitti' || e.tur === 'lab-gidecek') && labIsKey(e.isAdi) === labIsKey(d.gidenIsAdi));
+  if (giden && (giden.tur === 'lab-gidecek' || glazeGelen)) return;
+  if (!giden && events.some((e) => e.tur === 'lab-bekleniyor' && labIsKey(e.isAdi) === labIsKey(d.gelenIsAdi))) return;
+  const dentin = events.filter((e) => !e.anamnez && klinikAsamaKey(e) === 'dentin').at(-1);
+  if (!giden) {
+    const onceki = Math.max(events.indexOf(glazesiz), dentin ? events.indexOf(dentin) : -1);
+    giden = satir('giden', d, {
+      disNo: glazeGelen?.disNo || glazesiz.disNo,
+      gelenEksik: !glazeGelen,
+      existingGelenId: glazeGelen?.yetim ? glazeGelen.labId : '',
+      gelenTarihiBos: Boolean(glazeGelen?.yetim && glazeGelen.tarihBelirsiz),
+    });
+    events.splice(onceki + 1, 0, giden);
+    arkasinaAl(glazeGelen, giden);
+  }
+  if (!glazeGelen) {
+    events.splice(
+      events.indexOf(giden) + 1,
+      0,
+      satir('gelen', d, {
+        disNo: giden.disNo,
+        gidenEksik: Boolean(giden.eksikLab),
+        existingGidenId: giden.labId || '',
+      })
+    );
+  }
+}
+
 // Sıralama anahtarı: tarihsiz olaylar en başta (anamnez / belirsiz), sonra tarih + giriş sırası.
 const sortKey = (e) => `${e.tarih && ISO_RE.test(e.tarih) ? e.tarih : '0000-00-00'}|${e.sira || ''}`;
 
@@ -344,6 +554,7 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
     disNo: x.rec.disNo,
     anamnez: x.anamnez,
     teslimDurumu: x.rec.teslimDurumu || '',
+    doktorId: x.rec.doktorId || '',
     ...extra,
   });
 
@@ -403,6 +614,7 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
   tarihsizAsamalar.forEach(yerlestir);
 
   // 2) Lab hareketleri: giden işler aile + diş + zamana göre vakaya bağlanır, gelenler kaynaklarını izler.
+  // Kaynağı olmayan (girilmemiş / silinmiş) gelen işler de giden gibi kendi bilgisiyle bağlanır.
   const labList = (labItems || []).filter(Boolean);
   const labById = new Map(labList.map((i) => [i.id, i]));
   const labVaka = new Map();
@@ -410,11 +622,13 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
     .filter((i) => i.yon === 'giden')
     .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
   const labDayOf = (i) => (i.durum === 'bekleniyor' && ISO_RE.test(i.tarih || '') ? i.tarih : dayOf(i.createdAt));
-  for (const g of gidenler) {
+  const yetimMi = (i) => i.yon === 'gelen' && !labById.has(i.kaynakId);
+  const yetimler = labList.filter(yetimMi).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+  for (const g of [...gidenler, ...yetimler]) {
     const aile = labTuruAilesi(g.protezTuru);
     if (!aile) continue;
     const teeth = new Set(parseRecordTeeth(g.disNo));
-    const gun = labDayOf(g);
+    const gun = g.yon === 'gelen' ? (ISO_RE.test(g.tarih || '') ? g.tarih : dayOf(g.createdAt)) : labDayOf(g);
     if (isTamirLabTuru(g.protezTuru)) {
       const v = findDelivered(aile, teeth, gun);
       if (v) labVaka.set(g.id, { v, sonrasi: true });
@@ -432,7 +646,7 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
   }
 
   for (const i of labList) {
-    const src = i.yon === 'gelen' ? labById.get(i.kaynakId) : i;
+    const src = i.yon === 'gelen' && !yetimMi(i) ? labById.get(i.kaynakId) : i;
     const bag = src ? labVaka.get(src.id) : null;
     if (!bag) continue;
     const { v, sonrasi } = bag;
@@ -451,7 +665,7 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
       label = i.durum === 'geldi' ? `Labdan geldi: ${i.isAdi}` : `Labdan bekleniyor: ${i.isAdi}`;
     }
     const labGun =
-      i.yon === 'gelen' && i.durum === 'geldi' && !belirsiz && src && ISO_RE.test(src.tarih || '')
+      i.yon === 'gelen' && i.durum === 'geldi' && !belirsiz && src !== i && ISO_RE.test(src.tarih || '')
         ? daysBetweenIso(src.tarih, i.tarih)
         : null;
     const ev = {
@@ -465,6 +679,10 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
       labId: i.id,
       disNo: i.disNo,
       labdaGun: labGun,
+      isAdi: i.isAdi,
+      protezTuru: i.protezTuru,
+      kaynakId: i.kaynakId,
+      yetim: yetimMi(i),
     };
     // Tarihsiz lab olayları: bekleyenler en sonda; veriliş tarihi belirsiz iş, gelişinden önce
     // (yoksa giriş gününde) durur.
@@ -576,6 +794,8 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
           if (a.asamaIdx >= 0 && b.asamaIdx >= 0 && a.asamaIdx !== b.asamaIdx) return a.asamaIdx - b.asamaIdx;
           return String(a.sira || '').localeCompare(String(b.sira || ''));
         });
+      gelenleriYerlestir(events);
+      eksikLabAdimlariniEkle(events, { teslim: v.teslim, labs: [...v.labs] });
       let prev = '';
       for (const e of events) {
         if (e.tarih && e.tur !== 'planli') {

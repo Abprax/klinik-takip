@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Layers, X } from 'lucide-react';
-import { getProtezVakaVerisi, saveGecmisProtezAdimlari, saveProtezDestekDisleri, setProtezOlayTarihi } from '../lib/api';
+import {
+  getProtezVakaVerisi,
+  saveGecmisLabHareketi,
+  saveGecmisProtezAdimlari,
+  saveProtezDestekDisleri,
+  setProtezOlayTarihi,
+} from '../lib/api';
 import { implantOlcuMetni } from '../lib/cerrahi';
+import { LABS } from '../lib/labFlows';
 import { protezAsamaTipi } from '../lib/protezAsamaTipi';
 import { buildDonusumAdimlari, buildProtezVakalari } from '../lib/protezVakalari';
 import { FDI_LOWER, FDI_UPPER } from '../lib/constants';
@@ -232,6 +239,8 @@ const EVENT_ICON = {
   'lab-gidecek': '📦',
   'lab-geldi': '📥',
   'lab-bekleniyor': '⏳',
+  'lab-eksik-gitti': '📦',
+  'lab-eksik-geldi': '📥',
   planli: '📅',
   sonrasi: '🔧',
 };
@@ -279,8 +288,8 @@ function implantBilgisi(list) {
 function EventRow({ e, aile = '', onConvert = null, onTarih = null, implantlar = [] }) {
   const bilgi = implantBilgisi(implantlar);
   const ikonTipi = protezAsamaTipi(e, aile);
-  const tarihGirilebilir = !e.anamnez && !e.tarih && (e.recordId || (e.labId && e.tarihBelirsiz));
-  const muted = e.tur === 'planli' || e.bekliyor;
+  const tarihGirilebilir = !e.anamnez && !e.tarih && (e.eksikLab || e.recordId || (e.labId && e.tarihBelirsiz));
+  const muted = e.tur === 'planli' || e.bekliyor || e.eksikLab;
   const isTeslim = e.teslimAdimi;
   return (
     <li className="flex items-start gap-2.5 py-1">
@@ -297,6 +306,14 @@ function EventRow({ e, aile = '', onConvert = null, onTarih = null, implantlar =
           {e.label}
         </span>
         {e.saat && <span className="text-xs text-slate-500"> · {e.saat}</span>}
+        {e.eksikLab && (
+          <span
+            className="ml-1.5 px-1.5 py-0.5 rounded border border-dashed border-slate-300 text-slate-500 text-[11px] font-semibold align-middle"
+            title="Bu adımın laboratuvar hareketi kaydedilmemiş"
+          >
+            Lab kaydı yok
+          </span>
+        )}
         {bilgi && <span className="text-xs sm:text-sm text-slate-500"> · {bilgi}</span>}
         {e.anamnez && (
           <span
@@ -321,7 +338,7 @@ function EventRow({ e, aile = '', onConvert = null, onTarih = null, implantlar =
             type="button"
             onClick={() => onTarih(e)}
             className={KLINIKTE_YAPILDI_BTN}
-            title="Bu adımın tarihi girilmemiş; tarihini girin"
+            title={e.eksikLab ? 'Laba veriliş / labdan geliş tarihlerini girin' : 'Bu adımın tarihi girilmemiş; tarihini girin'}
           >
             Tarih gir
           </button>
@@ -356,8 +373,33 @@ function donusturSpec(ev) {
   };
 }
 
+// Lab kaydı olmayan adıma veriliş / geliş tarihi girme penceresi
+function labGecmisSpec(ev, v) {
+  const gidenEksik = ev.tur === 'lab-eksik-gitti' || Boolean(ev.gidenEksik);
+  const gelenEksik = ev.tur === 'lab-eksik-geldi' || Boolean(ev.gelenEksik) || Boolean(ev.gelenTarihiBos);
+  return {
+    mode: 'lab-gecmis',
+    title: 'Lab tarihlerini gir',
+    lab: v.labs[0] || ev.defaultLab,
+    rows: [
+      gidenEksik && { key: 'gidenTarih', label: 'Laba veriliş', isAdi: ev.gidenIsAdi },
+      gelenEksik && { key: 'gelenTarih', label: 'Labdan geliş', isAdi: ev.gelenIsAdi },
+    ].filter(Boolean),
+    kayit: {
+      doktorId: ev.doktorId || '',
+      protezTuru: ev.protezTuru,
+      disNo: ev.disNo || v.bolge || sortTeethFdi(v.teeth).join(', '),
+      gidenIsAdi: ev.gidenIsAdi,
+      gelenIsAdi: ev.gelenIsAdi,
+      existingGelenId: ev.existingGelenId || '',
+      existingGidenId: ev.existingGidenId || '',
+    },
+  };
+}
+
 // Tarihi girilmemiş klinik / lab olayına tarih verme penceresi
-function tarihSpec(ev) {
+function tarihSpec(ev, v) {
+  if (ev.eksikLab) return labGecmisSpec(ev, v);
   return {
     mode: 'tarih',
     title: 'Tarih gir',
@@ -432,12 +474,12 @@ export function VakaCard({ v, defaultOpen = false, onGecmis = null, onDestek = n
           <ol className="divide-y divide-slate-50">
             {v.events.map((e, i) => (
               <EventRow
-                key={`${e.recordId || e.labId || e.appointmentId || ''}-${i}`}
+                key={`${e.recordId || e.labId || e.appointmentId || e.tur}-${i}`}
                 e={e}
                 aile={v.aile}
                 implantlar={e.tur === 'cerrahi' ? implantlar.filter((i) => i.kayitId === e.recordId && v.teeth.includes(Number(i.dis))) : []}
                 onConvert={onGecmis ? (ev) => onGecmis(donusturSpec(ev)) : null}
-                onTarih={onGecmis ? (ev) => onGecmis(tarihSpec(ev)) : null}
+                onTarih={onGecmis ? (ev) => onGecmis(tarihSpec(ev, v)) : null}
               />
             ))}
           </ol>
@@ -708,6 +750,91 @@ function GecmisAdimModal({ mode = 'gecmis', title, aciklama = '', rows, onClose,
   );
 }
 
+// Kaydı olmayan lab hareketi: lab seçimi + eksik veriliş / geliş tarihleri (en az biri)
+function LabGecmisModal({ spec, onClose, onSave }) {
+  const [lab, setLab] = useState(spec.lab);
+  const [tarihler, setTarihler] = useState({});
+  const today = toIsoDateLocal(new Date());
+  const submit = () => {
+    if (!spec.rows.some((r) => tarihler[r.key])) return onSave(null, 'En az bir tarih giriniz.');
+    return onSave({ lab, ...tarihler });
+  };
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 p-2 sm:p-4" onClick={onClose}>
+      <div
+        className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b border-slate-100">
+          <h3 className="text-base sm:text-lg font-bold text-slate-900">{spec.title}</h3>
+          <button
+            type="button"
+            onClick={onClose}
+            title="Kapat"
+            className="shrink-0 p-2 rounded-xl border border-slate-200 bg-white text-slate-500 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-3">
+          <p className="text-sm text-slate-600">{spec.kayit.protezTuru}</p>
+          <label className="block">
+            <span className="block text-xs font-bold uppercase tracking-wide text-slate-400 mb-1">Laboratuvar</span>
+            <select
+              value={lab}
+              onChange={(e) => setLab(e.target.value)}
+              className="w-full px-2.5 py-2 border border-slate-200 rounded-lg text-sm bg-white"
+            >
+              {(LABS.includes(spec.lab) ? LABS : [spec.lab, ...LABS]).map((l) => (
+                <option key={l} value={l}>
+                  {l}
+                </option>
+              ))}
+            </select>
+          </label>
+          {spec.rows.map((r) => (
+            <label
+              key={r.key}
+              className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-semibold text-slate-900">{r.label}</span>
+                <span className="block text-xs sm:text-sm text-slate-500">{r.isAdi}</span>
+              </span>
+              <input
+                type="date"
+                value={tarihler[r.key] || ''}
+                max={today}
+                onChange={(e) => setTarihler((s) => ({ ...s, [r.key]: e.target.value }))}
+                className="px-2.5 py-1.5 border border-slate-200 rounded-lg text-sm bg-white"
+              />
+            </label>
+          ))}
+          <p className="text-xs sm:text-sm text-slate-500">
+            Geçmiş kayıt olarak girilir; labdan beklenen iş açılmaz. Bilmediğiniz tarihi boş bırakabilirsiniz.
+          </p>
+        </div>
+        <div className="flex justify-end gap-2 px-4 sm:px-5 py-3 border-t border-slate-100">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+          >
+            Vazgeç
+          </button>
+          <button
+            type="button"
+            onClick={submit}
+            className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold"
+          >
+            Kaydet
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // Destek dişi seçilebilen hareketli protezler (HBP: kroşe + tırnak; hassas tutuculu: erkek–dişi ataçman).
 // Eski adlı kayıtlar ("Parsiyel Protez", "Hassas Bağlantılı Protez (HBP)") HBP sayılır.
 const DESTEKLI_MALZEMELER = new Set(
@@ -909,7 +1036,7 @@ function destekSpec(v, data) {
 
 /**
  * Vaka düzenleme (geçmiş adım ekleme / anamnezi dönüştürme / tarih girme) penceresi ve kaydı.
- * open(spec): spec = { mode: 'gecmis' | 'tarih', title, aciklama, rows }
+ * open(spec): spec = { mode: 'gecmis' | 'tarih' | 'lab-gecmis' | 'destek', title, aciklama, rows }
  */
 function useVakaDuzenleme({ hastaAdi, doktorId, onChanged, showLoading, hideLoading, showToast }) {
   const [spec, setSpec] = useState(null);
@@ -920,13 +1047,28 @@ function useVakaDuzenleme({ hastaAdi, doktorId, onChanged, showLoading, hideLoad
     }
     const tarihModu = spec?.mode === 'tarih';
     const destekModu = spec?.mode === 'destek';
-    showLoading?.(destekModu ? 'Protez ayarları kaydediliyor...' : tarihModu ? 'Tarih kaydediliyor...' : 'Geçmiş adımlar kaydediliyor...');
+    const labModu = spec?.mode === 'lab-gecmis';
+    showLoading?.(
+      destekModu
+        ? 'Protez ayarları kaydediliyor...'
+        : tarihModu || labModu
+        ? 'Tarih kaydediliyor...'
+        : 'Geçmiş adımlar kaydediliyor...'
+    );
     try {
       let message = '';
       if (destekModu) {
         message = (
           await saveProtezDestekDisleri({ recordIds: spec.recordIds, teeth: payload.teeth, bitis: payload.bitis })
         ).message;
+      } else if (labModu) {
+        const res = await saveGecmisLabHareketi({
+          ...spec.kayit,
+          hasta: hastaAdi,
+          doktorId: spec.kayit.doktorId || doktorId,
+          ...payload,
+        });
+        message = res.message;
       } else if (tarihModu) {
         for (const it of [...payload.convert, ...payload.add]) {
           const res = await setProtezOlayTarihi({ recordId: it.recordId, labId: it.labId, tarih: it.tarih });
@@ -947,6 +1089,8 @@ function useVakaDuzenleme({ hastaAdi, doktorId, onChanged, showLoading, hideLoad
   };
   const modal = spec?.mode === 'destek' ? (
     <DestekModal spec={spec} onClose={() => setSpec(null)} onSave={save} />
+  ) : spec?.mode === 'lab-gecmis' ? (
+    <LabGecmisModal spec={spec} onClose={() => setSpec(null)} onSave={save} />
   ) : spec ? (
     <GecmisAdimModal
       mode={spec.mode}
