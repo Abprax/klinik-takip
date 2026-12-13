@@ -513,7 +513,8 @@ export default function UnifiedProcedurePicker({
                               <div className="text-[15px] sm:text-base font-bold text-teal-900 mb-2.5 leading-snug">
                                 {mat.displayLabel || mat.name}
                               </div>
-                              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                              {/* Sütun sayısı ekrana değil listenin gerçek genişliğine göre: dar modalda yazılar kırpılmaz */}
+                              <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,11rem),1fr))] gap-2">
                                 {mat.stages.map((stage) => {
                                   const { no: stageNo, name: stageName } = splitStage(stage);
                                   const fullVal = `${mat.name} — ${stageName}`;

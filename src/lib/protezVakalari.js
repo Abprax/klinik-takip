@@ -125,6 +125,18 @@ export function classifyProtezIslem(islem) {
   return { kind: 'asama', aile: mat.aile, material: mat.name, stage, stageKey };
 }
 
+// Çene bilgisi olmadan diş şemasına çizilemeyen hareketli protezler (gece plağı hariç)
+const CENE_GEREKEN = new Set([
+  ...PROTEZ_3LEVEL.filter((g) => g.sub === 'hareketli').flatMap((g) => g.materials.map((m) => m.name)),
+  'Geçici / İmmediat Protez',
+]);
+
+/** İşlem hareketli protez adımı / protezi mi; öyleyse kayıtta çene ya da diş seçilmiş olmalıdır. */
+export function hareketliCeneGerekli(islem) {
+  const cls = classifyProtezIslem(islem);
+  return Boolean(cls && (cls.kind === 'asama' || cls.kind === 'butun') && CENE_GEREKEN.has(cls.material));
+}
+
 /**
  * Anamnez protezini vakaya dönüştürme adımları: malzemenin aşamaları (kontrol hariç), implant üstüde
  * başta implant yerleştirme. Aynı dişlerde bağsız anamnez kaydı (implant / iyileşme başlığı vb.) varsa

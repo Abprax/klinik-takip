@@ -76,7 +76,7 @@ function DestekTutucu({ role, x0, x1 }) {
 }
 
 /**
- * dentureProps: { isSaddle, saddleLeft, saddleRight, tur, anamnez } — hareketli protezin eyer dişi:
+ * dentureProps: { isSaddle, saddleLeft, saddleRight, tur } — hareketli protezin eyer dişi:
  *   festonlu pembe akrilik diş eti + köksüz yapay diş (doğal diş ve X çizilmez).
  * destekRole: { tur: 'hbp' | 'hassas', saddleSide: 'left' | 'right' | 'both' } — destek dişindeki tutucu.
  * Anamnez yoluyla eksik diş (extractedSource 'anamnez') hiç çizilmez; klinikte çekilen diş soluk + X.
@@ -190,8 +190,7 @@ export function AnatomicalToothSvg({ num, toothState, isUpper, size = 'default',
 
   // Hareketli protezin eyer dişi: festonlu pembe akrilik diş eti + köksüz yapay protez dişi
   if (isSaddle) {
-    const anamnez = Boolean(dentureProps.anamnez);
-    const gumStroke = anamnez ? '#64748B' : '#BE185D';
+    const gumStroke = '#BE185D';
     const solBitisik = Boolean(dentureProps.saddleLeft);
     const sagBitisik = Boolean(dentureProps.saddleRight);
     // Komşu eyer dişine doğru taşar: komşularla tek parça kesintisiz diş eti şeridi
@@ -205,7 +204,7 @@ export function AnatomicalToothSvg({ num, toothState, isUpper, size = 'default',
     return (
       <svg viewBox="0 0 36 62" className={svgCls}>
         <g transform={jawTransform}>
-          <path d={gumFill} fill={anamnez ? '#CBD5E1' : '#F472B6'} fillOpacity="0.36" stroke="none" />
+          <path d={gumFill} fill="#F472B6" fillOpacity="0.36" stroke="none" />
           <path d={gumEdges.join(' ')} fill="none" stroke={gumStroke} strokeWidth="1.25" strokeLinecap="round" />
           <path
             d={crownPathD}
@@ -527,7 +526,6 @@ export default function Odontogram({
       saddleLeft: i > 0 && bant.teeth.has(jaw[i - 1]),
       saddleRight: i < jaw.length - 1 && bant.teeth.has(jaw[i + 1]),
       tur: bant.tur || '',
-      anamnez: Boolean(bant.anamnez),
     };
   };
   const destekRoleOf = (num) => {
@@ -552,7 +550,7 @@ export default function Odontogram({
       <div className="flex items-center gap-1.5 px-0.5">
         <span
           className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border bg-white text-[10px] sm:text-[11px] font-extrabold tracking-wide leading-none"
-          style={{ color: bant.anamnez ? '#475569' : '#BE185D', borderColor: bant.color || '#F9A8D4' }}
+          style={{ color: '#BE185D', borderColor: bant.color || '#F9A8D4' }}
           title={bant.title}
         >
           <span className="w-2 h-2 rounded-full inline-block" style={{ backgroundColor: bant.color || '#F472B6' }} />
@@ -597,7 +595,11 @@ export default function Odontogram({
   };
 
   const renderToothButton = (num, isPrimary, isUpper) => {
-    const tState = odontogramMap[num] || null;
+    // Tam protezli çenede protezin kapsamadığı, hiçbir kaydı olmayan diş (ör. 8'ler) ağızda yok sayılır
+    const tamProtezTuru = isPrimary ? '' : jawProtez[isUpper ? 'ust' : 'alt'].bant?.tur || '';
+    const tState =
+      odontogramMap[num] ||
+      (['total', 'vakumlu_total'].includes(tamProtezTuru) ? { extracted: true, extractedSource: 'anamnez' } : null);
     const history = tState?.history || [];
     const filmCount = filmToothCounts[num] || 0;
     const padCls = isLg ? 'p-1 xl:p-1.5 2xl:p-2 rounded-xl' : 'p-0.5 rounded-lg';
@@ -729,6 +731,7 @@ export default function Odontogram({
 
     const isSel = selectedTeeth.includes(num);
     const isDisallowed = allowedSet !== null && !allowedSet.has(num);
+    const barZemin = !isPrimary && jawProtez[isUpper ? 'ust' : 'alt'].barSpan.has(num) ? 'bg-white/60' : 'bg-white';
     const archHl = !isDisallowed && isToothInArchOrQuadrant(num, selectedArch, isUpper);
 
     let cls = `tooth-btn relative flex flex-col items-center justify-between ${padCls} border select-none ${
@@ -747,7 +750,7 @@ export default function Odontogram({
     } else if (anamnezBos) {
       cls += 'border-dashed border-slate-200/80 bg-slate-50/40 hover:border-teal-400 cursor-pointer';
     } else {
-      cls += 'border-slate-200 bg-white hover:border-teal-400 cursor-pointer';
+      cls += `border-slate-200 ${barZemin} hover:border-teal-400 cursor-pointer`;
     }
 
     const label = (

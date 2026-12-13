@@ -1924,6 +1924,7 @@ export function isKanalDolumuIslem(islem) {
 }
 
 export async function ensureKanalOnAdimlari({ hasta, disNo, islem }) {
+  if (isKayitsizDisHasta(hasta)) return 0; // ortak kart: kayıtlar farklı kişilere ait
   const dolum = kanalAdimTuru(islem);
   if (!dolum || dolum.adim !== 'dolum') return 0;
   const teeth = parseRecordTeeth(disNo);
@@ -2022,7 +2023,8 @@ async function protezOnAdimEksikleriHasta(hasta) {
 }
 
 export async function ensureProtezOnAdimlari({ hasta, islem }) {
-  if (!hasta || classifyProtezIslem(islem)?.kind !== 'asama') return 0;
+  // Ortak "Dış Hasta (Kayıtsız)" kartında kayıtlar farklı kişilere aittir: adım tamamlanmaz
+  if (!hasta || isKayitsizDisHasta(hasta) || classifyProtezIslem(islem)?.kind !== 'asama') return 0;
   const eksik = await protezOnAdimEksikleriHasta(hasta);
   if (eksik.length === 0) return 0;
   const { error } = await supabase.from('kayitlar').insert(eksik.map((it) => protezOnAdimSatiri(hasta, it)));

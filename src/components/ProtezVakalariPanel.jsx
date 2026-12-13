@@ -161,10 +161,14 @@ export function hareketliProtezCizimi(data, odoMap = {}) {
       const q = Math.floor(n / 10);
       return q === 1 || q === 4 ? bitis.sag : bitis.sol;
     };
+    // Çenesi yazılmamış tam protez (eski / eksik kayıt): dişsiz çenelere, dişsiz çene yoksa ikisine de çizilir
+    const cenesiz = a.teeth.length === 0 && TAM_CENE_TURLERI.has(tur);
+    const dissiz = (jaw) => jaw.every((n) => n % 10 === 8 || (odoMap[n]?.extracted && !odoMap[n]?.implant));
+    const dissizVar = cenesiz && (dissiz(FDI_UPPER) || dissiz(FDI_LOWER));
     for (const [cene, jaw] of [['ust', FDI_UPPER], ['alt', FDI_LOWER]]) {
       if (bantlar[cene].length) continue; // çenede ilk gelen (devam eden / en yeni) çizilir
       const vakaDisleri = a.teeth.filter((n) => ustDis(n) === (cene === 'ust'));
-      if (vakaDisleri.length === 0) continue;
+      if (cenesiz ? dissizVar && !dissiz(jaw) : vakaDisleri.length === 0) continue;
       const ceneDestek = a.destekDisler.filter((n) => ustDis(n) === (cene === 'ust'));
       const destekSet = new Set(ceneDestek);
       let kapsanan;
@@ -201,7 +205,7 @@ export function hareketliProtezCizimi(data, odoMap = {}) {
         bitisLabel,
         title: `${a.material} · ${a.durum}${ceneDestek.length ? ` · destek ${ceneDestek.join(', ')}` : ''}${
           bitisLabel ? ` · ${bitisLabel}` : ''
-        }`,
+        }${cenesiz ? ' · kayıtta çene seçilmemiş' : ''}`,
         teeth: eyerSet,
         bitis,
         anamnez: a.anamnez,

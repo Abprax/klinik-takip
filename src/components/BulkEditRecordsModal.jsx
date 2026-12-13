@@ -13,14 +13,16 @@ import DisSemasi from './DisSemasi';
 import DoctorSelect from './DoctorSelect';
 import UnifiedProcedurePicker from './UnifiedProcedurePicker';
 
-function FieldToggle({ checked, onChange, title, hint, children }) {
+// fill: xl+ ekranda açıkken bulunduğu sütunun kalan yüksekliğini doldurur (işlem seçici için)
+function FieldToggle({ checked, onChange, title, hint, fill = false, children }) {
+  const fillOpen = fill && checked;
   return (
     <div
-      className={`rounded-xl border p-3 transition ${
+      className={`min-w-0 rounded-xl border p-3 transition ${
         checked ? 'border-teal-400 bg-teal-50/40' : 'border-slate-200 bg-white'
-      }`}
+      } ${fillOpen ? 'xl:flex-1 xl:min-h-0 xl:flex xl:flex-col' : ''}`}
     >
-      <label className="flex items-center gap-2 cursor-pointer select-none">
+      <label className="shrink-0 flex items-center gap-2 cursor-pointer select-none">
         <input
           type="checkbox"
           checked={checked}
@@ -30,8 +32,8 @@ function FieldToggle({ checked, onChange, title, hint, children }) {
         <span className="text-sm font-bold text-slate-800">{title}</span>
         {!checked && <span className="text-xs text-slate-400">(değişmez)</span>}
       </label>
-      {hint && <p className="mt-1 ml-6 text-xs text-slate-500">{hint}</p>}
-      {checked && <div className="mt-2.5 ml-6">{children}</div>}
+      {hint && <p className="shrink-0 mt-1 ml-6 text-xs text-slate-500">{hint}</p>}
+      {checked && <div className={`mt-3 min-w-0 ${fillOpen ? 'xl:flex-1 xl:min-h-0' : ''}`}>{children}</div>}
     </div>
   );
 }
@@ -132,7 +134,7 @@ export default function BulkEditRecordsModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-1.5 sm:p-4">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-5xl max-h-[95vh] flex flex-col overflow-hidden">
+      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full sm:w-[96vw] max-w-[1480px] h-[94vh] sm:h-[92vh] flex flex-col overflow-hidden">
         <div className="shrink-0 flex items-center justify-between gap-4 px-4 sm:px-6 py-3 border-b border-slate-200 bg-gradient-to-r from-teal-50/80 via-white to-white">
           <div className="min-w-0">
             <h3 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
@@ -153,8 +155,10 @@ export default function BulkEditRecordsModal({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div className="space-y-3 min-w-0">
+        {/* Sol: kompakt alanlar · Sağ: işlem seçici (kalan tüm genişlik). xl+ ekranda sütunlar gövde
+            yüksekliğine oturur; kısa ekranda satır 32rem altına inmez, gövde kayar. */}
+        <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-5 grid grid-cols-1 content-start xl:content-stretch lg:grid-cols-[340px_minmax(0,1fr)] xl:grid-cols-[380px_minmax(0,1fr)] xl:grid-rows-[minmax(32rem,1fr)] gap-4">
+          <div className="space-y-3 min-w-0 xl:min-h-0 xl:overflow-y-auto xl:pr-1">
             <FieldToggle checked={useTarih} onChange={setUseTarih} title="Tarih">
               <div className="flex flex-wrap items-center gap-3">
                 <input
@@ -241,22 +245,29 @@ export default function BulkEditRecordsModal({
 
             <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
               <div className="text-xs font-bold text-slate-500 mb-2">Seçili kayıtlar</div>
-              <ul className="space-y-1 max-h-60 overflow-y-auto text-sm">
+              <ul className="max-h-60 xl:max-h-none overflow-y-auto divide-y divide-slate-200 text-sm">
                 {records.map((r) => (
-                  <li key={r.id} className="flex flex-wrap items-center gap-1.5 text-slate-700">
-                    <span className="text-xs font-semibold text-teal-700 bg-teal-50 px-1.5 py-0.5 rounded">
-                      {formatDateTR(r.tarih, r.not)}
-                    </span>
-                    {r.disNo && <span className="text-xs text-slate-500">Diş <DisSemasi disNo={r.disNo} size="xs" /></span>}
-                    <span className="font-medium truncate">{r.islem}</span>
+                  <li key={r.id} className="py-2 first:pt-0 last:pb-0 text-slate-700 space-y-1 min-w-0">
+                    <div className="font-semibold leading-snug break-words">{r.islem}</div>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="text-xs font-semibold text-teal-700 bg-teal-50 px-1.5 py-0.5 rounded">
+                        {formatDateTR(r.tarih, r.not)}
+                      </span>
+                      {r.disNo && (
+                        <span className="min-w-0 text-xs text-slate-500 break-words">
+                          Diş <DisSemasi disNo={r.disNo} size="xs" />
+                        </span>
+                      )}
+                    </div>
                   </li>
                 ))}
               </ul>
             </div>
           </div>
 
-          <div className="min-w-0">
+          <div className="min-w-0 flex flex-col xl:min-h-0">
             <FieldToggle
+              fill
               checked={useIslem}
               onChange={setUseIslem}
               title="İşlem"
@@ -264,11 +275,10 @@ export default function BulkEditRecordsModal({
             >
               <UnifiedProcedurePicker
                 variant="workspace"
+                fillHeight
                 value={islem}
                 onChange={(val) => setIslem(val)}
                 tarife={tarife}
-                compact
-                listHeightClass="h-[360px] sm:h-[420px]"
                 label="Yeni İşlem *"
               />
             </FieldToggle>

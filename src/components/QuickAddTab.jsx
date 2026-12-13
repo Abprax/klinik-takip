@@ -34,9 +34,11 @@ import {
   toIsoDateLocal,
 } from '../lib/utils';
 import { addPayment, addRecord, getPatientDetail } from '../lib/api';
+import { buildProtezVakalari, hareketliCeneGerekli } from '../lib/protezVakalari';
 import AutocompleteInput from './AutocompleteInput';
 import DoctorSelect from './DoctorSelect';
 import Odontogram from './Odontogram';
+import { hareketliProtezCizimi } from './ProtezVakalariPanel';
 import { IslemSaglikUyarisi } from './SaglikUyari';
 import { KanalUstuDolguBanner } from './SharedUI';
 import UnifiedProcedurePicker from './UnifiedProcedurePicker';
@@ -420,6 +422,18 @@ export default function QuickAddTab({
     return cloned;
   }, [activeOdontogramMap, selectedTeeth, selectedIslem, teslimAnswer]);
 
+  // Hareketli protez çizimi: hastanın mevcut protezleri + şu an girilen (çene / diş seçilince görünür)
+  const ceneGerekli = useMemo(() => hareketliCeneGerekli(selectedIslem), [selectedIslem]);
+  const hareketliCizim = useMemo(() => {
+    const taslak =
+      ceneGerekli && disNo.trim()
+        ? [{ id: 'taslak', tarih, disNo: disNo.trim(), islem: selectedIslem, not: '', teslimDurumu: teslimAnswer }]
+        : [];
+    const records = [...activePatientRecords, ...taslak];
+    if (records.length === 0) return null;
+    return hareketliProtezCizimi(buildProtezVakalari({ records }), previewOdontogramMap);
+  }, [ceneGerekli, disNo, tarih, selectedIslem, teslimAnswer, activePatientRecords, previewOdontogramMap]);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     const isKayitsiz = kayitsiz && !lockedPatient;
@@ -434,6 +448,10 @@ export default function QuickAddTab({
     }
     if (!doktorId && doctors.length > 0 && !anamnez) {
       showToast('Lütfen işlemi yapan hekimi seçiniz.', 'error');
+      return;
+    }
+    if (ceneGerekli && !isKayitsiz && getSelectedToothCount(disNo) === 0) {
+      showToast('Protezin çenesini seçiniz: şemadan Üst Çene, Alt Çene, Tüm Çene ya da dişler.', 'error');
       return;
     }
     if (isKanalUstu && !patientContextLoading) {
@@ -814,6 +832,8 @@ export default function QuickAddTab({
               size="lg"
               showQuadrants
               odontogramMap={previewOdontogramMap}
+              protezBantlari={hareketliCizim?.bantlar || null}
+              destekIsaretleri={hareketliCizim?.destek || {}}
               selectedTeeth={selectedTeeth}
               selectedArch={selectedArch}
               showPrimaryTeeth={showPrimaryTeeth}
