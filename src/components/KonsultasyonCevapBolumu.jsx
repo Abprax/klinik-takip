@@ -19,6 +19,13 @@ import {
   uploadFilm,
 } from '../lib/api';
 import { KONSULTASYON_KAGIDI } from '../lib/constants';
+import {
+  KONSULTASYON_BRANSLARI,
+  formatHekimVeBolum,
+  formatKaseVeTescil,
+  parseHekimVeBolum,
+  parseKaseVeTescil,
+} from '../lib/konsultasyonData';
 import { compressImageToJpeg, formatDateTR, toIsoDateLocal, toTimeHHMM } from '../lib/utils';
 import { ConfirmModal } from './SharedUI';
 
@@ -59,6 +66,8 @@ export default function KonsultasyonCevapBolumu({
 }) {
   const cevap = kons.cevap || {};
   const hasCevap = hasKonsultasyonCevap(kons);
+  const { hekimAdi, bolum } = parseHekimVeBolum(cevap.hekim);
+  const { kase, tescilNo } = parseKaseVeTescil(cevap.kase);
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState(cevap);
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -89,9 +98,15 @@ export default function KonsultasyonCevapBolumu({
 
   const startEdit = () => {
     setDateVal(null);
+    const ilkBolum = bolum || (hekimAdi ? '' : kons.brans || '');
     setForm({
       ...cevap,
       tarih: cevap.tarih || toIsoDateLocal(new Date()),
+      hekimAdi,
+      bolum: ilkBolum,
+      bolumDiger: Boolean(ilkBolum) && !KONSULTASYON_BRANSLARI.includes(ilkBolum),
+      kase,
+      tescilNo,
     });
     setEditing(true);
   };
@@ -101,7 +116,20 @@ export default function KonsultasyonCevapBolumu({
   const handleSave = async () => {
     showLoading?.('Konsültasyon cevabı kaydediliyor...');
     try {
-      await saveKonsultasyonCevap(kons.id, form);
+      const yeniKase = formatKaseVeTescil(form.kase, form.tescilNo);
+      // Yeni cevapta yalnızca otomatik gelen bölüm duruyorsa "cevaplandı" sayılmasın.
+      const bosCevap =
+        !hasCevap &&
+        !form.hekimAdi?.trim() &&
+        !form.metin?.trim() &&
+        !form.sonuc &&
+        !yeniKase &&
+        form.bolum === kons.brans;
+      await saveKonsultasyonCevap(kons.id, {
+        ...form,
+        hekim: bosCevap ? '' : formatHekimVeBolum(form.hekimAdi, form.bolum),
+        kase: yeniKase,
+      });
       setEditing(false);
       await onChanged?.();
       showToast?.('Konsültasyon cevabı kaydedildi.', 'success');
@@ -254,7 +282,7 @@ export default function KonsultasyonCevapBolumu({
 
       {editing ? (
         <div className="space-y-2.5">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 items-start">
             <label className="block">
               <span className="block text-xs font-semibold text-slate-600 mb-1">Cevap Tarihi</span>
               <input
@@ -264,13 +292,55 @@ export default function KonsultasyonCevapBolumu({
                 className={inputCls}
               />
             </label>
-            <label className="block sm:col-span-2">
+            <label className="block">
               <span className="block text-xs font-semibold text-slate-600 mb-1">Cevap Veren Hekim</span>
               <input
                 type="text"
-                value={form.hekim || ''}
-                onChange={(e) => setField('hekim', e.target.value)}
-                placeholder="Örn: Uzm. Dr. Ayşe Yılmaz — Kardiyoloji"
+                value={form.hekimAdi || ''}
+                onChange={(e) => setField('hekimAdi', e.target.value)}
+                placeholder="Örn: Uzm. Dr. Ayşe Yılmaz"
+                className={inputCls}
+              />
+            </label>
+            <div className="space-y-1.5">
+              <label className="block">
+                <span className="block text-xs font-semibold text-slate-600 mb-1">Bölüm / Branş</span>
+                <select
+                  value={form.bolumDiger ? '__diger__' : form.bolum || ''}
+                  onChange={(e) => {
+                    const diger = e.target.value === '__diger__';
+                    setForm((prev) => ({ ...prev, bolumDiger: diger, bolum: diger ? '' : e.target.value }));
+                  }}
+                  className={inputCls}
+                >
+                  <option value="">Seçiniz...</option>
+                  {KONSULTASYON_BRANSLARI.map((b) => (
+                    <option key={b} value={b}>
+                      {b}
+                    </option>
+                  ))}
+                  <option value="__diger__">Diğer...</option>
+                </select>
+              </label>
+              {form.bolumDiger && (
+                <input
+                  type="text"
+                  aria-label="Bölüm / Branş adı"
+                  value={form.bolum || ''}
+                  onChange={(e) => setField('bolum', e.target.value)}
+                  placeholder="Bölüm adını yazınız"
+                  className={inputCls}
+                />
+              )}
+            </div>
+            <label className="block">
+              <span className="block text-xs font-semibold text-slate-600 mb-1">Dip. Tescil No</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={form.tescilNo || ''}
+                onChange={(e) => setField('tescilNo', e.target.value)}
+                placeholder="Örn: 123456"
                 className={inputCls}
               />
             </label>
@@ -297,13 +367,13 @@ export default function KonsultasyonCevapBolumu({
           </div>
           <label className="block">
             <span className="block text-xs font-semibold text-slate-600 mb-1">
-              Kaşe Bilgisi <span className="font-normal text-slate-500">(kurum, unvan, diploma / tescil no)</span>
+              Kaşe Bilgisi / Kurum <span className="font-normal text-slate-500">(kurum, hastane, unvan)</span>
             </span>
             <input
               type="text"
               value={form.kase || ''}
               onChange={(e) => setField('kase', e.target.value)}
-              placeholder="Örn: X Devlet Hastanesi Kardiyoloji Kliniği — Dip. Tescil No: 12345"
+              placeholder="Örn: X Devlet Hastanesi Kardiyoloji Kliniği"
               className={inputCls}
             />
           </label>
@@ -342,11 +412,16 @@ export default function KonsultasyonCevapBolumu({
             {(cevap.hekim || cevap.kase) && (
               <div className="flex items-start gap-1.5 text-xs sm:text-sm text-slate-700">
                 <Stamp className="w-4 h-4 mt-0.5 shrink-0 text-indigo-600" />
-                <span>
-                  {cevap.hekim && <strong className="font-semibold text-slate-900">{cevap.hekim}</strong>}
-                  {cevap.hekim && cevap.kase && ' · '}
-                  {cevap.kase}
-                </span>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+                  {hekimAdi && <strong className="font-semibold text-slate-900">{hekimAdi}</strong>}
+                  {bolum && (
+                    <span className="px-2 py-0.5 rounded-md bg-indigo-100/70 text-indigo-800 text-xs font-semibold">
+                      {bolum}
+                    </span>
+                  )}
+                  {tescilNo && <span className="tabular-nums">Dip. Tes. No: {tescilNo}</span>}
+                  {kase && <span className="break-words">{kase}</span>}
+                </div>
               </div>
             )}
             {cevap.metin && (

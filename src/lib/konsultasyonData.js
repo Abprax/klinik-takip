@@ -13,6 +13,56 @@ export const KONSULTASYON_BRANSLARI = [
   'Fizik Tedavi / Ortopedi',
 ];
 
+// Cevap veren hekimin bölümü ve diploma tescil no'su ayrı kolon açılmadan
+// `cevap_hekim` ("Ad — Bölüm") ve `cevap_kase` ("Kurum · Dip. Tes. No: 123") içinde saklanır.
+export function parseHekimVeBolum(hekimStr) {
+  const str = String(hekimStr || '').trim();
+  if (KONSULTASYON_BRANSLARI.includes(str)) return { hekimAdi: '', bolum: str };
+  let idx = str.lastIndexOf(' — ');
+  if (idx < 0) {
+    idx = str.lastIndexOf(' - ');
+    if (idx >= 0 && !KONSULTASYON_BRANSLARI.includes(str.slice(idx + 3).trim())) idx = -1;
+  }
+  if (idx < 0) return { hekimAdi: str, bolum: '' };
+  return { hekimAdi: str.slice(0, idx).trim(), bolum: str.slice(idx + 3).trim() };
+}
+
+export function formatHekimVeBolum(hekimAdi, bolum) {
+  return [hekimAdi, bolum]
+    .map((s) => String(s || '').trim())
+    .filter(Boolean)
+    .join(' — ');
+}
+
+const TESCIL_DESENI =
+  /(?<!\p{L})(?:(?:d[iİ]ploma|d[iİ]p\.?)\s*)?(?:tesc[iİ]l|tes\.?)\s*no\s*[.:]*\s*((?:\p{L}{1,4}[-/]?)?\d[\p{L}\d]*(?:[ ./-]\d+)*)/iu;
+
+const ayiricilariKirp = (s) => s.replace(/^[\s·—–,;|-]+|[\s·—–,;|-]+$/g, '');
+
+export function parseKaseVeTescil(kaseStr) {
+  const str = String(kaseStr || '').trim();
+  const m = str.match(TESCIL_DESENI);
+  if (!m) return { kase: str, tescilNo: '' };
+  let once = str.slice(0, m.index);
+  let sonra = str.slice(m.index + m[0].length);
+  // "(Tescil No: 5)" yazımında boşta kalan parantezleri de at.
+  if (/\(\s*$/.test(once) && /^\s*\)/.test(sonra)) {
+    once = once.replace(/\(\s*$/, '');
+    sonra = sonra.replace(/^\s*\)/, '');
+  }
+  const kase = [once, sonra]
+    .map(ayiricilariKirp)
+    .filter(Boolean)
+    .join(' · ');
+  return { kase, tescilNo: m[1].trim() };
+}
+
+export function formatKaseVeTescil(kase, tescilNo) {
+  const k = String(kase || '').trim();
+  const t = String(tescilNo || '').trim();
+  return [k, t ? `Dip. Tes. No: ${t}` : ''].filter(Boolean).join(' · ');
+}
+
 export const KONSULTASYON_ISLEMLERI = [
   { ad: 'Basit diş çekimi', risk: 'orta', kemik: true },
   { ad: 'Çoklu diş çekimi', risk: 'yuksek', kemik: true },
