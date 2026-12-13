@@ -1,5 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera, CheckCircle2, ExternalLink, MessageSquareReply, Pencil, Save, Stamp, Trash2, X } from 'lucide-react';
+import {
+  Camera,
+  Check,
+  CheckCircle2,
+  ExternalLink,
+  MessageSquareReply,
+  Pencil,
+  Save,
+  Stamp,
+  Trash2,
+  X,
+} from 'lucide-react';
 import {
   KONSULTASYON_CEVAP_SONUCLARI,
   deleteFilm,
@@ -51,13 +62,33 @@ export default function KonsultasyonCevapBolumu({
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState(cevap);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [dateVal, setDateVal] = useState(null); // null: cevap tarihi satır içinde düzenlenmiyor
   const fileRef = useRef(null);
 
   useEffect(() => {
     if (!editing) setForm(kons.cevap || {});
   }, [kons, editing]);
 
+  const handleSaveDate = async () => {
+    if (!dateVal) {
+      showToast?.('Geçerli bir cevap tarihi seçiniz.', 'error');
+      return;
+    }
+    showLoading?.('Cevap tarihi kaydediliyor...');
+    try {
+      await saveKonsultasyonCevap(kons.id, { ...cevap, tarih: dateVal });
+      setDateVal(null);
+      await onChanged?.();
+      showToast?.('Cevap tarihi güncellendi.', 'success');
+    } catch (err) {
+      showToast?.(err?.message || 'Cevap tarihi kaydedilemedi.', 'error');
+    } finally {
+      hideLoading?.();
+    }
+  };
+
   const startEdit = () => {
+    setDateVal(null);
     setForm({
       ...cevap,
       tarih: cevap.tarih || toIsoDateLocal(new Date()),
@@ -135,8 +166,57 @@ export default function KonsultasyonCevapBolumu({
           {hasCevap ? (
             <>
               <KonsultasyonSonucRozeti sonuc={cevap.sonuc} />
-              {cevap.tarih && (
-                <span className="text-xs font-semibold text-slate-600 tabular-nums">{formatDateTR(cevap.tarih)}</span>
+              {!canEdit || editing ? (
+                cevap.tarih && (
+                  <span className="text-xs font-semibold text-slate-600 tabular-nums">{formatDateTR(cevap.tarih)}</span>
+                )
+              ) : dateVal !== null ? (
+                <span className="inline-flex items-center gap-1">
+                  <input
+                    type="date"
+                    autoFocus
+                    aria-label="Cevap tarihi"
+                    value={dateVal}
+                    onChange={(e) => setDateVal(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleSaveDate();
+                      } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setDateVal(null);
+                      }
+                    }}
+                    className="rounded-lg border border-indigo-300 bg-white px-2 py-0.5 text-xs font-semibold text-slate-900 outline-none focus:border-indigo-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveDate}
+                    title="Tarihi kaydet"
+                    className="p-1 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white transition"
+                  >
+                    <Check className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDateVal(null)}
+                    title="Vazgeç"
+                    className="p-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setDateVal(cevap.tarih || toIsoDateLocal(new Date()))}
+                  title="Cevap tarihini değiştir"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-indigo-200 bg-white hover:bg-indigo-50 text-slate-700 text-xs font-semibold tabular-nums transition"
+                >
+                  {cevap.tarih ? formatDateTR(cevap.tarih) : 'Tarih ekle'}
+                  <Pencil className="w-3 h-3" />
+                </button>
               )}
             </>
           ) : (

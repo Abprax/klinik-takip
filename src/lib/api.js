@@ -5950,13 +5950,71 @@ export async function linkKagitToKonsultasyon(filmId, konsultasyonId) {
   return { success: true };
 }
 
+// YYYY-MM-DD biçiminde ve takvimde gerçekten var olan bir gün mü? (31 Şubat, yarım yazılmış yıl geçmez)
+export function isGecerliKonsultasyonTarihi(tarih) {
+  const s = String(tarih || '');
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) && toIsoDateLocal(parseIsoDateLocal(s)) === s;
+}
+
+// Konsültasyon metnindeki ilk "Tarih: ..." satırını kayıt tarihiyle eşitler; satır yoksa metne dokunmaz.
+export function syncKonsultasyonTarihSatiri(metin, tarih) {
+  return String(metin || '').replace(/^Tarih:.*$/m, `Tarih: ${formatDateTR(tarih)}`);
+}
+
+export async function updateKonsultasyonTarih(id, tarih) {
+  const cleanTarih = String(tarih || '').trim();
+  if (!isGecerliKonsultasyonTarihi(cleanTarih)) {
+    throw new Error('Geçerli bir konsültasyon tarihi seçiniz.');
+  }
+  if (!id) throw new Error('Konsültasyon kaydı bulunamadı.');
+
+  if (String(id).startsWith('local_')) {
+    const list = readLocalKonsultasyonlar();
+    const current = list.find((x) => x.id === id);
+    if (!current) throw new Error('Konsültasyon kaydı bulunamadı.');
+    const next = { ...current, tarih: cleanTarih, metin: syncKonsultasyonTarihSatiri(current.metin, cleanTarih) };
+    writeLocalKonsultasyonlar(list.map((x) => (x.id === id ? next : x)));
+    return { item: mapKonsultasyonRow(next) };
+  }
+
+  const { data: current, error: readError } = await supabase
+    .from('konsultasyonlar')
+    .select('metin')
+    .eq('id', id)
+    .maybeSingle();
+  if (readError) throw readError;
+  if (!current) throw new Error(YETKI_YOK_MESAJI);
+
+  const patch = { tarih: cleanTarih };
+  const metin = syncKonsultasyonTarihSatiri(current.metin, cleanTarih);
+  if (metin !== (current.metin || '')) patch.metin = metin;
+
+  const { data, error } = await supabase
+    .from('konsultasyonlar')
+    .update(patch)
+    .eq('id', id)
+    .select('*')
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error(YETKI_YOK_MESAJI);
+  return { item: mapKonsultasyonRow(data) };
+}
+
 export async function getKonsultasyonlar() {
   const { data, error } = await fetchAllRows(() =>
-    supabase.from('konsultasyonlar').select('*').order('created_at', { ascending: false }).order('id')
+    supabase
+      .from('konsultasyonlar')
+      .select('*')
+      .order('tarih', { ascending: false })
+      .order('created_at', { ascending: false })
+      .order('id')
   );
   if (error) {
     if (isMissingColumnOrTableError(error)) {
-      return { items: readLocalKonsultasyonlar().map(mapKonsultasyonRow), localOnly: true };
+      const items = readLocalKonsultasyonlar()
+        .map(mapKonsultasyonRow)
+        .sort((a, b) => b.tarih.localeCompare(a.tarih) || b.createdAt.localeCompare(a.createdAt));
+      return { items, localOnly: true };
     }
     throw error;
   }
@@ -5964,10 +6022,14 @@ export async function getKonsultasyonlar() {
 }
 
 export async function addKonsultasyon(fields) {
+  const tarih = String(fields?.tarih || '').trim();
+  if (tarih && !isGecerliKonsultasyonTarihi(tarih)) {
+    throw new Error('Geçerli bir konsültasyon tarihi seçiniz.');
+  }
   const row = {
     hasta: String(fields?.hasta || '').trim(),
     doktor_id: String(fields?.doktorId || '').trim() || null,
-    tarih: String(fields?.tarih || '').trim() || toIsoDateLocal(new Date()),
+    tarih: tarih || toIsoDateLocal(new Date()),
     brans: String(fields?.brans || '').trim(),
     hastaliklar: cleanEtiketler(fields?.hastaliklar),
     ilaclar: cleanKullandigiIlaclar(fields?.ilaclar),
