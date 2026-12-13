@@ -175,8 +175,8 @@ export function protezOnAdimEksikleri(records = []) {
     const ulasilan = keys.reduce((max, k, idx) => (var_.has(k) ? idx : max), -1);
     // Diş yazımı: kayıtlar diş yerine "Üst Çene" gibi etiketle girildiyse en ileri adımın yazımı korunur
     const ileri = v.events.find((e) => e.tur === 'klinik' && stageKeyOf(String(e.islem || '').split(' — ')[1] || '') === keys[ulasilan]);
-    const etiketli = ileri && /[^\d,\s]/.test(String(ileri.disNo || ''));
-    const disNo = etiketli ? String(ileri.disNo).trim() : sortTeethFdi(v.teeth).join(', ');
+    const etiketli = ileri && bolgeYazimi(ileri.disNo);
+    const disNo = v.bolge || etiketli || sortTeethFdi(v.teeth).join(', ');
     mat.stages.forEach((s, idx) => {
       const k = keys[idx];
       if (idx >= ulasilan || !k || OTOMATIK_ATLANAN.has(k) || var_.has(k)) return;
@@ -220,6 +220,15 @@ export function daysBetweenIso(a, b) {
   return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000);
 }
 
+/**
+ * Diş yerine çene / bölge yazılmış kayıt ("Tüm Çene (Alt + Üst)", "Üst Çene"): yazımı döner, yoksa ''.
+ * Hareketli protezde bu yazım vakada aynen gösterilir; dişlere açılan 32 diş gösterilmez.
+ */
+export function bolgeYazimi(disNo) {
+  const s = String(disNo || '').trim();
+  return /çene|bölge/i.test(s) && !/\d{2}\s*(,|$)/.test(s.replace(/\(\d\. bölge\)/gi, '')) ? s : '';
+}
+
 // Sıralama anahtarı: tarihsiz olaylar en başta (anamnez / belirsiz), sonra tarih + giriş sırası.
 const sortKey = (e) => `${e.tarih && ISO_RE.test(e.tarih) ? e.tarih : '0000-00-00'}|${e.sira || ''}`;
 
@@ -242,6 +251,7 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
         rec: r,
         cls,
         teeth: new Set(parseRecordTeeth(r.disNo)),
+        bolge: bolgeYazimi(r.disNo),
         anamnez: meta.isAnamnez,
         tarih: tarihBelirsiz ? '' : r.tarih,
         sira: r.olusturmaZamani || '',
@@ -259,6 +269,8 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
       labTurleri: new Set(),
       labs: new Set(),
       teeth: new Set(teeth),
+      bolgeler: new Set(),
+      disliKayit: false,
       deliveredTeeth: new Set(),
       teslimTarihi: '',
       teslim: false,
@@ -321,6 +333,8 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
     if (!v) v = newVaka(cls.aile, cls.material, x.teeth);
     v.materials.add(cls.material);
     x.teeth.forEach((t) => v.teeth.add(t));
+    if (x.bolge) v.bolgeler.add(x.bolge);
+    else if (x.teeth.size) v.disliKayit = true;
     if (cls.stageKey) v.stageKeys.add(cls.stageKey);
     const isDelivery = cls.stageKey === 'teslim' && trLower(x.rec.teslimDurumu) !== 'teslim edilmedi';
     v.events.push(recordEvent(x, { teslimAdimi: isDelivery }));
@@ -590,6 +604,8 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
         sonrasi,
         eksikAdimlar,
         stageKeys: [...v.stageKeys],
+        // Hareketli protez çene / bölge ile girildiyse: dişler yerine bu yazım gösterilir
+        bolge: v.aile === 'hareketli' && v.bolgeler.size && !v.disliKayit ? [...v.bolgeler].join(', ') : '',
         sadeceAnamnez: events.every((e) => e.anamnez || e.tur === 'cerrahi'),
       };
     })
@@ -608,6 +624,7 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
       material: x.cls.material,
       aile: x.cls.aile,
       teeth: [...x.teeth].sort((a, b) => a - b),
+      bolge: x.cls.aile === 'hareketli' ? x.bolge : '',
       tarih: x.tarih,
       anamnez: x.anamnez,
       teslimDurumu: x.rec.teslimDurumu || '',

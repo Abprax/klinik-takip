@@ -55,7 +55,8 @@ export function vakaToothMarkers(data) {
   if (!data) return out;
   // vakalar: devam edenler önce, sonra en yeni teslim → ilk gelen kazanır
   for (const v of data.vakalar) {
-    if (v.sokuldu) continue;
+    // Çene ile girilen hareketli protez dişlere işaretlenmez (çenedeki tüm dişler boyanmasın)
+    if (v.sokuldu || v.bolge) continue;
     for (const t of v.teeth) {
       if (out[t]) continue;
       out[t] = {
@@ -89,6 +90,14 @@ function sureText(gun) {
   if (gun < 60) return `${gun} gün`;
   const ay = Math.round(gun / 30.4);
   return `${ay} ay`;
+}
+
+function BolgeChip({ bolge, color }) {
+  return (
+    <span className="px-2 py-0.5 rounded-md border text-xs sm:text-sm font-semibold" style={{ color, borderColor: color }}>
+      {bolge}
+    </span>
+  );
 }
 
 function ToothChips({ teeth, color }) {
@@ -226,7 +235,7 @@ export function VakaCard({ v, defaultOpen = false, onGecmis = null, implantlar =
         )}
         <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: v.renk }} />
         <span className="font-bold text-slate-900 text-sm sm:text-[0.9375rem]">{title}</span>
-        <ToothChips teeth={v.teeth} color={v.renk} />
+        {v.bolge ? <BolgeChip bolge={v.bolge} color={v.renk} /> : <ToothChips teeth={v.teeth} color={v.renk} />}
         {v.labs.length > 0 && <span className="text-xs sm:text-sm text-slate-500">{v.labs.join(', ')}</span>}
         <span className="ml-auto flex items-center gap-2">
           {sure && <span className="text-xs text-slate-500">{sure}</span>}
@@ -276,7 +285,7 @@ export function VakaCard({ v, defaultOpen = false, onGecmis = null, implantlar =
                         label: m.stage,
                         islem: m.islem,
                         recordId: '',
-                        disNo: sortTeethFdi(v.teeth).join(', '),
+                        disNo: v.bolge || sortTeethFdi(v.teeth).join(', '),
                         teslim: Boolean(m.teslim),
                         required: false,
                         defaultChecked: m.eksik,
@@ -584,7 +593,7 @@ export default function ProtezVakalariPanel({
   const openDonusum = (m) =>
     setGecmis({
       mode: 'gecmis',
-      title: `${m.material} · ${sortTeethFdi(m.teeth).join(' ') || '—'} — klinikte yapıldı`,
+      title: `${m.material} · ${m.bolge || sortTeethFdi(m.teeth).join(' ') || '—'} — klinikte yapıldı`,
       aciklama:
         'Hatırladığınız adımların tarihini girin, diğerlerinin işaretini kaldırın. Teslim tarihi zorunlu; anamnez kaydı teslim adımına dönüşür.',
       rows: buildDonusumAdimlari({
@@ -592,7 +601,7 @@ export default function ProtezVakalariPanel({
         teeth: m.teeth,
         protezRecordId: m.recordId,
         anamnezKayitlari,
-      }).map((r) => ({ ...r, key: `${r.key}-${r.islem}`, disNo: sortTeethFdi(m.teeth).join(', '), defaultChecked: Boolean(r.recordId) })),
+      }).map((r) => ({ ...r, key: `${r.key}-${r.islem}`, disNo: m.bolge || sortTeethFdi(m.teeth).join(', '), defaultChecked: Boolean(r.recordId) })),
     });
 
   const openTekKayit = (a) =>
@@ -653,7 +662,7 @@ export default function ProtezVakalariPanel({
                 title={m.oncekiProtez ? 'Önceki protez: aynı dişlere sonradan yeni protez yapıldı' : 'Ağızda mevcut protez'}
               >
                 <span className={m.oncekiProtez ? 'line-through decoration-slate-300' : ''}>
-                  {m.material} · {m.teeth.length ? <DisSemasi teeth={m.teeth} size="xs" /> : '—'}
+                  {m.material} · {m.bolge || (m.teeth.length ? <DisSemasi teeth={m.teeth} size="xs" /> : '—')}
                 </span>
                 {m.oncekiProtez && <span> (önceki)</span>}
                 {editable && m.anamnez && !m.oncekiProtez && (
