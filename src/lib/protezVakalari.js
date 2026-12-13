@@ -15,7 +15,7 @@
 // - Eksik adım ipucu yalnız devam eden vakada ve yalnız klinik adımlar için verilir.
 
 import { PROTEZ_3LEVEL, isImplantSokumu, isKronKopruSokumu } from './procedureCatalog';
-import { isImplantPlacementProcedure, parseNoteMetadata, parseRecordTeeth } from './utils';
+import { isImplantPlacementProcedure, parseNoteMetadata, parseRecordTeeth, sortTeethFdi } from './utils';
 
 export const VAKA_AILE_LABEL = {
   implant: 'İmplant Üstü',
@@ -147,6 +147,46 @@ export function buildDonusumAdimlari({ material, teeth = [], protezRecordId = ''
   return rows;
 }
 
+/** "Malzeme — Aşama" kaydının malzeme aşamaları içindeki sırası (0'dan); çözülemezse -1. */
+export function protezAsamaSirasi(islem) {
+  const [matRaw, stageRaw = ''] = String(islem || '').split(' — ');
+  const mat = MATERIALS.get(trLower(matRaw));
+  const key = stageKeyOf(stageRaw);
+  if (!mat || !key) return -1;
+  return mat.stages.findIndex((s) => stageKeyOf(s) === key);
+}
+
+// Otomatik eklenmeyen (çoğu zaman yapılmayan / ayrı seans olmayan) aşamalar
+const OTOMATIK_ATLANAN = new Set(['gecici', 'mockup', 'kontrol', 'teslim']);
+
+/**
+ * Geçmişe dair eksik protez adımları: her vakada kaydı olan en ileri aşamadan önceki, kaydı olmayan aşamalar.
+ * Yalnız klinik kayıtlarına bakılır (lab hareketi klinik adım yerine geçmez). Geçici ve mock-up eklenmez.
+ * @returns [{ islem, disNo }]
+ */
+export function protezOnAdimEksikleri(records = []) {
+  const { vakalar } = buildProtezVakalari({ records });
+  const out = [];
+  for (const v of vakalar) {
+    const mat = MATERIALS.get(trLower(v.materials[0] || ''));
+    if (!mat || v.materials.length !== 1) continue;
+    const keys = mat.stages.map((s) => stageKeyOf(s));
+    const var_ = new Set(v.stageKeys);
+    const ulasilan = keys.reduce((max, k, idx) => (var_.has(k) ? idx : max), -1);
+    // Diş yazımı: kayıtlar diş yerine "Üst Çene" gibi etiketle girildiyse en ileri adımın yazımı korunur
+    const ileri = v.events.find((e) => e.tur === 'klinik' && stageKeyOf(String(e.islem || '').split(' — ')[1] || '') === keys[ulasilan]);
+    const etiketli = ileri && /[^\d,\s]/.test(String(ileri.disNo || ''));
+    const disNo = etiketli ? String(ileri.disNo).trim() : sortTeethFdi(v.teeth).join(', ');
+    mat.stages.forEach((s, idx) => {
+      const k = keys[idx];
+      if (idx >= ulasilan || !k || OTOMATIK_ATLANAN.has(k) || var_.has(k)) return;
+      var_.add(k); // aynı anahtarlı iki aşama (ör. iki ölçü değil) tek kez
+      out.push({ islem: `${mat.name} — ${s}`, disNo });
+    });
+  }
+  return out;
+}
+
 /** Lab protez türünün ailesi. */
 export function labTuruAilesi(protezTuru) {
   const t = trLower(protezTuru);
@@ -265,7 +305,31 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
   const anamnezBekleyen = []; // vakaya bağlanmayı bekleyen anamnez aşama kayıtları
   const butunler = [];
 
-  // 1) Gerçek (anamnez olmayan) aşama kayıtları vakaları kurar
+  // 1) Gerçek (anamnez olmayan) aşama kayıtları vakaları kurar. Önce tarihliler; tarihi belirsiz adımlar
+  // sonra, o aşaması eksik olan aynı malzeme + diş vakasına (devam eden öncelikli) bağlanır.
+  const tarihsizAsamalar = [];
+  const yerlestir = (x) => {
+    const { cls } = x;
+    let v = null;
+    if (!x.tarih) {
+      const adaylar = vakalar.filter(
+        (c) => matches(c, cls.aile, x.teeth, cls.material) && (!cls.stageKey || !c.stageKeys.has(cls.stageKey))
+      );
+      v = adaylar.find((c) => !c.teslim) || adaylar.at(-1) || null;
+    }
+    if (!v) v = findOpen(cls.aile, x.teeth, cls.material);
+    if (!v) v = newVaka(cls.aile, cls.material, x.teeth);
+    v.materials.add(cls.material);
+    x.teeth.forEach((t) => v.teeth.add(t));
+    if (cls.stageKey) v.stageKeys.add(cls.stageKey);
+    const isDelivery = cls.stageKey === 'teslim' && trLower(x.rec.teslimDurumu) !== 'teslim edilmedi';
+    v.events.push(recordEvent(x, { teslimAdimi: isDelivery }));
+    if (isDelivery) {
+      (x.teeth.size ? x.teeth : v.teeth).forEach((t) => v.deliveredTeeth.add(t));
+      if (x.tarih && (!v.teslimTarihi || x.tarih > v.teslimTarihi)) v.teslimTarihi = x.tarih;
+      if ([...v.teeth].every((t) => v.deliveredTeeth.has(t))) v.teslim = true;
+    }
+  };
   for (const x of recs) {
     const { cls } = x;
     if (cls.kind === 'cerrahi') {
@@ -281,19 +345,10 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
       anamnezBekleyen.push(x);
       continue;
     }
-    let v = findOpen(cls.aile, x.teeth, cls.material);
-    if (!v) v = newVaka(cls.aile, cls.material, x.teeth);
-    v.materials.add(cls.material);
-    x.teeth.forEach((t) => v.teeth.add(t));
-    if (cls.stageKey) v.stageKeys.add(cls.stageKey);
-    const isDelivery = cls.stageKey === 'teslim' && trLower(x.rec.teslimDurumu) !== 'teslim edilmedi';
-    v.events.push(recordEvent(x, { teslimAdimi: isDelivery }));
-    if (isDelivery) {
-      (x.teeth.size ? x.teeth : v.teeth).forEach((t) => v.deliveredTeeth.add(t));
-      if (x.tarih && (!v.teslimTarihi || x.tarih > v.teslimTarihi)) v.teslimTarihi = x.tarih;
-      if ([...v.teeth].every((t) => v.deliveredTeeth.has(t))) v.teslim = true;
-    }
+    if (!x.tarih) tarihsizAsamalar.push(x);
+    else yerlestir(x);
   }
+  tarihsizAsamalar.forEach(yerlestir);
 
   // 2) Lab hareketleri: giden işler aile + diş + zamana göre vakaya bağlanır, gelenler kaynaklarını izler.
   const labList = (labItems || []).filter(Boolean);
@@ -441,8 +496,21 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
   const out = vakalar
     .filter((v) => v.events.length > 0)
     .map((v) => {
-      const events = v.events
-        .map((e) => ({ ...e }))
+      // Tarihi belirsiz klinik aşama, aşama sırasına göre tarihli adımların arasına yerleşir
+      const matDef0 = MATERIALS.get(trLower([...v.materials].filter(Boolean)[0] || ''));
+      const stageKeys0 = matDef0 ? matDef0.stages.map((s) => stageKeyOf(s)) : [];
+      const asamaSirasi = (e) => {
+        if (e.tur !== 'klinik' || !e.islem) return -1;
+        return stageKeys0.indexOf(stageKeyOf(String(e.islem).split(' — ')[1] || ''));
+      };
+      const kopya = v.events.map((e) => ({ ...e, asamaIdx: asamaSirasi(e) }));
+      for (const e of kopya) {
+        if (e.tarih || e.siraTarihi || e.asamaIdx < 0) continue;
+        const sonra = kopya.filter((o) => o.tarih && o.asamaIdx > e.asamaIdx).map((o) => o.tarih).sort()[0];
+        const once = kopya.filter((o) => o.tarih && o.asamaIdx >= 0 && o.asamaIdx < e.asamaIdx).map((o) => o.tarih).sort().at(-1);
+        if (sonra || once) e.siraTarihi = sonra || once;
+      }
+      const events = kopya
         .sort((a, b) => {
           const ka = a.tarih || a.siraTarihi || '0000-00-00';
           const kb = b.tarih || b.siraTarihi || '0000-00-00';
@@ -451,6 +519,7 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
           const ra = a.tarihBelirsiz ? -1 : TUR_SIRA[a.tur] ?? 5;
           const rb = b.tarihBelirsiz ? -1 : TUR_SIRA[b.tur] ?? 5;
           if (ra !== rb) return ra - rb;
+          if (a.asamaIdx >= 0 && b.asamaIdx >= 0 && a.asamaIdx !== b.asamaIdx) return a.asamaIdx - b.asamaIdx;
           return String(a.sira || '').localeCompare(String(b.sira || ''));
         });
       let prev = '';
@@ -520,6 +589,7 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
         events,
         sonrasi,
         eksikAdimlar,
+        stageKeys: [...v.stageKeys],
         sadeceAnamnez: events.every((e) => e.anamnez || e.tur === 'cerrahi'),
       };
     })

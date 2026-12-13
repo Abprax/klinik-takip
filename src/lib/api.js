@@ -44,6 +44,7 @@ import {
 } from './cerrahi';
 import { katalogBirlestir, ogrenilecekler, refDuzelt } from './implantKatalog';
 import { hesaplaOdemeDurumu } from './odemeTakip';
+import { classifyProtezIslem, protezOnAdimEksikleri } from './protezVakalari';
 import { buildOrtoListe, isOrtoKategori, ORTO_CENELER, ORTO_KATEGORI, varsayilanAralik } from './orto';
 import {
   addDaysIso,
@@ -1964,13 +1965,66 @@ export async function ensureKanalOnAdimlari({ hasta, disNo, islem }) {
   return rows.length;
 }
 
+// Kanal ve protez ön adımları; hata kaydı engellemez, mesaj olarak döner
 async function ensureKanalOnAdimlariSafe(args) {
+  const mesajlar = [];
+  let count = 0;
+  let hata = false;
   try {
     const n = await ensureKanalOnAdimlari(args);
-    return n ? { count: n, message: `${n} kanal adımı (başlangıç / şekillendirme) tarihi belirsiz ve hekimsiz eklendi.` } : null;
+    if (n) mesajlar.push(`${n} kanal adımı (başlangıç / şekillendirme) tarihi belirsiz ve hekimsiz eklendi.`);
+    count += n;
   } catch (err) {
-    return { count: 0, error: true, message: `Kanal adımları eklenemedi: ${err.message || err}` };
+    hata = true;
+    mesajlar.push(`Kanal adımları eklenemedi: ${err.message || err}`);
   }
+  try {
+    const n = await ensureProtezOnAdimlari(args);
+    if (n) mesajlar.push(`${n} önceki protez adımı tarihi belirsiz ve hekimsiz eklendi.`);
+    count += n;
+  } catch (err) {
+    hata = true;
+    mesajlar.push(`Önceki protez adımları eklenemedi: ${err.message || err}`);
+  }
+  return mesajlar.length ? { count, error: hata, message: mesajlar.join(' ') } : null;
+}
+
+// ---------------------------------------------------------------------------
+// Protez adım takibi: bir protez aşaması girilince, o vakada kaydı olmayan önceki aşamalar
+// (geçici ve mock-up hariç) tarihi belirsiz, hekimsiz, 0 ₺ kayıt olarak eklenir.
+// ---------------------------------------------------------------------------
+function protezOnAdimSatiri(hasta, it) {
+  return {
+    tarih: 'Belirsiz',
+    saat: '',
+    hasta,
+    doktor_id: null,
+    dis_no: it.disNo,
+    islem: it.islem,
+    kategori: detectProcedureMeta(it.islem).kategori,
+    adet: 1,
+    birim_prim: 0,
+    toplam_prim: 0,
+    birim_ucret: 0,
+    toplam_ucret: 0,
+    not_text: buildNoteWithTags({ not: 'Protez adımıyla otomatik eklendi', isTarihBelirsiz: true }),
+    teslim_durumu: '',
+    simantasyon_durumu: '',
+  };
+}
+
+async function protezOnAdimEksikleriHasta(hasta) {
+  const records = (await fetchPatientRecordsByName(hasta)).filter((r) => !parseNoteMetadata(r.not).revisedTo);
+  return protezOnAdimEksikleri(records);
+}
+
+export async function ensureProtezOnAdimlari({ hasta, islem }) {
+  if (!hasta || classifyProtezIslem(islem)?.kind !== 'asama') return 0;
+  const eksik = await protezOnAdimEksikleriHasta(hasta);
+  if (eksik.length === 0) return 0;
+  const { error } = await supabase.from('kayitlar').insert(eksik.map((it) => protezOnAdimSatiri(hasta, it)));
+  if (error) throw error;
+  return eksik.length;
 }
 
 /**
@@ -2139,7 +2193,20 @@ export async function saveGecmisProtezAdimlari({ hasta, doktorId = '', convert =
   }
 
   const n = convert.length + add.length;
-  return { success: true, message: `${n} geçmiş adım kaydedildi (primsiz, laba işlenmedi).` };
+  // Tarihi girilmeyen önceki aşamalar tarihsiz / hekimsiz olarak tamamlanır
+  const asamaIslem = [...convert, ...add].map((it) => it.islem).find((i) => classifyProtezIslem(i)?.kind === 'asama');
+  let onAdim = 0;
+  try {
+    onAdim = asamaIslem ? await ensureProtezOnAdimlari({ hasta: hastaAdi, islem: asamaIslem }) : 0;
+  } catch {
+    /* ön adımlar sonraki protez kaydında yeniden denenir */
+  }
+  return {
+    success: true,
+    message: `${n} geçmiş adım kaydedildi (primsiz, laba işlenmedi).${
+      onAdim ? ` Tarihi bilinmeyen ${onAdim} önceki adım tarihsiz eklendi.` : ''
+    }`,
+  };
 }
 
 /**
@@ -2326,7 +2393,7 @@ export async function updateRecord(payload) {
   const kanalAdim =
     !notMeta.isAnamnez &&
     !notMeta.revisedTo &&
-    isKanalDolumuIslem(islem) &&
+    (isKanalDolumuIslem(islem) || classifyProtezIslem(islem)?.kind === 'asama') &&
     (oldRow?.islem !== islem || String(oldRow?.dis_no || '') !== disNo)
       ? await ensureKanalOnAdimlariSafe({ hasta, disNo, islem })
       : null;

@@ -40,6 +40,7 @@ import {
   parseTimeRange,
   timeToMinutes,
 } from '../lib/utils';
+import { protezAsamaSirasi } from '../lib/protezVakalari';
 import AnamnezModal from './AnamnezModal';
 import BulkEditRecordsModal from './BulkEditRecordsModal';
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
@@ -82,6 +83,9 @@ function getClinicalStageRank(islemName) {
   if (lower.includes('pansuman')) return 32;
   if (lower.includes('kanal dolumu') || lower.includes('kanal tedavisi') || lower === 'kanal') return 42;
   if (lower === 'kanal üstü dolgu') return 46;
+  // Protez aşaması: malzemenin aşama sırası (preparasyon / başlık 20 … teslim ~70)
+  const asama = protezAsamaSirasi(islemName);
+  if (asama >= 0) return 20 + asama * 8;
   if (lower.includes('iyileşme başlığı') || lower.includes('preparasyon')) return 20;
   if (lower.includes('1. ölçü')) return 30;
   if (lower.includes('2. ölçü') || lower.endsWith('— ölçü')) return 40;
