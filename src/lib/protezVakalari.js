@@ -311,7 +311,13 @@ function gelenleriYerlestir(events) {
     const hedefler = GELEN_PROVA_ASAMALARI[labIsKey(g.isAdi)] || [];
     const kaynak = events.find((e) => e.labId && e.labId === g.kaynakId);
     const bas = kaynak ? events.indexOf(kaynak) + 1 : 0;
-    const hedef = events.find((e, i) => i >= bas && !e.anamnez && hedefler.includes(klinikAsamaKey(e)));
+    const hedef = events.find(
+      (e, i) =>
+        i >= bas &&
+        !e.anamnez &&
+        hedefler.includes(klinikAsamaKey(e)) &&
+        (!e.tarih || !g.siraTarihi || g.siraTarihi <= e.tarih)
+    );
     if (!hedef && events.indexOf(g) >= bas) continue;
     events.splice(events.indexOf(g), 1);
     events.splice(hedef ? events.indexOf(hedef) : events.indexOf(kaynak) + 1, 0, g);
