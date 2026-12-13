@@ -271,8 +271,10 @@ function ToothChips({ teeth, color }) {
   return <DisSemasi teeth={teeth} color={color} />;
 }
 
-const KLINIKTE_YAPILDI_BTN =
-  'ml-1.5 px-1.5 py-0.5 rounded border border-indigo-200 bg-indigo-50 text-indigo-700 text-[11px] font-bold hover:bg-indigo-100 transition align-middle';
+// Zaman çizelgesi satırındaki düğmeler boşluğu kapsayıcıdan alır (gap); satır içinde kullanılanlar ml-1.5 ile
+const SATIR_BTN =
+  'px-1.5 py-0.5 rounded border border-indigo-200 bg-indigo-50 text-indigo-700 text-[11px] font-bold hover:bg-indigo-100 transition align-middle';
+const KLINIKTE_YAPILDI_BTN = `ml-1.5 ${SATIR_BTN}`;
 
 /** "37, 45, 47: OMNIcon Ø4,3 × 8 mm" — aynı ölçüdekiler birlikte */
 function implantBilgisi(list) {
@@ -287,53 +289,77 @@ function implantBilgisi(list) {
 
 function EventRow({ e, aile = '', vakaTeeth = [], vakaBolge = '', onConvert = null, onTarih = null, implantlar = [] }) {
   const bilgi = implantBilgisi(implantlar);
-  // Adım vakanın dişlerinden yalnız bir kısmında yapıldıysa hangi dişler olduğu gösterilir
+  // Lab hareketlerinde dişler her zaman yazılır; diğer adımlarda yalnız adım vakanın dişlerinden
+  // bir kısmında yapıldıysa
   const evTeeth = parseRecordTeeth(e.disNo);
+  const isLabEvent = String(e.tur || '').startsWith('lab-');
   const kismiDis =
     !vakaBolge &&
     vakaTeeth.length > 1 &&
     evTeeth.length > 0 &&
     evTeeth.length < vakaTeeth.length &&
     evTeeth.every((t) => vakaTeeth.includes(t));
+  let disMetni = '';
+  if (isLabEvent) {
+    if (evTeeth.length > 0) disMetni = sortTeethFdi(evTeeth).join(', ');
+    else disMetni = vakaBolge || (vakaTeeth.length > 0 ? sortTeethFdi(vakaTeeth).join(', ') : '');
+  } else if (kismiDis) {
+    disMetni = sortTeethFdi(evTeeth).join(', ');
+  }
   const ikonTipi = protezAsamaTipi(e, aile);
   const tarihGirilebilir = !e.anamnez && !e.tarih && (e.eksikLab || e.recordId || (e.labId && e.tarihBelirsiz));
   const muted = e.tur === 'planli' || e.bekliyor || e.eksikLab;
   const isTeslim = e.teslimAdimi;
+  const aksiyonVar = Boolean(e.eksikLab || e.anamnez || (tarihGirilebilir && onTarih));
+  const gunFarki = e.oncekindenGun != null && e.oncekindenGun > 0 ? `+${e.oncekindenGun} g` : '';
+  // Her satır aynı sabit sütunları kullanır: tarih · ikon · işlem · diş · durum/aksiyon · gün farkı.
+  // Boş hücreler sm ve üstünde yerini korur; telefonda diş ve aksiyon işlem adının altına iner.
   return (
-    <li className="flex items-start gap-2.5 py-1">
-      <span className="w-24 shrink-0 text-xs sm:text-sm font-semibold text-slate-500 tabular-nums pt-0.5">
+    <li className="grid grid-cols-[5.5rem_1.25rem_minmax(0,1fr)_auto] sm:grid-cols-[6.5rem_1.25rem_minmax(0,1fr)_5.5rem_9rem_3.5rem] lg:grid-cols-[6.5rem_1.25rem_minmax(0,1fr)_8rem_13rem_3.5rem] items-start gap-x-2 sm:gap-x-2.5 gap-y-1 py-1">
+      <span className="text-xs sm:text-sm font-semibold text-slate-500 tabular-nums whitespace-nowrap pt-0.5">
         {eventDate(e)}
       </span>
-      <span className="w-5 h-5 shrink-0 flex items-center justify-center text-base leading-5">
+      <span className="w-5 h-5 flex items-center justify-center text-base leading-5">
         {ikonTipi ? <ProtezAsamaIkon tip={ikonTipi} /> : EVENT_ICON[e.tur] || '•'}
       </span>
-      <span className="min-w-0 flex-1">
+      <span className="min-w-0 break-words">
         <span
           className={`text-sm ${isTeslim ? 'font-bold text-emerald-700' : muted ? 'text-slate-500 italic' : 'text-slate-800'}`}
         >
           {e.label}
         </span>
-        {kismiDis && (
+        {e.saat && <span className="text-xs text-slate-500"> · {e.saat}</span>}
+        {bilgi && <span className="text-xs sm:text-sm text-slate-500"> · {bilgi}</span>}
+        {e.labdaGun != null && e.labdaGun >= 0 && (
+          <span className="ml-1.5 text-xs text-slate-500">(labda {e.labdaGun} gün)</span>
+        )}
+      </span>
+      <span className={`min-w-0 sm:text-right max-sm:col-start-3 max-sm:col-span-2 ${disMetni ? '' : 'max-sm:hidden'}`}>
+        {disMetni && (
           <span
-            className="ml-1.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[11px] font-semibold tabular-nums align-middle"
-            title="Bu adımın dişleri"
+            className="inline-block px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[11px] font-semibold tabular-nums"
+            title={isLabEvent ? 'Bu lab işinin dişleri' : 'Bu adımın dişleri'}
           >
-            {sortTeethFdi(evTeeth).join(', ')}
+            {disMetni}
           </span>
         )}
-        {e.saat &&<span className="text-xs text-slate-500"> · {e.saat}</span>}
+      </span>
+      <span
+        className={`min-w-0 flex flex-wrap items-center sm:justify-end gap-1.5 max-sm:col-start-3 max-sm:col-span-2 ${
+          aksiyonVar ? '' : 'max-sm:hidden'
+        }`}
+      >
         {e.eksikLab && (
           <span
-            className="ml-1.5 px-1.5 py-0.5 rounded border border-dashed border-slate-300 text-slate-500 text-[11px] font-semibold align-middle"
+            className="px-1.5 py-0.5 rounded border border-dashed border-slate-300 text-slate-500 text-[11px] font-semibold"
             title="Bu adımın laboratuvar hareketi kaydedilmemiş"
           >
             Lab kaydı yok
           </span>
         )}
-        {bilgi && <span className="text-xs sm:text-sm text-slate-500"> · {bilgi}</span>}
         {e.anamnez && (
           <span
-            className="ml-1.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[11px] font-semibold align-middle"
+            className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[11px] font-semibold"
             title="Klinik öncesi / başka yerde yapılmış (anamnez kaydı)"
           >
             {e.tarih ? 'klinik öncesi' : 'anamnez'}
@@ -343,7 +369,7 @@ function EventRow({ e, aile = '', vakaTeeth = [], vakaBolge = '', onConvert = nu
           <button
             type="button"
             onClick={() => onConvert(e)}
-            className={KLINIKTE_YAPILDI_BTN}
+            className={SATIR_BTN}
             title="Bu adım klinikte yapıldıysa klinik kaydına çevirin (primsiz, laba işlenmez)"
           >
             {e.tarih ? 'Klinikte yapıldıysa çevir' : 'Klinikte yapıldıysa tarih gir'}
@@ -353,19 +379,20 @@ function EventRow({ e, aile = '', vakaTeeth = [], vakaBolge = '', onConvert = nu
           <button
             type="button"
             onClick={() => onTarih(e)}
-            className={KLINIKTE_YAPILDI_BTN}
+            className={SATIR_BTN}
             title={e.eksikLab ? 'Laba veriliş / labdan geliş tarihlerini girin' : 'Bu adımın tarihi girilmemiş; tarihini girin'}
           >
             Tarih gir
           </button>
         )}
-        {e.labdaGun != null && e.labdaGun >= 0 && (
-          <span className="ml-1.5 text-xs text-slate-500">(labda {e.labdaGun} gün)</span>
-        )}
       </span>
-      {e.oncekindenGun != null && e.oncekindenGun > 0 && (
-        <span className="shrink-0 text-xs text-slate-400 tabular-nums pt-0.5">+{e.oncekindenGun} g</span>
-      )}
+      <span
+        className={`text-right text-xs text-slate-400 tabular-nums whitespace-nowrap pt-0.5 max-sm:col-start-4 max-sm:row-start-1 ${
+          gunFarki ? '' : 'max-sm:hidden'
+        }`}
+      >
+        {gunFarki}
+      </span>
     </li>
   );
 }
@@ -607,7 +634,7 @@ export function VakaModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-2 sm:p-4" onClick={onClose}>
       <div
-        className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden"
+        className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b border-slate-100">
