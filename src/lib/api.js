@@ -74,6 +74,8 @@ import {
   parseRecordTeeth,
   parseTimeRange,
   setTeslimFormuTag,
+  setDestekTag,
+  sortTeethFdi,
   isKayitsizDisHasta,
   isUzmanHekim,
   KAYITSIZ_DIS_HASTA,
@@ -2206,6 +2208,28 @@ export async function saveGecmisProtezAdimlari({ hasta, doktorId = '', convert =
     message: `${n} geçmiş adım kaydedildi (primsiz, laba işlenmedi).${
       onAdim ? ` Tarihi bilinmeyen ${onAdim} önceki adım tarihsiz eklendi.` : ''
     }`,
+  };
+}
+
+/**
+ * Hareketli protez vakasının destek dişlerini (HBP / çıtçıt / kroşe) vakanın tüm kayıtlarının notuna
+ * "[Destek: ...]" etiketi olarak yazar. Boş liste etiketi kaldırır. Prim / ücret / tarih değişmez.
+ */
+export async function saveProtezDestekDisleri({ recordIds = [], teeth = [] } = {}) {
+  const ids = [...new Set(recordIds.filter(Boolean))];
+  if (ids.length === 0) throw new Error('Vakada kayıt bulunamadı.');
+  const { data: rows, error } = await supabase.from('kayitlar').select('id, not_text').in('id', ids);
+  if (error) throw error;
+  for (const row of rows || []) {
+    const yeni = setDestekTag(row.not_text || '', teeth);
+    if (yeni === (row.not_text || '')) continue;
+    const { data, error: upErr } = await supabase.from('kayitlar').update({ not_text: yeni }).eq('id', row.id).select('id');
+    if (upErr) throw upErr;
+    if (!data || data.length === 0) throw new Error(YETKI_YOK_MESAJI);
+  }
+  return {
+    success: true,
+    message: teeth.length ? `Destek dişleri kaydedildi: ${sortTeethFdi(teeth.map(Number)).join(', ')}.` : 'Destek dişleri kaldırıldı.',
   };
 }
 

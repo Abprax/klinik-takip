@@ -15,7 +15,7 @@
 // - Eksik adım ipucu yalnız devam eden vakada ve yalnız klinik adımlar için verilir.
 
 import { PROTEZ_3LEVEL, isImplantSokumu, isKronKopruSokumu } from './procedureCatalog';
-import { isImplantPlacementProcedure, parseNoteMetadata, parseRecordTeeth, sortTeethFdi } from './utils';
+import { isImplantPlacementProcedure, parseDestekDisler, parseNoteMetadata, parseRecordTeeth, sortTeethFdi } from './utils';
 
 export const VAKA_AILE_LABEL = {
   implant: 'İmplant Üstü',
@@ -41,6 +41,7 @@ for (const g of PROTEZ_3LEVEL) {
 
 // Aşama anahtarı: aynı aşamanın farklı yazımlarını (eski adlar, lab adımları) eşler.
 const STAGE_KEYS = [
+  ['tirnak', ['tırnak yuvası']], // parsiyel: destek dişe tırnak (rest) yuvası
   ['gecici', ['geçici']], // "Geçici Kron / Köprü ... Simantasyonu" teslim sayılmasın
   ['kontrol', ['kontrol', 'vuruk']],
   ['teslim', ['teslim', 'bitim', 'simantasyon']],
@@ -57,7 +58,7 @@ const STAGE_KEYS = [
   ['olcu', ['ölçü']],
 ];
 // Eksik adım ipucunda atlanan (isteğe bağlı / çoğu zaman ayrı seans olmayan) aşamalar
-const OPTIONAL_STAGE_KEYS = new Set(['gecici', 'mockup', 'kontrol', 'dentin', 'kapanis', 'iyilesme']);
+const OPTIONAL_STAGE_KEYS = new Set(['tirnak', 'gecici', 'mockup', 'kontrol', 'dentin', 'kapanis', 'iyilesme']);
 
 // Aynı gün içindeki sıra: cerrahi, labdan gelen (o gün provası yapılır), klinik adım, laba giden, bekleyenler
 const TUR_SIRA = {
@@ -157,7 +158,7 @@ export function protezAsamaSirasi(islem) {
 }
 
 // Otomatik eklenmeyen (çoğu zaman yapılmayan / ayrı seans olmayan) aşamalar
-const OTOMATIK_ATLANAN = new Set(['gecici', 'mockup', 'kontrol', 'teslim']);
+const OTOMATIK_ATLANAN = new Set(['tirnak', 'gecici', 'mockup', 'kontrol', 'teslim']);
 
 /**
  * Geçmişe dair eksik protez adımları: her vakada kaydı olan en ileri aşamadan önceki, kaydı olmayan aşamalar.
@@ -252,6 +253,7 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
         cls,
         teeth: new Set(parseRecordTeeth(r.disNo)),
         bolge: bolgeYazimi(r.disNo),
+        destek: parseDestekDisler(r.not),
         anamnez: meta.isAnamnez,
         tarih: tarihBelirsiz ? '' : r.tarih,
         sira: r.olusturmaZamani || '',
@@ -270,6 +272,7 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
       labs: new Set(),
       teeth: new Set(teeth),
       bolgeler: new Set(),
+      destek: new Set(),
       disliKayit: false,
       deliveredTeeth: new Set(),
       teslimTarihi: '',
@@ -333,7 +336,10 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
     if (!v) v = newVaka(cls.aile, cls.material, x.teeth);
     v.materials.add(cls.material);
     x.teeth.forEach((t) => v.teeth.add(t));
-    if (x.bolge) v.bolgeler.add(x.bolge);
+    x.destek.forEach((t) => v.destek.add(t));
+    // Tırnak yuvası destek dişlere açılır: dişleri destek sayılır, vakanın çene yazımını bozmaz
+    if (cls.stageKey === 'tirnak') x.teeth.forEach((t) => v.destek.add(t));
+    else if (x.bolge) v.bolgeler.add(x.bolge);
     else if (x.teeth.size) v.disliKayit = true;
     if (cls.stageKey) v.stageKeys.add(cls.stageKey);
     const isDelivery = cls.stageKey === 'teslim' && trLower(x.rec.teslimDurumu) !== 'teslim edilmedi';
@@ -472,6 +478,7 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
       vakalar.find((c) => matches(c, x.cls.aile, x.teeth, x.cls.material));
     if (!v) continue;
     if (x.cls.stageKey) v.stageKeys.add(x.cls.stageKey);
+    x.destek.forEach((t) => v.destek.add(t));
     v.events.push(recordEvent(x));
     x.bagli = true;
   }
@@ -604,6 +611,7 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
         sonrasi,
         eksikAdimlar,
         stageKeys: [...v.stageKeys],
+        destekDisler: sortTeethFdi([...v.destek]),
         // Hareketli protez çene / bölge ile girildiyse: dişler yerine bu yazım gösterilir
         bolge: v.aile === 'hareketli' && v.bolgeler.size && !v.disliKayit ? [...v.bolgeler].join(', ') : '',
         sadeceAnamnez: events.every((e) => e.anamnez || e.tur === 'cerrahi'),
@@ -625,6 +633,7 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
       aile: x.cls.aile,
       teeth: [...x.teeth].sort((a, b) => a - b),
       bolge: x.cls.aile === 'hareketli' ? x.bolge : '',
+      destekDisler: x.destek,
       tarih: x.tarih,
       anamnez: x.anamnez,
       teslimDurumu: x.rec.teslimDurumu || '',

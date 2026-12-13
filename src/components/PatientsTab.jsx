@@ -54,7 +54,7 @@ import OrtoPanel from './OrtoPanel';
 import { OrtoTag } from './OrtoShared';
 import PatientPaymentsPanel from './PatientPaymentsPanel';
 import PatientProfileModal from './PatientProfileModal';
-import ProtezVakalariPanel, { useProtezVakalari, vakaToothMarkers } from './ProtezVakalariPanel';
+import ProtezVakalariPanel, { hareketliProtezCizimi, useProtezVakalari, vakaToothMarkers } from './ProtezVakalariPanel';
 import QuickAddTab from './QuickAddTab';
 import { ConfirmModal, RecordItemCard } from './SharedUI';
 import TreatmentPlanPanel from './TreatmentPlanPanel';
@@ -450,6 +450,7 @@ export default function PatientsTab({
     const vakaMarkers = vakaToothMarkers(protezVaka.data);
     const profile = d.profile || {};
     const odoMap = computePatientOdontogram(d.records);
+    const hareketliCizim = hareketliProtezCizimi(protezVaka.data, odoMap);
     let hasPrimary = false;
     const archSet = new Set();
     const filmToothCounts = {};
@@ -937,6 +938,8 @@ export default function PatientsTab({
             showPrimaryTeeth={hasPrimary}
             implantOzetleri={disImplantOzetleri(cerrahiItem)}
             toothMarkers={vakaMarkers}
+            protezBantlari={hareketliCizim.bantlar}
+            destekIsaretleri={hareketliCizim.destek}
             onDetailToothClick={(num) => {
               const next = toothFilter === num ? null : num;
               setToothFilter(next);

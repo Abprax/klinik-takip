@@ -326,6 +326,10 @@ export default function Odontogram({
   implantOzetleri = {},
   // Detay modunda dişin altına/üstüne renkli şerit (ör. protez vakası rengi): { [num]: { color, title } }
   toothMarkers = {},
+  // Hareketli protez: { ust: [{ color, label, title, teeth: Set }], alt: [...] } — çene altında şerit
+  protezBantlari = null,
+  // Hareketli protezin destek dişleri: { [num]: { color, title } }
+  destekIsaretleri = {},
 }) {
   const [hoveredTooth, setHoveredTooth] = useState(null);
   const isLg = size === 'lg';
@@ -335,6 +339,36 @@ export default function Odontogram({
       : allowedTeeth instanceof Set
       ? allowedTeeth
       : new Set(allowedTeeth);
+
+  // Hareketli protez şeridi: kapladığı dişlerin hizasında, her bölümün başında protez adı
+  const renderProtezBandi = (cene, jaw) => {
+    const bant = protezBantlari?.[cene]?.[0];
+    if (!bant) return null;
+    return (
+      <div
+        className={isLg ? 'grid grid-cols-16 gap-1 xl:gap-1.5 2xl:gap-2' : 'grid grid-cols-16 gap-1'}
+        title={bant.title}
+        aria-label={bant.title}
+      >
+        {jaw.map((n, i) => {
+          const var_ = bant.teeth.has(n);
+          const bas = var_ && !bant.teeth.has(jaw[i - 1]);
+          const son = var_ && !bant.teeth.has(jaw[i + 1]);
+          return (
+            <div
+              key={n}
+              className={`h-4 flex items-center overflow-visible whitespace-nowrap text-[10px] font-extrabold text-white leading-none ${
+                bas ? 'rounded-l-full pl-1.5' : ''
+              } ${son ? 'rounded-r-full' : ''}`}
+              style={var_ ? { backgroundColor: bant.color } : undefined}
+            >
+              {bas ? bant.label : ''}
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
 
   const renderToothButton = (num, isPrimary, isUpper) => {
     const tState = odontogramMap[num] || null;
@@ -405,6 +439,15 @@ export default function Odontogram({
               className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-sky-500 ring-1 ring-white z-10"
               title={`${filmCount} film`}
             />
+          )}
+          {destekIsaretleri[num] && (
+            <span
+              className="absolute -top-1.5 -left-1.5 z-10 min-w-[1.1rem] h-[1.1rem] px-0.5 rounded-full text-[10px] font-extrabold leading-[1.1rem] text-white ring-2 ring-white"
+              style={{ backgroundColor: destekIsaretleri[num].color }}
+              title={destekIsaretleri[num].title}
+            >
+              D
+            </span>
           )}
           {toothMarkers[num] && (
             <span
@@ -605,6 +648,7 @@ export default function Odontogram({
             <div className={isLg ? 'grid grid-cols-16 gap-1 xl:gap-1.5 2xl:gap-2' : 'grid grid-cols-16 gap-1'}>
               {FDI_UPPER.map((n) => renderToothButton(n, false, true))}
             </div>
+            {renderProtezBandi('ust', FDI_UPPER)}
             {showPrimaryTeeth && (
               <div className="flex justify-center gap-1 pt-0.5">
                 <div className={isLg ? 'flex gap-1 xl:gap-1.5 2xl:gap-2' : 'flex gap-1'}>
@@ -620,6 +664,7 @@ export default function Odontogram({
                 </div>
               </div>
             )}
+            {renderProtezBandi('alt', FDI_LOWER)}
             <div className={isLg ? 'grid grid-cols-16 gap-1 xl:gap-1.5 2xl:gap-2' : 'grid grid-cols-16 gap-1'}>
               {FDI_LOWER.map((n) => renderToothButton(n, false, false))}
             </div>

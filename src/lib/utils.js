@@ -646,6 +646,27 @@ export function buildNoteWithTags({
   return [...tags, cleanNote].filter(Boolean).join(' ').trim();
 }
 
+// Hareketli protezin destek dişleri (HBP / çıtçıt / kroşe): notta "[Destek: 14, 24]" etiketi.
+// Etiket notun metninde kalır (buildNoteWithTags korur), ayrıca okunur.
+const DESTEK_RE = /\[Destek:\s*([^\]]*)\]\s*/i;
+
+export function parseDestekDisler(notText) {
+  const m = String(notText || '').match(DESTEK_RE);
+  if (!m) return [];
+  return sortTeethFdi(
+    [...new Set(m[1].split(/[,\s]+/).map(Number).filter((n) => isValidFdiTooth(n)))]
+  );
+}
+
+export function setDestekTag(notText, teeth = []) {
+  const raw = String(notText || '').replace(DESTEK_RE, '').trim();
+  const list = sortTeethFdi([...new Set((teeth || []).map(Number).filter((n) => isValidFdiTooth(n)))]);
+  if (list.length === 0) return raw;
+  // Etiketler ([Anamnez] vb.) başta kalsın, destek etiketi onlardan sonra
+  const m = raw.match(/^((?:\[[^\]]+\]\s*)*)(.*)$/s);
+  return [m[1].trim(), `[Destek: ${list.join(', ')}]`, m[2].trim()].filter(Boolean).join(' ');
+}
+
 // Teslim formu: yalnızca "Teslim Edildi" kayıtlarında anlamlıdır.
 // Etiketsiz (form uygulamasından önceki) teslimler "Verilmedi" sayılır.
 export function getTeslimFormuDurumu(rec) {
