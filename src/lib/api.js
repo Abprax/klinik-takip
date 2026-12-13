@@ -5961,33 +5961,51 @@ export function syncKonsultasyonTarihSatiri(metin, tarih) {
   return String(metin || '').replace(/^Tarih:.*$/m, `Tarih: ${formatDateTR(tarih)}`);
 }
 
-export async function updateKonsultasyonTarih(id, tarih) {
+// Kayıtlı konsültasyonun metnini ve/veya tarihini günceller; verilmeyen alana dokunulmaz.
+// Tarih verildiğinde metindeki "Tarih:" satırı da onunla eşitlenir.
+export async function updateKonsultasyon(id, { tarih, metin } = {}) {
+  const tarihVar = tarih !== undefined;
+  const metinVar = metin !== undefined;
   const cleanTarih = String(tarih || '').trim();
-  if (!isGecerliKonsultasyonTarihi(cleanTarih)) {
+  if (tarihVar && !isGecerliKonsultasyonTarihi(cleanTarih)) {
     throw new Error('Geçerli bir konsültasyon tarihi seçiniz.');
   }
+  const cleanMetin = String(metin || '').trim();
+  if (metinVar && !cleanMetin) throw new Error('Konsültasyon metni boş olamaz.');
   if (!id) throw new Error('Konsültasyon kaydı bulunamadı.');
+
+  const buildPatch = (mevcutMetin) => {
+    const patch = {};
+    if (tarihVar) patch.tarih = cleanTarih;
+    const temel = metinVar ? cleanMetin : mevcutMetin || '';
+    const yeniMetin = tarihVar ? syncKonsultasyonTarihSatiri(temel, cleanTarih) : temel;
+    if (metinVar || yeniMetin !== (mevcutMetin || '')) patch.metin = yeniMetin;
+    return patch;
+  };
 
   if (String(id).startsWith('local_')) {
     const list = readLocalKonsultasyonlar();
     const current = list.find((x) => x.id === id);
     if (!current) throw new Error('Konsültasyon kaydı bulunamadı.');
-    const next = { ...current, tarih: cleanTarih, metin: syncKonsultasyonTarihSatiri(current.metin, cleanTarih) };
+    const next = { ...current, ...buildPatch(current.metin) };
     writeLocalKonsultasyonlar(list.map((x) => (x.id === id ? next : x)));
     return { item: mapKonsultasyonRow(next) };
   }
 
-  const { data: current, error: readError } = await supabase
-    .from('konsultasyonlar')
-    .select('metin')
-    .eq('id', id)
-    .maybeSingle();
-  if (readError) throw readError;
-  if (!current) throw new Error(YETKI_YOK_MESAJI);
-
-  const patch = { tarih: cleanTarih };
-  const metin = syncKonsultasyonTarihSatiri(current.metin, cleanTarih);
-  if (metin !== (current.metin || '')) patch.metin = metin;
+  // Yalnızca tarih değişiyorsa "Tarih:" satırını eşitlemek için kayıtlı metin okunur
+  let mevcutMetin = '';
+  if (!metinVar) {
+    const { data: current, error: readError } = await supabase
+      .from('konsultasyonlar')
+      .select('metin')
+      .eq('id', id)
+      .maybeSingle();
+    if (readError) throw readError;
+    if (!current) throw new Error(YETKI_YOK_MESAJI);
+    mevcutMetin = current.metin;
+  }
+  const patch = buildPatch(mevcutMetin);
+  if (Object.keys(patch).length === 0) throw new Error('Güncellenecek bir alan yok.');
 
   const { data, error } = await supabase
     .from('konsultasyonlar')
@@ -5998,6 +6016,10 @@ export async function updateKonsultasyonTarih(id, tarih) {
   if (error) throw error;
   if (!data) throw new Error(YETKI_YOK_MESAJI);
   return { item: mapKonsultasyonRow(data) };
+}
+
+export async function updateKonsultasyonTarih(id, tarih) {
+  return updateKonsultasyon(id, { tarih: String(tarih || '') });
 }
 
 export async function getKonsultasyonlar() {

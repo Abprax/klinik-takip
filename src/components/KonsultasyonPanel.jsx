@@ -21,6 +21,7 @@ import {
   isGecerliKonsultasyonTarihi,
   linkKagitToKonsultasyon,
   syncKonsultasyonTarihSatiri,
+  updateKonsultasyon,
   updateKonsultasyonTarih,
 } from '../lib/api';
 import { useRole } from '../lib/role';
@@ -95,6 +96,7 @@ export default function KonsultasyonPanel({
   const [localOnly, setLocalOnly] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [tarihEdit, setTarihEdit] = useState(null); // { id, value }: listede tarihi düzenlenen kayıt
+  const [metinEdit, setMetinEdit] = useState(null); // { id, value }: listede metni düzenlenen kayıt
   const [papers, setPapers] = useState({ items: [], urls: {} });
   const role = useRole();
 
@@ -302,11 +304,36 @@ export default function KonsultasyonPanel({
     showLoading?.('Konsültasyon tarihi güncelleniyor...');
     try {
       await updateKonsultasyonTarih(tarihEdit.id, tarihEdit.value);
+      // Açık bir metin taslağı kaydedilirken eski "Tarih:" satırını geri yazmasın
+      setMetinEdit((prev) =>
+        prev?.id === tarihEdit.id
+          ? { ...prev, value: syncKonsultasyonTarihSatiri(prev.value, tarihEdit.value) }
+          : prev
+      );
       setTarihEdit(null);
       await loadHistory();
       showToast?.('Konsültasyon tarihi güncellendi.', 'success');
     } catch (err) {
       showToast?.(err?.message || 'Tarih güncellenemedi.', 'error');
+    } finally {
+      hideLoading?.();
+    }
+  };
+
+  const handleSaveMetin = async () => {
+    if (!metinEdit) return;
+    if (!metinEdit.value.trim()) {
+      showToast?.('Konsültasyon metni boş olamaz.', 'error');
+      return;
+    }
+    showLoading?.('Konsültasyon metni güncelleniyor...');
+    try {
+      await updateKonsultasyon(metinEdit.id, { metin: metinEdit.value });
+      setMetinEdit(null);
+      await loadHistory();
+      showToast?.('Konsültasyon metni güncellendi.', 'success');
+    } catch (err) {
+      showToast?.(err?.message || 'Metin güncellenemedi.', 'error');
     } finally {
       hideLoading?.();
     }
@@ -359,6 +386,7 @@ export default function KonsultasyonPanel({
     showLoading?.('Siliniyor...');
     try {
       await deleteKonsultasyon(target.id);
+      setMetinEdit((prev) => (prev?.id === target.id ? null : prev));
       await loadHistory();
       showToast?.('Konsültasyon silindi.', 'success');
     } catch (err) {
@@ -775,6 +803,23 @@ export default function KonsultasyonPanel({
                       <Copy className="w-4 h-4" />
                       <span className="hidden sm:inline">Kopyala</span>
                     </button>
+                    {role.canWrite(k.doktorId) && metinEdit?.id !== k.id && (
+                      <button
+                        type="button"
+                        onClick={() => setMetinEdit({ id: k.id, value: k.metin })}
+                        // Başka bir kaydın kaydedilmemiş metni sessizce kaybolmasın
+                        disabled={Boolean(metinEdit) && historyIds.has(metinEdit.id)}
+                        title={
+                          metinEdit && historyIds.has(metinEdit.id)
+                            ? 'Önce açık olan düzenlemeyi kaydedin veya vazgeçin'
+                            : 'Metni düzenle'
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-slate-700 hover:text-teal-800 bg-white hover:bg-teal-50 border border-slate-200 hover:border-teal-200 rounded-lg text-xs sm:text-sm font-semibold transition disabled:opacity-40 disabled:pointer-events-none"
+                      >
+                        <Pencil className="w-4 h-4" />
+                        <span className="hidden sm:inline">Düzenle</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setDeleteTarget(k)}
@@ -786,9 +831,40 @@ export default function KonsultasyonPanel({
                     </button>
                   </div>
                 </div>
-                <pre className="text-xs sm:text-sm text-slate-700 whitespace-pre-wrap font-sans bg-slate-50 rounded-xl px-3 py-2 border border-slate-100 max-h-[10rem] overflow-y-auto">
-                  {k.metin}
-                </pre>
+                {metinEdit?.id === k.id && role.canWrite(k.doktorId) ? (
+                  <div className="space-y-2">
+                    <textarea
+                      rows={compact ? 12 : 16}
+                      autoFocus
+                      aria-label="Konsültasyon metni"
+                      value={metinEdit.value}
+                      onChange={(e) => setMetinEdit({ id: k.id, value: e.target.value })}
+                      className="w-full rounded-xl border border-teal-200 bg-white p-3 text-sm text-slate-800 font-sans leading-relaxed outline-none focus:border-teal-500 resize-y"
+                    />
+                    <div className="flex justify-end gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setMetinEdit(null)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition"
+                      >
+                        <X className="w-4 h-4" />
+                        Vazgeç
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleSaveMetin}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold transition"
+                      >
+                        <Save className="w-4 h-4" />
+                        Kaydet
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <pre className="text-xs sm:text-sm text-slate-700 whitespace-pre-wrap font-sans bg-slate-50 rounded-xl px-3 py-2 border border-slate-100 max-h-[10rem] overflow-y-auto">
+                    {k.metin}
+                  </pre>
+                )}
                 {!String(k.id).startsWith('local_') && (
                   <KonsultasyonCevapBolumu
                     kons={k}
