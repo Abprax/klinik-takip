@@ -82,7 +82,7 @@ export const PROTEZ_TYPES = {
     'Total Protez',
     'Vakumlu Total Protez',
     'Hareketli Bölümlü Protez (HBP)',
-    'Hassas Tutuculu (Çıtçıtlı) Protez',
+    'Hassas Tutuculu Protez',
     'Gece Plağı / Bruksizm Splinti',
     'Geçici / İmmediat Protez',
   ],
@@ -115,6 +115,7 @@ export const HBP_MATERIAL = 'Hareketli Bölümlü Protez (HBP)';
 export const PROTEZ_MATERIAL_ALIASES = {
   'Parsiyel Protez': HBP_MATERIAL,
   'Hassas Bağlantılı Protez (HBP)': HBP_MATERIAL,
+  'Hassas Tutuculu (Çıtçıtlı) Protez': 'Hassas Tutuculu Protez',
 };
 const PROTEZ_MATERIAL_ALIAS_LOWER = new Map(
   Object.entries(PROTEZ_MATERIAL_ALIASES).map(([o, n]) => [o.toLocaleLowerCase('tr-TR'), n])
@@ -300,8 +301,8 @@ export const PROTEZ_3LEVEL = [
       {
         // Diş destekli, hassas tutuculu (çıtçıtlı) protez: destek dişlerde erkek parça, protezde
         // sarı / altın dişi yuva; kroşe yok. HBP'den ayrı bir türdür.
-        name: 'Hassas Tutuculu (Çıtçıtlı) Protez',
-        displayLabel: 'Hassas Tutuculu (Çıtçıtlı) Protez',
+        name: 'Hassas Tutuculu Protez',
+        displayLabel: 'Hassas Tutuculu Protez',
         stages: [
           '1. Metal Kaşık ile Ölçü (1. Ölçü)',
           '2. Kişisel Kaşık ile Ölçü (2. Ölçü)',
@@ -910,7 +911,7 @@ const PROTEZ_MATERIAL_LEGACY_KEY = {
   'Vakumlu Total Protez': 'Vakumlu Total',
   'Hareketli Bölümlü Protez (HBP)': 'Parsiyel',
   'Parsiyel Protez': 'Parsiyel',
-  'Hassas Tutuculu (Çıtçıtlı) Protez': 'Parsiyel',
+  'Hassas Tutuculu Protez': 'Parsiyel',
   'Hassas Bağlantılı Protez (HBP)': 'Parsiyel',
   'Gece Plağı / Bruksizm Splinti': 'Gece Plağı',
   'Geçici / İmmediat Protez': 'Total',

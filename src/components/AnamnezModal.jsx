@@ -76,7 +76,7 @@ export const ANAMNEZ_PROTEZ_GRUPLARI = [
     items: [
       { id: 'total', label: 'Total', ozet: 'Total Protez', islem: 'Total Protez' },
       { id: 'hbp', label: 'HBP', ozet: 'HBP', islem: 'Hareketli Bölümlü Protez (HBP)', kismi: true },
-      { id: 'citcitli', label: 'Çıtçıtlı', ozet: 'Çıtçıtlı', islem: 'Hassas Tutuculu (Çıtçıtlı) Protez', kismi: true },
+      { id: 'hassas', label: 'Hassas Tutuculu', ozet: 'Hassas Tutuculu', islem: 'Hassas Tutuculu Protez', kismi: true },
     ],
   },
 ];
@@ -364,7 +364,7 @@ export default function AnamnezModal({
     });
   };
 
-  // HBP / çıtçıtlı: dişe dokununca protezdeki diş ya da destek dişi işaretlenir
+  // HBP / hassas tutuculu: dişe dokununca protezdeki diş ya da destek dişi işaretlenir
   const toggleHareketliDis = (num) => {
     const cene = ceneOf(num);
     if (!cene) return;

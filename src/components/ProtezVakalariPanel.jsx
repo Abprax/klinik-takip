@@ -79,7 +79,7 @@ const HAREKETLI_TUR = {
   'Parsiyel Protez': { tur: 'hbp', kisa: 'HBP' },
   'Hassas Bağlantılı Protez (HBP)': { tur: 'hbp', kisa: 'HBP' },
   'Parsiyel Protez (HBP)': { tur: 'hbp', kisa: 'HBP' },
-  'Hassas Tutuculu (Çıtçıtlı) Protez': { tur: 'hassas', kisa: 'Çıtçıtlı' },
+  'Hassas Tutuculu Protez': { tur: 'hassas', kisa: 'Hassas Tutuculu' },
 };
 const HAREKETLI_KISA = Object.fromEntries(Object.entries(HAREKETLI_TUR).map(([k, v]) => [k, v.kisa]));
 const TAM_CENE_TURLERI = new Set(['total', 'vakumlu_total', 'immediat']);

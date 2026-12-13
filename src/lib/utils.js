@@ -793,7 +793,7 @@ export function getProtezStages(sub, pType) {
     if (
       pType === 'Hareketli Bölümlü Protez (HBP)' ||
       pType === 'Parsiyel Protez' ||
-      pType === 'Hassas Tutuculu (Çıtçıtlı) Protez' ||
+      pType === 'Hassas Tutuculu Protez' ||
       pType === 'Hassas Bağlantılı Protez (HBP)'
     ) {
       stages.push('İskelet Prova');
