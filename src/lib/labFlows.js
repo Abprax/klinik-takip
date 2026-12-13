@@ -420,7 +420,7 @@ const MATERIAL_TO_LAB_TYPE = {
   'Total Protez': 'Total Protez',
   'Vakumlu Total Protez': 'Total Protez',
   'Parsiyel Protez': 'Parsiyel Protez (HBP)',
-  'Hassas Tutuculu (Çıtçıtlı) Protez': 'Parsiyel Protez (HBP)',
+  'Hassas Bağlantılı Protez (HBP)': 'Parsiyel Protez (HBP)',
   'Gece Plağı / Bruksizm Splinti': 'Gece Plağı',
 };
 

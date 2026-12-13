@@ -213,6 +213,7 @@ export function getSelectedProtezMeta(islemName) {
     islemName.startsWith('Vakumlu Total') ||
     islemName.startsWith('Parsiyel Protez') ||
     islemName.startsWith('Hassas Tutuculu') ||
+    islemName.startsWith('Hassas Bağlantılı') ||
     islemName.startsWith('Gece Plağı') ||
     islemName.startsWith('Geçici / İmmediat')
   ) {
@@ -736,7 +737,7 @@ export function getProtezStages(sub, pType) {
       return ['Ölçü', 'Protez Uyumlama ve Teslim', 'Vuruk'];
     }
     const stages = ['1. Ölçü (Metal kaşıkla)', '2. Ölçü (Kişisel kaşıkla)'];
-    if (pType === 'Parsiyel Protez' || pType === 'Hassas Tutuculu (Çıtçıtlı) Protez') {
+    if (pType === 'Parsiyel Protez' || pType === 'Hassas Tutuculu (Çıtçıtlı) Protez' || pType === 'Hassas Bağlantılı Protez (HBP)') {
       stages.push('İskelet Prova');
     }
     stages.push('Dişli Prova', 'Protez Uyumlama ve Teslim', 'Vuruk');

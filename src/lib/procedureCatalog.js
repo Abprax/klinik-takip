@@ -83,6 +83,7 @@ export const PROTEZ_TYPES = {
     'Vakumlu Total Protez',
     'Parsiyel Protez',
     'Hassas Tutuculu (Çıtçıtlı) Protez',
+    'Hassas Bağlantılı Protez (HBP)',
     'Gece Plağı / Bruksizm Splinti',
     'Geçici / İmmediat Protez',
   ],
@@ -278,9 +279,22 @@ export const PROTEZ_3LEVEL = [
         ],
       },
       {
-        // HBP (hassas bağlantılı protez); ad tarife ve eski kayıtlarda geçtiği için değişmez
+        // Diş destekli, hassas tutuculu (çıtçıtlı) parsiyel. HBP'den ayrı: aşamaları farklılaşabilir.
         name: 'Hassas Tutuculu (Çıtçıtlı) Protez',
-        displayLabel: 'HBP — Hassas Tutuculu (Çıtçıtlı) Protez',
+        displayLabel: 'Hassas Tutuculu (Çıtçıtlı) Protez',
+        stages: [
+          '1. Metal Kaşık ile Ölçü (1. Ölçü)',
+          '2. Kişisel Kaşık ile Ölçü (2. Ölçü)',
+          '3. İskelet Provası',
+          '4. Dişli Prova',
+          '5. Protez Uyumlama ve Teslim',
+          '6. Vuruk Alma / Kontrol',
+        ],
+      },
+      {
+        // HBP: hassas bağlantılı protez (bağlantılar destek dişlerdeki kron / köprülerde)
+        name: 'Hassas Bağlantılı Protez (HBP)',
+        displayLabel: 'Hassas Bağlantılı Protez (HBP)',
         stages: [
           '1. Metal Kaşık ile Ölçü (1. Ölçü)',
           '2. Kişisel Kaşık ile Ölçü (2. Ölçü)',
@@ -790,6 +804,7 @@ export function detectProcedureMeta(islemName, tarife = []) {
     !clean.startsWith('Vakumlu Total') &&
     !clean.startsWith('Parsiyel Protez') &&
     !clean.startsWith('Hassas Tutuculu') &&
+    !clean.startsWith('Hassas Bağlantılı') &&
     !clean.startsWith('Gece Plağı') &&
     !clean.startsWith('Geçici / İmmediat');
 
@@ -888,6 +903,7 @@ const PROTEZ_MATERIAL_LEGACY_KEY = {
   'Vakumlu Total Protez': 'Vakumlu Total',
   'Parsiyel Protez': 'Parsiyel',
   'Hassas Tutuculu (Çıtçıtlı) Protez': 'Parsiyel',
+  'Hassas Bağlantılı Protez (HBP)': 'Parsiyel',
   'Gece Plağı / Bruksizm Splinti': 'Gece Plağı',
   'Geçici / İmmediat Protez': 'Total',
 };

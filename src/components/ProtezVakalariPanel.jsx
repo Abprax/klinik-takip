@@ -74,7 +74,8 @@ const HAREKETLI_KISA = {
   'Total Protez': 'Total',
   'Vakumlu Total Protez': 'Vakumlu Total',
   'Parsiyel Protez': 'Parsiyel',
-  'Hassas Tutuculu (Çıtçıtlı) Protez': 'HBP',
+  'Hassas Tutuculu (Çıtçıtlı) Protez': 'Çıtçıtlı',
+  'Hassas Bağlantılı Protez (HBP)': 'HBP',
   'Geçici / İmmediat Protez': 'İmmediat',
 };
 const TAM_CENE = new Set(['Total Protez', 'Vakumlu Total Protez', 'Geçici / İmmediat Protez']);
@@ -589,8 +590,8 @@ function GecmisAdimModal({ mode = 'gecmis', title, aciklama = '', rows, onClose,
   );
 }
 
-// Destek dişi seçilebilen hareketli protezler (kroşeli parsiyel, HBP / çıtçıtlı)
-const DESTEKLI_MALZEMELER = new Set(['Parsiyel Protez', 'Hassas Tutuculu (Çıtçıtlı) Protez']);
+// Destek dişi seçilebilen hareketli protezler (kroşeli parsiyel, çıtçıtlı, HBP)
+const DESTEKLI_MALZEMELER = new Set(['Parsiyel Protez', 'Hassas Tutuculu (Çıtçıtlı) Protez', 'Hassas Bağlantılı Protez (HBP)']);
 
 /**
  * Destek dişi önerisi: vakanın çenelerindeki sabit (kron / köprü / implant üstü) protez gruplarının uç dişleri.
