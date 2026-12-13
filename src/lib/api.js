@@ -5412,6 +5412,13 @@ async function resolvePatientImplantLabType(hasta) {
   return IMPLANT_LAB_TYPES[0];
 }
 
+/** Lab işi bu dişlerden en az birini kapsıyor mu; iki taraftan biri dişsizse eşleşir sayılır. */
+function teethOverlap(itemDisNo, targetTeeth) {
+  const itemTeeth = parseRecordTeeth(itemDisNo);
+  if (targetTeeth.length === 0 || itemTeeth.length === 0) return true;
+  return itemTeeth.some((t) => targetTeeth.includes(t));
+}
+
 export async function applyLabAutomation({ hasta, doktorId = '', islem, disNo = '', tarih = '', action = '' }) {
   const info = getLabAutomationForProcedure(islem);
   if (!info || !action || action === 'none') return null;
@@ -5440,10 +5447,16 @@ export async function applyLabAutomation({ hasta, doktorId = '', islem, disNo = 
 
   // Labdan gelmiş, henüz kapatılmamış işler (bu seansta kullanıldı).
   // Desimante / tamire giden protez teslim edilmiş eski bir iştir; açık lab işlerine dokunulmaz.
+  // Başka dişlerin işi (ör. 36-37 işlenirken 15) açık kalır.
+  const recTeeth = parseRecordTeeth(disNo);
   const openArrived = info.isDesimante || tamir
     ? []
     : items.filter(
-        (it) => it.yon === 'gelen' && it.durum === 'geldi' && !parseLabNoteMetadata(it.not).isClosed
+        (it) =>
+          it.yon === 'gelen' &&
+          it.durum === 'geldi' &&
+          !parseLabNoteMetadata(it.not).isClosed &&
+          teethOverlap(it.disNo, recTeeth)
       );
   for (const it of openArrived) {
     await closeLabGelen(it.id, { nextStageName: step, tarih: isoTarih });
@@ -5458,7 +5471,7 @@ export async function applyLabAutomation({ hasta, doktorId = '', islem, disNo = 
   }
 
   const duplicate = items.find(
-    (it) => it.yon === 'giden' && it.durum === 'bekleniyor' && it.isAdi === step
+    (it) => it.yon === 'giden' && it.durum === 'bekleniyor' && it.isAdi === step && teethOverlap(it.disNo, recTeeth)
   );
   if (duplicate) {
     return { step, closedCount: openArrived.length, created: null, message: `Lab: "${step}" zaten gönderim bekliyor.` };

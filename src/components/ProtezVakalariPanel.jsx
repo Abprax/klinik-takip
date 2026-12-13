@@ -12,7 +12,7 @@ import { LABS } from '../lib/labFlows';
 import { protezAsamaTipi } from '../lib/protezAsamaTipi';
 import { buildDonusumAdimlari, buildProtezVakalari } from '../lib/protezVakalari';
 import { FDI_LOWER, FDI_UPPER } from '../lib/constants';
-import { formatDateTR, sortTeethFdi, toIsoDateLocal } from '../lib/utils';
+import { formatDateTR, parseRecordTeeth, sortTeethFdi, toIsoDateLocal } from '../lib/utils';
 import DisSemasi from './DisSemasi';
 import ProtezAsamaIkon from './ProtezAsamaIkon';
 
@@ -285,8 +285,16 @@ function implantBilgisi(list) {
   return [...gruplar].map(([k, d]) => `${sortTeethFdi(d.map(Number)).join(', ')}: ${k}`).join(' · ');
 }
 
-function EventRow({ e, aile = '', onConvert = null, onTarih = null, implantlar = [] }) {
+function EventRow({ e, aile = '', vakaTeeth = [], vakaBolge = '', onConvert = null, onTarih = null, implantlar = [] }) {
   const bilgi = implantBilgisi(implantlar);
+  // Adım vakanın dişlerinden yalnız bir kısmında yapıldıysa hangi dişler olduğu gösterilir
+  const evTeeth = parseRecordTeeth(e.disNo);
+  const kismiDis =
+    !vakaBolge &&
+    vakaTeeth.length > 1 &&
+    evTeeth.length > 0 &&
+    evTeeth.length < vakaTeeth.length &&
+    evTeeth.every((t) => vakaTeeth.includes(t));
   const ikonTipi = protezAsamaTipi(e, aile);
   const tarihGirilebilir = !e.anamnez && !e.tarih && (e.eksikLab || e.recordId || (e.labId && e.tarihBelirsiz));
   const muted = e.tur === 'planli' || e.bekliyor || e.eksikLab;
@@ -305,7 +313,15 @@ function EventRow({ e, aile = '', onConvert = null, onTarih = null, implantlar =
         >
           {e.label}
         </span>
-        {e.saat && <span className="text-xs text-slate-500"> · {e.saat}</span>}
+        {kismiDis && (
+          <span
+            className="ml-1.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[11px] font-semibold tabular-nums align-middle"
+            title="Bu adımın dişleri"
+          >
+            {sortTeethFdi(evTeeth).join(', ')}
+          </span>
+        )}
+        {e.saat &&<span className="text-xs text-slate-500"> · {e.saat}</span>}
         {e.eksikLab && (
           <span
             className="ml-1.5 px-1.5 py-0.5 rounded border border-dashed border-slate-300 text-slate-500 text-[11px] font-semibold align-middle"
@@ -462,6 +478,11 @@ export function VakaCard({ v, defaultOpen = false, onGecmis = null, onDestek = n
             <span className="px-2 py-0.5 rounded-md text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
               Teslim {v.teslimTarihi ? formatDateTR(v.teslimTarihi) : ''}
             </span>
+          ) : v.deliveredTeeth?.length > 0 && v.kalanTeeth?.length > 0 ? (
+            <span className="px-2 py-0.5 rounded-md text-xs font-bold bg-teal-50 text-teal-700 border border-teal-200 tabular-nums">
+              {/* Çene / bölge ile girilen protezde diş listesi yazılmaz */}
+              {v.bolge ? 'Kısmi teslim' : `Kısmi teslim (${v.deliveredTeeth.join(', ')}) · Kalan: ${v.kalanTeeth.join(', ')}`}
+            </span>
           ) : (
             <span className="px-2 py-0.5 rounded-md text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">
               Devam ediyor
@@ -477,6 +498,8 @@ export function VakaCard({ v, defaultOpen = false, onGecmis = null, onDestek = n
                 key={`${e.recordId || e.labId || e.appointmentId || e.tur}-${i}`}
                 e={e}
                 aile={v.aile}
+                vakaTeeth={v.teeth}
+                vakaBolge={v.bolge}
                 implantlar={e.tur === 'cerrahi' ? implantlar.filter((i) => i.kayitId === e.recordId && v.teeth.includes(Number(i.dis))) : []}
                 onConvert={onGecmis ? (ev) => onGecmis(donusturSpec(ev)) : null}
                 onTarih={onGecmis ? (ev) => onGecmis(tarihSpec(ev, v)) : null}
@@ -540,7 +563,7 @@ export function VakaCard({ v, defaultOpen = false, onGecmis = null, onDestek = n
               <div className="text-xs font-bold uppercase tracking-wide text-slate-400 mb-1">Teslim sonrası</div>
               <ol>
                 {v.sonrasi.map((e, i) => (
-                  <EventRow key={`s-${e.recordId || e.labId || ''}-${i}`} e={e} aile={v.aile} onTarih={onGecmis ?(ev) => onGecmis(tarihSpec(ev)) : null} />
+                  <EventRow key={`s-${e.recordId || e.labId || ''}-${i}`} e={e} aile={v.aile} vakaTeeth={v.teeth} vakaBolge={v.bolge} onTarih={onGecmis ?(ev) => onGecmis(tarihSpec(ev)) : null} />
                 ))}
               </ol>
             </div>

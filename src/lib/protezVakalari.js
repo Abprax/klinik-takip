@@ -14,7 +14,15 @@
 //   örtüşen vakanın çizelgesinde "anamnez" olarak görünür (vakaya dönüştürülebilir).
 // - Eksik adım ipucu yalnız devam eden vakada ve yalnız klinik adımlar için verilir.
 
-import { getDefaultExpectsForStep, getDefaultLab, getLabAutomationForProcedure, getLabType } from './labFlows';
+import {
+  ABUTMENT_AYIRMA_STEP_NAME,
+  AYRILMIS_PROTEZ_ITEM,
+  getDefaultExpectsForStep,
+  getDefaultLab,
+  getLabAutomationForProcedure,
+  getLabType,
+  isAbutmentAyirmaItem,
+} from './labFlows';
 import { PROTEZ_3LEVEL, isImplantSokumu, isKronKopruSokumu, resolveProtezMaterialName } from './procedureCatalog';
 import {
   isImplantPlacementProcedure,
@@ -261,6 +269,13 @@ function overlaps(a, b) {
   return false;
 }
 
+/** İki diş metni ortak diş içeriyor mu; dişi yazılmamış kayıt her dişle eşleşir. */
+function disOrtusur(a, b) {
+  const x = parseRecordTeeth(a);
+  const y = new Set(parseRecordTeeth(b));
+  return !x.length || !y.size || x.some((t) => y.has(t));
+}
+
 function dayOf(ts) {
   const d = new Date(String(ts || ''));
   if (Number.isNaN(d.getTime())) return '';
@@ -342,7 +357,7 @@ function labAdimSirasi(protezTuru, e) {
  * gönderim gösterilir. Sıra her zaman: klinik(N) → laba verildi → labdan geldi → klinik(N+1).
  * events sıralı listedir, yerinde değiştirilir.
  */
-function eksikLabAdimlariniEkle(events, { teslim, labs }) {
+function eksikLabAdimlariniEkle(events, { teslim, labs, desimanteTuru }) {
   const donguler = new Map(); // aynı lab adımının tekrarlanan kayıtlarında son kayıt geçerli
   for (const e of events) {
     if (e.tur !== 'klinik' || e.anamnez) continue;
@@ -428,6 +443,63 @@ function eksikLabAdimlariniEkle(events, { teslim, labs }) {
         satir('gelen', d, {
           disNo: giden?.disNo || klinik.disNo,
           protezTuru: giden?.protezTuru || d.protezTuru,
+          gidenEksik: !giden,
+          existingGidenId: giden?.labId || '',
+        })
+      );
+    }
+  }
+
+  // Desimante (abutment ile çıkan) protez her zaman laba gider. Diş bazında izlenir: vakadaki başka
+  // dişlerin ilerlemesi bu dişin abutment ayırmasını ilerletmez.
+  const desimanteler = events.filter(
+    (e) => e.tur === 'sonrasi' && !e.anamnez && getLabAutomationForProcedure(e.islem)?.isDesimante
+  );
+  for (const e of desimanteler) {
+    const d = {
+      protezTuru: desimanteTuru,
+      gidenIsAdi: ABUTMENT_AYIRMA_STEP_NAME,
+      gelenIsAdi: AYRILMIS_PROTEZ_ITEM,
+      klinik: e,
+    };
+    const ayniDis = (isAdi) => (x) => x.isAdi === isAdi && disOrtusur(x.disNo, e.disNo);
+    const giden = al(gidenler, ayniDis(d.gidenIsAdi));
+    const gelen = al(gelenler, ayniDis(d.gelenIsAdi));
+    if (giden?.tur === 'lab-gidecek') continue;
+    const ilerledi =
+      teslim ||
+      gelen?.tur === 'lab-geldi' ||
+      events
+        .slice(events.indexOf(e) + 1)
+        .some(
+          (o) =>
+            ['klinik', 'sonrasi', 'lab-gitti', 'lab-geldi'].includes(o.tur) &&
+            !o.anamnez &&
+            o.tarih &&
+            !isAbutmentAyirmaItem(o.isAdi) &&
+            disOrtusur(o.disNo, e.disNo)
+        );
+    let gidenSatiri = giden;
+    if (!giden) {
+      gidenSatiri = satir('giden', d, {
+        disNo: e.disNo,
+        defaultLab: 'Osman Abi',
+        label: ilerledi ? '' : `Laba gönderim kaydı yok: ${d.gidenIsAdi}`,
+        sadeceGiden: !ilerledi,
+        gelenEksik: ilerledi && !gelen,
+        existingGelenId: gelen?.yetim ? gelen.labId : '',
+        gelenTarihiBos: Boolean(gelen?.yetim && gelen.tarihBelirsiz),
+      });
+      events.splice(events.indexOf(e) + 1, 0, gidenSatiri);
+      arkasinaAl(gelen, gidenSatiri);
+    }
+    if (!gelen && ilerledi) {
+      events.splice(
+        Math.max(events.indexOf(gidenSatiri), events.indexOf(e)) + 1,
+        0,
+        satir('gelen', d, {
+          disNo: e.disNo,
+          defaultLab: 'Osman Abi',
           gidenEksik: !giden,
           existingGidenId: giden?.labId || '',
         })
@@ -736,7 +808,13 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
 
   // 5) Teslim sonrası olaylar (kontrol, resimantasyon, tamir, söküm)
   for (const x of recs.filter((r) => r.cls.kind === 'sonrasi')) {
-    const v = findDelivered(x.cls.aile, x.teeth, x.tarih) || (x.cls.material ? findOpen(x.cls.aile, x.teeth, x.cls.material) : null);
+    // İmplant üstü desimantasyon / resimantasyon, henüz kapanmamış (ör. kısmi teslim) vakanın dişinde de
+    // yapılabilir; yalnız dişi gerçekten örtüşen açık vakaya bağlanır.
+    const simantasyon = x.cls.aile === 'implant' && trLower(x.rec.islem).includes('simantasyonu');
+    const v =
+      findDelivered(x.cls.aile, x.teeth, x.tarih) ||
+      (x.cls.material ? findOpen(x.cls.aile, x.teeth, x.cls.material) : null) ||
+      (simantasyon ? vakalar.find((c) => !c.teslim && c.aile === 'implant' && overlaps(x.teeth, c.teeth)) : null);
     if (!v) continue;
     const ev = recordEvent(x, { tur: 'sonrasi', label: x.cls.label || x.cls.stage || x.rec.islem });
     if (v.teslim) v.sonrasi.push(ev);
@@ -795,7 +873,10 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
           return String(a.sira || '').localeCompare(String(b.sira || ''));
         });
       gelenleriYerlestir(events);
-      eksikLabAdimlariniEkle(events, { teslim: v.teslim, labs: [...v.labs] });
+      // İmplant malzeme adları lab türü adlarıyla aynıdır
+      const desimanteTuru =
+        [...v.labTurleri][0] || (matDef0 && getLabType(matDef0.name) ? matDef0.name : 'İmplant Üstü Porselen');
+      eksikLabAdimlariniEkle(events, { teslim: v.teslim, labs: [...v.labs], desimanteTuru });
       let prev = '';
       for (const e of events) {
         if (e.tarih && e.tur !== 'planli') {
@@ -857,6 +938,8 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
         baslangic,
         teslim: v.teslim,
         teslimTarihi: v.teslimTarihi,
+        deliveredTeeth: sortTeethFdi([...v.deliveredTeeth]),
+        kalanTeeth: sortTeethFdi([...v.teeth].filter((t) => !v.deliveredTeeth.has(t))),
         sureGun:
           baslangic && v.teslimTarihi && baslangic < v.teslimTarihi ? daysBetweenIso(baslangic, v.teslimTarihi) : null,
         sokuldu: v.sokuldu || false,
