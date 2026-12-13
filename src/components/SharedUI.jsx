@@ -5,7 +5,8 @@ import { DoctorBadge } from './DoctorSelect';
 
 export function SvgDefs() {
   return (
-    <svg width="0" height="0" className="hidden" aria-hidden="true">
+    // display: none olmamalı: tarayıcı o zaman url(#grad...) dolgularını boyamıyor
+    <svg width="0" height="0" className="fixed w-0 h-0 overflow-hidden pointer-events-none" aria-hidden="true">
       <defs>
         <linearGradient id="gradRoot" x1="0%" y1="0%" x2="100%" y2="0%">
           <stop offset="0%" stopColor="#DDD6C1" />

@@ -76,8 +76,104 @@ function DestekTutucu({ role, x0, x1 }) {
 }
 
 /**
- * dentureProps: { isSaddle, saddleLeft, saddleRight, tur } — hareketli protezin eyer dişi:
- *   festonlu pembe akrilik diş eti + köksüz yapay diş (doğal diş ve X çizilmez).
+ * Diş kutusunun dikey ölçüleri. Diş butonu ile çene genişliğindeki protez katmanı (kaide + bar) aynı
+ * sınıfları kullanır; böylece katman her ekran boyutunda diş çizimleriyle birebir aynı banda oturur.
+ */
+const DIS_KUTUSU = {
+  lg: {
+    pad: 'p-1 xl:p-1.5 2xl:p-2',
+    padY: 'py-1 xl:py-1.5 2xl:py-2',
+    svgH: 'h-16 sm:h-[72px] xl:h-[82px] 2xl:h-[96px]',
+    label: 'text-xs xl:text-sm 2xl:text-[15px] font-extrabold leading-none',
+    labelGapUst: 'mb-1 xl:mb-1.5',
+    labelGapAlt: 'mt-1 xl:mt-1.5',
+    gap: 'gap-1 xl:gap-1.5 2xl:gap-2',
+    // Sütun aralığının yarısı kadar iki yana taşar: her sütun tam 100 birim, diş merkezi i * 100 + 50
+    yarimGap: '-inset-x-0.5 xl:-inset-x-[3px] 2xl:-inset-x-1',
+  },
+  default: {
+    pad: 'p-0.5',
+    padY: 'py-0.5',
+    svgH: 'h-12 sm:h-14',
+    label: 'text-[11px] font-bold leading-none',
+    labelGapUst: 'mb-0.5',
+    labelGapAlt: 'mt-0.5',
+    gap: 'gap-1',
+    yarimGap: '-inset-x-0.5',
+  },
+};
+const disKutusu = (size) => DIS_KUTUSU[size] || DIS_KUTUSU.default;
+
+/**
+ * Bitişik eyer aralığının [a, b] tek parça festonlu kaidesi (üst çene; alt çenede aynalanır).
+ * Feston diş aralarında y = 33'e iner, her dişin ortasında boyna doğru kavislenir.
+ */
+function kaidePath([a, b]) {
+  const x0 = a * 100 + 4;
+  const x1 = (b + 1) * 100 - 4;
+  let d = `M${x0},8 Q${x0},2 ${x0 + 8},2 L${x1 - 8},2 Q${x1},2 ${x1},8 L${x1},33`;
+  for (let i = b; i >= a; i -= 1) d += ` Q${i * 100 + 50},25 ${i === a ? x0 : i * 100},33`;
+  return `${d} Z`;
+}
+
+/**
+ * Hareketli protezin çene genişliğindeki katmanı (dişlerin arkasında): eyer başına tek parça kaide ve
+ * kısmi protezde eyerleri birleştiren metal döküm palatal / lingual bar.
+ */
+function ProtezKatmani({ araliklar, barVar, isUpper, size }) {
+  if (araliklar.length === 0) return null;
+  const k = disKutusu(size);
+  const etiketYeri = (
+    <span className={`invisible ${k.label} ${isUpper ? k.labelGapUst : k.labelGapAlt}`}>0</span>
+  );
+  const barlar = barVar
+    ? araliklar.slice(1).map(([a], i) => {
+        const x1 = (araliklar[i][1] + 1) * 100 - 18;
+        const x2 = a * 100 + 18;
+        return `M${x1},18 Q${(x1 + x2) / 2},0 ${x2},18`;
+      })
+    : [];
+  return (
+    <div
+      className={`pointer-events-none absolute inset-y-0 ${k.yarimGap} z-0 flex flex-col justify-between border-y border-transparent ${k.padY}`}
+      aria-hidden="true"
+    >
+      {isUpper && etiketYeri}
+      <svg
+        viewBox="0 0 1600 62"
+        preserveAspectRatio="none"
+        className={`block w-full shrink-0 ${k.svgH} overflow-visible`}
+      >
+        <g transform={isUpper ? undefined : 'translate(0, 62) scale(1, -1)'}>
+          {barlar.map((d) => (
+            <g key={d} fill="none" strokeLinecap="round">
+              <path d={d} stroke="#334155" strokeWidth="7" vectorEffect="non-scaling-stroke" />
+              <path d={d} stroke="url(#gradChrome)" strokeWidth="5" vectorEffect="non-scaling-stroke" />
+              <path d={d} stroke="#F8FAFC" strokeOpacity="0.7" strokeWidth="1.2" vectorEffect="non-scaling-stroke" />
+            </g>
+          ))}
+          {araliklar.map((aralik) => (
+            <path
+              key={aralik[0]}
+              d={kaidePath(aralik)}
+              fill="#F472B6"
+              fillOpacity="0.38"
+              stroke="#BE185D"
+              strokeWidth="1.5"
+              strokeLinejoin="round"
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
+        </g>
+      </svg>
+      {!isUpper && etiketYeri}
+    </div>
+  );
+}
+
+/**
+ * dentureProps: { isSaddle, tur } — hareketli protezin eyer dişi: köksüz yapay diş (doğal diş ve X
+ *   çizilmez). Pembe kaide burada değil, çene genişliğindeki ProtezKatmani'nda tek parça çizilir.
  * destekRole: { tur: 'hbp' | 'hassas', saddleSide: 'left' | 'right' | 'both' } — destek dişindeki tutucu.
  * Anamnez yoluyla eksik diş (extractedSource 'anamnez') hiç çizilmez; klinikte çekilen diş soluk + X.
  */
@@ -85,10 +181,7 @@ export function AnatomicalToothSvg({ num, toothState, isUpper, size = 'default',
   const st = toothState || {};
   const unit = num % 10;
   const roots = getToothRootCount(num);
-  const svgCls =
-    size === 'lg'
-      ? 'w-full h-16 sm:h-[72px] xl:h-[82px] 2xl:h-[96px] overflow-visible'
-      : 'w-full h-12 sm:h-14 overflow-visible';
+  const svgCls = `w-full ${disKutusu(size).svgH} overflow-visible`;
   const isSaddle = dentureProps?.isSaddle === true;
   const jawTransform = isUpper ? undefined : 'translate(0, 62) scale(1, -1)';
 
@@ -188,24 +281,12 @@ export function AnatomicalToothSvg({ num, toothState, isUpper, size = 'default',
   const fillingStrokeW = st.filling === 'kuafaj' ? '1.8' : '0.8';
   const isDeliveredCrown = st.crown === 'delivered';
 
-  // Hareketli protezin eyer dişi: festonlu pembe akrilik diş eti + köksüz yapay protez dişi
+  // Hareketli protezin eyer dişi: köksüz yapay protez kronu (kaide çene katmanında)
   if (isSaddle) {
     const gumStroke = '#BE185D';
-    const solBitisik = Boolean(dentureProps.saddleLeft);
-    const sagBitisik = Boolean(dentureProps.saddleRight);
-    // Komşu eyer dişine doğru taşar: komşularla tek parça kesintisiz diş eti şeridi
-    const xL = solBitisik ? -4 : 1;
-    const xR = sagBitisik ? 40 : 35;
-    const gumFill = `M${xL},2 L${xR},2 L${xR},33 Q18,25 ${xL},33 Z`;
-    // Kenar çizgisi: üst kenar + feston; dikey kenar yalnız komşu eyer olmayan dış tarafta
-    const gumEdges = [`M${xL},2 L${xR},2`, `M${xR},33 Q18,25 ${xL},33`];
-    if (!solBitisik) gumEdges.push(`M${xL},2 L${xL},33`);
-    if (!sagBitisik) gumEdges.push(`M${xR},2 L${xR},33`);
     return (
       <svg viewBox="0 0 36 62" className={svgCls}>
         <g transform={jawTransform}>
-          <path d={gumFill} fill="#F472B6" fillOpacity="0.36" stroke="none" />
-          <path d={gumEdges.join(' ')} fill="none" stroke={gumStroke} strokeWidth="1.25" strokeLinecap="round" />
           <path
             d={crownPathD}
             fill="url(#gradDentureTooth)"
@@ -491,42 +572,29 @@ export default function Odontogram({
       ? allowedTeeth
       : new Set(allowedTeeth);
 
-  // Hareketli protez (çene başına): eyer dişleri, kısmi protezde eyerler arası metal bar ve bar
-  // altında kalan dişler (arkadaki bar görünsün diye zemini yarı saydam)
-  const jawGridCls = isLg ? 'grid grid-cols-16 gap-1 xl:gap-1.5 2xl:gap-2' : 'grid grid-cols-16 gap-1';
+  // Hareketli protez (çene başına): bitişik eyer aralıkları (sütun no), kısmi protezde eyerler arası metal
+  // bar ve bar altında kalan dişler (arkadaki bar kesintisiz görünsün diye zemini saydam)
+  const kutu = disKutusu(size);
+  const jawGridCls = `grid grid-cols-16 ${kutu.gap}`;
   const computeJawProtez = (cene, jaw) => {
     const bant = protezBantlari?.[cene]?.[0] || null;
-    if (!bant || !(bant.teeth instanceof Set)) return { bant: null, bar: null, barSpan: new Set() };
-    let bar = null;
-    const barSpan = new Set();
-    if (bant.tur === 'hbp' || bant.tur === 'hassas') {
-      const idxs = jaw.map((n, i) => (bant.teeth.has(n) ? i : -1)).filter((i) => i >= 0);
-      if (idxs.length >= 2) {
-        const first = idxs[0];
-        const last = idxs[idxs.length - 1];
-        const ara = jaw.slice(first + 1, last).filter((n) => !bant.teeth.has(n));
-        if (ara.length > 0) {
-          bar = { x1: first * 40 + 20, x2: last * 40 + 20 };
-          jaw.slice(first, last + 1).forEach((n) => barSpan.add(n));
-        }
-      }
-    }
-    return { bant, bar, barSpan };
+    if (!bant || !(bant.teeth instanceof Set)) return { bant: null, araliklar: [], barVar: false, barSpan: new Set() };
+    const araliklar = [];
+    jaw.forEach((n, i) => {
+      if (!bant.teeth.has(n)) return;
+      const son = araliklar[araliklar.length - 1];
+      if (son && son[1] === i - 1) son[1] = i;
+      else araliklar.push([i, i]);
+    });
+    const barVar = (bant.tur === 'hbp' || bant.tur === 'hassas') && araliklar.length > 1;
+    const barSpan = new Set(barVar ? jaw.slice(araliklar[0][0], araliklar[araliklar.length - 1][1] + 1) : []);
+    return { bant, araliklar, barVar, barSpan };
   };
   const jawProtez = { ust: computeJawProtez('ust', FDI_UPPER), alt: computeJawProtez('alt', FDI_LOWER) };
 
   const dentureInfo = (num, isUpper) => {
     const { bant } = jawProtez[isUpper ? 'ust' : 'alt'];
-    if (!bant || !bant.teeth.has(num)) return null;
-    const jaw = isUpper ? FDI_UPPER : FDI_LOWER;
-    const i = jaw.indexOf(num);
-    if (i < 0) return null;
-    return {
-      isSaddle: true,
-      saddleLeft: i > 0 && bant.teeth.has(jaw[i - 1]),
-      saddleRight: i < jaw.length - 1 && bant.teeth.has(jaw[i + 1]),
-      tur: bant.tur || '',
-    };
+    return bant?.teeth.has(num) ? { isSaddle: true, tur: bant.tur || '' } : null;
   };
   const destekRoleOf = (num) => {
     const d = destekIsaretleri?.[num];
@@ -562,33 +630,12 @@ export default function Odontogram({
     );
   };
 
-  // Diş sırası + (varsa) arkada metal döküm palatal / lingual bar
+  // Diş sırası + (varsa) arkada hareketli protez katmanı: tek parça kaide ve metal bar
   const renderJawWithProsthesis = (cene, jaw, isUpper) => {
-    const { bar } = jawProtez[cene];
+    const { araliklar, barVar } = jawProtez[cene];
     return (
       <div className="relative">
-        {bar && (
-          <svg
-            className="pointer-events-none absolute inset-0 z-0 w-full h-full"
-            viewBox="0 0 640 80"
-            preserveAspectRatio="none"
-            aria-hidden="true"
-          >
-            {(() => {
-              const xm = (bar.x1 + bar.x2) / 2;
-              const d = isUpper
-                ? `M${bar.x1},38 Q${xm},4 ${bar.x2},38`
-                : `M${bar.x1},42 Q${xm},76 ${bar.x2},42`;
-              return (
-                <g fill="none" strokeLinecap="round">
-                  <path d={d} stroke="#334155" strokeWidth="7" vectorEffect="non-scaling-stroke" />
-                  <path d={d} stroke="url(#gradChrome)" strokeWidth="5" vectorEffect="non-scaling-stroke" />
-                  <path d={d} stroke="#F8FAFC" strokeOpacity="0.7" strokeWidth="1.2" vectorEffect="non-scaling-stroke" />
-                </g>
-              );
-            })()}
-          </svg>
-        )}
+        <ProtezKatmani araliklar={araliklar} barVar={barVar} isUpper={isUpper} size={size} />
         <div className={`${jawGridCls} relative z-[1]`}>{jaw.map((n) => renderToothButton(n, false, isUpper))}</div>
       </div>
     );
@@ -602,18 +649,10 @@ export default function Odontogram({
       (['total', 'vakumlu_total'].includes(tamProtezTuru) ? { extracted: true, extractedSource: 'anamnez' } : null);
     const history = tState?.history || [];
     const filmCount = filmToothCounts[num] || 0;
-    const padCls = isLg ? 'p-1 xl:p-1.5 2xl:p-2 rounded-xl' : 'p-0.5 rounded-lg';
+    const padCls = `${kutu.pad} ${isLg ? 'rounded-xl' : 'rounded-lg'}`;
     const primaryWidthCls = isLg ? 'w-11 xl:w-13 2xl:w-15 ' : 'w-9 ';
-    const labelTextCls = isLg
-      ? 'text-xs xl:text-sm 2xl:text-[15px] font-extrabold leading-none'
-      : 'text-[11px] font-bold leading-none';
-    const labelGapCls = isUpper
-      ? isLg
-        ? 'mb-1 xl:mb-1.5'
-        : 'mb-0.5'
-      : isLg
-      ? 'mt-1 xl:mt-1.5'
-      : 'mt-0.5';
+    const labelTextCls = kutu.label;
+    const labelGapCls = isUpper ? kutu.labelGapUst : kutu.labelGapAlt;
     const dentureProps = isPrimary ? null : dentureInfo(num, isUpper);
     const destekRole = isPrimary || dentureProps ? null : destekRoleOf(num);
     // Anamnezden eksik diş (üzerinde köprü gövdesi / implant / protez eyeri yok): sade boş yuva
@@ -639,7 +678,7 @@ export default function Odontogram({
       const count = history.length + filmCount;
       const isActive = activeToothFilter === num;
       const barArkasi = !isPrimary && jawProtez[isUpper ? 'ust' : 'alt'].barSpan.has(num);
-      const zemin = barArkasi ? 'bg-white/60' : 'bg-white';
+      const zemin = barArkasi ? 'bg-transparent' : 'bg-white';
       const imlec = count > 0 ? 'cursor-pointer' : 'cursor-default';
       let cls = `tooth-btn relative flex flex-col items-center justify-between ${padCls} border select-none ${
         isPrimary ? primaryWidthCls : 'w-full '
@@ -647,7 +686,10 @@ export default function Odontogram({
       if (isActive) {
         cls += 'border-emerald-600 ring-2 ring-emerald-500 bg-emerald-50 cursor-pointer';
       } else if (dentureProps) {
-        cls += `border-rose-200/70 bg-rose-50/15 ${count > 0 ? 'hover:border-rose-400 ' : ''}${imlec}`;
+        // Çerçevesiz: arkadaki tek parça kaide 14 ayrı kutuya bölünmesin
+        cls += `border-transparent bg-transparent ${
+          count > 0 ? 'hover:border-rose-400/70 hover:bg-rose-500/10 ' : ''
+        }${imlec}`;
       } else if (anamnezBos) {
         cls += `border-dashed border-slate-200/80 bg-slate-50/40 ${count > 0 ? 'hover:border-emerald-500 ' : ''}${imlec}`;
       } else if (destekRole) {
@@ -657,7 +699,7 @@ export default function Odontogram({
       } else if (count > 0) {
         cls += `border-teal-300 ${zemin} hover:border-emerald-500 cursor-pointer`;
       } else {
-        cls += `border-slate-200 ${barArkasi ? 'bg-slate-50/40' : 'bg-slate-50/70'} opacity-75 cursor-default`;
+        cls += `border-slate-200 ${barArkasi ? 'bg-transparent' : 'bg-slate-50/70'} opacity-75 cursor-default`;
       }
       const label = (
         <span
@@ -731,7 +773,7 @@ export default function Odontogram({
 
     const isSel = selectedTeeth.includes(num);
     const isDisallowed = allowedSet !== null && !allowedSet.has(num);
-    const barZemin = !isPrimary && jawProtez[isUpper ? 'ust' : 'alt'].barSpan.has(num) ? 'bg-white/60' : 'bg-white';
+    const barZemin = !isPrimary && jawProtez[isUpper ? 'ust' : 'alt'].barSpan.has(num) ? 'bg-transparent' : 'bg-white';
     const archHl = !isDisallowed && isToothInArchOrQuadrant(num, selectedArch, isUpper);
 
     let cls = `tooth-btn relative flex flex-col items-center justify-between ${padCls} border select-none ${
@@ -740,11 +782,15 @@ export default function Odontogram({
     if (isSel && isDisallowed) {
       cls += 'border-rose-500 ring-2 ring-rose-500/30 bg-rose-50/70 cursor-pointer';
     } else if (isDisallowed) {
-      cls += 'border-slate-200 bg-slate-100/70 opacity-35 cursor-not-allowed';
+      cls += `${
+        dentureProps ? 'border-transparent bg-transparent' : 'border-slate-200 bg-slate-100/70'
+      } opacity-35 cursor-not-allowed`;
     } else if (isSel) {
       cls += 'border-emerald-500 ring-2 ring-emerald-500/30 bg-emerald-50/60 cursor-pointer';
     } else if (archHl) {
       cls += 'border-teal-400 ring-1 ring-teal-400 bg-teal-50/60 cursor-pointer';
+    } else if (dentureProps) {
+      cls += 'border-transparent bg-transparent hover:border-rose-400/70 hover:bg-rose-500/10 cursor-pointer';
     } else if (allowedSet !== null) {
       cls += `border-teal-300 ${anamnezBos ? 'border-dashed ' : ''}bg-teal-50/35 hover:border-teal-500 cursor-pointer`;
     } else if (anamnezBos) {
