@@ -2,8 +2,8 @@
 // exceljs yalnızca dışa aktarma sırasında yüklenir (ana paketi büyütmesin).
 
 const HEADER_FILL = 'FF0F766E';
-const ZEBRA_FILL = 'FFF8FAFC';
-const BORDER_COLOR = 'FFE2E8F0';
+const ZEBRA_FILL = 'FFE6F4F1';
+const BORDER_COLOR = 'FFCBD5E1';
 const MIN_WIDTH = 10;
 const MAX_WIDTH = 55;
 const LINE_HEIGHT = 15;
