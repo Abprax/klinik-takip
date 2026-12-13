@@ -9,14 +9,21 @@ export function SvgDefs() {
     <svg width="0" height="0" className="fixed w-0 h-0 overflow-hidden pointer-events-none" aria-hidden="true">
       <defs>
         <linearGradient id="gradRoot" x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%" stopColor="#DDD6C1" />
-          <stop offset="45%" stopColor="#F5F1E3" />
-          <stop offset="100%" stopColor="#C9C0A6" />
+          <stop offset="0%" stopColor="#DFD3BE" />
+          <stop offset="45%" stopColor="#F7F0E2" />
+          <stop offset="100%" stopColor="#D2C2A8" />
         </linearGradient>
-        <linearGradient id="gradCrown" x1="0%" y1="0%" x2="100%" y2="15%">
-          <stop offset="0%" stopColor="#EAE6D8" />
-          <stop offset="42%" stopColor="#FFFFFF" />
-          <stop offset="100%" stopColor="#DDD8C8" />
+        {/* Arkada kalan (palatal) kök: daha koyu */}
+        <linearGradient id="gradRootBack" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor="#C2B299" />
+          <stop offset="50%" stopColor="#DFD2BC" />
+          <stop offset="100%" stopColor="#B5A388" />
+        </linearGradient>
+        <linearGradient id="gradCrown" x1="10%" y1="0%" x2="90%" y2="100%">
+          <stop offset="0%" stopColor="#FFFFFF" />
+          <stop offset="52%" stopColor="#F8FAFC" />
+          <stop offset="88%" stopColor="#E6EDF5" />
+          <stop offset="100%" stopColor="#D4DEE9" />
         </linearGradient>
         <linearGradient id="gradImplant" x1="0%" y1="0%" x2="100%" y2="0%">
           <stop offset="0%" stopColor="#64748B" />
@@ -24,9 +31,9 @@ export function SvgDefs() {
           <stop offset="100%" stopColor="#475569" />
         </linearGradient>
         <linearGradient id="gradProsthetic" x1="0%" y1="0%" x2="100%" y2="15%">
-          <stop offset="0%" stopColor="#1D4ED8" />
-          <stop offset="45%" stopColor="#60A5FA" />
-          <stop offset="100%" stopColor="#2563EB" />
+          <stop offset="0%" stopColor="#1E40AF" />
+          <stop offset="45%" stopColor="#3B82F6" />
+          <stop offset="100%" stopColor="#1D4ED8" />
         </linearGradient>
         {/* Hareketli protezin akrilik (köksüz) yapay dişi */}
         <linearGradient id="gradDentureTooth" x1="0%" y1="0%" x2="100%" y2="15%">

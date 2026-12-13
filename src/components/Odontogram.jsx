@@ -6,21 +6,22 @@ import {
   FDI_UPPER,
 } from '../lib/constants';
 import { getToothRootCount } from '../lib/utils';
+import { getToothAnatomy } from './toothAnatomy';
 
 /**
  * HBP destek dişi: kronu saran döküm kroşe kolu + eyere bakan oklüzal kenarda tırnak (rest).
  * Çizim eyer solda olacak şekilde; sağ için aynalanır. x0 / x1: kronun sol / sağ kenarı.
  */
 function HbpKroseKolu({ x0, x1, tam }) {
-  const uc = tam ? x1 - 1.5 : 18;
-  const kol = `M${x0 - 7},42 Q${x0},40 ${x0 + 4},45 T${uc},44`;
+  const uc = tam ? x1 - 1.5 : 20;
+  const kol = `M${x0 - 7},48.5 Q${x0},46.5 ${x0 + 4},51.5 T${uc},50.5`;
   return (
     <g strokeLinecap="round" strokeLinejoin="round" fill="none">
       {/* Küçük bağlayıcı: eyerden tırnağa */}
-      <path d={`M${x0 - 6},50 L${x0 + 2},53`} stroke="#334155" strokeWidth="2" />
+      <path d={`M${x0 - 6},56.5 L${x0 + 2},59.5`} stroke="#334155" strokeWidth="2" />
       <path d={kol} stroke="#334155" strokeWidth="3" />
       <path d={kol} stroke="#E2E8F0" strokeWidth="1.1" />
-      <circle cx={x0 + 3.5} cy="53.5" r="2.2" fill="#CBD5E1" stroke="#334155" strokeWidth="1.2" />
+      <circle cx={x0 + 3.5} cy="60" r="2.2" fill="#CBD5E1" stroke="#334155" strokeWidth="1.2" />
     </g>
   );
 }
@@ -32,19 +33,21 @@ function HbpKroseKolu({ x0, x1, tam }) {
 function HassasTutucu({ x0 }) {
   return (
     <g strokeLinejoin="round">
-      <path d={`M${x0 + 1},45 L-3,45 L-3,48 L${x0 + 1},48 Z`} fill="#CBD5E1" stroke="#334155" strokeWidth="0.8" />
+      <path d={`M${x0 + 1},51.5 L-3,51.5 L-3,54.5 L${x0 + 1},54.5 Z`} fill="#CBD5E1" stroke="#334155" strokeWidth="0.8" />
       <path
-        d="M-2.5,42.5 L-7.5,42.5 Q-9,42.5 -9,44 L-9,49 Q-9,50.5 -7.5,50.5 L-2.5,50.5"
+        d="M-2.5,49 L-7.5,49 Q-9,49 -9,50.5 L-9,55.5 Q-9,57 -7.5,57 L-2.5,57"
         fill="url(#gradMatrix)"
         stroke="#854D0E"
         strokeWidth="0.9"
       />
-      <circle cx="-4.6" cy="46.5" r="2.2" fill="#E2E8F0" stroke="#334155" strokeWidth="0.9" />
+      <circle cx="-4.6" cy="53" r="2.2" fill="#E2E8F0" stroke="#334155" strokeWidth="0.9" />
     </g>
   );
 }
 
-const AYNA = 'translate(36, 0) scale(-1, 1)';
+// Diş kutusu viewBox 0 0 40 72: yatay ayna ve alt çene için dikey çevirme
+const AYNA = 'translate(40, 0) scale(-1, 1)';
+const ALT_CEVIR = 'translate(0, 72) scale(1, -1)';
 
 function DestekTutucu({ role, x0, x1 }) {
   const side = role?.saddleSide || 'both';
@@ -106,13 +109,13 @@ const disKutusu = (size) => DIS_KUTUSU[size] || DIS_KUTUSU.default;
 
 /**
  * Bitişik eyer aralığının [a, b] tek parça festonlu kaidesi (üst çene; alt çenede aynalanır).
- * Feston diş aralarında y = 33'e iner, her dişin ortasında boyna doğru kavislenir.
+ * Feston diş aralarında y = 40'a iner, her dişin ortasında boyna doğru kavislenir.
  */
 function kaidePath([a, b]) {
   const x0 = a * 100 + 4;
   const x1 = (b + 1) * 100 - 4;
-  let d = `M${x0},8 Q${x0},2 ${x0 + 8},2 L${x1 - 8},2 Q${x1},2 ${x1},8 L${x1},33`;
-  for (let i = b; i >= a; i -= 1) d += ` Q${i * 100 + 50},25 ${i === a ? x0 : i * 100},33`;
+  let d = `M${x0},9 Q${x0},2 ${x0 + 8},2 L${x1 - 8},2 Q${x1},2 ${x1},9 L${x1},40`;
+  for (let i = b; i >= a; i -= 1) d += ` Q${i * 100 + 50},32 ${i === a ? x0 : i * 100},40`;
   return `${d} Z`;
 }
 
@@ -126,12 +129,12 @@ function VakumMuhru({ aralik: [a, b] }) {
   return (
     <g>
       <path
-        d={`M${x0},9.5 L${x0},8 Q${x0},2 ${x0 + 8},2 L${x1 - 8},2 Q${x1},2 ${x1},8 L${x1},9.5 Z`}
+        d={`M${x0},11 L${x0},9 Q${x0},2 ${x0 + 8},2 L${x1 - 8},2 Q${x1},2 ${x1},9 L${x1},11 Z`}
         fill="#38BDF8"
         fillOpacity="0.22"
       />
       <path
-        d={`M${x0 + 6},9.5 L${x1 - 6},9.5`}
+        d={`M${x0 + 6},11 L${x1 - 6},11`}
         fill="none"
         className="stroke-[#0284C7] dark:stroke-[#38BDF8]"
         strokeWidth="1.2"
@@ -156,7 +159,7 @@ function ProtezKatmani({ araliklar, barVar, isUpper, size, tur }) {
     ? araliklar.slice(1).map(([a], i) => {
         const x1 = (araliklar[i][1] + 1) * 100 - 18;
         const x2 = a * 100 + 18;
-        return `M${x1},18 Q${(x1 + x2) / 2},0 ${x2},18`;
+        return `M${x1},21 Q${(x1 + x2) / 2},1 ${x2},21`;
       })
     : [];
   return (
@@ -166,11 +169,11 @@ function ProtezKatmani({ araliklar, barVar, isUpper, size, tur }) {
     >
       {isUpper && etiketYeri}
       <svg
-        viewBox="0 0 1600 62"
+        viewBox="0 0 1600 72"
         preserveAspectRatio="none"
         className={`block w-full shrink-0 ${k.svgH} overflow-visible`}
       >
-        <g transform={isUpper ? undefined : 'translate(0, 62) scale(1, -1)'}>
+        <g transform={isUpper ? undefined : ALT_CEVIR}>
           {barlar.map((d) => (
             <g key={d} fill="none" strokeLinecap="round">
               <path d={d} stroke="#334155" strokeWidth="7" vectorEffect="non-scaling-stroke" />
@@ -184,7 +187,7 @@ function ProtezKatmani({ araliklar, barVar, isUpper, size, tur }) {
               d={kaidePath(aralik)}
               fill="#F472B6"
               fillOpacity="0.38"
-              stroke="#BE185D"
+              className="stroke-[#BE185D] dark:stroke-[#F472B6]"
               strokeWidth="1.5"
               strokeLinejoin="round"
               vectorEffect="non-scaling-stroke"
@@ -199,6 +202,24 @@ function ProtezKatmani({ araliklar, barVar, isUpper, size, tur }) {
 }
 
 /**
+ * Diş SVG'sinin renk sınıfları (açık / gece modu). Gradient dolgular SharedUI'daki SvgDefs'te;
+ * burada yalnızca gece modunda da okunması gereken çizgi ve planlama renkleri var.
+ */
+const CIZGI = {
+  kron: 'stroke-[#64748B] dark:stroke-[#94A3B8]',
+  kok: 'stroke-[#8A7E6E] dark:stroke-[#AD9F8B]',
+  kokArka: 'stroke-[#948776] dark:stroke-[#9C8F7D]',
+  gomulu: 'stroke-[#7C3AED] dark:stroke-[#A78BFA]',
+  kokArtigi: 'stroke-[#B45309] dark:stroke-[#F59E0B]',
+  oluk: 'stroke-[#94A3B8] dark:stroke-[#7C8BA1]',
+  servikal: 'stroke-[#94A3B8] dark:stroke-[#7C8BA1]',
+  eyer: 'stroke-[#BE185D] dark:stroke-[#F472B6]',
+};
+const KRON_TESLIM = 'stroke-[#172554] dark:stroke-[#BFDBFE]';
+const KRON_PLAN_CIZGI = 'stroke-[#2563EB] dark:stroke-[#3B82F6]';
+const KRON_PLAN_DOLGU = 'fill-[rgba(37,99,235,0.14)] dark:fill-[rgba(96,165,250,0.20)]';
+
+/**
  * dentureProps: { isSaddle, tur } — hareketli protezin eyer dişi: köksüz yapay diş (doğal diş ve X
  *   çizilmez). Pembe kaide burada değil, çene genişliğindeki ProtezKatmani'nda tek parça çizilir.
  * destekRole: { tur: 'hbp' | 'hassas', saddleSide: 'left' | 'right' | 'both' } — destek dişindeki tutucu.
@@ -206,157 +227,79 @@ function ProtezKatmani({ araliklar, barVar, isUpper, size, tur }) {
  */
 export function AnatomicalToothSvg({ num, toothState, isUpper, size = 'default', dentureProps = null, destekRole = null }) {
   const st = toothState || {};
-  const unit = num % 10;
-  const roots = getToothRootCount(num);
   const svgCls = `w-full ${disKutusu(size).svgH} overflow-visible`;
   const isSaddle = dentureProps?.isSaddle === true;
-  const jawTransform = isUpper ? undefined : 'translate(0, 62) scale(1, -1)';
 
   // Anamnezden eksik (klinikten önce çekilmiş) diş: hiç çizilmez, yalnız yer tutucu boş alan
   if (!isSaddle && st.extracted && st.extractedSource === 'anamnez') {
-    return <svg viewBox="0 0 36 62" className={svgCls} aria-hidden="true" />;
+    return <svg viewBox="0 0 40 72" className={svgCls} aria-hidden="true" />;
   }
 
-  let rootPaths = null;
-  let canalLines = null;
-  let crownPathD = '';
-  let cervicalD = '';
-  let fillingPathD = '';
-  // Kronun yatay sınırları (tutucu çizimleri için)
-  let crownX0 = 5;
-  let crownX1 = 31;
-
-  if (roots === 3) {
-    rootPaths = (
-      <>
-        <path d="M7,33 C6,22 5,11 7,5 C8,3 10,4 11,8 L14,29 Z" />
-        <path d="M14,32 C15,20 16,9 18,3 C20,3 21,9 22,32 Z" />
-        <path d="M22,29 L25,8 C26,4 28,3 29,5 C31,11 30,22 29,33 Z" />
-      </>
-    );
-    canalLines = (
-      <>
-        <path d="M11,33 Q9,20 8,6" fill="none" />
-        <path d="M18,33 Q18,18 18,4" fill="none" />
-        <path d="M25,33 Q27,20 28,6" fill="none" />
-      </>
-    );
-    crownPathD =
-      'M6,32 C5,37 4,46 6,52 C8,56 12,56 15,54 C17,53 19,53 21,54 C24,56 28,56 30,52 C32,46 31,37 30,32 C24,30 12,30 6,32 Z';
-    cervicalD = 'M7,32 Q18,35 29,32';
-    fillingPathD =
-      'M11,39 C14,37 22,37 25,39 C26,42 25,48 22,49 C19,50 17,50 14,49 C11,48 10,42 11,39 Z';
-  } else if (roots === 2) {
-    rootPaths = (
-      <path d="M7,33 C7,21 7,10 9,4 C11,3 13,5 14,12 L17,27 Q18,24 19,27 L22,12 C23,5 25,3 27,4 C29,10 29,21 29,33 Z" />
-    );
-    canalLines = (
-      <>
-        <path d="M13,33 Q11,19 10,6" fill="none" />
-        <path d="M23,33 Q25,19 26,6" fill="none" />
-      </>
-    );
-    crownPathD =
-      'M6,32 C5,38 5,47 7,52 C9,56 14,56 18,54 C22,56 27,56 29,52 C31,47 31,38 30,32 C24,30 12,30 6,32 Z';
-    cervicalD = 'M7,32 Q18,35 29,32';
-    fillingPathD =
-      'M11,39 C14,37 22,37 25,39 C26,43 24,49 18,49 C12,49 10,43 11,39 Z';
-  } else if (unit === 4 || unit === 5) {
-    rootPaths = (
-      <path d="M11,33 C12,21 14,10 17,4 C18,2 19,2 20,4 C22,10 24,21 25,33 Z" />
-    );
-    canalLines = <path d="M18,33 Q18,18 18,5" fill="none" />;
-    crownX0 = 9;
-    crownX1 = 27;
-    crownPathD =
-      'M10,32 C9,38 8,46 10,52 C12,55 15,56 18,54 C21,56 24,55 26,52 C28,46 27,38 26,32 C22,30 14,30 10,32 Z';
-    cervicalD = 'M11,32 Q18,35 25,32';
-    fillingPathD =
-      'M13,39 C16,37 20,37 23,39 C23,44 21,49 18,49 C15,49 13,44 13,39 Z';
-  } else if (unit === 3) {
-    rootPaths = (
-      <path d="M11,33 C12,20 14,9 17,2 C18,1 19,1 20,2 C22,9 24,20 25,33 Z" />
-    );
-    canalLines = <path d="M18,33 Q18,17 18,4" fill="none" />;
-    crownX0 = 10;
-    crownX1 = 26;
-    crownPathD =
-      'M11,32 C10,39 10,46 13,51 L18,57 L23,51 C26,46 26,39 25,32 C21,30 15,30 11,32 Z';
-    cervicalD = 'M11,32 Q18,35 25,32';
-    fillingPathD =
-      'M14,38 C16,37 20,37 22,38 C22,44 20,48 18,49 C16,48 14,44 14,38 Z';
-  } else {
-    const isWide = isUpper && unit === 1;
-    const xL = isWide ? 9 : 11;
-    const xR = isWide ? 27 : 25;
-    rootPaths = (
-      <path
-        d={`M${xL + 1},33 C${xL + 2},21 15,10 17,4 C18,2 19,2 19,4 C21,10 ${xR - 2},21 ${xR - 1},33 Z`}
-      />
-    );
-    canalLines = <path d="M18,33 Q18,18 18,5" fill="none" />;
-    crownX0 = xL - 1;
-    crownX1 = xR + 1;
-    crownPathD = `M${xL},32 C${xL - 1},39 ${xL - 1},48 ${xL},53 C${xL + 2},56 ${xR - 2},56 ${xR},53 C${xR + 1},48 ${xR + 1},39 ${xR},32 C22,30 14,30 ${xL},32 Z`;
-    cervicalD = `M${xL + 1},32 Q18,35 ${xR - 1},32`;
-    fillingPathD =
-      'M14,38 C16,37 20,37 22,38 C22,44 21,49 18,49 C15,49 14,44 14,38 Z';
-  }
+  // Süt azıları (54/55… 84/85) çok köklüdür: azı anatomisiyle çizilir
+  const anat = getToothAnatomy(num, num > 50 && getToothRootCount(num) > 1);
+  // Geometri sağ yarım çene içindir; sol yarım çenede (2, 3, 6, 7. kadran) yatay aynalanır
+  const aynali = [2, 3, 6, 7].includes(Math.floor(num / 10));
+  const yarimCene = aynali ? AYNA : undefined;
+  // Kronun ekrandaki sol / sağ kenarı (tutucu ve köprü bağlantıları için)
+  const crownX0 = aynali ? 40 - anat.x1 : anat.x0;
+  const crownX1 = aynali ? 40 - anat.x0 : anat.x1;
+  // Üst çene koordinatlarında yazılan ek çizimler (implant, post, tutucu…) alt dişte dikey çevrilir
+  const altCevir = isUpper ? undefined : ALT_CEVIR;
 
   const fillingColor = st.filling === 'estetik' ? '#06B6D4' : '#0284C7';
   const fillingStroke = st.filling === 'kuafaj' ? '#EAB308' : '#0369A1';
   const fillingStrokeW = st.filling === 'kuafaj' ? '1.8' : '0.8';
   const isDeliveredCrown = st.crown === 'delivered';
+  const bridgeY = isUpper ? 48.5 : 23.5;
 
   // Hareketli protezin eyer dişi: köksüz yapay protez kronu (kaide çene katmanında)
   if (isSaddle) {
-    const gumStroke = '#BE185D';
     return (
-      <svg viewBox="0 0 36 62" className={svgCls}>
-        <g transform={jawTransform}>
-          <path
-            d={crownPathD}
-            fill="url(#gradDentureTooth)"
-            stroke={gumStroke}
-            strokeWidth="1.3"
-            strokeLinejoin="round"
-          />
-          <path d={cervicalD} fill="none" stroke={gumStroke} strokeOpacity="0.45" strokeWidth="0.7" />
+      <svg viewBox="0 0 40 72" className={svgCls}>
+        <g transform={yarimCene} strokeLinejoin="round" strokeLinecap="round">
+          <path d={anat.crown} fill="url(#gradDentureTooth)" className={CIZGI.eyer} strokeWidth="1.3" />
+          {anat.highlights.map((d) => (
+            <path key={d} d={d} fill="#FFFFFF" fillOpacity="0.85" />
+          ))}
+          <path d={anat.cervical} fill="none" className={CIZGI.eyer} strokeOpacity="0.45" strokeWidth="0.8" />
         </g>
       </svg>
     );
   }
 
+  const kokCizgisi = (arka) =>
+    st.radix ? CIZGI.kokArtigi : st.impacted ? CIZGI.gomulu : arka ? CIZGI.kokArka : CIZGI.kok;
+  const kokKalinligi = (arka) => (st.radix ? 1.5 : arka ? 0.85 : 0.9);
+
   return (
-    <svg viewBox="0 0 36 62" className={svgCls}>
+    <svg viewBox="0 0 40 72" className={svgCls}>
       <g
-        transform={jawTransform}
         opacity={st.extracted ? 0.2 : st.impacted ? 0.75 : 1}
+        className={st.extracted ? 'dark:opacity-30' : undefined}
       >
         {!st.implant && !st.pontic && (
-          <g
-            fill="url(#gradRoot)"
-            stroke={st.radix ? '#B45309' : st.impacted ? '#7C3AED' : '#78716C'}
-            strokeWidth={st.radix ? '1.6' : '1.15'}
-            strokeDasharray={st.impacted ? '2.5,2' : undefined}
-            strokeLinejoin="round"
-          >
-            {rootPaths}
+          <g transform={yarimCene} strokeDasharray={st.impacted ? '2.5,2' : undefined} strokeLinejoin="round">
+            {anat.backRoots.map((d) => (
+              <path key={d} d={d} fill="url(#gradRootBack)" className={kokCizgisi(true)} strokeWidth={kokKalinligi(true)} />
+            ))}
+            {anat.frontRoots.map((d) => (
+              <path key={d} d={d} fill="url(#gradRoot)" className={kokCizgisi(false)} strokeWidth={kokKalinligi(false)} />
+            ))}
           </g>
         )}
 
         {st.implant && (
-          <g>
+          <g transform={altCevir}>
             <path
-              d="M13,32 L13.8,9 Q14,5 18,5 Q22,5 22.2,9 L23,32 Z"
+              d="M15,39 L15.8,12 Q16,7 20,7 Q24,7 24.2,12 L25,39 Z"
               fill="url(#gradImplant)"
-              stroke="#475569"
+              className="stroke-[#475569] dark:stroke-[#94A3B8]"
               strokeWidth="1"
             />
             <path
-              d="M12.5,11 L23.5,12.5 M12.5,15.5 L23.5,17 M12.8,20 L23.2,21.5 M13,24.5 L23,26 M13.2,28.5 L22.8,30"
+              d="M14.4,14 L25.6,15.7 M14.4,19 L25.6,20.7 M14.6,24 L25.4,25.7 M14.8,29 L25.2,30.7 M15,34 L25,35.7"
               stroke="#334155"
-              strokeWidth="1.1"
+              strokeWidth="1.2"
               strokeLinecap="round"
             />
           </g>
@@ -364,34 +307,44 @@ export function AnatomicalToothSvg({ num, toothState, isUpper, size = 'default',
 
         {st.canal && (
           <g
+            transform={yarimCene}
+            fill="none"
             stroke={st.canal === 'in_progress' ? '#F97316' : '#EF4444'}
             strokeWidth="2.1"
             strokeLinecap="round"
             strokeDasharray={st.canal === 'in_progress' ? '2.5,2' : undefined}
           >
-            {canalLines}
+            {anat.canals.map((d) => (
+              <path key={d} d={d} />
+            ))}
           </g>
         )}
 
         {!st.pontic && (
-          <g
-            fill="url(#gradCrown)"
-            stroke={st.impacted ? '#7C3AED' : '#64748B'}
-            strokeWidth="1.2"
-            strokeDasharray={st.impacted ? '2.5,2' : undefined}
-            opacity={st.radix ? 0.16 : 1}
-            strokeLinejoin="round"
-          >
-            <path d={crownPathD} />
-            <path d={cervicalD} fill="none" stroke="#94A3B8" strokeWidth="0.7" />
+          <g transform={yarimCene} opacity={st.radix ? 0.16 : 1} strokeLinejoin="round" strokeLinecap="round">
+            <path
+              d={anat.crown}
+              fill="url(#gradCrown)"
+              className={st.impacted ? CIZGI.gomulu : CIZGI.kron}
+              strokeWidth="0.95"
+              strokeDasharray={st.impacted ? '2.5,2' : undefined}
+            />
+            {anat.highlights.map((d) => (
+              <path key={d} d={d} fill="#FFFFFF" fillOpacity="0.85" />
+            ))}
+            {anat.grooves.map((d) => (
+              <path key={d} d={d} fill="none" className={CIZGI.oluk} strokeWidth="0.7" strokeOpacity="0.65" />
+            ))}
+            <path d={anat.cervical} fill="none" className={CIZGI.servikal} strokeWidth="0.85" />
           </g>
         )}
 
         {st.radix && !st.pontic && (
           <path
-            d="M9,34 L14,31 L18,35 L23,31 L27,34"
+            transform={altCevir}
+            d="M10,41 L15.5,37.5 L20,42.5 L24.5,37.5 L30,41"
             fill="none"
-            stroke="#B45309"
+            className={CIZGI.kokArtigi}
             strokeWidth="1.5"
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -400,11 +353,12 @@ export function AnatomicalToothSvg({ num, toothState, isUpper, size = 'default',
 
         {st.post && (
           <rect
-            x="16.7"
-            y="13"
-            width="2.6"
-            height="27"
-            rx="1"
+            transform={altCevir}
+            x="18.6"
+            y="17"
+            width="2.8"
+            height="30"
+            rx="1.1"
             fill="#6D28D9"
             stroke="#4C1D95"
             strokeWidth="0.6"
@@ -413,7 +367,8 @@ export function AnatomicalToothSvg({ num, toothState, isUpper, size = 'default',
 
         {st.filling && (
           <path
-            d={fillingPathD}
+            transform={yarimCene}
+            d={anat.filling}
             fill={fillingColor}
             stroke={fillingStroke}
             strokeWidth={fillingStrokeW}
@@ -421,34 +376,50 @@ export function AnatomicalToothSvg({ num, toothState, isUpper, size = 'default',
         )}
 
         {st.crown && (
-          <g
-            fill={isDeliveredCrown ? 'url(#gradProsthetic)' : 'rgba(37,99,235,0.16)'}
-            fillOpacity={isDeliveredCrown ? 0.92 : 1}
-            stroke={isDeliveredCrown ? '#1D4ED8' : '#2563EB'}
-            strokeWidth={isDeliveredCrown ? 1.2 : 1.5}
-            strokeDasharray={isDeliveredCrown ? undefined : '3,2'}
-          >
-            <path d={crownPathD} />
-            {(st.bridgeLeft || st.pontic) && (
-              <line x1="-3" y1="42" x2="7" y2="42" stroke={isDeliveredCrown ? '#1D4ED8' : '#2563EB'} strokeWidth="2.4" strokeDasharray="none" />
-            )}
-            {(st.bridgeRight || st.pontic) && (
-              <line x1="29" y1="42" x2="39" y2="42" stroke={isDeliveredCrown ? '#1D4ED8' : '#2563EB'} strokeWidth="2.4" strokeDasharray="none" />
-            )}
+          <g>
+            {/* Teslim edilen kron tam opak; planlanan kron yarı saydam + kesikli çizgi */}
+            <g transform={yarimCene} strokeLinejoin="round">
+              {isDeliveredCrown ? (
+                <>
+                  <path
+                    d={anat.crown}
+                    fill="url(#gradProsthetic)"
+                    fillOpacity={1}
+                    className={KRON_TESLIM}
+                    strokeWidth="1.3"
+                  />
+                  {anat.highlights.map((d) => (
+                    <path key={d} d={d} fill="#FFFFFF" fillOpacity="0.32" />
+                  ))}
+                </>
+              ) : (
+                <path
+                  d={anat.crown}
+                  className={`${KRON_PLAN_DOLGU} ${KRON_PLAN_CIZGI}`}
+                  strokeWidth="1.5"
+                  strokeDasharray="3,2"
+                />
+              )}
+            </g>
+            {/* Köprü bağlantıları ekran yönüne göredir (aynalanmaz) */}
+            <g className={isDeliveredCrown ? 'stroke-[#1D4ED8] dark:stroke-[#60A5FA]' : KRON_PLAN_CIZGI} strokeWidth="2.6">
+              {(st.bridgeLeft || st.pontic) && <line x1="-3" y1={bridgeY} x2={crownX0 + 1.5} y2={bridgeY} />}
+              {(st.bridgeRight || st.pontic) && <line x1={crownX1 - 1.5} y1={bridgeY} x2="43" y2={bridgeY} />}
+            </g>
           </g>
         )}
       </g>
 
       {destekRole && !st.extracted && (
-        <g transform={jawTransform}>
+        <g transform={altCevir}>
           <DestekTutucu role={destekRole} x0={crownX0} x1={crownX1} />
         </g>
       )}
 
       {st.extracted && (
-        <g stroke="#DC2626" strokeWidth="2.5" strokeLinecap="round">
-          <line x1="7" y1="12" x2="29" y2="50" />
-          <line x1="29" y1="12" x2="7" y2="50" />
+        <g className="stroke-[#DC2626] dark:stroke-[#F87171]" strokeWidth="2.5" strokeLinecap="round">
+          <line x1="8" y1="14" x2="32" y2="58" />
+          <line x1="32" y1="14" x2="8" y2="58" />
         </g>
       )}
     </svg>
@@ -460,7 +431,7 @@ function renderToothOverlayBadge(tState, isUpper, size) {
   const posCls = isUpper ? 'bottom-0 -left-0.5' : 'top-0 -left-0.5';
   const textCls =
     size === 'lg' ? 'text-[11px] sm:text-xs px-1.5 py-0.5 rounded-md' : 'text-[9.5px] px-1 py-0.5 rounded';
-  const baseCls = `absolute ${posCls} ${textCls} font-extrabold leading-none ring-1 ring-white shadow-xs`;
+  const baseCls = `absolute ${posCls} ${textCls} font-extrabold leading-none ring-1 ring-white dark:ring-slate-100 shadow-xs`;
   if (tState.ponticType) {
     return (
       <span
@@ -491,7 +462,10 @@ export function OdontogramLegend({ size = 'default' }) {
       }
     >
       <span className="inline-flex items-center gap-1.5">
-        <span className="w-3 h-3 rounded-sm bg-[#2563EB] inline-block" /> Mavi Kuron: Kron/Protez
+        <span className="w-3 h-3.5 rounded-sm bg-[#2563EB] border border-[#172554] dark:border-[#BFDBFE] inline-block" /> Teslim Kron/Protez
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        <span className="w-3 h-3.5 rounded-sm border border-dashed border-[#2563EB] dark:border-[#3B82F6] bg-[rgba(37,99,235,0.14)] dark:bg-[rgba(96,165,250,0.20)] inline-block" /> Planlanan Kron
       </span>
       <span className="inline-flex items-center gap-1.5">
         <span className="w-3 h-3 rounded-sm bg-[#EF4444] inline-block" /> Kırmızı Kök: Kanal
@@ -654,8 +628,8 @@ export default function Odontogram({
     return (
       <div className="flex items-center gap-1.5 px-0.5">
         <span
-          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border bg-white text-[10px] sm:text-[11px] font-extrabold tracking-wide leading-none"
-          style={{ color: '#BE185D', borderColor: vakumlu ? '#0284C7' : bant.color || '#F9A8D4' }}
+          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border bg-white text-[#BE185D] dark:text-[#F9A8D4] text-[10px] sm:text-[11px] font-extrabold tracking-wide leading-none"
+          style={{ borderColor: vakumlu ? '#0284C7' : bant.color || '#F9A8D4' }}
           title={bant.title}
         >
           <span className="w-2 h-2 rounded-full inline-block" style={{ backgroundColor: vakumlu ? '#38BDF8' : bant.color || '#F472B6' }} />
@@ -728,7 +702,7 @@ export default function Odontogram({
           count > 0 ? 'hover:border-rose-400/70 hover:bg-rose-500/10 ' : ''
         }${imlec}`;
       } else if (anamnezBos) {
-        cls += `border-dashed border-slate-200/80 bg-slate-50/40 ${count > 0 ? 'hover:border-emerald-500 ' : ''}${imlec}`;
+        cls += `border-dashed border-slate-200/80 dark:border-slate-300 bg-slate-50/40 ${count > 0 ? 'hover:border-emerald-500 ' : ''}${imlec}`;
       } else if (destekRole) {
         cls += `${
           destekRole.tur === 'hassas' ? 'border-amber-500 ring-1 ring-amber-300' : 'border-slate-500 ring-1 ring-slate-300'
@@ -782,7 +756,7 @@ export default function Odontogram({
         >
           {filmCount > 0 && (
             <span
-              className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-sky-500 ring-1 ring-white z-10"
+              className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-sky-500 ring-1 ring-white dark:ring-slate-100 z-10"
               title={`${filmCount} film`}
             />
           )}
@@ -831,7 +805,7 @@ export default function Odontogram({
     } else if (allowedSet !== null) {
       cls += `border-teal-300 ${anamnezBos ? 'border-dashed ' : ''}bg-teal-50/35 hover:border-teal-500 cursor-pointer`;
     } else if (anamnezBos) {
-      cls += 'border-dashed border-slate-200/80 bg-slate-50/40 hover:border-teal-400 cursor-pointer';
+      cls += 'border-dashed border-slate-200/80 dark:border-slate-300 bg-slate-50/40 hover:border-teal-400 cursor-pointer';
     } else {
       cls += `border-slate-200 ${barZemin} hover:border-teal-400 cursor-pointer`;
     }
@@ -1015,7 +989,7 @@ export default function Odontogram({
 
       {hoveredTooth && (
         <div className="rounded-xl bg-slate-800 text-white px-3.5 py-2.5 text-xs sm:text-sm shadow-sm">
-          <div className="font-bold text-teal-300 mb-0.5">Diş {hoveredTooth.num} Geçmişi:</div>
+          <div className="font-bold text-teal-300 dark:text-[#5EEAD4] mb-0.5">Diş {hoveredTooth.num} Geçmişi:</div>
           {hoveredTooth.history.map((h, i) => (
             <div key={i}>• {h}</div>
           ))}
