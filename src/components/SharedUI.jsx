@@ -27,6 +27,25 @@ export function SvgDefs() {
           <stop offset="45%" stopColor="#60A5FA" />
           <stop offset="100%" stopColor="#2563EB" />
         </linearGradient>
+        {/* Hareketli protezin akrilik (köksüz) yapay dişi */}
+        <linearGradient id="gradDentureTooth" x1="0%" y1="0%" x2="100%" y2="15%">
+          <stop offset="0%" stopColor="#FFF7ED" />
+          <stop offset="50%" stopColor="#FFFFFF" />
+          <stop offset="100%" stopColor="#FDE6D2" />
+        </linearGradient>
+        {/* Krom-kobalt döküm iskelet (bar, kroşe) */}
+        <linearGradient id="gradChrome" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="#F1F5F9" />
+          <stop offset="40%" stopColor="#94A3B8" />
+          <stop offset="75%" stopColor="#475569" />
+          <stop offset="100%" stopColor="#CBD5E1" />
+        </linearGradient>
+        {/* Hassas tutucunun sarı / altın dişi matris yuvası */}
+        <linearGradient id="gradMatrix" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#FEF08A" />
+          <stop offset="50%" stopColor="#EAB308" />
+          <stop offset="100%" stopColor="#A16207" />
+        </linearGradient>
       </defs>
     </svg>
   );

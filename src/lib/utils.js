@@ -18,6 +18,7 @@ import {
   KANAL_DOLUMU_RT_ISLEM,
   LEGACY_TARIFF_REPLACEMENTS,
   RENAMED_PROCEDURE_ALIASES,
+  resolveProtezMaterialName,
   RETREATMENT_TARIFF_ISLEM,
 } from './procedureCatalog';
 
@@ -211,6 +212,7 @@ export function getSelectedProtezMeta(islemName) {
   } else if (
     islemName.startsWith('Total Protez') ||
     islemName.startsWith('Vakumlu Total') ||
+    islemName.startsWith('Hareketli Bölümlü') ||
     islemName.startsWith('Parsiyel Protez') ||
     islemName.startsWith('Hassas Tutuculu') ||
     islemName.startsWith('Hassas Bağlantılı') ||
@@ -364,7 +366,14 @@ export function getProtezTariffKey(islemOrType) {
   if (!material) return '';
   if (material.includes('vakumlu total')) return 'Vakumlu Total';
   if (material.startsWith('total') || material.includes('hibrit') || material.includes('geçici / immediat')) return 'Total';
-  if (material.startsWith('parsiyel') || material.includes('hassas tutuculu')) return 'Parsiyel';
+  if (
+    material.startsWith('parsiyel') ||
+    material.startsWith('hareketli bölümlü') ||
+    material.startsWith('hassas bağlantılı') ||
+    material.includes('hassas tutuculu')
+  ) {
+    return 'Parsiyel';
+  }
   if (material.includes('gece plağı')) return 'Gece Plağı';
   if (material.includes('e-max') || material.includes('lamine')) return 'E-max / Tam Seramik';
   if (material.includes('monolitik zirkon')) return 'Monolitik Zirkon';
@@ -380,6 +389,12 @@ function findProtezMaterialRow(islemOrType, tarife) {
   if (material) {
     const own = findTariffItem(tarife, material);
     if (own) return own;
+    // Eski adla kaydedilmiş malzeme (ör. "Parsiyel Protez") → yerini alan güncel satır
+    const canonical = resolveProtezMaterialName(material);
+    if (canonical !== material) {
+      const canonRow = findTariffItem(tarife, canonical);
+      if (canonRow) return canonRow;
+    }
   }
   const key = getProtezTariffKey(islemOrType);
   if (!key) return null;
@@ -668,6 +683,44 @@ export function setDestekTag(notText, teeth = []) {
   return [m[1].trim(), `[Destek: ${list.join(', ')}]`, m[2].trim()].filter(Boolean).join(' ');
 }
 
+// Serbest sonlu hareketli protezin hangi dişte bittiği: notta "[Bitiş: 6]" ya da "[Bitiş: R6, L7]".
+// Etiket yoksa varsayılan 7'de bitiş (8 numaralar dahil edilmez). R = sağ (1. / 4. bölge), L = sol (2. / 3. bölge).
+const BITIS_RE = /\[Bitiş:\s*([^\]]*)\]\s*/i;
+
+function normalizeBitisDisi(v) {
+  const n = Number(v);
+  return n === 6 || n === 7 ? n : 7;
+}
+
+export function parseProtezBitis(notText) {
+  const m = String(notText || '').match(BITIS_RE);
+  if (!m) return null;
+  const body = m[1].trim();
+  const sagM = body.match(/(?:^|[\s,;/])(?:R|SAĞ|SAG)\s*[:=]?\s*(\d)/i);
+  const solM = body.match(/(?:^|[\s,;/])(?:L|SOL)\s*[:=]?\s*(\d)/i);
+  if (sagM || solM) {
+    return {
+      sag: sagM ? normalizeBitisDisi(sagM[1]) : 7,
+      sol: solM ? normalizeBitisDisi(solM[1]) : 7,
+    };
+  }
+  const tek = body.match(/\d/);
+  const v = tek ? normalizeBitisDisi(tek[0]) : 7;
+  return { sag: v, sol: v };
+}
+
+export function setProtezBitisTag(notText, bitis) {
+  const raw = String(notText || '').replace(BITIS_RE, '').trim();
+  if (!bitis) return raw;
+  const sag = normalizeBitisDisi(bitis.sag);
+  const sol = normalizeBitisDisi(bitis.sol);
+  if (sag === 7 && sol === 7) return raw;
+  const tag = sag === sol ? `[Bitiş: ${sag}]` : `[Bitiş: R${sag}, L${sol}]`;
+  // Diğer etiketlerden ([Anamnez], [Destek: …] vb.) sonra, serbest nottan önce
+  const m = raw.match(/^((?:\[[^\]]+\]\s*)*)(.*)$/s);
+  return [m[1].trim(), tag, m[2].trim()].filter(Boolean).join(' ');
+}
+
 // Teslim formu: yalnızca "Teslim Edildi" kayıtlarında anlamlıdır.
 // Etiketsiz (form uygulamasından önceki) teslimler "Verilmedi" sayılır.
 export function getTeslimFormuDurumu(rec) {
@@ -737,7 +790,12 @@ export function getProtezStages(sub, pType) {
       return ['Ölçü', 'Protez Uyumlama ve Teslim', 'Vuruk'];
     }
     const stages = ['1. Ölçü (Metal kaşıkla)', '2. Ölçü (Kişisel kaşıkla)'];
-    if (pType === 'Parsiyel Protez' || pType === 'Hassas Tutuculu (Çıtçıtlı) Protez' || pType === 'Hassas Bağlantılı Protez (HBP)') {
+    if (
+      pType === 'Hareketli Bölümlü Protez (HBP)' ||
+      pType === 'Parsiyel Protez' ||
+      pType === 'Hassas Tutuculu (Çıtçıtlı) Protez' ||
+      pType === 'Hassas Bağlantılı Protez (HBP)'
+    ) {
       stages.push('İskelet Prova');
     }
     stages.push('Dişli Prova', 'Protez Uyumlama ve Teslim', 'Vuruk');
@@ -773,6 +831,8 @@ export function isSessionOnlyProcedure(islemName, tarife = []) {
     'tam protez',
     'total protez',
     'parsiyel protez',
+    'hareketli bölümlü',
+    'hassas bağlantılı',
     'hassas tutuculu',
     'iskelet protez',
     'panoramik',
@@ -927,6 +987,8 @@ function ensureToothMapEntry(map, num) {
   if (!map[num]) {
     map[num] = {
       extracted: false,
+      // Eksikliğin kaynağı: 'anamnez' (klinikten önce çekilmiş) | 'klinik' (biz çektik) | ''
+      extractedSource: '',
       impacted: false,
       radix: false,
       pontic: false,
@@ -1007,6 +1069,7 @@ export function applyBridgeAndCantileverGroup(map, groupTeeth, isDelivered = fal
       const isPonticSpace = st.extracted === true && !st.implant;
 
       st.extracted = false;
+      st.extractedSource = '';
       if (isDelivered) {
         st.crown = 'delivered';
       } else if (st.crown !== 'delivered') {
@@ -1284,7 +1347,8 @@ export function computePatientOdontogram(records) {
     const meta = parseNoteMetadata(r.not);
     if (meta.revisedTo) return;
     const teslim = String(r.teslimDurumu || '');
-    const isAnamnez = String(r.not || '').includes('[Anamnez]');
+    // Anamnez kaydı: diş klinikten önce çekilmiş / yapılmış (etiket büyük-küçük harf duyarsız)
+    const isAnamnez = meta.isAnamnez;
     const isUnknownDate = r.tarih === 'Belirsiz' || meta.isTarihBelirsiz;
     const dateLabel = formatDateTR(r.tarih, r.not);
     const brandSuffix = meta.implantBrand ? ` • ${meta.implantBrand}` : '';
@@ -1316,6 +1380,7 @@ export function computePatientOdontogram(records) {
           st.implantBrand = '';
           st.implantDate = '';
           st.extracted = true;
+          st.extractedSource = isAnamnez ? 'anamnez' : 'klinik';
         }
       });
       return;
@@ -1352,6 +1417,7 @@ export function computePatientOdontogram(records) {
         st.history.push(historyLine);
         if (isEarlyImplantStage && isImplantProsthetic) {
           st.extracted = false;
+          st.extractedSource = '';
           st.implant = true;
         }
       });
@@ -1370,7 +1436,11 @@ export function computePatientOdontogram(records) {
         if (isUnknownDate && (st.implant || st.crown || st.pontic)) {
           return;
         }
+        // Kaynak: yalnızca [Anamnez] yoluyla girilen çekim "anamnez" (diş şemasında hiç çizilmez);
+        // klinikte bizim çektiğimiz diş (sonradan / tarihi belirsiz girilse de) "klinik" (soluk diş + X).
+        const prevClinical = st.extracted && st.extractedSource === 'klinik';
         st.extracted = true;
+        st.extractedSource = !isAnamnez || prevClinical ? 'klinik' : 'anamnez';
         st.impacted = false;
         st.radix = false;
         st.pontic = false;
@@ -1384,14 +1454,17 @@ export function computePatientOdontogram(records) {
         st.implant = false;
       } else if (proc.includes('gömülü')) {
         st.extracted = false;
+        st.extractedSource = '';
         st.impacted = true;
         st.radix = false;
       } else if (proc.includes('kök artığı') || proc.includes('radix')) {
         st.extracted = false;
+        st.extractedSource = '';
         st.impacted = false;
         st.radix = true;
       } else if (isImplantPlace || proc.includes('implant')) {
         st.extracted = false;
+        st.extractedSource = '';
         st.impacted = false;
         st.radix = false;
         st.pontic = false;

@@ -69,25 +69,57 @@ export function vakaToothMarkers(data) {
   return out;
 }
 
-// Hareketli protezin diş şemasındaki kısa adı
-const HAREKETLI_KISA = {
-  'Total Protez': 'Total',
-  'Vakumlu Total Protez': 'Vakumlu Total',
-  'Parsiyel Protez': 'Parsiyel',
-  'Hassas Tutuculu (Çıtçıtlı) Protez': 'Çıtçıtlı',
-  'Hassas Bağlantılı Protez (HBP)': 'HBP',
-  'Geçici / İmmediat Protez': 'İmmediat',
+// Hareketli protezin diş şemasındaki türü ve kısa adı. Eski adlar ("Parsiyel Protez", yanlış adlı
+// "Hassas Bağlantılı Protez (HBP)") ve lab türü "Parsiyel Protez (HBP)" = Hareketli Bölümlü Protez (HBP).
+const HAREKETLI_TUR = {
+  'Total Protez': { tur: 'total', kisa: 'Total' },
+  'Vakumlu Total Protez': { tur: 'vakumlu_total', kisa: 'Vakumlu Total' },
+  'Geçici / İmmediat Protez': { tur: 'immediat', kisa: 'İmmediat' },
+  'Hareketli Bölümlü Protez (HBP)': { tur: 'hbp', kisa: 'HBP' },
+  'Parsiyel Protez': { tur: 'hbp', kisa: 'HBP' },
+  'Hassas Bağlantılı Protez (HBP)': { tur: 'hbp', kisa: 'HBP' },
+  'Parsiyel Protez (HBP)': { tur: 'hbp', kisa: 'HBP' },
+  'Hassas Tutuculu (Çıtçıtlı) Protez': { tur: 'hassas', kisa: 'Çıtçıtlı' },
 };
-const TAM_CENE = new Set(['Total Protez', 'Vakumlu Total Protez', 'Geçici / İmmediat Protez']);
+const HAREKETLI_KISA = Object.fromEntries(Object.entries(HAREKETLI_TUR).map(([k, v]) => [k, v.kisa]));
+const TAM_CENE_TURLERI = new Set(['total', 'vakumlu_total', 'immediat']);
 const UST_KADRAN = new Set([1, 2, 5, 6]);
 const ustDis = (n) => UST_KADRAN.has(Math.floor(n / 10));
+const VARSAYILAN_BITIS = { sag: 7, sol: 7 };
+
+/** "6'da biter" / "Sağ 6 · Sol 7"; varsayılan 7 bitişte boş */
+export function bitisEtiketi(bitis) {
+  const b = bitis || VARSAYILAN_BITIS;
+  if (b.sag === 7 && b.sol === 7) return '';
+  if (b.sag === b.sol) return `${b.sag}'da biter`;
+  return `Sağ ${b.sag} · Sol ${b.sol}`;
+}
+
+/** Destek dişinin eyere baktığı yön (şemadaki sıra: jaw dizisi soldan sağa) */
+function eyerYonu(jaw, n, eyerSet) {
+  const idx = jaw.indexOf(n);
+  if (idx < 0) return 'both';
+  const solKomsu = idx > 0 && eyerSet.has(jaw[idx - 1]);
+  const sagKomsu = idx < jaw.length - 1 && eyerSet.has(jaw[idx + 1]);
+  if (solKomsu && sagKomsu) return 'both';
+  if (solKomsu) return 'left';
+  if (sagKomsu) return 'right';
+  const solMesafe = jaw.slice(0, idx).reverse().findIndex((t) => eyerSet.has(t));
+  const sagMesafe = jaw.slice(idx + 1).findIndex((t) => eyerSet.has(t));
+  if (solMesafe >= 0 && sagMesafe >= 0) return solMesafe === sagMesafe ? 'both' : solMesafe < sagMesafe ? 'left' : 'right';
+  if (solMesafe >= 0) return 'left';
+  if (sagMesafe >= 0) return 'right';
+  return 'both';
+}
 
 /**
  * Diş şemasında hareketli protez çizimi: her çenede (devam eden ya da en son) hareketli protezin
- * kapladığı dişlerin altında renkli şerit + destek dişlerde işaret.
- * Total / immediat: bütün çene. Parsiyel / HBP: çekilmiş (köprü gövdesi / implant olmayan) dişler;
- * bilinmiyorsa kayıttaki dişler, o da yoksa bütün çene.
- * @returns { bantlar: { ust: [...], alt: [...] }, destek: { [dis]: { color, title } } }
+ * eyer (protez dişi) dişleri + destek dişlerdeki tutucu.
+ * - Tam çene (total, vakumlu total, immediat): bütün çene, serbest son bitiş dişine kadar (varsayılan 7; 8'ler hariç).
+ * - Kısmi (HBP, hassas tutuculu): çene / bölge ile girildiyse çekilmiş (köprü gövdesi / implant olmayan) dişler;
+ *   serbest sonlu uzantıda bitiş dişinden distaldekiler hariç (ara boşluklar kesilmez). Diş numarasıyla
+ *   girildiyse yalnız kayıttaki dişler. Destek dişleri hiçbir zaman eyere girmez.
+ * @returns { bantlar: { ust: [...], alt: [...] }, destek: { [dis]: { tur, color, title, saddleSide } } }
  */
 export function hareketliProtezCizimi(data, odoMap = {}) {
   const bantlar = { ust: [], alt: [] };
@@ -96,32 +128,91 @@ export function hareketliProtezCizimi(data, odoMap = {}) {
   const adaylar = [
     ...data.vakalar
       .filter((v) => v.aile === 'hareketli' && !v.sokuldu)
-      .map((v) => ({ material: v.material, teeth: v.teeth, bolge: v.bolge, destekDisler: v.destekDisler || [], color: v.renk, durum: v.teslim ? `teslim ${formatDateTR(v.teslimTarihi) || ''}`.trim() : 'devam ediyor' })),
+      .map((v) => ({
+        material: v.material,
+        teeth: v.teeth,
+        bolge: v.bolge,
+        destekDisler: v.destekDisler || [],
+        bitis: v.bitis,
+        color: v.renk,
+        anamnez: false,
+        durum: v.teslim ? `teslim ${formatDateTR(v.teslimTarihi) || ''}`.trim() : 'devam ediyor',
+      })),
     ...(data.mevcutProtezler || [])
       .filter((m) => m.aile === 'hareketli' && !m.oncekiProtez)
-      .map((m) => ({ material: m.material, teeth: m.teeth, bolge: m.bolge, destekDisler: m.destekDisler || [], color: '#64748b', durum: 'anamnez (ağızda)' })),
+      .map((m) => ({
+        material: m.material,
+        teeth: m.teeth,
+        bolge: m.bolge,
+        destekDisler: m.destekDisler || [],
+        bitis: m.bitis,
+        color: '#64748b',
+        anamnez: true,
+        durum: 'anamnez (ağızda)',
+      })),
   ];
   for (const a of adaylar) {
-    const kisa = HAREKETLI_KISA[a.material];
-    if (!kisa) continue;
+    const tanim = HAREKETLI_TUR[a.material];
+    if (!tanim) continue;
+    const { tur, kisa } = tanim;
+    const bitis = a.bitis || VARSAYILAN_BITIS;
+    // Sağ taraf (1. / 4. bölge) ve sol taraf (2. / 3. bölge) ayrı bitebilir
+    const maxUnit = (n) => {
+      const q = Math.floor(n / 10);
+      return q === 1 || q === 4 ? bitis.sag : bitis.sol;
+    };
     for (const [cene, jaw] of [['ust', FDI_UPPER], ['alt', FDI_LOWER]]) {
       if (bantlar[cene].length) continue; // çenede ilk gelen (devam eden / en yeni) çizilir
       const vakaDisleri = a.teeth.filter((n) => ustDis(n) === (cene === 'ust'));
       if (vakaDisleri.length === 0) continue;
-      let kapsanan = jaw;
-      if (!TAM_CENE.has(a.material)) {
-        const eksik = jaw.filter((n) => odoMap[n]?.extracted && !odoMap[n]?.pontic && !odoMap[n]?.implant);
-        kapsanan = eksik.length ? eksik : a.bolge ? jaw : vakaDisleri;
-      }
       const ceneDestek = a.destekDisler.filter((n) => ustDis(n) === (cene === 'ust'));
+      const destekSet = new Set(ceneDestek);
+      let kapsanan;
+      if (TAM_CENE_TURLERI.has(tur)) {
+        kapsanan = jaw.filter((n) => n % 10 <= maxUnit(n));
+      } else if (a.bolge) {
+        const bos = (n) => Boolean(odoMap[n]?.extracted && !odoMap[n]?.pontic && !odoMap[n]?.implant) && !destekSet.has(n);
+        const eksik = jaw.filter(bos);
+        if (eksik.length === 0) {
+          kapsanan = jaw.filter((n) => n % 10 <= maxUnit(n) && !destekSet.has(n));
+        } else {
+          // Her yarı çenede en distaldeki mevcut dişin arkası serbest sondur; orada bitiş dişinden
+          // distaldekiler eyere girmez. Ara boşluklar (iki mevcut diş arası) olduğu gibi kalır.
+          const serbestSonHaric = new Set();
+          const yarilar = [jaw.slice(0, 8), jaw.slice(8).reverse()]; // her ikisi distalden orta hatta
+          for (const yari of yarilar) {
+            const ilkMevcut = yari.findIndex((n) => !bos(n));
+            const serbestSon = ilkMevcut < 0 ? yari : yari.slice(0, ilkMevcut);
+            serbestSon.forEach((n) => {
+              if (n % 10 > maxUnit(n)) serbestSonHaric.add(n);
+            });
+          }
+          kapsanan = eksik.filter((n) => !serbestSonHaric.has(n));
+        }
+      } else {
+        kapsanan = vakaDisleri.filter((n) => !destekSet.has(n));
+      }
+      const eyerSet = new Set(kapsanan);
+      const bitisLabel = bitisEtiketi(bitis);
       bantlar[cene].push({
+        tur,
         color: a.color,
         label: kisa,
-        title: `${a.material} · ${a.durum}${ceneDestek.length ? ` · destek ${ceneDestek.join(', ')}` : ''}`,
-        teeth: new Set(kapsanan),
+        bitisLabel,
+        title: `${a.material} · ${a.durum}${ceneDestek.length ? ` · destek ${ceneDestek.join(', ')}` : ''}${
+          bitisLabel ? ` · ${bitisLabel}` : ''
+        }`,
+        teeth: eyerSet,
+        bitis,
+        anamnez: a.anamnez,
       });
       ceneDestek.forEach((n) => {
-        destek[n] = { color: a.color, title: `${n}: ${kisa} destek dişi` };
+        destek[n] = {
+          tur,
+          color: a.color,
+          title: `${n}: ${kisa} destek dişi${tur === 'hassas' ? ' (erkek–dişi tutucu)' : tur === 'hbp' ? ' (kroşe + tırnak)' : ''}`,
+          saddleSide: eyerYonu(jaw, n, eyerSet),
+        };
       });
     }
   }
@@ -301,6 +392,14 @@ export function VakaCard({ v, defaultOpen = false, onGecmis = null, onDestek = n
             destek <b className="tabular-nums">{v.destekDisler.join(' ')}</b>
           </span>
         )}
+        {BITISLI_MALZEMELER.has(v.material) && bitisEtiketi(v.bitis) && (
+          <span
+            className="px-1.5 py-0.5 rounded-md border border-rose-200 bg-rose-50 text-rose-700 text-[11px] sm:text-xs font-bold"
+            title="Serbest sonlu protezin bittiği diş (varsayılan 7)"
+          >
+            {bitisEtiketi(v.bitis)}
+          </span>
+        )}
         {v.labs.length > 0 && <span className="text-xs sm:text-sm text-slate-500">{v.labs.join(', ')}</span>}
         <span className="ml-auto flex items-center gap-2">
           {sure && <span className="text-xs text-slate-500">{sure}</span>}
@@ -335,8 +434,17 @@ export function VakaCard({ v, defaultOpen = false, onGecmis = null, onDestek = n
           {onDestek && DESTEKLI_MALZEMELER.has(v.material) && (
             <p className="mt-2 text-xs sm:text-sm text-slate-500">
               {v.destekDisler?.length ? <>Destek dişleri: <b className="tabular-nums">{v.destekDisler.join(', ')}</b></> : 'Destek dişleri girilmedi'}
+              {' · '}Serbest son bitişi: <b>{bitisEtiketi(v.bitis) || '7 (varsayılan)'}</b>
               <button type="button" className={KLINIKTE_YAPILDI_BTN} onClick={() => onDestek(v)}>
-                {v.destekDisler?.length ? 'Destek dişlerini düzenle' : 'Destek dişlerini seç'}
+                {v.destekDisler?.length ? 'Destek & bitiş ayarları' : 'Destek dişlerini seç'}
+              </button>
+            </p>
+          )}
+          {onDestek && BITISLI_MALZEMELER.has(v.material) && !DESTEKLI_MALZEMELER.has(v.material) && (
+            <p className="mt-2 text-xs sm:text-sm text-slate-500">
+              Protez bitiş dişi: <b>{bitisEtiketi(v.bitis) || '7 (varsayılan)'}</b>
+              <button type="button" className={KLINIKTE_YAPILDI_BTN} onClick={() => onDestek(v)}>
+                {bitisEtiketi(v.bitis) ? 'Bitiş ayarları' : 'Bitiş dişi: 7'}
               </button>
             </p>
           )}
@@ -590,8 +698,48 @@ function GecmisAdimModal({ mode = 'gecmis', title, aciklama = '', rows, onClose,
   );
 }
 
-// Destek dişi seçilebilen hareketli protezler (kroşeli parsiyel, çıtçıtlı, HBP)
-const DESTEKLI_MALZEMELER = new Set(['Parsiyel Protez', 'Hassas Tutuculu (Çıtçıtlı) Protez', 'Hassas Bağlantılı Protez (HBP)']);
+// Destek dişi seçilebilen hareketli protezler (HBP: kroşe + tırnak; hassas tutuculu: erkek–dişi ataçman).
+// Eski adlı kayıtlar ("Parsiyel Protez", "Hassas Bağlantılı Protez (HBP)") HBP sayılır.
+const DESTEKLI_MALZEMELER = new Set(
+  Object.entries(HAREKETLI_TUR)
+    .filter(([, t]) => t.tur === 'hbp' || t.tur === 'hassas')
+    .map(([k]) => k)
+);
+// Serbest son bitiş dişi (7 / 6) seçilebilen hareketli protezler: tam çene + destekliler
+const BITISLI_MALZEMELER = new Set(Object.keys(HAREKETLI_TUR));
+
+function BitisSecici({ bitis, onChange }) {
+  const btn = (aktif) =>
+    `px-3 py-1.5 rounded-lg border text-sm font-bold transition ${
+      aktif ? 'border-rose-600 bg-rose-600 text-white' : 'border-slate-200 bg-white text-slate-700 hover:border-rose-400'
+    }`;
+  const taraf = (key, label) => (
+    <div className="flex items-center gap-1.5">
+      <span className="text-sm text-slate-600 w-24">{label}</span>
+      {[7, 6].map((d) => (
+        <button key={d} type="button" aria-pressed={bitis[key] === d} className={btn(bitis[key] === d)} onClick={() => onChange({ ...bitis, [key]: d })}>
+          {d}
+        </button>
+      ))}
+    </div>
+  );
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={btn(bitis.sag === 7 && bitis.sol === 7)} onClick={() => onChange({ sag: 7, sol: 7 })}>
+          7&apos;de Bitir (Varsayılan)
+        </button>
+        <button type="button" className={btn(bitis.sag === 6 && bitis.sol === 6)} onClick={() => onChange({ sag: 6, sol: 6 })}>
+          6&apos;da Bitir
+        </button>
+      </div>
+      <div className="flex flex-wrap gap-x-5 gap-y-1.5">
+        {taraf('sag', 'Sağ (1/4):')}
+        {taraf('sol', 'Sol (2/3):')}
+      </div>
+    </div>
+  );
+}
 
 /**
  * Destek dişi önerisi: vakanın çenelerindeki sabit (kron / köprü / implant üstü) protez gruplarının uç dişleri.
@@ -627,6 +775,7 @@ function destekOnerisi(data, v) {
 
 function DestekModal({ spec, onClose, onSave }) {
   const [secili, setSecili] = useState(() => new Set(spec.mevcut.length ? spec.mevcut : spec.oneri));
+  const [bitis, setBitis] = useState(() => ({ ...(spec.bitis || VARSAYILAN_BITIS) }));
   const toggle = (n) =>
     setSecili((s) => {
       const x = new Set(s);
@@ -653,47 +802,63 @@ function DestekModal({ spec, onClose, onSave }) {
           </button>
         </div>
         <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-3">
-          <p className="text-sm text-slate-600">
-            Protezin tutunduğu dişleri seçin (bağlantı / çıtçıt ya da kroşe olan dişler). Diş şemasında "D" ile işaretlenir.
-          </p>
-          {spec.oneri.length > 0 && (
-            <p className="text-sm text-slate-600">
-              Öneri (köprü / kron uçları): <b>{spec.oneri.join(', ')}</b>{' '}
-              <button
-                type="button"
-                onClick={() => setSecili(new Set(spec.oneri))}
-                className="ml-1 px-2 py-0.5 rounded border border-indigo-200 bg-indigo-50 text-indigo-700 text-xs font-bold hover:bg-indigo-100"
-              >
-                Öneriyi uygula
-              </button>
-            </p>
-          )}
-          <div className="space-y-1 overflow-x-auto pb-1">
-            {rows.map((sira) => (
-              <div key={sira[0]} className="grid gap-1 min-w-[34rem]" style={{ gridTemplateColumns: 'repeat(16, minmax(0, 1fr))' }}>
-                {sira.map((n) => (
+          {spec.destekli && (
+            <>
+              <div className="text-xs font-bold uppercase tracking-wide text-slate-400">Destek dişleri</div>
+              <p className="text-sm text-slate-600">
+                Protezin tutunduğu dişleri seçin. Diş şemasında HBP&apos;de döküm kroşe ve oklüzal tırnak, Hassas
+                Tutuculu&apos;da erkek–dişi ataçman olarak çizilir.
+              </p>
+              {spec.oneri.length > 0 && (
+                <p className="text-sm text-slate-600">
+                  Öneri (köprü / kron uçları): <b>{spec.oneri.join(', ')}</b>{' '}
                   <button
-                    key={n}
                     type="button"
-                    aria-pressed={secili.has(n)}
-                    onClick={() => toggle(n)}
-                    className={`py-1.5 rounded-lg border text-sm font-bold tabular-nums transition ${
-                      secili.has(n)
-                        ? 'border-indigo-600 bg-indigo-600 text-white'
-                        : spec.oneri.includes(n)
-                        ? 'border-indigo-300 bg-indigo-50 text-indigo-900 hover:border-indigo-500'
-                        : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-400'
-                    }`}
+                    onClick={() => setSecili(new Set(spec.oneri))}
+                    className="ml-1 px-2 py-0.5 rounded border border-indigo-200 bg-indigo-50 text-indigo-700 text-xs font-bold hover:bg-indigo-100"
                   >
-                    {n}
+                    Öneriyi uygula
                   </button>
+                </p>
+              )}
+              <div className="space-y-1 overflow-x-auto pb-1">
+                {rows.map((sira) => (
+                  <div key={sira[0]} className="grid gap-1 min-w-[34rem]" style={{ gridTemplateColumns: 'repeat(16, minmax(0, 1fr))' }}>
+                    {sira.map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        aria-pressed={secili.has(n)}
+                        onClick={() => toggle(n)}
+                        className={`py-1.5 rounded-lg border text-sm font-bold tabular-nums transition ${
+                          secili.has(n)
+                            ? 'border-indigo-600 bg-indigo-600 text-white'
+                            : spec.oneri.includes(n)
+                            ? 'border-indigo-300 bg-indigo-50 text-indigo-900 hover:border-indigo-500'
+                            : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-400'
+                        }`}
+                      >
+                        {n}
+                      </button>
+                    ))}
+                  </div>
                 ))}
               </div>
-            ))}
+              <p className="text-sm text-slate-700">
+                Seçili: <b>{secili.size ? sortTeethFdi([...secili]).join(', ') : 'yok'}</b>
+              </p>
+            </>
+          )}
+          <div className={spec.destekli ? 'pt-3 border-t border-slate-100 space-y-2' : 'space-y-2'}>
+            <div className="text-xs font-bold uppercase tracking-wide text-slate-400">
+              {spec.destekli ? 'Serbest son bitiş dişi' : 'Protez bitiş dişi'}
+            </div>
+            <p className="text-sm text-slate-600">
+              8 numaralar protezde yer almaz; protez varsayılan olarak 7 numarada biter. Gerekirse 6 numarada
+              (sağ / sol ayrı) bitirin.
+            </p>
+            <BitisSecici bitis={bitis} onChange={setBitis} />
           </div>
-          <p className="text-sm text-slate-700">
-            Seçili: <b>{secili.size ? sortTeethFdi([...secili]).join(', ') : 'yok'}</b>
-          </p>
         </div>
         <div className="flex justify-end gap-2 px-4 sm:px-5 py-3 border-t border-slate-100">
           <button
@@ -705,7 +870,7 @@ function DestekModal({ spec, onClose, onSave }) {
           </button>
           <button
             type="button"
-            onClick={() => onSave({ teeth: [...secili] })}
+            onClick={() => onSave(spec.destekli ? { teeth: [...secili], bitis } : { bitis })}
             className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold"
           >
             Kaydet
@@ -716,14 +881,17 @@ function DestekModal({ spec, onClose, onSave }) {
   );
 }
 
-/** Vaka kartından destek dişi penceresini açar */
+/** Vaka kartından destek dişi / bitiş ayarı penceresini açar */
 function destekSpec(v, data) {
+  const destekli = DESTEKLI_MALZEMELER.has(v.material);
   return {
     mode: 'destek',
-    title: `${HAREKETLI_KISA[v.material] || v.material} — Destek Dişleri`,
+    destekli,
+    title: `${HAREKETLI_KISA[v.material] || v.material} — ${destekli ? 'Destek Dişleri & Bitiş' : 'Bitiş Dişi'}`,
     recordIds: [...v.events, ...v.sonrasi].filter((e) => e.recordId && e.tur !== 'cerrahi').map((e) => e.recordId),
     mevcut: v.destekDisler || [],
-    oneri: destekOnerisi(data, v),
+    bitis: v.bitis || VARSAYILAN_BITIS,
+    oneri: destekli ? destekOnerisi(data, v) : [],
     ust: v.teeth.some(ustDis),
     alt: v.teeth.some((n) => !ustDis(n)),
   };
@@ -742,11 +910,13 @@ function useVakaDuzenleme({ hastaAdi, doktorId, onChanged, showLoading, hideLoad
     }
     const tarihModu = spec?.mode === 'tarih';
     const destekModu = spec?.mode === 'destek';
-    showLoading?.(destekModu ? 'Destek dişleri kaydediliyor...' : tarihModu ? 'Tarih kaydediliyor...' : 'Geçmiş adımlar kaydediliyor...');
+    showLoading?.(destekModu ? 'Protez ayarları kaydediliyor...' : tarihModu ? 'Tarih kaydediliyor...' : 'Geçmiş adımlar kaydediliyor...');
     try {
       let message = '';
       if (destekModu) {
-        message = (await saveProtezDestekDisleri({ recordIds: spec.recordIds, teeth: payload.teeth })).message;
+        message = (
+          await saveProtezDestekDisleri({ recordIds: spec.recordIds, teeth: payload.teeth, bitis: payload.bitis })
+        ).message;
       } else if (tarihModu) {
         for (const it of [...payload.convert, ...payload.add]) {
           const res = await setProtezOlayTarihi({ recordId: it.recordId, labId: it.labId, tarih: it.tarih });

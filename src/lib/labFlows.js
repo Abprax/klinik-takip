@@ -419,6 +419,8 @@ const MATERIAL_TO_LAB_TYPE = {
   'İmplant Üstü Monolitik Zirkon': 'İmplant Üstü Monolitik Zirkon',
   'Total Protez': 'Total Protez',
   'Vakumlu Total Protez': 'Total Protez',
+  'Hareketli Bölümlü Protez (HBP)': 'Parsiyel Protez (HBP)',
+  // Eski adlı kayıtlar
   'Parsiyel Protez': 'Parsiyel Protez (HBP)',
   'Hassas Bağlantılı Protez (HBP)': 'Parsiyel Protez (HBP)',
   'Gece Plağı / Bruksizm Splinti': 'Gece Plağı',

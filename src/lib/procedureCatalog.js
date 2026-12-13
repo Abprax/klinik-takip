@@ -81,9 +81,8 @@ export const PROTEZ_TYPES = {
   hareketli: [
     'Total Protez',
     'Vakumlu Total Protez',
-    'Parsiyel Protez',
+    'Hareketli Bölümlü Protez (HBP)',
     'Hassas Tutuculu (Çıtçıtlı) Protez',
-    'Hassas Bağlantılı Protez (HBP)',
     'Gece Plağı / Bruksizm Splinti',
     'Geçici / İmmediat Protez',
   ],
@@ -109,6 +108,23 @@ export const IMPLANT_RESIMANTASYON_ISLEM = 'İmplant Üstü Protez Resimantasyon
 export const SABIT_PROTEZ_RESIMANTASYON_ISLEM = 'Diş Destekli Sabit Protez Resimantasyonu';
 // Kırık protez: ağız içinde (dolguyla) tamir edilir ya da çıkmışsa laba gönderilir (girişte sorulur)
 export const PROTEZ_TAMIR_ISLEM = 'Protez Tamiri / Kırık Onarımı';
+
+// Eski adlarla kaydedilmiş protez malzemeleri → güncel malzeme adı (veritabanındaki kayıtlar değişmez).
+// "Parsiyel Protez" ve yanlış adlandırılmış "Hassas Bağlantılı Protez (HBP)" = Hareketli Bölümlü Protez (HBP).
+export const HBP_MATERIAL = 'Hareketli Bölümlü Protez (HBP)';
+export const PROTEZ_MATERIAL_ALIASES = {
+  'Parsiyel Protez': HBP_MATERIAL,
+  'Hassas Bağlantılı Protez (HBP)': HBP_MATERIAL,
+};
+const PROTEZ_MATERIAL_ALIAS_LOWER = new Map(
+  Object.entries(PROTEZ_MATERIAL_ALIASES).map(([o, n]) => [o.toLocaleLowerCase('tr-TR'), n])
+);
+
+/** Malzeme adının güncel karşılığı (eski ad değilse aynen döner). */
+export function resolveProtezMaterialName(materialName) {
+  const clean = String(materialName || '').trim();
+  return PROTEZ_MATERIAL_ALIAS_LOWER.get(clean.toLocaleLowerCase('tr-TR')) || clean;
+}
 
 export const PROTEZ_3LEVEL = [
   {
@@ -264,8 +280,11 @@ export const PROTEZ_3LEVEL = [
         ],
       },
       {
-        name: 'Parsiyel Protez',
-        displayLabel: 'Parsiyel Protez (Kroşeli)',
+        // HBP = Hareketli Bölümlü Protez (removable partial denture): döküm metal iskelet, kroşe ve
+        // oklüzal tırnaklarla tutunur (hassas tutucu YOK). Eski "Parsiyel Protez" ve yanlış adlı
+        // "Hassas Bağlantılı Protez (HBP)" kayıtları bu malzemeye çözümlenir (PROTEZ_MATERIAL_ALIASES).
+        name: 'Hareketli Bölümlü Protez (HBP)',
+        displayLabel: 'Hareketli Bölümlü Protez (HBP)',
         stages: [
           // Klas 3 vb.: destek dişlere tırnak (rest) yuvası, ölçüden önce. İsteğe bağlı aşama.
           '1. Destek Dişe Tırnak Yuvası Açma',
@@ -279,7 +298,8 @@ export const PROTEZ_3LEVEL = [
         ],
       },
       {
-        // Diş destekli, hassas tutuculu (çıtçıtlı) parsiyel. HBP'den ayrı: aşamaları farklılaşabilir.
+        // Diş destekli, hassas tutuculu (çıtçıtlı) protez: destek dişlerde erkek parça, protezde
+        // sarı / altın dişi yuva; kroşe yok. HBP'den ayrı bir türdür.
         name: 'Hassas Tutuculu (Çıtçıtlı) Protez',
         displayLabel: 'Hassas Tutuculu (Çıtçıtlı) Protez',
         stages: [
@@ -289,20 +309,6 @@ export const PROTEZ_3LEVEL = [
           '4. Dişli Prova',
           '5. Protez Uyumlama ve Teslim',
           '6. Vuruk Alma / Kontrol',
-        ],
-      },
-      {
-        // HBP: hassas bağlantılı protez (bağlantılar destek dişlerdeki kron / köprülerde)
-        name: 'Hassas Bağlantılı Protez (HBP)',
-        displayLabel: 'Hassas Bağlantılı Protez (HBP)',
-        stages: [
-          '1. Metal Kaşık ile Ölçü (1. Ölçü)',
-          '2. Kişisel Kaşık ile Ölçü (2. Ölçü)',
-          '3. İskelet Provası',
-          '4. Kapanış / Dikey Boyut Kaydı',
-          '5. Dişli Prova',
-          '6. Protez Uyumlama ve Teslim',
-          '7. Vuruk Alma / Kontrol',
         ],
       },
     ],
@@ -802,6 +808,7 @@ export function detectProcedureMeta(islemName, tarife = []) {
     isProtezStage &&
     !clean.startsWith('Total Protez') &&
     !clean.startsWith('Vakumlu Total') &&
+    !clean.startsWith('Hareketli Bölümlü') &&
     !clean.startsWith('Parsiyel Protez') &&
     !clean.startsWith('Hassas Tutuculu') &&
     !clean.startsWith('Hassas Bağlantılı') &&
@@ -901,6 +908,7 @@ const PROTEZ_MATERIAL_LEGACY_KEY = {
   'İmplant Üstü Hibrit / All-on-4': 'Total',
   'Total Protez': 'Total',
   'Vakumlu Total Protez': 'Vakumlu Total',
+  'Hareketli Bölümlü Protez (HBP)': 'Parsiyel',
   'Parsiyel Protez': 'Parsiyel',
   'Hassas Tutuculu (Çıtçıtlı) Protez': 'Parsiyel',
   'Hassas Bağlantılı Protez (HBP)': 'Parsiyel',
@@ -912,6 +920,8 @@ const TARIFF_LEGACY_SOURCES = {
   'Kanal Dolumu (Obturasyon)': ['Kanal', 'Kanal Dolumu — Tek Kanallı (Obturasyon)'],
   'Kanal Dolumu (RT)': ['Kanal Tedavisi Yenileme (Retreatment)', 'Kanal'],
   'Alveolit Pansumanı / Sütür Alımı': ['Alveolit Pansumanı / Dikiş Alımı'],
+  // HBP satırı eklenirken prim / ücret eski HBP ya da parsiyel satırından kopyalanır
+  [HBP_MATERIAL]: ['Hassas Bağlantılı Protez (HBP)', 'Parsiyel Protez'],
 };
 
 // Eski (artık listede olmayan) tarife adı → yerine geçen güncel satır (prim/ücret okumak için)
@@ -954,7 +964,7 @@ export function buildCurrentTariffList() {
             kategori: 'Protez',
             alt_kategori: g.title,
             seans_bazli: g.sub === 'hareketli' || g.sub === 'diger' || m.name.includes('Hibrit'),
-            sources: [PROTEZ_MATERIAL_LEGACY_KEY[m.name]].filter(Boolean),
+            sources: [...(TARIFF_LEGACY_SOURCES[m.name] || []), PROTEZ_MATERIAL_LEGACY_KEY[m.name]].filter(Boolean),
           })
         )
       );

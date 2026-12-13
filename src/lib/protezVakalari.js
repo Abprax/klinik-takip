@@ -14,8 +14,15 @@
 //   örtüşen vakanın çizelgesinde "anamnez" olarak görünür (vakaya dönüştürülebilir).
 // - Eksik adım ipucu yalnız devam eden vakada ve yalnız klinik adımlar için verilir.
 
-import { PROTEZ_3LEVEL, isImplantSokumu, isKronKopruSokumu } from './procedureCatalog';
-import { isImplantPlacementProcedure, parseDestekDisler, parseNoteMetadata, parseRecordTeeth, sortTeethFdi } from './utils';
+import { PROTEZ_3LEVEL, isImplantSokumu, isKronKopruSokumu, resolveProtezMaterialName } from './procedureCatalog';
+import {
+  isImplantPlacementProcedure,
+  parseDestekDisler,
+  parseNoteMetadata,
+  parseProtezBitis,
+  parseRecordTeeth,
+  sortTeethFdi,
+} from './utils';
 
 export const VAKA_AILE_LABEL = {
   implant: 'İmplant Üstü',
@@ -37,6 +44,16 @@ for (const g of PROTEZ_3LEVEL) {
       stages: (m.stages || []).map((s) => s.replace(/^\d+\.\s*/, '').trim()),
     });
   }
+}
+
+/**
+ * Malzeme tanımı; eski adlar ("Parsiyel Protez", "Hassas Bağlantılı Protez (HBP)") güncel
+ * "Hareketli Bölümlü Protez (HBP)" tanımına çözülür. Böylece eski kayıtlar tek vakada birleşir.
+ */
+export function getMaterialDef(name) {
+  const key = trLower(name);
+  if (!key) return null;
+  return MATERIALS.get(key) || MATERIALS.get(trLower(resolveProtezMaterialName(name))) || null;
 }
 
 // Aşama anahtarı: aynı aşamanın farklı yazımlarını (eski adlar, lab adımları) eşler.
@@ -99,7 +116,7 @@ export function classifyProtezIslem(islem) {
   if (lower.startsWith('protez yükseklik kontrolü')) return { kind: 'sonrasi', aile: '*' };
 
   const [matRaw, stageRaw = ''] = clean.split(' — ');
-  const mat = MATERIALS.get(trLower(matRaw));
+  const mat = getMaterialDef(matRaw);
   if (!mat) return null;
   const stage = stageRaw.replace(/^\d+\.\s*/, '').trim();
   if (!stage) return { kind: 'butun', aile: mat.aile, material: mat.name };
@@ -115,7 +132,7 @@ export function classifyProtezIslem(islem) {
  * @returns [{ key, label, islem, recordId, teslim, required }]
  */
 export function buildDonusumAdimlari({ material, teeth = [], protezRecordId = '', anamnezKayitlari = [] }) {
-  const mat = MATERIALS.get(trLower(material));
+  const mat = getMaterialDef(material);
   if (!mat) return [];
   const toothSet = new Set(teeth);
   const used = new Set();
@@ -151,7 +168,7 @@ export function buildDonusumAdimlari({ material, teeth = [], protezRecordId = ''
 /** "Malzeme — Aşama" kaydının malzeme aşamaları içindeki sırası (0'dan); çözülemezse -1. */
 export function protezAsamaSirasi(islem) {
   const [matRaw, stageRaw = ''] = String(islem || '').split(' — ');
-  const mat = MATERIALS.get(trLower(matRaw));
+  const mat = getMaterialDef(matRaw);
   const key = stageKeyOf(stageRaw);
   if (!mat || !key) return -1;
   return mat.stages.findIndex((s) => stageKeyOf(s) === key);
@@ -169,7 +186,7 @@ export function protezOnAdimEksikleri(records = []) {
   const { vakalar } = buildProtezVakalari({ records });
   const out = [];
   for (const v of vakalar) {
-    const mat = MATERIALS.get(trLower(v.materials[0] || ''));
+    const mat = getMaterialDef(v.materials[0] || '');
     if (!mat || v.materials.length !== 1) continue;
     const keys = mat.stages.map((s) => stageKeyOf(s));
     const var_ = new Set(v.stageKeys);
@@ -254,6 +271,7 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
         teeth: new Set(parseRecordTeeth(r.disNo)),
         bolge: bolgeYazimi(r.disNo),
         destek: parseDestekDisler(r.not),
+        bitis: parseProtezBitis(r.not),
         anamnez: meta.isAnamnez,
         tarih: tarihBelirsiz ? '' : r.tarih,
         sira: r.olusturmaZamani || '',
@@ -273,6 +291,7 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
       teeth: new Set(teeth),
       bolgeler: new Set(),
       destek: new Set(),
+      bitis: null, // serbest sonlu protezin bitiş dişi (kayıtlardaki en son [Bitiş: …] etiketi)
       disliKayit: false,
       deliveredTeeth: new Set(),
       teslimTarihi: '',
@@ -337,6 +356,7 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
     v.materials.add(cls.material);
     x.teeth.forEach((t) => v.teeth.add(t));
     x.destek.forEach((t) => v.destek.add(t));
+    if (x.bitis) v.bitis = x.bitis;
     // Tırnak yuvası destek dişlere açılır: dişleri destek sayılır, vakanın çene yazımını bozmaz
     if (cls.stageKey === 'tirnak') x.teeth.forEach((t) => v.destek.add(t));
     else if (x.bolge) v.bolgeler.add(x.bolge);
@@ -479,6 +499,7 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
     if (!v) continue;
     if (x.cls.stageKey) v.stageKeys.add(x.cls.stageKey);
     x.destek.forEach((t) => v.destek.add(t));
+    if (x.bitis && !v.bitis) v.bitis = x.bitis;
     v.events.push(recordEvent(x));
     x.bagli = true;
   }
@@ -518,7 +539,7 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
     .filter((v) => v.events.length > 0)
     .map((v) => {
       // Tarihi belirsiz klinik aşama, aşama sırasına göre tarihli adımların arasına yerleşir
-      const matDef0 = MATERIALS.get(trLower([...v.materials].filter(Boolean)[0] || ''));
+      const matDef0 = getMaterialDef([...v.materials].filter(Boolean)[0] || '');
       const stageKeys0 = matDef0 ? matDef0.stages.map((s) => stageKeyOf(s)) : [];
       const asamaSirasi = (e) => {
         if (e.tur !== 'klinik' || !e.islem) return -1;
@@ -554,7 +575,7 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
         `${a.tarih || a.siraTarihi || ''}|${a.sira}`.localeCompare(`${b.tarih || b.siraTarihi || ''}|${b.sira}`)
       );
       const material = [...v.materials].filter(Boolean)[0] || [...v.labTurleri][0] || '';
-      const matDef = MATERIALS.get(trLower(material));
+      const matDef = getMaterialDef(material);
       const datedKlinik = events.filter((e) => e.tarih && e.tur !== 'planli');
       const baslangic = datedKlinik[0]?.tarih || '';
 
@@ -612,6 +633,7 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
         eksikAdimlar,
         stageKeys: [...v.stageKeys],
         destekDisler: sortTeethFdi([...v.destek]),
+        bitis: v.bitis || { sag: 7, sol: 7 },
         // Hareketli protez çene / bölge ile girildiyse: dişler yerine bu yazım gösterilir
         bolge: v.aile === 'hareketli' && v.bolgeler.size && !v.disliKayit ? [...v.bolgeler].join(', ') : '',
         sadeceAnamnez: events.every((e) => e.anamnez || e.tur === 'cerrahi'),
@@ -634,6 +656,7 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
       teeth: [...x.teeth].sort((a, b) => a - b),
       bolge: x.cls.aile === 'hareketli' ? x.bolge : '',
       destekDisler: x.destek,
+      bitis: x.bitis || { sag: 7, sol: 7 },
       tarih: x.tarih,
       anamnez: x.anamnez,
       teslimDurumu: x.rec.teslimDurumu || '',

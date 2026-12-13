@@ -75,6 +75,7 @@ import {
   parseTimeRange,
   setTeslimFormuTag,
   setDestekTag,
+  setProtezBitisTag,
   sortTeethFdi,
   isKayitsizDisHasta,
   isUzmanHekim,
@@ -2212,25 +2213,43 @@ export async function saveGecmisProtezAdimlari({ hasta, doktorId = '', convert =
 }
 
 /**
- * Hareketli protez vakasının destek dişlerini (HBP / çıtçıt / kroşe) vakanın tüm kayıtlarının notuna
- * "[Destek: ...]" etiketi olarak yazar. Boş liste etiketi kaldırır. Prim / ücret / tarih değişmez.
+ * Hareketli protez vakasının ayarlarını vakanın tüm kayıtlarının notuna etiket olarak yazar:
+ * - teeth: destek dişleri (HBP / çıtçıt) → "[Destek: ...]" (boş liste etiketi kaldırır)
+ * - bitis: serbest son bitiş dişi { sag: 6|7, sol: 6|7 } → "[Bitiş: 6]" / "[Bitiş: R6, L7]" (7/7 etiket yazmaz)
+ * Verilmeyen (undefined) alan değişmez. Prim / ücret / tarih değişmez.
  */
-export async function saveProtezDestekDisleri({ recordIds = [], teeth = [] } = {}) {
+export async function saveProtezDestekDisleri({ recordIds = [], teeth = undefined, bitis = undefined } = {}) {
   const ids = [...new Set(recordIds.filter(Boolean))];
   if (ids.length === 0) throw new Error('Vakada kayıt bulunamadı.');
+  if (teeth === undefined && bitis === undefined) return { success: true, message: 'Değişiklik yok.' };
   const { data: rows, error } = await supabase.from('kayitlar').select('id, not_text').in('id', ids);
   if (error) throw error;
   for (const row of rows || []) {
-    const yeni = setDestekTag(row.not_text || '', teeth);
+    let yeni = row.not_text || '';
+    if (teeth !== undefined) yeni = setDestekTag(yeni, teeth || []);
+    if (bitis !== undefined) yeni = setProtezBitisTag(yeni, bitis);
     if (yeni === (row.not_text || '')) continue;
     const { data, error: upErr } = await supabase.from('kayitlar').update({ not_text: yeni }).eq('id', row.id).select('id');
     if (upErr) throw upErr;
     if (!data || data.length === 0) throw new Error(YETKI_YOK_MESAJI);
   }
-  return {
-    success: true,
-    message: teeth.length ? `Destek dişleri kaydedildi: ${sortTeethFdi(teeth.map(Number)).join(', ')}.` : 'Destek dişleri kaldırıldı.',
-  };
+  const parcalar = [];
+  if (teeth !== undefined) {
+    const list = (teeth || []).map(Number);
+    parcalar.push(list.length ? `Destek dişleri kaydedildi: ${sortTeethFdi(list).join(', ')}.` : 'Destek dişleri kaldırıldı.');
+  }
+  if (bitis !== undefined) {
+    const sag = bitis?.sag === 6 ? 6 : 7;
+    const sol = bitis?.sol === 6 ? 6 : 7;
+    parcalar.push(
+      sag === 7 && sol === 7
+        ? 'Protez bitişi: 7 numarada (varsayılan).'
+        : sag === sol
+          ? `Protez bitişi: ${sag} numarada.`
+          : `Protez bitişi: sağ ${sag}, sol ${sol} numarada.`
+    );
+  }
+  return { success: true, message: parcalar.join(' ') };
 }
 
 /**
