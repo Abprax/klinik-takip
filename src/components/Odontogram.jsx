@@ -117,10 +117,36 @@ function kaidePath([a, b]) {
 }
 
 /**
- * Hareketli protezin çene genişliğindeki katmanı (dişlerin arkasında): eyer başına tek parça kaide ve
- * kısmi protezde eyerleri birleştiren metal döküm palatal / lingual bar.
+ * Vakumlu totalin kenar mührü: kaidenin gingival dış kenarı boyunca mavi şerit + kesikli iç mühür çizgisi
+ * (üst çene; alt çenede kaideyle birlikte aynalanır). Normal totalden tek bakışta ayırır.
  */
-function ProtezKatmani({ araliklar, barVar, isUpper, size }) {
+function VakumMuhru({ aralik: [a, b] }) {
+  const x0 = a * 100 + 4;
+  const x1 = (b + 1) * 100 - 4;
+  return (
+    <g>
+      <path
+        d={`M${x0},9.5 L${x0},8 Q${x0},2 ${x0 + 8},2 L${x1 - 8},2 Q${x1},2 ${x1},8 L${x1},9.5 Z`}
+        fill="#38BDF8"
+        fillOpacity="0.22"
+      />
+      <path
+        d={`M${x0 + 6},9.5 L${x1 - 6},9.5`}
+        fill="none"
+        className="stroke-[#0284C7] dark:stroke-[#38BDF8]"
+        strokeWidth="1.2"
+        strokeDasharray="6 4"
+        vectorEffect="non-scaling-stroke"
+      />
+    </g>
+  );
+}
+
+/**
+ * Hareketli protezin çene genişliğindeki katmanı (dişlerin arkasında): eyer başına tek parça kaide,
+ * kısmi protezde eyerleri birleştiren metal döküm palatal / lingual bar, vakumlu totalde kenar mührü.
+ */
+function ProtezKatmani({ araliklar, barVar, isUpper, size, tur }) {
   if (araliklar.length === 0) return null;
   const k = disKutusu(size);
   const etiketYeri = (
@@ -164,6 +190,7 @@ function ProtezKatmani({ araliklar, barVar, isUpper, size }) {
               vectorEffect="non-scaling-stroke"
             />
           ))}
+          {tur === 'vakumlu_total' && araliklar.map((aralik) => <VakumMuhru key={aralik[0]} aralik={aralik} />)}
         </g>
       </svg>
       {!isUpper && etiketYeri}
@@ -503,6 +530,15 @@ export function OdontogramLegend({ size = 'default' }) {
         </svg>
         Festonlu Hareketli Protez
       </span>
+      <span className="inline-flex items-center gap-1.5" title="Vakumlu total: kaidenin dış kenarında mavi vakum mührü">
+        <svg viewBox="0 0 24 14" className="w-6 h-3.5" aria-hidden="true">
+          <path d="M1,1 L23,1 L23,9 Q18,5 12,9 Q6,5 1,9 Z" fill="#F472B6" fillOpacity="0.36" stroke="#BE185D" strokeWidth="1" />
+          <path d="M1.5,1.5 L22.5,1.5 L22.5,4 L1.5,4 Z" fill="#38BDF8" fillOpacity="0.45" />
+          <path d="M2,4 L22,4" fill="none" className="stroke-[#0284C7] dark:stroke-[#38BDF8]" strokeWidth="0.9" strokeDasharray="2.5 1.5" />
+          <path d="M3,8 Q6,6 9,8 L8.5,13 L3.5,13 Z M15,8 Q18,6 21,8 L20.5,13 L15.5,13 Z" fill="#FFF7ED" stroke="#BE185D" strokeWidth="0.8" />
+        </svg>
+        Vakumlu Total
+      </span>
       <span className="inline-flex items-center gap-1.5">
         <svg viewBox="0 0 24 14" className="w-6 h-3.5" aria-hidden="true">
           <path d="M1,6 Q8,4 12,8 T23,7" fill="none" stroke="#334155" strokeWidth="2.6" strokeLinecap="round" />
@@ -613,15 +649,16 @@ export default function Odontogram({
   const renderProtezRozet = (cene) => {
     const { bant } = jawProtez[cene];
     if (!bant) return null;
+    const vakumlu = bant.tur === 'vakumlu_total';
     const ad = PROTEZ_ROZET[bant.tur] || String(bant.label || '').toLocaleUpperCase('tr-TR');
     return (
       <div className="flex items-center gap-1.5 px-0.5">
         <span
           className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border bg-white text-[10px] sm:text-[11px] font-extrabold tracking-wide leading-none"
-          style={{ color: '#BE185D', borderColor: bant.color || '#F9A8D4' }}
+          style={{ color: '#BE185D', borderColor: vakumlu ? '#0284C7' : bant.color || '#F9A8D4' }}
           title={bant.title}
         >
-          <span className="w-2 h-2 rounded-full inline-block" style={{ backgroundColor: bant.color || '#F472B6' }} />
+          <span className="w-2 h-2 rounded-full inline-block" style={{ backgroundColor: vakumlu ? '#38BDF8' : bant.color || '#F472B6' }} />
           {ad}
           {bant.bitisLabel && <span className="font-bold text-slate-500">· {bant.bitisLabel}</span>}
           {bant.anamnez && <span className="font-semibold text-slate-400">· anamnez</span>}
@@ -632,10 +669,10 @@ export default function Odontogram({
 
   // Diş sırası + (varsa) arkada hareketli protez katmanı: tek parça kaide ve metal bar
   const renderJawWithProsthesis = (cene, jaw, isUpper) => {
-    const { araliklar, barVar } = jawProtez[cene];
+    const { bant, araliklar, barVar } = jawProtez[cene];
     return (
       <div className="relative">
-        <ProtezKatmani araliklar={araliklar} barVar={barVar} isUpper={isUpper} size={size} />
+        <ProtezKatmani araliklar={araliklar} barVar={barVar} isUpper={isUpper} size={size} tur={bant?.tur || ''} />
         <div className={`${jawGridCls} relative z-[1]`}>{jaw.map((n) => renderToothButton(n, false, isUpper))}</div>
       </div>
     );

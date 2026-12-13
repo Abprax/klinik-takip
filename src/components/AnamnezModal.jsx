@@ -75,6 +75,7 @@ export const ANAMNEZ_PROTEZ_GRUPLARI = [
     activeCls: 'border-pink-600 bg-pink-600 text-white ring-2 ring-pink-500/30',
     items: [
       { id: 'total', label: 'Total', ozet: 'Total Protez', islem: 'Total Protez' },
+      { id: 'vakumlu_total', label: 'Vakumlu Total', ozet: 'Vakumlu Total Protez', islem: 'Vakumlu Total Protez' },
       { id: 'hbp', label: 'HBP', ozet: 'HBP', islem: 'Hareketli Bölümlü Protez (HBP)', kismi: true },
       { id: 'hassas', label: 'Hassas Tutuculu', ozet: 'Hassas Tutuculu', islem: 'Hassas Tutuculu Protez', kismi: true },
     ],
