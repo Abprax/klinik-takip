@@ -66,6 +66,19 @@ const SECTIONS = [
   { id: 'gelen', label: 'Gelen İşler', Icon: ArrowDownToLine },
 ];
 
+const EXCEL_HEADERS = [
+  'Tarih',
+  'Hasta',
+  'Hekim',
+  'Protez Türü',
+  'İş',
+  'Laboratuvar',
+  'Diş No',
+  'Renk',
+  'Durum',
+  'Not',
+];
+
 const ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 // Diğer büyük pencerelerle (randevu, lab işi) aynı: tam ekrana yakın
@@ -128,6 +141,8 @@ export default function LabTab({
   // "Lab karar verecek" beklenen işte labdan gelen aşama
   const [geldiAsama, setGeldiAsama] = useState('');
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [excelModalOpen, setExcelModalOpen] = useState(false);
+  const [excelTabs, setExcelTabs] = useState([]);
 
   const load = useCallback(async () => {
     try {
@@ -471,16 +486,32 @@ export default function LabTab({
     return meta.isClosed ? 'Tamamlandı' : 'Klinikte Hazır';
   };
 
+  const excelSources = {
+    gidecek: { list: gidecek },
+    giden: { list: giden, sub: gidenView === 'labda' ? 'Labda Olanlar' : 'Tümü' },
+    beklenen: { list: beklenen },
+    gelen: {
+      list: gelenView === 'active' ? gelenActive : gelenClosed,
+      sub: gelenView === 'active' ? 'Klinikte Hazır' : 'Tamamlananlar',
+    },
+  };
+
   const handleExportExcel = () => {
-    if (activeList.length === 0) {
-      showToast?.('Dışa aktarılacak kayıt yok.', 'error');
+    setExcelTabs(SECTIONS.map((s) => s.id));
+    setExcelModalOpen(true);
+  };
+
+  const downloadExcel = () => {
+    const selected = SECTIONS.filter((s) => excelTabs.includes(s.id));
+    if (selected.every((s) => excelSources[s.id].list.length === 0)) {
+      showToast?.('Seçilen sekmelerde dışa aktarılacak kayıt yok.', 'error');
       return;
     }
     const getDocName = (id) => {
       const f = doctors.find((d) => d.id === id);
       return f ? formatDoctorName(f) : '-';
     };
-    const rows = activeList.map((i) => ({
+    const toRow = (i) => ({
       Tarih: i.tarih ? (isLabTarihBelirsiz(i.tarih) ? 'Belirsiz' : formatDateTR(i.tarih)) : '-',
       Hasta: i.hasta,
       Hekim: getDocName(i.doktorId),
@@ -491,10 +522,20 @@ export default function LabTab({
       Renk: i.renk || '-',
       Durum: getStatusLabel(i),
       Not: metaById.get(i.id)?.cleanNote || '',
-    }));
+    });
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Lab İşleri');
-    XLSX.writeFile(wb, `Klinik_Lab_${section}_${todayIso}.xlsx`);
+    selected.forEach(({ id, label }) => {
+      const rows = excelSources[id].list.map(toRow);
+      // Boş sekme de sayfa olarak kalır (yalnız başlık satırı)
+      const sheet = rows.length
+        ? XLSX.utils.json_to_sheet(rows)
+        : XLSX.utils.aoa_to_sheet([EXCEL_HEADERS]);
+      XLSX.utils.book_append_sheet(wb, sheet, label);
+    });
+    const suffix =
+      selected.length === SECTIONS.length ? 'Tumu' : selected.length === 1 ? selected[0].id : 'Secili';
+    XLSX.writeFile(wb, `Klinik_Lab_${suffix}_${todayIso}.xlsx`);
+    setExcelModalOpen(false);
   };
 
   const yearOptions = useMemo(() => {
@@ -1423,6 +1464,87 @@ export default function LabTab({
                 className="px-5 py-2 text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl transition"
               >
                 Onayla
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {excelModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="labExcelTitle"
+            className="bg-white rounded-2xl shadow-xl max-w-sm w-full max-h-[95vh] overflow-y-auto p-5 border border-slate-100 space-y-4"
+          >
+            <div>
+              <h3 id="labExcelTitle" className="text-base font-semibold text-slate-900">
+                Excel Dışa Aktar
+              </h3>
+              <p className="text-sm text-slate-600 mt-1">Excel dosyasına dahil edilecek sekmeleri seçin.</p>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setExcelTabs(excelTabs.length === SECTIONS.length ? [] : SECTIONS.map((s) => s.id))
+                }
+                className="text-sm font-semibold text-teal-700 hover:text-teal-900"
+              >
+                {excelTabs.length === SECTIONS.length ? 'Seçimi Temizle' : 'Tümünü Seç'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setExcelTabs([section])}
+                className="text-sm font-semibold text-slate-600 hover:text-slate-900"
+              >
+                Sadece Bu Sekme
+              </button>
+            </div>
+            <div className="space-y-1.5">
+              {SECTIONS.map(({ id, label }) => (
+                <label
+                  key={id}
+                  className="flex items-center gap-2.5 rounded-xl border border-slate-200 px-3 py-2 cursor-pointer hover:bg-slate-50"
+                >
+                  <input
+                    type="checkbox"
+                    checked={excelTabs.includes(id)}
+                    onChange={() =>
+                      setExcelTabs((prev) =>
+                        prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+                      )
+                    }
+                    className="w-4 h-4 rounded text-teal-600"
+                  />
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-sm font-semibold text-slate-800">{label}</span>
+                    {excelSources[id].sub && (
+                      <span className="block text-xs text-slate-500">{excelSources[id].sub}</span>
+                    )}
+                  </span>
+                  <span className="text-xs font-bold tabular-nums text-slate-600">
+                    {excelSources[id].list.length}
+                  </span>
+                </label>
+              ))}
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setExcelModalOpen(false)}
+                className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition"
+              >
+                İptal
+              </button>
+              <button
+                type="button"
+                onClick={downloadExcel}
+                disabled={excelTabs.length === 0}
+                className="px-4 py-2 text-sm font-semibold bg-teal-600 hover:bg-teal-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl transition"
+              >
+                Excel İndir
               </button>
             </div>
           </div>
