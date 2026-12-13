@@ -2,10 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Layers, X } from 'lucide-react';
 import { getProtezVakaVerisi, saveGecmisProtezAdimlari, saveProtezDestekDisleri, setProtezOlayTarihi } from '../lib/api';
 import { implantOlcuMetni } from '../lib/cerrahi';
+import { protezAsamaTipi } from '../lib/protezAsamaTipi';
 import { buildDonusumAdimlari, buildProtezVakalari } from '../lib/protezVakalari';
 import { FDI_LOWER, FDI_UPPER } from '../lib/constants';
 import { formatDateTR, sortTeethFdi, toIsoDateLocal } from '../lib/utils';
 import DisSemasi from './DisSemasi';
+import ProtezAsamaIkon from './ProtezAsamaIkon';
 
 // Vaka renkleri (diş şeması şeridi ve kart noktası)
 export const VAKA_RENKLERI = ['#6366f1', '#f59e0b', '#e11d48', '#0891b2', '#65a30d', '#c026d3', '#ea580c', '#0d9488'];
@@ -274,8 +276,9 @@ function implantBilgisi(list) {
   return [...gruplar].map(([k, d]) => `${sortTeethFdi(d.map(Number)).join(', ')}: ${k}`).join(' · ');
 }
 
-function EventRow({ e, onConvert = null, onTarih = null, implantlar = [] }) {
+function EventRow({ e, aile = '', onConvert = null, onTarih = null, implantlar = [] }) {
   const bilgi = implantBilgisi(implantlar);
+  const ikonTipi = protezAsamaTipi(e, aile);
   const tarihGirilebilir = !e.anamnez && !e.tarih && (e.recordId || (e.labId && e.tarihBelirsiz));
   const muted = e.tur === 'planli' || e.bekliyor;
   const isTeslim = e.teslimAdimi;
@@ -284,7 +287,9 @@ function EventRow({ e, onConvert = null, onTarih = null, implantlar = [] }) {
       <span className="w-24 shrink-0 text-xs sm:text-sm font-semibold text-slate-500 tabular-nums pt-0.5">
         {eventDate(e)}
       </span>
-      <span className="shrink-0 text-base leading-5">{isTeslim ? '✅' : EVENT_ICON[e.tur] || '•'}</span>
+      <span className="w-5 h-5 shrink-0 flex items-center justify-center text-base leading-5">
+        {ikonTipi ? <ProtezAsamaIkon tip={ikonTipi} /> : EVENT_ICON[e.tur] || '•'}
+      </span>
       <span className="min-w-0 flex-1">
         <span
           className={`text-sm ${isTeslim ? 'font-bold text-emerald-700' : muted ? 'text-slate-500 italic' : 'text-slate-800'}`}
@@ -429,6 +434,7 @@ export function VakaCard({ v, defaultOpen = false, onGecmis = null, onDestek = n
               <EventRow
                 key={`${e.recordId || e.labId || e.appointmentId || ''}-${i}`}
                 e={e}
+                aile={v.aile}
                 implantlar={e.tur === 'cerrahi' ? implantlar.filter((i) => i.kayitId === e.recordId && v.teeth.includes(Number(i.dis))) : []}
                 onConvert={onGecmis ? (ev) => onGecmis(donusturSpec(ev)) : null}
                 onTarih={onGecmis ? (ev) => onGecmis(tarihSpec(ev)) : null}
@@ -492,7 +498,7 @@ export function VakaCard({ v, defaultOpen = false, onGecmis = null, onDestek = n
               <div className="text-xs font-bold uppercase tracking-wide text-slate-400 mb-1">Teslim sonrası</div>
               <ol>
                 {v.sonrasi.map((e, i) => (
-                  <EventRow key={`s-${e.recordId || e.labId || ''}-${i}`} e={e} onTarih={onGecmis ? (ev) => onGecmis(tarihSpec(ev)) : null} />
+                  <EventRow key={`s-${e.recordId || e.labId || ''}-${i}`} e={e} aile={v.aile} onTarih={onGecmis ?(ev) => onGecmis(tarihSpec(ev)) : null} />
                 ))}
               </ol>
             </div>
