@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Layers, X } from 'lucide-react';
 import { getProtezVakaVerisi, saveGecmisProtezAdimlari, setProtezOlayTarihi } from '../lib/api';
+import { implantOlcuMetni } from '../lib/cerrahi';
 import { buildDonusumAdimlari, buildProtezVakalari } from '../lib/protezVakalari';
 import { formatDateTR, sortTeethFdi, toIsoDateLocal } from '../lib/utils';
 import DisSemasi from './DisSemasi';
@@ -98,7 +99,19 @@ function ToothChips({ teeth, color }) {
 const KLINIKTE_YAPILDI_BTN =
   'ml-1.5 px-1.5 py-0.5 rounded border border-indigo-200 bg-indigo-50 text-indigo-700 text-[11px] font-bold hover:bg-indigo-100 transition align-middle';
 
-function EventRow({ e, onConvert = null, onTarih = null }) {
+/** "37, 45, 47: OMNIcon Ø4,3 × 8 mm" — aynı ölçüdekiler birlikte */
+function implantBilgisi(list) {
+  const gruplar = new Map();
+  list.forEach((i) => {
+    const k = [i.marka, implantOlcuMetni(i)].filter(Boolean).join(' ');
+    if (!k) return;
+    gruplar.set(k, [...(gruplar.get(k) || []), i.dis]);
+  });
+  return [...gruplar].map(([k, d]) => `${sortTeethFdi(d.map(Number)).join(', ')}: ${k}`).join(' · ');
+}
+
+function EventRow({ e, onConvert = null, onTarih = null, implantlar = [] }) {
+  const bilgi = implantBilgisi(implantlar);
   const tarihGirilebilir = !e.anamnez && !e.tarih && (e.recordId || (e.labId && e.tarihBelirsiz));
   const muted = e.tur === 'planli' || e.bekliyor;
   const isTeslim = e.teslimAdimi;
@@ -115,9 +128,13 @@ function EventRow({ e, onConvert = null, onTarih = null }) {
           {e.label}
         </span>
         {e.saat && <span className="text-xs text-slate-500"> · {e.saat}</span>}
+        {bilgi && <span className="text-xs sm:text-sm text-slate-500"> · {bilgi}</span>}
         {e.anamnez && (
-          <span className="ml-1.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[11px] font-semibold align-middle">
-            anamnez
+          <span
+            className="ml-1.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[11px] font-semibold align-middle"
+            title="Klinik öncesi / başka yerde yapılmış (anamnez kaydı)"
+          >
+            {e.tarih ? 'klinik öncesi' : 'anamnez'}
           </span>
         )}
         {e.anamnez && e.recordId && onConvert && (
@@ -125,9 +142,9 @@ function EventRow({ e, onConvert = null, onTarih = null }) {
             type="button"
             onClick={() => onConvert(e)}
             className={KLINIKTE_YAPILDI_BTN}
-            title="Bu adım klinikte yapıldıysa tarihini girip klinik kaydına çevirin (primsiz, laba işlenmez)"
+            title="Bu adım klinikte yapıldıysa klinik kaydına çevirin (primsiz, laba işlenmez)"
           >
-            Klinikte yapıldıysa tarih gir
+            {e.tarih ? 'Klinikte yapıldıysa çevir' : 'Klinikte yapıldıysa tarih gir'}
           </button>
         )}
         {tarihGirilebilir && onTarih && (
@@ -190,7 +207,7 @@ function tarihSpec(ev) {
   };
 }
 
-export function VakaCard({ v, defaultOpen = false, onGecmis = null }) {
+export function VakaCard({ v, defaultOpen = false, onGecmis = null, implantlar = [] }) {
   const [open, setOpen] = useState(defaultOpen);
   useEffect(() => setOpen(defaultOpen), [defaultOpen]);
   const title = v.material || v.labTurleri[0] || `${v.aileLabel} Protez`;
@@ -235,6 +252,7 @@ export function VakaCard({ v, defaultOpen = false, onGecmis = null }) {
               <EventRow
                 key={`${e.recordId || e.labId || e.appointmentId || ''}-${i}`}
                 e={e}
+                implantlar={e.tur === 'cerrahi' ? implantlar.filter((i) => i.kayitId === e.recordId && v.teeth.includes(Number(i.dis))) : []}
                 onConvert={onGecmis ? (ev) => onGecmis(donusturSpec(ev)) : null}
                 onTarih={onGecmis ? (ev) => onGecmis(tarihSpec(ev)) : null}
               />
@@ -537,6 +555,7 @@ export default function ProtezVakalariPanel({
   editable = false,
   hastaAdi = '',
   doktorId = '',
+  implantlar = [],
   onChanged,
   showLoading,
   hideLoading,
@@ -608,7 +627,13 @@ export default function ProtezVakalariPanel({
       {shownVakalar.length > 0 && (
         <div className="space-y-2">
           {shownVakalar.map((v) => (
-            <VakaCard key={v.id} v={v} defaultOpen={toothFilter !== null || !v.teslim} onGecmis={onGecmis} />
+            <VakaCard
+              key={v.id}
+              v={v}
+              defaultOpen={toothFilter !== null || !v.teslim}
+              onGecmis={onGecmis}
+              implantlar={implantlar}
+            />
           ))}
         </div>
       )}

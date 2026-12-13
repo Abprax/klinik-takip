@@ -960,6 +960,7 @@ export default function PatientsTab({
           error={protezVaka.error}
           toothFilter={toothFilter}
           editable={!isDoctor}
+          implantlar={cerrahiItem?.implantlar || []}
           hastaAdi={d.hastaAdi}
           doktorId={profile.doktorId || ''}
           onChanged={async () => {
