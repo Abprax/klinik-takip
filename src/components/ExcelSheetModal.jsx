@@ -2,12 +2,23 @@ import { useState } from 'react';
 
 /**
  * Excel'e hangi sayfaların çıkacağını seçtiren pencere.
- * sheets: [{ id, label, count }] · quick: { label, ids } kısayolu
+ * sheets: [{ id, label, count }] · quick: { label, ids } kısayolu · selectAllId: seçilince tümünü seçen sayfa id'si
  */
-export default function ExcelSheetModal({ sheets, quick, onClose, onDownload }) {
+export default function ExcelSheetModal({ sheets, quick, selectAllId = '', onClose, onDownload }) {
   const allIds = sheets.map((s) => s.id);
   const [selected, setSelected] = useState(allIds);
   const [busy, setBusy] = useState(false);
+
+  const toggle = (id) => {
+    setSelected((prev) => {
+      const has = prev.includes(id);
+      if (selectAllId && id === selectAllId) {
+        if (!has) return allIds;
+        return prev.length === allIds.length ? [] : prev.filter((x) => x !== id);
+      }
+      return has ? prev.filter((x) => x !== id) : [...prev, id];
+    });
+  };
 
   const download = async () => {
     setBusy(true);
@@ -65,9 +76,7 @@ export default function ExcelSheetModal({ sheets, quick, onClose, onDownload }) 
               <input
                 type="checkbox"
                 checked={selected.includes(id)}
-                onChange={() =>
-                  setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
-                }
+                onChange={() => toggle(id)}
                 className="w-4 h-4 rounded text-teal-600"
               />
               <span className="flex-1 min-w-0 text-sm font-semibold text-slate-800">{label}</span>

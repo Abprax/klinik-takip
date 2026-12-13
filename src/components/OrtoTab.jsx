@@ -64,8 +64,10 @@ export default function OrtoTab({
     return temel.filter((i) => (!onlyDebtors || borclu(i)) && (!onlyOdemeyen || odemeyen(i)));
   }, [items, filtre, arama, onlyDebtors, onlyOdemeyen, borclu, odemeyen]);
 
+  const tumuFiltre = FILTRELER.find((f) => f.id === 'tumu');
   const excelSayfalari = [
-    ...FILTRELER.map((f) => ({ id: f.id, label: f.label, liste: items.filter(f.test) })),
+    ...(tumuFiltre ? [{ id: tumuFiltre.id, label: tumuFiltre.label, liste: items.filter(tumuFiltre.test) }] : []),
+    ...FILTRELER.filter((f) => f.id !== 'tumu').map((f) => ({ id: f.id, label: f.label, liste: items.filter(f.test) })),
     { id: 'genel_borclu', label: 'Borçlu', liste: items.filter(borclu) },
     { id: 'genel_odemeyen', label: '1 Aydır Ödemeyen', liste: items.filter(odemeyen) },
   ].map((s) => ({ ...s, count: s.liste.length }));
@@ -316,6 +318,7 @@ export default function OrtoTab({
       {excelAcik && (
         <ExcelSheetModal
           sheets={excelSayfalari}
+          selectAllId="tumu"
           quick={{ label: 'Sadece Bu Sekme', ids: [filtre] }}
           onClose={() => setExcelAcik(false)}
           onDownload={excelIndir}

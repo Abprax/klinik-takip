@@ -1259,8 +1259,8 @@ export default function PatientsTab({
   const cerrahiOf = (p) => cerrahiByName.get(p.hastaAdi.trim().toLocaleLowerCase('tr-TR'));
   const tumHastalar = [...(patientsOverview || [])].sort((a, b) => a.hastaAdi.localeCompare(b.hastaAdi, 'tr-TR'));
   const excelSayfalari = [
-    { id: 'filtreli', label: 'Mevcut Filtreli Liste', liste: sortedPatients },
     { id: 'tum', label: 'Tüm Hastalar', liste: tumHastalar },
+    { id: 'filtreli', label: 'Mevcut Filtreli Liste', liste: sortedPatients },
     { id: 'borclu', label: 'Borçlu Hastalar', liste: tumHastalar.filter((p) => (Number(p.bakiye) || 0) > 0) },
     { id: 'odemeyen', label: '1 Aydır Ödemeyenler', liste: tumHastalar.filter((p) => p.odemeTakip?.gecikti) },
     { id: 'orto', label: 'Ortodonti Hastaları', liste: tumHastalar.filter(ortoOf) },
@@ -1566,6 +1566,7 @@ export default function PatientsTab({
       {showExcelModal && (
         <ExcelSheetModal
           sheets={excelSayfalari}
+          selectAllId="tum"
           quick={{ label: 'Sadece Mevcut Liste', ids: ['filtreli'] }}
           onClose={() => setShowExcelModal(false)}
           onDownload={handleExportExcel}
