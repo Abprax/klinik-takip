@@ -3,7 +3,7 @@
 //
 // Takip, işlem kayıtlarından türetilir: bir kayıt silinir / düzeltilirse takip de düzelir.
 // Cerrahi kartı yalnızca kayıtlardan bilinemeyenleri tutar (ameliyat öncesi aşama, plan, elle verilen tarih).
-import { aralikEkle, gunFarki } from './orto.js';
+import { aralikEkle, gunFarki, randevuluSirala, randevuSirala } from './orto.js';
 import { detectProcedureMeta, isPrimsizCerrahi } from './procedureCatalog.js';
 import { formatDateTR, isImplantPlacementProcedure, parseNoteMetadata, parseRecordTeeth } from './utils.js';
 
@@ -247,9 +247,7 @@ export function hesaplaCerrahiDurum({
     })
     .sort(tarihAzalan);
 
-  const planli = appointments
-    .filter((a) => a.durum === 'Planlandı' && a.tarih >= todayIso)
-    .sort((a, b) => `${a.tarih} ${a.baslangicSaati}`.localeCompare(`${b.tarih} ${b.baslangicSaati}`));
+  const planli = appointments.filter((a) => a.durum === 'Planlandı' && a.tarih >= todayIso).sort(randevuSirala);
 
   const gorevler = [];
   const ekle = (g) => {
@@ -417,6 +415,7 @@ export function hesaplaCerrahiDurum({
     sonKontrol,
     sonAmeliyat: ameliyatlar[0]?.tarih || '',
     randevu: planli[0] || null,
+    randevular: planli,
     // Bugün / yakında ilgilenilmesi gereken ve randevusu olmayan işler
     acilGorevler: gorevler.filter((g) => g.durum !== 'bekliyor' && !g.randevu),
     takipEdilir: Boolean(kart) || gorevler.length > 0 || implantlar.length > 0,
@@ -496,6 +495,39 @@ export function buildCerrahiListe({
         ) ||
         a.hasta.localeCompare(b.hasta, 'tr-TR')
     );
+}
+
+/** Randevusu olan liste hastaları + kartı / takibi olmayan ama cerrahi randevusu bulunanlar */
+export function cerrahiRandevuluListe({ items = [], appointments = [], hastalar = [], todayIso }) {
+  const listede = new Set(items.map((i) => trLower(i.hasta)));
+  const hastaByName = new Map(hastalar.map((h) => [trLower(h.hasta), h]));
+  const kartsiz = new Map();
+  appointments
+    .filter((a) => a.durum === 'Planlandı' && a.tarih >= todayIso)
+    .forEach((a) => {
+      const key = trLower(a.hasta);
+      if (!key || listede.has(key)) return;
+      if (!kartsiz.has(key)) kartsiz.set(key, []);
+      kartsiz.get(key).push(a);
+    });
+  const yeni = [...kartsiz.entries()].map(([key, rows]) => {
+    const profil = hastaByName.get(key);
+    const randevular = rows.sort(randevuSirala);
+    return {
+      hasta: profil?.hasta || String(randevular[0].hasta).trim(),
+      hastaId: profil?.id || '',
+      telefon: profil?.telefon || '',
+      kartsiz: true,
+      randevu: randevular[0],
+      randevular,
+      gorevler: [],
+      acilGorevler: [],
+      bilgiEksik: [],
+      implantlar: [],
+      olcuEksik: 0,
+    };
+  });
+  return [...items.filter((i) => i.randevular.length > 0), ...yeni].sort(randevuluSirala);
 }
 
 export function findCerrahiItem(items, hastaAdi) {
@@ -643,6 +675,24 @@ export function randevuAdedi(randevu, implantSayisi = 0) {
     disler(randevu.disNo).length ||
     (isImplantPlacementProcedure(randevu.islem) ? Number(implantSayisi) || 0 : 0)
   );
+}
+
+export const CERRAHI_RANDEVU_ISLEM_GRUPLARI = [
+  { id: 'implant', label: 'İmplant' },
+  { id: 'baslik', label: 'İyileşme Başlığı' },
+  { id: 'greft', label: 'Greft / Sinüs' },
+  { id: 'dikis_kontrol', label: 'Dikiş / Kontrol' },
+  { id: 'muayene', label: 'Muayene' },
+  { id: 'diger', label: 'Diğer' },
+];
+export function cerrahiRandevuIslemGrubu(islem) {
+  const ad = trLower(islem);
+  if (isImplantPlacementProcedure(islem)) return 'implant';
+  if (isIyilesmeBasligi(islem)) return 'baslik';
+  if (isGreftIslemi(islem)) return 'greft';
+  if (ad.startsWith('alveolit pansumanı') || ad.startsWith('sütür') || ad === trLower(CERRAHI_ISLEM.kontrol)) return 'dikis_kontrol';
+  if (ad.includes('muayene')) return 'muayene';
+  return 'diger';
 }
 
 function defterSatiri(randevular, implantSayisi = 0) {

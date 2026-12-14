@@ -63,6 +63,38 @@ export function ortoVarsayilanIslem(item) {
   return ORTO_ISLEM.muayene;
 }
 
+export const ORTO_RANDEVU_ISLEM_GRUPLARI = [
+  { id: 'kontrol', label: 'Aylık Kontrol' },
+  { id: 'baslangic', label: 'Tel / Plak Başlangıç' },
+  { id: 'muayene', label: 'Muayene' },
+  { id: 'sokum_pekistirme', label: 'Söküm / Pekiştirme' },
+  { id: 'tamir', label: 'Tamir' },
+  { id: 'diger', label: 'Diğer' },
+];
+export function ortoRandevuIslemGrubu(islem) {
+  if (islem === ORTO_ISLEM.kontrol) return 'kontrol';
+  if (BASLANGIC_ISLEMLERI.has(islem)) return 'baslangic';
+  if (islem === ORTO_ISLEM.muayene) return 'muayene';
+  if (islem === ORTO_ISLEM.sokum || islem === ORTO_ISLEM.pekistirme) return 'sokum_pekistirme';
+  if (islem === ORTO_ISLEM.tamir) return 'tamir';
+  return 'diger';
+}
+
+const randevuZamani = (r) => `${r.tarih} ${r.baslangicSaati}`;
+export const randevuSirala = (a, b) => randevuZamani(a).localeCompare(randevuZamani(b));
+/** Randevulu hasta listesi: en yakın randevu, sonra hasta adı */
+export const randevuluSirala = (a, b) =>
+  randevuSirala(a.randevular[0], b.randevular[0]) || a.hasta.localeCompare(b.hasta, 'tr-TR');
+
+/** Seçili işlem grubunda randevusu olan hastalar; randevuları o gruba daraltılır ve ona göre sıralanır. */
+export function randevuIslemFiltrele(liste, grupBul, grup) {
+  if (grup === 'tumu') return liste;
+  return liste
+    .map((i) => ({ ...i, randevular: i.randevular.filter((r) => grupBul(r.islem) === grup) }))
+    .filter((i) => i.randevular.length > 0)
+    .sort(randevuluSirala);
+}
+
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const trLower = (s) => String(s || '').trim().toLocaleLowerCase('tr-TR');
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -141,10 +173,8 @@ export function hesaplaOrtoDurum({ kart, records = [], appointments = [], paymen
     ? kart.sonrakiKontrol
     : aralikEkle(sonKontrol, kart.kontrolAraligi);
 
-  const randevu =
-    appointments
-      .filter((a) => a.durum === 'Planlandı' && a.tarih >= todayIso)
-      .sort((a, b) => `${a.tarih} ${a.baslangicSaati}`.localeCompare(`${b.tarih} ${b.baslangicSaati}`))[0] || null;
+  const planli = appointments.filter((a) => a.durum === 'Planlandı' && a.tarih >= todayIso).sort(randevuSirala);
+  const randevu = planli[0] || null;
 
   const kalanGun = gunFarki(todayIso, sonrakiKontrol);
   let takip = '';
@@ -188,6 +218,7 @@ export function hesaplaOrtoDurum({ kart, records = [], appointments = [], paymen
     elleSonraki: takipte && elleSonraki,
     kalanGun,
     randevu,
+    randevular: planli,
     kacinciAy: gecenGun === null || gecenGun < 0 ? null : Math.floor(gecenGun / 30.4375) + 1,
     sokumVar: asama === 'aktif' && gecerli.some(
       (r) => r.islem === ORTO_ISLEM.sokum && r.tarih >= (sonBaslangic?.tarih || baslangic)
@@ -205,7 +236,7 @@ export function hesaplaOrtoDurum({ kart, records = [], appointments = [], paymen
 
 const TAKIP_SIRA = { gecmis: 0, belirsiz: 1, yaklasan: 2, normal: 4, randevulu: 5, '': 6 };
 
-/** Tüm orto kartları için durum listesi (en acil en üstte) ve kartı açılmamış orto hastaları. */
+/** Tüm orto kartları için durum listesi (en acil en üstte), kartı açılmamış orto hastaları ve randevulular. */
 export function buildOrtoListe({ kartlar = [], records = [], appointments = [], payments = [], todayIso }) {
   const grupla = (rows) => {
     const map = new Map();
@@ -245,7 +276,20 @@ export function buildOrtoListe({ kartlar = [], records = [], appointments = [], 
     if (key && isOrtoKategori(r.kategori) && !kartli.has(key) && !kartsiz.has(key)) kartsiz.set(key, r.hasta);
   });
 
-  return { items, kartsizHastalar: Array.from(kartsiz.values()).sort((a, b) => a.localeCompare(b, 'tr-TR')) };
+  // Muayene gibi orto kategorisinde olmayan randevular da sayılır: çağıran yalnızca orto randevularını verir
+  const kartsizRandevulu = [...apt.entries()]
+    .filter(([key]) => key && !kartli.has(key))
+    .map(([key, rows]) => {
+      const randevular = rows.filter((a) => a.durum === 'Planlandı' && a.tarih >= todayIso).sort(randevuSirala);
+      return { id: `kartsiz:${key}`, hasta: rows[0].hasta, kartsiz: true, randevu: randevular[0] || null, randevular };
+    });
+  const randevuluHastalar = [...items, ...kartsizRandevulu].filter((i) => i.randevular.length > 0).sort(randevuluSirala);
+
+  return {
+    items,
+    kartsizHastalar: Array.from(kartsiz.values()).sort((a, b) => a.localeCompare(b, 'tr-TR')),
+    randevuluHastalar,
+  };
 }
 
 export function findOrtoItem(items, hastaAdi) {

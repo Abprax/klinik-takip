@@ -37,6 +37,7 @@ import {
 import {
   AMELIYAT_ONCESI,
   buildCerrahiListe,
+  cerrahiRandevuluListe,
   CERRAHI_BILGI_TUR,
   CERRAHI_ISLEM,
   CERRAHI_KATEGORI,
@@ -7143,6 +7144,15 @@ export async function getCerrahiData() {
     cerrahId: doctors.find((d) => d.aktif !== false && cerrahlar.has(d.id))?.id || '',
     implantKatalog: katalogRes.katalog,
     items,
+    // Cerrah olmayan hekimin genel kontrolü, takibi olmayan hastayı cerrahi randevulusu yapmaz
+    randevuluHastalar: cerrahiRandevuluListe({
+      items,
+      hastalar,
+      todayIso,
+      appointments: appointments.filter(
+        (a) => !isKayitsizDisHasta(a.hasta) && (cerrahlar.has(a.doktorId) || a.islem !== CERRAHI_ISLEM.kontrol)
+      ),
+    }),
   };
 }
 

@@ -1,17 +1,27 @@
 import { useCallback, useMemo, useState } from 'react';
 import { ClipboardList, FileSpreadsheet, ListPlus, RefreshCw, Search, Syringe, UserPlus } from 'lucide-react';
-import { cerrahiAsama, GOREV_TURLERI } from '../lib/cerrahi';
+import {
+  CERRAHI_RANDEVU_ISLEM_GRUPLARI,
+  cerrahiAsama,
+  cerrahiRandevuIslemGrubu,
+  defterEtiketi,
+  GOREV_TURLERI,
+} from '../lib/cerrahi';
 import { exportWorkbookToExcel } from '../lib/excelExport';
+import { randevuIslemFiltrele } from '../lib/orto';
 import { useRole } from '../lib/role';
 import { formatDateTR, toIsoDateLocal } from '../lib/utils';
 import { BilgiButonu, BilgiEksikBadge, BTN_SADE, CerrahiActions, CerrahiAsamaBadge, GorevBadge, gorevDurumu } from './CerrahiShared';
 import CerrahiListesiModal from './CerrahiListesiModal';
 import ExcelSheetModal from './ExcelSheetModal';
 import { BorcFiltreleri, GenelBorcBilgisi, hastaBul, hastaHaritasi, odemeDurumuMetni } from './OdemeTakipKarti';
+import { hekimAdi, IslemFiltresi, RandevuSatirlari } from './RandevuSatirlari';
 
 const acil = (turler) => (i) => i.acilGorevler.some((g) => turler.includes(g.tur));
 const FILTRELER = [
   { id: 'bugun', label: 'İlgilenilecek', test: (i) => i.acilGorevler.length > 0 || i.bilgiEksik.length > 0 },
+  // Kartsız hastaları da içeren ayrı listeden gelir (randevuluHastalar)
+  { id: 'randevulu', label: 'Randevulu Hastalar', test: (i) => i.randevular.length > 0 },
   { id: 'hazir', label: 'Ameliyat Bekleyen', test: (i) => i.asama === 'hazir' },
   { id: 'onhazirlik', label: 'Muayene / Tomo / Karar', test: (i) => ['muayene', 'tomo', 'karar'].includes(i.asama) },
   { id: 'dikis', label: 'Dikiş', test: acil(['dikis']) },
@@ -26,6 +36,9 @@ const FILTRELER = [
 
 const GRID = 'xl:grid xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1.5fr)_minmax(0,1.9fr)_26rem] xl:gap-4 xl:items-center';
 const TOMO = { istendi: 'tomo istendi', var: 'tomo var' };
+
+const randevuMetni = (implantSayisi) => (r) =>
+  [defterEtiketi(r, { implantSayisi }) || 'İşlem belirtilmemiş', r.disNo && `Diş ${r.disNo}`].filter(Boolean).join(' · ');
 
 export default function CerrahiTab({
   cerrahiData,
@@ -45,26 +58,66 @@ export default function CerrahiTab({
   const [onlyOdemeyen, setOnlyOdemeyen] = useState(false);
   const [excelAcik, setExcelAcik] = useState(false);
   const [listeAcik, setListeAcik] = useState(false);
+  const [islemGrubu, setIslemGrubu] = useState('tumu');
   const items = useMemo(() => cerrahiData?.items || [], [cerrahiData]);
+  const randevulular = useMemo(() => cerrahiData?.randevuluHastalar || [], [cerrahiData]);
   const yazabilir = !isDoctor && cerrahiData?.tabloHazir;
   const cari = useMemo(() => hastaHaritasi(patientsOverview), [patientsOverview]);
   const borclu = useCallback((i) => (Number(hastaBul(cari, i.hasta)?.bakiye) || 0) > 0, [cari]);
   const odemeyen = useCallback((i) => Boolean(hastaBul(cari, i.hasta)?.odemeTakip?.gecikti), [cari]);
 
-  const sayilar = useMemo(() => Object.fromEntries(FILTRELER.map((f) => [f.id, items.filter(f.test).length])), [items]);
+  const sayilar = useMemo(
+    () => ({ ...Object.fromEntries(FILTRELER.map((f) => [f.id, items.filter(f.test).length])), randevulu: randevulular.length }),
+    [items, randevulular]
+  );
+  const islemGruplari = useMemo(
+    () =>
+      CERRAHI_RANDEVU_ISLEM_GRUPLARI.map((g) => ({
+        ...g,
+        sayi: randevuIslemFiltrele(randevulular, cerrahiRandevuIslemGrubu, g.id).length,
+      })),
+    [randevulular]
+  );
+  // Yenilemede seçili grubun randevusu kalmadıysa tümüne dönülür
+  const seciliGrup = islemGruplari.some((g) => g.id === islemGrubu && g.sayi > 0) ? islemGrubu : 'tumu';
   const filtre = secilen || ['bugun', 'hazir'].find((id) => sayilar[id] > 0) || 'tumu';
   const liste = useMemo(() => {
     const q = arama.trim().toLocaleLowerCase('tr-TR');
-    const temel = q
-      ? items.filter((i) => i.hasta.toLocaleLowerCase('tr-TR').includes(q))
-      : items.filter(FILTRELER.find((f) => f.id === filtre).test);
+    const ara = (list) => list.filter((i) => i.hasta.toLocaleLowerCase('tr-TR').includes(q));
+    let temel;
+    if (filtre === 'randevulu') {
+      temel = ara(randevuIslemFiltrele(randevulular, cerrahiRandevuIslemGrubu, seciliGrup));
+    } else {
+      temel = q ? ara(items) : items.filter(FILTRELER.find((f) => f.id === filtre).test);
+    }
     return temel.filter((i) => (!onlyDebtors || borclu(i)) && (!onlyOdemeyen || odemeyen(i)));
-  }, [items, filtre, arama, onlyDebtors, onlyOdemeyen, borclu, odemeyen]);
+  }, [items, randevulular, seciliGrup, filtre, arama, onlyDebtors, onlyOdemeyen, borclu, odemeyen]);
+
+  const RANDEVU_BASLIKLARI = ['Hasta', 'Telefon', 'Aşama', 'Kart', 'Randevu', 'İşlem', 'Hekim', 'Genel Bakiye (₺)', 'Ödeme Durumu'];
+  const randevuSatiri = (i) => {
+    const hasta = hastaBul(cari, i.hasta);
+    const metin = randevuMetni(i.implantSayisi);
+    return {
+      Hasta: i.hasta,
+      Telefon: i.telefon || '',
+      Aşama: i.kartsiz ? '' : cerrahiAsama(i.asama).label,
+      Kart: i.kartsiz ? 'Kart yok' : '',
+      Randevu: i.randevular.map((r) => `${formatDateTR(r.tarih)} ${r.baslangicSaati}`.trim()).join('\n'),
+      İşlem: i.randevular.map(metin).join('\n'),
+      Hekim: i.randevular.map((r) => hekimAdi(doctors, r.doktorId)).join('\n'),
+      'Genel Bakiye (₺)': hasta ? hasta.bakiye : '',
+      'Ödeme Durumu': odemeDurumuMetni(hasta),
+    };
+  };
 
   const tumuFiltre = FILTRELER.find((f) => f.id === 'tumu');
   const excelSayfalari = [
     ...(tumuFiltre ? [{ id: tumuFiltre.id, label: tumuFiltre.label, liste: items.filter(tumuFiltre.test) }] : []),
-    ...FILTRELER.filter((f) => f.id !== 'tumu').map((f) => ({ id: f.id, label: f.label, liste: items.filter(f.test) })),
+    ...FILTRELER.filter((f) => f.id !== 'tumu').map((f) =>
+      f.id === 'randevulu'
+        ? { id: f.id, label: f.label, liste: randevulular, satir: randevuSatiri, basliklar: RANDEVU_BASLIKLARI }
+        : { id: f.id, label: f.label, liste: items.filter(f.test) }
+    ),
     { id: 'genel_borclu', label: 'Borçlu', liste: items.filter(borclu) },
     { id: 'genel_odemeyen', label: '1 Aydır Ödemeyen', liste: items.filter(odemeyen) },
   ].map((s) => ({ ...s, count: s.liste.length }));
@@ -95,8 +148,8 @@ export default function CerrahiTab({
         fileName: `Klinik_Cerrahi_${toIsoDateLocal(new Date())}.xlsx`,
         sheets: secilenler.map((s) => ({
           name: s.label,
-          rows: s.liste.map(excelSatiri),
-          emptyHeaders: ['Hasta', 'Telefon', 'Aşama', 'Plan / İmplant', 'Marka', 'Son Ameliyat', 'Sıradaki İşler', 'Randevu', 'Ölçü Eksik', 'Bilgilendirme', 'Genel Bakiye (₺)', 'Ödeme Durumu'],
+          rows: s.liste.map(s.satir || excelSatiri),
+          emptyHeaders: s.basliklar || ['Hasta', 'Telefon', 'Aşama', 'Plan / İmplant', 'Marka', 'Son Ameliyat', 'Sıradaki İşler', 'Randevu', 'Ölçü Eksik', 'Bilgilendirme', 'Genel Bakiye (₺)', 'Ödeme Durumu'],
         })),
       });
       setExcelAcik(false);
@@ -126,7 +179,7 @@ export default function CerrahiTab({
             <button
               type="button"
               onClick={() => setExcelAcik(true)}
-              disabled={items.length === 0 || patientsOverview.length === 0}
+              disabled={(items.length === 0 && randevulular.length === 0) || patientsOverview.length === 0}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 disabled:opacity-50 text-sm font-semibold text-slate-700 transition"
             >
               <FileSpreadsheet className="w-4 h-4" />
@@ -183,17 +236,18 @@ export default function CerrahiTab({
             />
           </div>
           <div className="flex flex-wrap gap-1.5">
-            {FILTRELER.filter((f) => sayilar[f.id] > 0 || ['bugun', 'hazir', 'tumu'].includes(f.id)).map((f) => (
+            {FILTRELER.filter((f) => sayilar[f.id] > 0 || ['bugun', 'randevulu', 'hazir', 'tumu'].includes(f.id)).map((f) => (
               <button
                 key={f.id}
                 type="button"
                 aria-pressed={filtre === f.id}
                 onClick={() => {
                   setArama('');
+                  setIslemGrubu('tumu');
                   setSecilen(f.id);
                 }}
                 className={`px-2.5 py-1.5 rounded-lg border text-xs sm:text-sm font-semibold transition ${
-                  filtre === f.id && !arama
+                  filtre === f.id && (!arama || filtre === 'randevulu')
                     ? 'border-indigo-600 bg-indigo-600 text-white'
                     : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-600'
                 }`}
@@ -203,6 +257,15 @@ export default function CerrahiTab({
             ))}
           </div>
         </div>
+        {filtre === 'randevulu' && (
+          <IslemFiltresi
+            gruplar={islemGruplari}
+            toplam={randevulular.length}
+            secili={seciliGrup}
+            onSec={setIslemGrubu}
+            aktifCls="border-indigo-600 bg-indigo-50 text-indigo-800"
+          />
+        )}
         <BorcFiltreleri
           onlyDebtors={onlyDebtors}
           onDebtors={setOnlyDebtors}
@@ -218,18 +281,55 @@ export default function CerrahiTab({
           <div className="p-8 text-center text-sm text-slate-400">Cerrahi hastaları yükleniyor...</div>
         ) : liste.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-400">
-            {items.length === 0 ? 'Henüz cerrahi hastası yok.' : 'Bu listede hasta yok.'}
+            {items.length === 0 && filtre !== 'randevulu' ? 'Henüz cerrahi hastası yok.' : 'Bu listede hasta yok.'}
           </div>
         ) : (
           <>
             <div className={`hidden ${GRID} px-5 py-1.5 bg-slate-50 border-b border-slate-100 text-xs font-bold text-slate-500`}>
               <span>Hasta</span>
-              <span>Plan / Ameliyat</span>
-              <span>Sıradaki İşler</span>
+              <span>{filtre === 'randevulu' ? 'Randevu' : 'Plan / Ameliyat'}</span>
+              <span>{filtre === 'randevulu' ? '' : 'Sıradaki İşler'}</span>
               <span />
             </div>
             <div className="divide-y divide-slate-100">
               {liste.map((i) => {
+                if (filtre === 'randevulu') {
+                  return (
+                    <div key={i.hasta} className={`px-4 sm:px-5 py-2.5 space-y-2 xl:space-y-0 hover:bg-slate-50/70 ${GRID}`}>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <button
+                            type="button"
+                            onClick={() => onOpenPatient(i.hasta)}
+                            className="text-sm sm:text-[0.9375rem] font-bold text-slate-900 hover:text-indigo-700 text-left"
+                          >
+                            {i.hasta}
+                          </button>
+                          {i.kartsiz ? (
+                            <span className="inline-flex px-2 py-0.5 rounded-md border bg-slate-100 text-slate-600 border-slate-200 text-xs font-bold whitespace-nowrap">
+                              Kart yok
+                            </span>
+                          ) : (
+                            <CerrahiAsamaBadge asama={i.asama} />
+                          )}
+                        </div>
+                        {i.telefon && <div className="text-xs sm:text-sm text-slate-500 tabular-nums">{i.telefon}</div>}
+                        <GenelBorcBilgisi patient={hastaBul(cari, i.hasta)} />
+                      </div>
+                      <div className="min-w-0 xl:col-span-2">
+                        <RandevuSatirlari randevular={i.randevular} doctors={doctors} islemMetni={randevuMetni(i.implantSayisi)} />
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {yazabilir && i.kartsiz && (
+                          <button type="button" onClick={() => onAction('kart', null, { hasta: i.hasta })} className={BTN_SADE}>
+                            <UserPlus className="w-4 h-4" />
+                            Kart Aç
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                }
                 // Zamanı gelmemiş iş için randevu / mesaj düğmesi çıkmaz
                 const gorev = i.acilGorevler[0] || null;
                 return (
