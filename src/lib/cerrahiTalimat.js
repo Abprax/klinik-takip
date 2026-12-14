@@ -1,6 +1,6 @@
 // Ameliyat sonrası hasta bilgilendirme metni: yapılan işleme ve takip tarihlerine göre hazırlanır.
 // Metin ekranda düzenlenir, sonra yazdırılır ya da WhatsApp ile gönderilir.
-import { CERRAHI_ISLEM, gunEkle, isGreftIslemi, iyilesmeSuresi } from './cerrahi.js';
+import { CERRAHI_ISLEM, cerrahiGunOzeti, gunEkle, isGreftIslemi, iyilesmeSuresi } from './cerrahi.js';
 import { aralikEkle } from './orto.js';
 import { formatDateTR, isImplantPlacementProcedure } from './utils.js';
 
@@ -8,6 +8,7 @@ const HASTA_DILI = {
   [CERRAHI_ISLEM.implant]: 'İmplant yerleştirme',
   [CERRAHI_ISLEM.immediat]: 'Diş çekimi ve aynı seansta implant yerleştirme',
   [CERRAHI_ISLEM.greft]: 'Kemik grefti (kemik tozu)',
+  [CERRAHI_ISLEM.tekMembran]: 'Membran uygulaması',
   [CERRAHI_ISLEM.membran]: 'Kemik grefti (kemik tozu) ve membran',
   [CERRAHI_ISLEM.kapaliSinus]: 'Sinüs lifting (kapalı)',
   [CERRAHI_ISLEM.acikSinus]: 'Sinüs lifting (açık)',
@@ -156,6 +157,45 @@ export function printCerrahiBilgi({ metin, hasta = '', klinik = '', tarihLabel =
       }
       doc.body.append(section);
     });
+  w.focus();
+  w.print();
+  return true;
+}
+
+/** Cerrahi günü listesinin çıktısı (cerrahiGunListesi sonucu) */
+export function printCerrahiListesi({ liste, cerrah = '' }) {
+  const w = window.open('', '_blank', 'width=820,height=960');
+  if (!w) return false;
+  const doc = w.document;
+  doc.open();
+  doc.write('<!doctype html><html><head><meta charset="utf-8"><title></title></head><body></body></html>');
+  doc.close();
+  doc.title = `Cerrahi Listesi - ${formatDateTR(liste.tarih)}`;
+
+  const style = doc.createElement('style');
+  style.textContent = `
+    @page { size: A4; margin: 16mm; }
+    body { font-family: "Segoe UI", Roboto, Arial, sans-serif; color: #000; margin: 0; font-size: 16px; line-height: 1.5; }
+    h1 { margin: 0; font-size: 24px; }
+    p { margin: 2px 0 12px; font-size: 13px; color: #333; }
+    table { width: 100%; border-collapse: collapse; }
+    tr { break-inside: avoid; }
+    td { padding: 7px 4px; border-bottom: 1px solid #bbb; vertical-align: top; }
+    td:first-child { width: 70px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  `;
+  doc.head.appendChild(style);
+
+  const h1 = doc.createElement('h1');
+  h1.textContent = formatDateTR(liste.tarih);
+  const p = doc.createElement('p');
+  p.textContent = [cerrah, cerrahiGunOzeti(liste)].filter(Boolean).join(' · ');
+  const table = doc.createElement('table');
+  liste.satirlar.forEach((s) => {
+    const tr = table.insertRow();
+    tr.insertCell().textContent = s.saat;
+    tr.insertCell().textContent = `${s.hasta} (${s.etiket})`;
+  });
+  doc.body.append(h1, p, table);
   w.focus();
   w.print();
   return true;

@@ -14,12 +14,16 @@ import {
   topluCerrahiKartiAc,
 } from '../lib/api';
 import {
+  ameliyatOzeti,
   AMELIYAT_ONCESI,
   CERRAHI_ASAMALAR,
   CERRAHI_EK_ISLEMLER,
   CERRAHI_ISLEM,
+  ekIslemAdedi,
   gunEkle,
   implantOlcuMetni,
+  malzemeBedeli,
+  ondalikSayi,
   PANSUMAN_GUN,
 } from '../lib/cerrahi';
 import { cerrahiBilgiMetni, printCerrahiBilgi } from '../lib/cerrahiTalimat';
@@ -35,9 +39,13 @@ import { aralikEkle } from '../lib/orto';
 import {
   formatDisNoFdi,
   formatDateTR,
+  formatTL,
+  getProcedureDefaultFee,
+  getProcedureUnitPrim,
+  hasPrimsizTag,
   isImplantPlacementProcedure,
+  parseNoteMetadata,
   parseRecordTeeth,
-  stripPrimsizTag,
   toIsoDateLocal,
 } from '../lib/utils';
 import { buildWaMeUrl, normalizeTurkishPhoneToE164 } from '../lib/whatsappReminderUtils';
@@ -468,12 +476,22 @@ function DisSecici({ secili, onToggle, kilitli = [], seciliMevcut = [], onMevcut
   );
 }
 
+const CC_SECENEKLERI = ['0,25', '0,5', '1', '1,5', '2'];
+// Eski birleşik işlem pencerede gösterilmez: kemik tozu ve membran ayrı ücretlendiği için ayrı seçilir
+const EK_ISLEM_SECENEKLERI = CERRAHI_EK_ISLEMLER.filter((islem) => islem !== CERRAHI_ISLEM.membran);
+const yeniEkIslem = (islem, disNo = '') => ({ islem, disNo, ...(islem === CERRAHI_ISLEM.greft ? { cc: '1' } : {}) });
+
 function ameliyatForm(item, randevu, cerrahId) {
   const bugun = bugunIso();
+  const notMeta = parseNoteMetadata(randevu?.not);
+  const randevuEkleri =
+    randevu?.islem === CERRAHI_ISLEM.membran
+      ? [CERRAHI_ISLEM.greft, CERRAHI_ISLEM.tekMembran]
+      : EK_ISLEM_SECENEKLERI.filter((islem) => islem === randevu?.islem);
   const implantRandevusu = randevu && isImplantPlacementProcedure(randevu.islem);
   const yeniImplant = (dis) => ({
     dis: String(dis),
-    marka: item.marka || '',
+    marka: notMeta.implantBrand || item.marka || '',
     cap: '',
     boy: '',
     ref: '',
@@ -484,9 +502,8 @@ function ameliyatForm(item, randevu, cerrahId) {
     tarih: randevu?.tarih && randevu.tarih < bugun ? randevu.tarih : bugun,
     doktorId: randevu?.doktorId || item.doktorId || cerrahId,
     implantlar: implantRandevusu ? parseRecordTeeth(randevu.disNo).map(yeniImplant) : [],
-    ekIslemler:
-      randevu && CERRAHI_EK_ISLEMLER.includes(randevu.islem) ? [{ islem: randevu.islem, disNo: randevu.disNo || '' }] : [],
-    not: stripPrimsizTag(randevu?.not),
+    ekIslemler: randevuEkleri.map((islem) => yeniEkIslem(islem, randevu.disNo || '')),
+    not: notMeta.cleanNote,
     gecmis: false,
     seciliMevcut: [], // işlem yapılacak, hastada zaten olan implant dişleri
   };
@@ -507,11 +524,85 @@ function implantOzeti(i) {
 
 const PROTEZ_DURUMU = { takildi: 'protez takılı', cikti: 'protez çıktı', devam: 'üst yapı devam ediyor' };
 
-function AmeliyatModal({ item, randevu, items, katalog, doctors, cerrahId, onClose, onSaved, onAmeliyatSaved, showToast }) {
+/** Açık sinüs: kaç implantlık · Kemik tozu: cc + hasta bedeli · Membran: adet + hasta bedeli */
+function EkIslemMiktari({ ek, implantSayisi, birimUcret, onChange }) {
+  const greft = ek.islem === CERRAHI_ISLEM.greft;
+  const membran = ek.islem === CERRAHI_ISLEM.tekMembran;
+  if (!greft && !membran && ek.islem !== CERRAHI_ISLEM.acikSinus) return null;
+  // Miktar değişince bedel tarifeden yeniden hesaplanır; elle yazılan tutar ondan sonra girilir
+  const miktarYaz = (patch) => onChange({ ...patch, ucret: undefined });
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+      {greft ? (
+        <div role="group" aria-label="Kemik tozu miktarı">
+          <span className="block text-xs font-semibold text-slate-600 mb-1">Miktar (cc)</span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {CC_SECENEKLERI.map((cc) => {
+              const secili = ondalikSayi(ek.cc) === ondalikSayi(cc);
+              return (
+                <button
+                  key={cc}
+                  type="button"
+                  aria-pressed={secili}
+                  onClick={() => miktarYaz({ cc })}
+                  className={`px-2 py-1.5 rounded-lg border text-sm font-semibold tabular-nums transition ${
+                    secili ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-300 bg-white text-slate-700 hover:border-indigo-400'
+                  }`}
+                >
+                  {cc} cc
+                </button>
+              );
+            })}
+            <input
+              type="text"
+              inputMode="decimal"
+              aria-label="Kemik tozu miktarı, cc"
+              value={ek.cc}
+              onChange={(e) => miktarYaz({ cc: e.target.value })}
+              className={`${INPUT} !w-20`}
+            />
+          </div>
+        </div>
+      ) : (
+        <Field label={membran ? 'Kaç membran?' : 'Kaç implantlık?'}>
+          <input
+            type="number"
+            min={1}
+            max={32}
+            value={ek.adet ?? ekIslemAdedi(ek, implantSayisi)}
+            onChange={(e) => miktarYaz({ adet: e.target.value })}
+            className={INPUT}
+          />
+        </Field>
+      )}
+      {(greft || membran) && (
+        <Field
+          label="Tahmini Hasta Bedeli (₺)"
+          hint={`Tarife: ${greft ? '1 cc' : '1 membran'} ${formatTL(birimUcret(ek.islem))}. Tutarı değiştirebilirsiniz.`}
+        >
+          <input
+            type="number"
+            min={0}
+            step="any"
+            value={ek.ucret ?? malzemeBedeli(ek, birimUcret)}
+            onChange={(e) => onChange({ ucret: e.target.value })}
+            className={INPUT}
+          />
+        </Field>
+      )}
+    </div>
+  );
+}
+
+function AmeliyatModal({ item, randevu, items, katalog, tarife = [], doctors, cerrahId, onClose, onSaved, onAmeliyatSaved, showToast }) {
   const [f, setF] = useState(() => ameliyatForm(item, randevu, cerrahId));
   const kullanilan = useMemo(() => kullanilanOlculer(items), [items]);
   const { saving, error, kaydet } = useKaydet({ showToast, onSaved, onClose });
   const set = (patch) => setF((s) => ({ ...s, ...patch }));
+  const birimPrim = (islem) => getProcedureUnitPrim(islem, tarife) || 0;
+  const birimUcret = (islem) => getProcedureDefaultFee(islem, tarife);
+  const primsizRandevu = hasPrimsizTag(randevu?.not);
+  const ozet = ameliyatOzeti({ implantlar: f.implantlar, ekIslemler: f.ekIslemler, primsiz: primsizRandevu, birimPrim, birimUcret });
   const ayniGun = !f.gecmis && item.ameliyatlar.find((a) => a.tarih === f.tarih);
   const implantDisleri = f.implantlar.map((i) => i.dis);
   // Hastada duran implantlar (ölçüleriyle): yeniden girilmez, söküm buradan seçilir
@@ -547,7 +638,10 @@ function AmeliyatModal({ item, randevu, items, katalog, doctors, cerrahId, onClo
     ...f,
     not: f.not.trim(),
     ekIslemler: f.ekIslemler.map((e) => {
-      if (e.islem !== CERRAHI_ISLEM.sokum) return e;
+      // Ekranda görünen adet ve bedel kaydedilir
+      if (e.islem !== CERRAHI_ISLEM.sokum) {
+        return { ...e, adet: ekIslemAdedi(e, f.implantlar.length), ucret: malzemeBedeli(e, birimUcret) ?? undefined };
+      }
       const bilgi = parseRecordTeeth(e.disNo)
         .map(String)
         .map((d) => mevcut.find((m) => m.dis === d))
@@ -578,10 +672,7 @@ function AmeliyatModal({ item, randevu, items, katalog, doctors, cerrahId, onClo
         ? f.ekIslemler.filter((e) => e.islem !== islem)
         : [
             ...f.ekIslemler,
-            {
-              islem,
-              disNo: islem === CERRAHI_ISLEM.sokum ? '' : disSirala([...implantDisleri, ...f.seciliMevcut]).join(', '),
-            },
+            yeniEkIslem(islem, islem === CERRAHI_ISLEM.sokum ? '' : disSirala([...implantDisleri, ...f.seciliMevcut]).join(', ')),
           ],
     });
   const islemsizSecim = f.seciliMevcut.length > 0 && !f.ekIslemler.some((e) => e.islem !== CERRAHI_ISLEM.sokum);
@@ -718,7 +809,7 @@ function AmeliyatModal({ item, randevu, items, katalog, doctors, cerrahId, onClo
         <span className="block text-xs font-semibold text-slate-600">Yapılan diğer işlemler</span>
         <div className="flex flex-wrap gap-1.5">
           {/* Hastada kayıtlı implant varsa söküm yukarıdaki listeden seçilir */}
-          {CERRAHI_EK_ISLEMLER.filter((islem) => !(mevcut.length && islem === CERRAHI_ISLEM.sokum && !sokum)).map((islem) => {
+          {EK_ISLEM_SECENEKLERI.filter((islem) => !(mevcut.length && islem === CERRAHI_ISLEM.sokum && !sokum)).map((islem) => {
             const aktif = f.ekIslemler.some((e) => e.islem === islem);
             return (
               <button
@@ -737,8 +828,9 @@ function AmeliyatModal({ item, randevu, items, katalog, doctors, cerrahId, onClo
         </div>
         {f.ekIslemler.map((e) => {
           const ekDisler = parseRecordTeeth(e.disNo).map(String);
-          const disYaz = (disNo) =>
-            set({ ekIslemler: f.ekIslemler.map((x) => (x.islem === e.islem ? { ...x, disNo } : x)) });
+          const ekYaz = (patch) =>
+            set({ ekIslemler: f.ekIslemler.map((x) => (x.islem === e.islem ? { ...x, ...patch } : x)) });
+          const disYaz = (disNo) => ekYaz({ disNo });
           // Söküm hastadaki implant listesinden seçilir; diğer işlemlerde implant dişleri tıklanarak seçilir
           const secenekler = e.islem === CERRAHI_ISLEM.sokum ? [] : ekDisAdaylari;
           const disTikla = (dis) =>
@@ -782,6 +874,9 @@ function AmeliyatModal({ item, randevu, items, katalog, doctors, cerrahId, onClo
                 placeholder={secenekler.length ? 'Başka diş varsa yazın, örn: 14' : 'Diş no, örn: 36, 37'}
                 className={INPUT}
               />
+              {!f.gecmis && (
+                <EkIslemMiktari ek={e} implantSayisi={f.implantlar.length} birimUcret={birimUcret} onChange={ekYaz} />
+              )}
             </div>
           );
         })}
@@ -789,6 +884,21 @@ function AmeliyatModal({ item, randevu, items, katalog, doctors, cerrahId, onClo
       <Field label="Not">
         <input type="text" value={f.not} onChange={(e) => set({ not: e.target.value })} placeholder="Örn: 35 Ncm tork, kapama vidası takıldı" className={INPUT} />
       </Field>
+      {!f.gecmis && f.implantlar.length + f.ekIslemler.length > 0 && (
+        <div aria-live="polite" className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 space-y-1 text-sm text-emerald-950">
+          <div>
+            <b>Cerrah Primi:</b>{' '}
+            {primsizRandevu ? 'Randevu primsiz işaretli, ' : ozet.prim.length > 0 && `${ozet.prim.map((p) => p.etiket).join(' + ')} = `}
+            <b className="tabular-nums">{formatTL(ozet.toplamPrim)}</b>
+          </div>
+          {ozet.malzeme.length > 0 && (
+            <div>
+              <b>Malzeme Hasta Bedeli:</b> {ozet.malzeme.map((m) => `${m.etiket}: ${formatTL(m.tutar)}`).join(' · ')}
+              {ozet.malzeme.length > 1 && <b className="tabular-nums"> = {formatTL(ozet.toplamMalzeme)}</b>}
+            </div>
+          )}
+        </div>
+      )}
     </Modal>
   );
 }

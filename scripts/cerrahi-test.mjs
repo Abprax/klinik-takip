@@ -318,6 +318,83 @@ try {
   assert.ok(!/greft|sinüs/i.test(sade));
   const kapsamli = T.cerrahiBilgiMetni({ item: d([...greftli, rec('2026-01-10', I.acikSinus)], '2026-01-10'), klinik: 'Test' });
   assert.ok(/greft/i.test(kapsamli) && /sümkür/i.test(kapsamli) && kapsamli.includes('10.07.2026'));
+
+  // Membran tek başına da ameliyat + greft sayılır, dikişi takip edilir
+  assert.ok(C.isGreftIslemi('Membran') && C.isCerrahiAmeliyat('Membran'));
+  assert.ok(g(d([rec('2026-01-10', I.tekMembran, '36')], '2026-01-17'), 'dikis'));
+
+  // Not etiketi: ekranda görünmez, diğer etiketlerle birlikte korunur
+  const U = await vite.ssrLoadModule('/src/lib/utils.js');
+  const etiketli = U.buildNoteWithTags({ not: 'kan sulandırıcı', implantBrand: 'Osstem', adet: 2 });
+  assert.equal(etiketli, '[Marka: Osstem] [Adet: 2] kan sulandırıcı');
+  assert.deepEqual([U.parseNoteMetadata(etiketli).adet, U.parseNoteMetadata(etiketli).cleanNote], [2, 'kan sulandırıcı']);
+  assert.equal(U.setAdetTag(etiketli), '[Marka: Osstem] kan sulandırıcı');
+  assert.equal(U.parseNoteMetadata('not').adet, 0);
+
+  // Ek işlem adedi, malzeme bedeli ve özet
+  const acik = (x) => ({ islem: I.acikSinus, disNo: '', ...x });
+  assert.deepEqual(
+    [C.ekIslemAdedi(acik()), C.ekIslemAdedi(acik(), 3), C.ekIslemAdedi(acik({ disNo: '16, 17' }), 3), C.ekIslemAdedi(acik({ disNo: '16', adet: '2' }))],
+    [1, 3, 2, 2]
+  );
+  const prim = (islem) => U.getProcedureUnitPrim(islem, []);
+  const ucret = (islem) => U.getProcedureDefaultFee(islem, []);
+  const bedel = (e) => C.malzemeBedeli(e, ucret);
+  assert.deepEqual(['0,25', '0.5', '1,5', '', 'x'].map((cc) => bedel({ islem: I.greft, cc })), [2500, 5000, 15000, 0, 0]);
+  assert.deepEqual([bedel({ islem: I.greft, cc: '0,5', ucret: '1500' }), bedel({ islem: I.greft, cc: '1', ucret: '0' })], [1500, 0]);
+  assert.deepEqual([bedel({ islem: I.tekMembran, adet: '2' }), bedel({ islem: I.kapaliSinus })], [20000, null]);
+  const ozet = C.ameliyatOzeti({
+    implantlar: [{ dis: '16' }, { dis: '17' }],
+    ekIslemler: [acik(), { islem: I.greft, cc: '0,5' }, { islem: I.tekMembran }, { islem: I.kapaliSinus, disNo: '26' }],
+    birimPrim: prim,
+    birimUcret: ucret,
+  });
+  assert.deepEqual([ozet.prim.map((p) => p.etiket), ozet.toplamPrim], [['İmplant (2)', 'Açık Sinüs (2)'], 4000]);
+  assert.deepEqual(ozet.malzeme, [{ etiket: 'Kemik tozu 0,5 cc', tutar: 5000 }, { etiket: 'Membran (1)', tutar: 10000 }]);
+
+  // Defter formatı
+  const r = (baslangicSaati, hasta, islem, x = {}) => ({ tarih: '2026-12-19', baslangicSaati, hasta, islem, durum: 'Planlandı', doktorId: 'cerrah', disNo: '', not: '', ...x });
+  const e = C.defterEtiketi;
+  assert.equal(e(r('', 'A', I.implant, { not: '[Adet: 2]', disNo: '36' }), { implantSayisi: 5 }), '2 imp');
+  assert.equal(e(r('', 'A', I.implant, { disNo: '36, 37, 46' }), { implantSayisi: 5 }), '3 imp');
+  assert.equal(e(r('', 'A', I.implant, { disNo: 'Üst Çene' }), { implantSayisi: 5 }), '5 imp');
+  assert.equal(e(r('', 'A', I.implant)), 'imp');
+  assert.equal(e(r('', 'A', I.immediat, { disNo: '11' })), '1 imp + çekim');
+  assert.deepEqual([e(r('', 'A', baslik, { not: '[Adet: 12]' })), e(r('', 'A', baslik), { implantSayisi: 4 })], ['12 i.b.', 'i. başlığı']);
+  assert.deepEqual([e(r('', 'A', I.kontrol)), e(r('', 'A', I.acikSinus))], ['Kontrol', 'Açık sinüs']);
+  assert.equal(e(r('', 'A', 'İmplant Üstü Porselen — Ölçü Postu ile Ölçü (1. Ölçü)')), 'Ölçü Postu ile Ölçü');
+  const gunListe = C.cerrahiGunListesi({
+    tarih: '2026-12-19',
+    doktorId: 'cerrah',
+    items: [{ hasta: 'Şahin Atmaca', implantSayisi: 3 }],
+    randevular: [
+      r('15:00', 'Funda Cihanteke', I.immediat, { disNo: '11' }),
+      r('10:00', 'İhsan Yağmur', baslik, { not: '[Adet: 12]' }),
+      r('14:00', 'ŞAHİN ATMACA', I.implant),
+      r('13:00', 'Oğuzhan Akıncı', I.kontrol),
+      r('16:40', 'Ünzile Şahin', baslik),
+      // Ameliyat işlenince aynı saatte ayrı satır olan işlemler tek satırda toplanır
+      r('17:00', 'Özlem Çimen', I.greft, { durum: 'Tamamlandı' }),
+      r('17:00', 'Özlem Çimen', I.implant, { durum: 'Tamamlandı', disNo: '36, 37' }),
+      r('11:00', 'İptal Eden', I.implant, { durum: 'İptal' }),
+      r('11:00', 'Başka Hekim', I.implant, { doktorId: 'x' }),
+      r('11:00', 'Başka Gün', I.implant, { tarih: '2026-12-20' }),
+    ],
+  });
+  assert.equal(
+    C.cerrahiGunMetni(gunListe),
+    [
+      '19.12.2026',
+      '10:00 — İhsan Yağmur (12 i.b.)',
+      '13:00 — Oğuzhan Akıncı (Kontrol)',
+      '14:00 — ŞAHİN ATMACA (3 imp)',
+      '15:00 — Funda Cihanteke (1 imp + çekim)',
+      '16:40 — Ünzile Şahin (i. başlığı)',
+      '17:00 — Özlem Çimen (2 imp + Kemik tozu)',
+    ].join('\n')
+  );
+  assert.equal(C.cerrahiGunOzeti(gunListe), '6 hasta · 6 implant · 13 i.b.');
+  assert.deepEqual([C.sonrakiCumartesi('2026-12-14'), C.sonrakiCumartesi('2026-12-19')], ['2026-12-19', '2026-12-19']);
 } finally {
   await vite.close();
 }

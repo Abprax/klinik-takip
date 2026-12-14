@@ -1323,6 +1323,17 @@ export default function App() {
 
   // Cerrahi ekranlarındaki bütün düğmeler: pencere açanlar, randevu ve onay isteyenler
   const handleCerrahiAction = (tur, item = null, ek = {}) => {
+    // Cerrahi listesinden: gün ve cerrah hazır, hasta ve işlem pencerede seçilir
+    if (tur === 'listeRandevu') {
+      setApptModalState({
+        open: true,
+        editingAppt: null,
+        defaultDate: ek.tarih,
+        defaultStart: '09:00',
+        defaultDoktorId: ek.doktorId,
+      });
+      return;
+    }
     if (tur === 'randevu') {
       const t = cerrahiRandevuTaslagi(item, ek.gorev, { todayIso: cerrahiData.todayIso, cerrahId: cerrahiData.cerrahId });
       setApptModalState({
@@ -1791,6 +1802,7 @@ export default function App() {
             loading={cerrahiLoading}
             onRefresh={loadCerrahi}
             patientsOverview={patientsOverview}
+            doctors={doctors}
             showToast={showToast}
             onOpenPatient={(hastaAdi) => {
               handleSwitchTab('hastalar');
@@ -2081,6 +2093,7 @@ export default function App() {
         tarife={tarife}
         doctors={doctors}
         patients={patients}
+        cerrahiItems={cerrahiData?.items}
         onClose={() => setApptModalState((s) => ({ ...s, open: false }))}
         onSave={handleSaveAppointment}
       />
@@ -2120,6 +2133,7 @@ export default function App() {
       <CerrahiModals
         acik={cerrahiModal}
         cerrahiData={cerrahiData}
+        tarife={tarife}
         patients={patients}
         doctors={doctors}
         onClose={() => setCerrahiModal(null)}

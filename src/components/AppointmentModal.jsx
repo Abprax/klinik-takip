@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import { ARCH_AND_QUADRANT_LABELS, IMPLANT_BRANDS, SCHEDULE_TIME_SLOTS } from '../lib/constants';
 import { detectProcedureMeta, TOMOGRAFI_REFERRAL_NOTE } from '../lib/procedureCatalog';
 import { getPatientDetail } from '../lib/api';
+import { findCerrahiItem, isIyilesmeBasligi } from '../lib/cerrahi';
 import {
   addMinutesToTime,
   applyBridgeAndCantileverGroup,
@@ -37,6 +38,7 @@ export default function AppointmentModal({
   tarife = [],
   doctors = [],
   patients = [],
+  cerrahiItems = [],
   onClose,
   onSave,
 }) {
@@ -56,6 +58,8 @@ export default function AppointmentModal({
   const [primsiz, setPrimsiz] = useState(false);
   const [durum, setDurum] = useState('Planlandı');
   const [not, setNot] = useState('');
+  // Elle girilen implant / başlık sayısı; null ise seçili dişlerden ya da cerrahi kartından gelir
+  const [adet, setAdet] = useState(null);
   const [patientOdontogramMap, setPatientOdontogramMap] = useState({});
   const [patientRecords, setPatientRecords] = useState([]);
   const [patientRecordsLoading, setPatientRecordsLoading] = useState(false);
@@ -77,6 +81,7 @@ export default function AppointmentModal({
     if (!open) return;
     setFormError('');
     setLabAction('done');
+    setAdet(editingAppt ? parseNoteMetadata(editingAppt.not).adet || null : null);
     if (editingAppt) {
       setTarih(editingAppt.tarih || defaultDate);
       const st = editingAppt.baslangicSaati || '09:00';
@@ -207,6 +212,7 @@ export default function AppointmentModal({
       : [...selectedTeeth, num];
     setSelectedTeeth(next);
     setDisNo(next.join(', '));
+    setAdet(null);
   };
 
   const handleSelectArch = (label) => {
@@ -226,6 +232,7 @@ export default function AppointmentModal({
   const handleIslemChange = (val) => {
     setFormError('');
     setIslem(val);
+    setAdet(null);
     if (!val) {
       setImplantBrand('');
       setTarihBelirsiz(false);
@@ -247,6 +254,10 @@ export default function AppointmentModal({
   };
 
   const isImplantPlace = isImplantPlacementProcedure(islem);
+  const adetSorulur = isImplantPlace || isIyilesmeBasligi(islem);
+  // Yeni implant randevusunda sayı, hastanın cerrahi kartındaki plandan önerilir
+  const planlananAdet = isImplantPlace && !editingAppt ? findCerrahiItem(cerrahiItems, hasta)?.implantSayisi || '' : '';
+  const gorunenAdet = adet ?? (selectedTeeth.length || planlananAdet);
   // Randevu bu kayıtta "Tamamlandı"ya çekiliyorsa protez aşaması laba işlenir
   const completingNow = durum === 'Tamamlandı' && editingAppt?.durum !== 'Tamamlandı';
   // Dentin provası / teslim aşaması: "teslim edildi mi, laba mı gidiyor, teslim formu" soruları
@@ -279,6 +290,8 @@ export default function AppointmentModal({
       isPrimsiz: primsiz,
       implantBrand: isImplantPlace ? implantBrand : '',
       isTarihBelirsiz: isImplantPlace ? tarihBelirsiz : false,
+      // Sayı seçili dişlerle aynıysa etikete gerek yoktur
+      adet: adetSorulur && Number(gorunenAdet) !== selectedTeeth.length ? Number(gorunenAdet) || 0 : 0,
     });
     onSave({
       id: editingAppt?.id || '',
@@ -436,6 +449,23 @@ export default function AppointmentModal({
 
         <div className="xl:col-span-7 flex flex-col gap-3 min-w-0 xl:min-h-0 xl:h-full xl:overflow-y-auto xl:pr-1">
 
+          {adetSorulur && (
+            <label className="self-start shrink-0 flex flex-wrap items-center gap-2.5 rounded-xl border border-indigo-200 bg-indigo-50/60 px-3 py-2">
+              <span className="text-sm font-bold text-indigo-950">{isImplantPlace ? 'Kaç implant?' : 'Kaç i.b.?'}</span>
+              <input
+                type="number"
+                min={1}
+                max={32}
+                value={gorunenAdet}
+                onChange={(e) => setAdet(e.target.value)}
+                className="w-20 rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 text-sm font-semibold tabular-nums focus:border-indigo-500 outline-none"
+              />
+              <span className="text-xs text-slate-600">
+                {adet === null && !selectedTeeth.length && planlananAdet ? 'Cerrahi kartındaki plandan' : 'Diş seçmeden de girilebilir'}
+              </span>
+            </label>
+          )}
+
           {isImplantPlace && (
             <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 space-y-2.5">
               <div>
@@ -542,6 +572,7 @@ export default function AppointmentModal({
                   setFormError('');
                   setDisNo(e.target.value);
                   syncFromDisNo(e.target.value);
+                  setAdet(null);
                 }}
                 placeholder="Örn: 16, 26 veya Sağ Üst (1. Bölge)"
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-teal-500 outline-none"

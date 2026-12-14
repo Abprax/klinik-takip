@@ -27,6 +27,7 @@ export const EXTRA_CERRAHI_PROCEDURES = [
   'Kapalı Sinüs Lifting',
   'Açık Sinüs Lifting',
   'Kemik Grefti',
+  'Membran',
   'Kemik Grefti ve Membran',
   'Gömülü Diş Çekimi (Mukoza Retansiyonlu)',
   'Gömülü Diş Çekimi (Kemik Retansiyonlu)',
@@ -385,7 +386,7 @@ export const PROCEDURE_TREE = [
     category: 'Cerrahi & İmplantoloji',
     subs: [
       { name: 'Diş Çekimi', items: ['Çekim', 'Kök Artığı / Komplike Çekim', 'Gömülü Diş Çekimi (Mukoza Retansiyonlu)', 'Gömülü Diş Çekimi (Kemik Retansiyonlu)'] },
-      { name: 'İmplantoloji', items: ['İmplant Yerleştirme', 'İmmediat İmplant Yerleştirme', 'Kapalı Sinüs Lifting', 'Açık Sinüs Lifting', 'Kemik Grefti', 'Kemik Grefti ve Membran', IMPLANT_SOKUMU_ISLEM] },
+      { name: 'İmplantoloji', items: ['İmplant Yerleştirme', 'İmmediat İmplant Yerleştirme', 'Kapalı Sinüs Lifting', 'Açık Sinüs Lifting', 'Kemik Grefti', 'Membran', 'Kemik Grefti ve Membran', IMPLANT_SOKUMU_ISLEM] },
       { name: 'Dikiş ve Kontrol', items: ['Sütür Atma', 'Alveolit Pansumanı / Sütür Alımı'] },
       { name: 'Diğer', items: ['Apikal Rezeksiyon', 'Kist Enükleasyonu', 'Frenektomi', 'Alveoloplasti / Kemik Düzeltme'] },
     ],
@@ -507,11 +508,13 @@ const RAW_DEFAULT_TARIFE = [
   { islem_adi: 'Kök Artığı / Komplike Çekim', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Diş Çekimi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
   { islem_adi: 'Gömülü Diş Çekimi (Mukoza Retansiyonlu)', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Gömülü Cerrahi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
   { islem_adi: 'Gömülü Diş Çekimi (Kemik Retansiyonlu)', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Gömülü Cerrahi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'İmplant Yerleştirme', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İmplantoloji', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'İmmediat İmplant Yerleştirme', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İmplantoloji', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
+  { islem_adi: 'İmplant Yerleştirme', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İmplantoloji', birim_prim: 1000, hasta_ucreti: 0, seans_bazli: false },
+  { islem_adi: 'İmmediat İmplant Yerleştirme', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İmplantoloji', birim_prim: 1000, hasta_ucreti: 0, seans_bazli: false },
   { islem_adi: 'Kapalı Sinüs Lifting', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İleri Cerrahi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Açık Sinüs Lifting', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İleri Cerrahi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Kemik Grefti', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İleri Cerrahi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
+  { islem_adi: 'Açık Sinüs Lifting', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İleri Cerrahi', birim_prim: 1000, hasta_ucreti: 0, seans_bazli: false },
+  // Ücret cc (şişe) başınadır, diş sayısıyla çarpılmaz
+  { islem_adi: 'Kemik Grefti', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İleri Cerrahi', birim_prim: 0, hasta_ucreti: 10000, seans_bazli: true },
+  { islem_adi: 'Membran', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İleri Cerrahi', birim_prim: 0, hasta_ucreti: 10000, seans_bazli: false },
   { islem_adi: 'Kemik Grefti ve Membran', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İleri Cerrahi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
   { islem_adi: IMPLANT_SOKUMU_ISLEM, kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İmplantoloji', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
   { islem_adi: 'Apikal Rezeksiyon', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Ağız Cerrahisi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
@@ -576,6 +579,38 @@ export const DEFAULT_TARIFE = RAW_DEFAULT_TARIFE.map((row) => {
   const placed = TREE_PLACEMENT.get(trKey(row.islem_adi));
   return placed && placed.kategori === row.kategori ? { ...row, alt_kategori: placed.altKategori } : row;
 });
+
+// Cerrahın prim almadığı işlemler: tarifede prim girilmiş olsa da 0 ₺'ye çekilir
+const PRIMSIZ_CERRAHI = new Set(
+  ['Kapalı Sinüs Lifting', 'Kemik Grefti', 'Kemik Grefti ve Membran', 'Membran'].map(trKey)
+);
+export const isPrimsizCerrahi = (islemName) => PRIMSIZ_CERRAHI.has(trKey(islemName));
+
+const CERRAHI_VARSAYILANLARI = DEFAULT_TARIFE.filter(
+  (d) => d.birim_prim > 0 || d.hasta_ucreti > 0 || isPrimsizCerrahi(d.islem_adi)
+);
+
+/**
+ * Tarife satırlarının (mapTarifeRow çıktısı) cerrahi varsayılanlarına göre eksikleri.
+ * Yalnızca 0 olan prim / ücret doldurulur, elle girilmiş tutar korunur; primsiz işlemlerin primi 0'a çekilir.
+ * duzeltmeler: [{ id, alan, eski, yeni }] · eklenecekler: tarife tablosuna girecek satırlar
+ */
+export function cerrahiTarifeEksikleri(tarife = []) {
+  const duzeltmeler = [];
+  CERRAHI_VARSAYILANLARI.forEach((d) =>
+    tarife
+      .filter((t) => trKey(t.islemAdi) === trKey(d.islem_adi))
+      .forEach((t) => {
+        const prim = Number(t.birimPrim) || 0;
+        const ucret = Number(t.hastaUcreti) || 0;
+        const yeniPrim = isPrimsizCerrahi(d.islem_adi) ? 0 : prim || d.birim_prim;
+        if (yeniPrim !== prim) duzeltmeler.push({ id: t.id, alan: 'birimPrim', eski: prim, yeni: yeniPrim });
+        if (!ucret && d.hasta_ucreti) duzeltmeler.push({ id: t.id, alan: 'hastaUcreti', eski: ucret, yeni: d.hasta_ucreti });
+      })
+  );
+  const membranVar = tarife.some((t) => trKey(t.islemAdi) === 'membran');
+  return { duzeltmeler, eklenecekler: membranVar ? [] : DEFAULT_TARIFE.filter((d) => d.islem_adi === 'Membran') };
+}
 
 export const SESSION_ONLY_STANDARD = DEFAULT_TARIFE.filter((t) => t.seans_bazli).map((t) => t.islem_adi);
 

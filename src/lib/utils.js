@@ -623,6 +623,8 @@ export function parseNoteMetadata(notText) {
   const implantBrand = brandMatch ? brandMatch[1].trim() : '';
   const revMatch = raw.match(/\[Revize Edildi\s*→\s*([^\]]+)\]/i);
   const revisedTo = revMatch ? revMatch[1].trim() : '';
+  // Randevuda diş seçmeden girilen implant / iyileşme başlığı sayısı
+  const adet = Number(raw.match(/\[Adet:\s*(\d{1,2})\]/i)?.[1]) || 0;
   const formMatch = raw.match(/\[Teslim Formu (Verildi|Verilmedi)\]/i);
   // Etiketi olmayan eski teslim kayıtları ekranda "verilmedi" sayılır (bkz. getTeslimFormuDurumu)
   const teslimFormu = formMatch ? (formMatch[1].toLocaleLowerCase('tr-TR') === 'verildi' ? 'Verildi' : 'Verilmedi') : '';
@@ -634,6 +636,7 @@ export function parseNoteMetadata(notText) {
     .replace(/\[Marka:\s*[^\]]+\]\s*/gi, '')
     .replace(/\[Revize Edildi\s*→\s*[^\]]+\]\s*/gi, '')
     .replace(/\[Teslim Formu (?:Verildi|Verilmedi)\]\s*/gi, '')
+    .replace(/\[Adet:\s*\d*\]\s*/gi, '')
     .trim();
 
   return {
@@ -643,6 +646,7 @@ export function parseNoteMetadata(notText) {
     implantBrand,
     revisedTo,
     teslimFormu,
+    adet,
     cleanNote,
   };
 }
@@ -655,6 +659,7 @@ export function buildNoteWithTags({
   isTarihBelirsiz = false,
   revisedTo = '',
   teslimFormu = '',
+  adet = 0,
 } = {}) {
   const { cleanNote } = parseNoteMetadata(not);
   const tags = [];
@@ -664,6 +669,7 @@ export function buildNoteWithTags({
   if (implantBrand) tags.push(`[Marka: ${implantBrand}]`);
   if (isTarihBelirsiz) tags.push('[Tarih Belirsiz]');
   if (teslimFormu === 'Verildi' || teslimFormu === 'Verilmedi') tags.push(`[Teslim Formu ${teslimFormu}]`);
+  if (Number(adet) >= 1) tags.push(`[Adet: ${Math.min(99, Math.trunc(Number(adet)))}]`);
   return [...tags, cleanNote].filter(Boolean).join(' ').trim();
 }
 
@@ -761,6 +767,7 @@ export function addPrimsizTag(notText) {
     isTarihBelirsiz: meta.isTarihBelirsiz,
     revisedTo: meta.revisedTo,
     teslimFormu: meta.teslimFormu,
+    adet: meta.adet,
   });
 }
 
@@ -970,6 +977,12 @@ export function parseExplicitTeeth(disNoStr) {
         .filter((n) => !Number.isNaN(n) && isValidFdiTooth(n))
     ),
   ];
+}
+
+/** Randevu notundaki [Adet: N] etiketini değiştirir; adet 0 ise kaldırır. Diğer etiketlere dokunmaz. */
+export function setAdetTag(notText, adet = 0) {
+  const raw = String(notText || '').replace(/\[Adet:\s*\d*\]\s*/gi, '').trim();
+  return adet >= 1 ? `[Adet: ${adet}] ${raw}`.trim() : raw;
 }
 
 export function getSelectedToothCount(disNoStr) {

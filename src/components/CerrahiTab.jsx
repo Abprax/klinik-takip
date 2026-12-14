@@ -1,10 +1,11 @@
 import { useCallback, useMemo, useState } from 'react';
-import { FileSpreadsheet, ListPlus, RefreshCw, Search, Syringe, UserPlus } from 'lucide-react';
+import { ClipboardList, FileSpreadsheet, ListPlus, RefreshCw, Search, Syringe, UserPlus } from 'lucide-react';
 import { cerrahiAsama, GOREV_TURLERI } from '../lib/cerrahi';
 import { exportWorkbookToExcel } from '../lib/excelExport';
 import { useRole } from '../lib/role';
 import { formatDateTR, toIsoDateLocal } from '../lib/utils';
 import { BilgiButonu, BilgiEksikBadge, BTN_SADE, CerrahiActions, CerrahiAsamaBadge, GorevBadge, gorevDurumu } from './CerrahiShared';
+import CerrahiListesiModal from './CerrahiListesiModal';
 import ExcelSheetModal from './ExcelSheetModal';
 import { BorcFiltreleri, GenelBorcBilgisi, hastaBul, hastaHaritasi, odemeDurumuMetni } from './OdemeTakipKarti';
 
@@ -34,6 +35,7 @@ export default function CerrahiTab({
   onOpenPatient,
   onAction,
   patientsOverview = [],
+  doctors = [],
   showToast,
 }) {
   const { isDoctor } = useRole();
@@ -42,6 +44,7 @@ export default function CerrahiTab({
   const [onlyDebtors, setOnlyDebtors] = useState(false);
   const [onlyOdemeyen, setOnlyOdemeyen] = useState(false);
   const [excelAcik, setExcelAcik] = useState(false);
+  const [listeAcik, setListeAcik] = useState(false);
   const items = useMemo(() => cerrahiData?.items || [], [cerrahiData]);
   const yazabilir = !isDoctor && cerrahiData?.tabloHazir;
   const cari = useMemo(() => hastaHaritasi(patientsOverview), [patientsOverview]);
@@ -128,6 +131,15 @@ export default function CerrahiTab({
             >
               <FileSpreadsheet className="w-4 h-4" />
               Excel
+            </button>
+            <button
+              type="button"
+              onClick={() => setListeAcik(true)}
+              disabled={!cerrahiData}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-50 text-indigo-800 text-sm font-semibold transition"
+            >
+              <ClipboardList className="w-4 h-4" />
+              Cerrahi Listesi
             </button>
             {yazabilir && (
               <>
@@ -309,6 +321,17 @@ export default function CerrahiTab({
           </>
         )}
       </div>
+
+      {listeAcik && (
+        <CerrahiListesiModal
+          cerrahiData={cerrahiData}
+          doctors={doctors}
+          randevuEklenebilir={!isDoctor}
+          onRandevuEkle={(ek) => onAction('listeRandevu', null, ek)}
+          onClose={() => setListeAcik(false)}
+          showToast={showToast}
+        />
+      )}
 
       {excelAcik && (
         <ExcelSheetModal

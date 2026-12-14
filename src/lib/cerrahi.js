@@ -4,7 +4,8 @@
 // Takip, işlem kayıtlarından türetilir: bir kayıt silinir / düzeltilirse takip de düzelir.
 // Cerrahi kartı yalnızca kayıtlardan bilinemeyenleri tutar (ameliyat öncesi aşama, plan, elle verilen tarih).
 import { aralikEkle, gunFarki } from './orto.js';
-import { isImplantPlacementProcedure, parseNoteMetadata, parseRecordTeeth } from './utils.js';
+import { detectProcedureMeta, isPrimsizCerrahi } from './procedureCatalog.js';
+import { formatDateTR, isImplantPlacementProcedure, parseNoteMetadata, parseRecordTeeth } from './utils.js';
 
 export const CERRAHI_KATEGORI = 'Cerrahi & İmplantoloji';
 export const CERRAHI_UZMANLIK = 'Ağız, Diş ve Çene Cerrahisi';
@@ -13,7 +14,8 @@ export const CERRAHI_ISLEM = {
   implant: 'İmplant Yerleştirme',
   immediat: 'İmmediat İmplant Yerleştirme',
   greft: 'Kemik Grefti',
-  membran: 'Kemik Grefti ve Membran',
+  membran: 'Kemik Grefti ve Membran', // eski birleşik işlem; yeni kayıtlarda greft ve membran ayrı girilir
+  tekMembran: 'Membran',
   kapaliSinus: 'Kapalı Sinüs Lifting',
   acikSinus: 'Açık Sinüs Lifting',
   sokum: 'İmplant Sökümü',
@@ -25,6 +27,7 @@ export const CERRAHI_ISLEM = {
 /** Ameliyat penceresinde implanta ek seçilebilen işlemler (hepsi katalogda vardır). */
 export const CERRAHI_EK_ISLEMLER = [
   CERRAHI_ISLEM.greft,
+  CERRAHI_ISLEM.tekMembran,
   CERRAHI_ISLEM.membran,
   CERRAHI_ISLEM.kapaliSinus,
   CERRAHI_ISLEM.acikSinus,
@@ -39,13 +42,20 @@ export const CERRAHI_EK_ISLEMLER = [
 
 const trLower = (s) => String(s || '').trim().toLocaleLowerCase('tr-TR');
 const kume = (list) => new Set(list.map(trLower));
-const GREFT = kume([CERRAHI_ISLEM.greft, CERRAHI_ISLEM.membran, CERRAHI_ISLEM.kapaliSinus, CERRAHI_ISLEM.acikSinus]);
+const GREFT = kume([
+  CERRAHI_ISLEM.greft,
+  CERRAHI_ISLEM.tekMembran,
+  CERRAHI_ISLEM.membran,
+  CERRAHI_ISLEM.kapaliSinus,
+  CERRAHI_ISLEM.acikSinus,
+]);
 const AMELIYAT = kume([CERRAHI_ISLEM.implant, CERRAHI_ISLEM.immediat, ...CERRAHI_EK_ISLEMLER]);
 // Bunlarda dikiş atıldığı varsayılır. Çekim, gömülü çekim ve frenektomide ancak "Sütür Atma" girildiyse takip edilir.
 const DIKISLI = kume([
   CERRAHI_ISLEM.implant,
   CERRAHI_ISLEM.immediat,
   CERRAHI_ISLEM.greft,
+  CERRAHI_ISLEM.tekMembran,
   CERRAHI_ISLEM.membran,
   CERRAHI_ISLEM.kapaliSinus,
   CERRAHI_ISLEM.acikSinus,
@@ -512,7 +522,7 @@ export function implantOlcuMetni(i) {
   return `Ø${i.cap ? sayi(i.cap) : '?'} × ${i.boy ? sayi(i.boy) : '?'} mm`;
 }
 
-const sonrakiCumartesi = (iso) => {
+export const sonrakiCumartesi = (iso) => {
   const [y, m, d] = iso.split('-').map(Number);
   return gunEkle(iso, (6 - new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 7) % 7);
 };
@@ -556,4 +566,180 @@ export function cerrahiMesaji(item, gorev, klinik = 'Kliniğimiz') {
     'Size uygun bir randevu planlayabilmemiz için bu mesaja yanıt verebilirsiniz.',
     `Sağlıklı günler dileriz. ${klinik}`,
   ].join(' ');
+}
+
+// ---------------------------------------------------------------------------
+// Ameliyat penceresi: adet, malzeme bedeli ve prim özeti
+// ---------------------------------------------------------------------------
+
+/** "0,5" / "0.5" → 0.5; geçersizse 0 */
+export function ondalikSayi(v) {
+  const n = Number(String(v ?? '').trim().replace(',', '.'));
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+export const kemikTozuBedeli = (cc, birimFiyat) => Math.round(ondalikSayi(cc) * (Number(birimFiyat) || 0));
+
+/**
+ * Ek işlemin kayda girecek adedi. Kemik tozu cc ile ücretlendiği için hep 1'dir.
+ * Açık sinüs lifting implant başınadır: elle girilen adet > seçilen diş sayısı > o seanstaki implant sayısı.
+ */
+export function ekIslemAdedi(e, implantSayisi = 0) {
+  if (e.islem === CERRAHI_ISLEM.greft) return 1;
+  const elle = [CERRAHI_ISLEM.acikSinus, CERRAHI_ISLEM.tekMembran].includes(e.islem) ? Math.trunc(Number(e.adet) || 0) : 0;
+  if (elle >= 1) return elle;
+  if (e.islem === CERRAHI_ISLEM.tekMembran) return 1;
+  return Math.max(1, disler(e.disNo).length || (e.islem === CERRAHI_ISLEM.acikSinus ? implantSayisi : 0));
+}
+
+/** Kemik tozu / membranın hasta bedeli: elle yazıldıysa o tutar, yoksa tarifeden. Diğer işlemlerde null. */
+export function malzemeBedeli(e, birimUcret) {
+  if (e.islem !== CERRAHI_ISLEM.greft && e.islem !== CERRAHI_ISLEM.tekMembran) return null;
+  if (String(e.ucret ?? '').trim() !== '') return Math.max(0, Number(e.ucret) || 0);
+  const birim = birimUcret(e.islem);
+  return e.islem === CERRAHI_ISLEM.greft ? kemikTozuBedeli(e.cc, birim) : ekIslemAdedi(e) * birim;
+}
+
+const OZET_ADI = {
+  [CERRAHI_ISLEM.implant]: 'İmplant',
+  [CERRAHI_ISLEM.immediat]: 'İmmediat İmplant',
+  [CERRAHI_ISLEM.acikSinus]: 'Açık Sinüs',
+};
+
+/** Kaydetmeden önce gösterilen tahmin. birimPrim / birimUcret: (islem) => tarifedeki tutar */
+export function ameliyatOzeti({ implantlar = [], ekIslemler = [], primsiz = false, birimPrim, birimUcret }) {
+  const immediat = implantlar.filter((i) => i.immediat).length;
+  const prim = [
+    { islem: CERRAHI_ISLEM.implant, adet: implantlar.length - immediat },
+    { islem: CERRAHI_ISLEM.immediat, adet: immediat },
+    ...ekIslemler.map((e) => ({ islem: e.islem, adet: ekIslemAdedi(e, implantlar.length) })),
+  ]
+    .filter((p) => p.adet > 0 && !primsiz && !isPrimsizCerrahi(p.islem))
+    .map((p) => ({ etiket: `${OZET_ADI[p.islem] || p.islem} (${p.adet})`, tutar: p.adet * (Number(birimPrim(p.islem)) || 0) }))
+    .filter((p) => p.tutar > 0);
+  const malzeme = ekIslemler
+    .map((e) => ({
+      etiket:
+        e.islem === CERRAHI_ISLEM.greft
+          ? `Kemik tozu ${String(ondalikSayi(e.cc)).replace('.', ',')} cc`
+          : `Membran (${ekIslemAdedi(e)})`,
+      tutar: malzemeBedeli(e, birimUcret),
+    }))
+    .filter((m) => m.tutar !== null);
+  const topla = (list) => list.reduce((s, x) => s + x.tutar, 0);
+  return { prim, toplamPrim: topla(prim), malzeme, toplamMalzeme: topla(malzeme) };
+}
+
+// ---------------------------------------------------------------------------
+// Cerrahi günü listesi (defter formatı): "10:00 — İhsan Yağmur (12 i.b.)"
+// ---------------------------------------------------------------------------
+
+export const isIyilesmeBasligi = (islem) => trLower(islem).includes('iyileşme başlığı');
+
+const DEFTER_ADI = new Map(
+  Object.entries({
+    [CERRAHI_ISLEM.kontrol]: 'Kontrol',
+    [CERRAHI_ISLEM.muayene]: 'Muayene',
+    [CERRAHI_ISLEM.dikisAlma]: 'Dikiş alımı',
+    'Alveolit Pansumanı / Dikiş Alımı': 'Dikiş alımı',
+    'Sütür Atma': 'Dikiş',
+    [CERRAHI_ISLEM.greft]: 'Kemik tozu',
+    [CERRAHI_ISLEM.tekMembran]: 'Membran',
+    [CERRAHI_ISLEM.membran]: 'Kemik tozu + membran',
+    [CERRAHI_ISLEM.kapaliSinus]: 'Kapalı sinüs',
+    [CERRAHI_ISLEM.acikSinus]: 'Açık sinüs',
+    [CERRAHI_ISLEM.sokum]: 'İmplant sökümü',
+    'Gömülü Diş Çekimi (Mukoza Retansiyonlu)': 'Gömülü çekim',
+    'Gömülü Diş Çekimi (Kemik Retansiyonlu)': 'Gömülü çekim',
+    'Kök Artığı / Komplike Çekim': 'Komplike çekim',
+    'Kist Enükleasyonu': 'Kist',
+    'Alveoloplasti / Kemik Düzeltme': 'Kemik düzeltme',
+  }).map(([islem, ad]) => [trLower(islem), ad])
+);
+
+/** Listede karşılığı olmayan işlem: protezde yalnızca aşama adı, parantez içi açıklamalar atılır */
+const kisaIslemAdi = (islem) =>
+  DEFTER_ADI.get(trLower(islem)) ||
+  String(islem || '').split(' — ').pop().replace(/\s*\([^)]*\)/g, '').trim() ||
+  String(islem || '').trim();
+
+/** Nottaki [Adet: N] > seçili diş sayısı > (implantta) cerrahi kartındaki sayı. Bilinmiyorsa 0. */
+export function randevuAdedi(randevu, implantSayisi = 0) {
+  return (
+    parseNoteMetadata(randevu.not).adet ||
+    disler(randevu.disNo).length ||
+    (isImplantPlacementProcedure(randevu.islem) ? Number(implantSayisi) || 0 : 0)
+  );
+}
+
+function defterSatiri(randevular, implantSayisi = 0) {
+  const implantlar = randevular.filter((r) => isImplantPlacementProcedure(r.islem));
+  const basliklar = randevular.filter((r) => isIyilesmeBasligi(r.islem));
+  const topla = (list, sayi) => list.reduce((s, r) => s + randevuAdedi(r, sayi), 0);
+  const imp = topla(implantlar, implantlar.length === 1 ? implantSayisi : 0);
+  const ib = topla(basliklar, 0);
+  const etiket = [
+    implantlar.length && (imp ? `${imp} imp` : 'imp'),
+    implantlar.some((r) => trLower(r.islem) === trLower(CERRAHI_ISLEM.immediat)) && 'çekim',
+    basliklar.length && (ib ? `${ib} i.b.` : 'i. başlığı'),
+    ...new Set(randevular.filter((r) => !implantlar.includes(r) && !basliklar.includes(r)).map((r) => kisaIslemAdi(r.islem))),
+  ]
+    .filter(Boolean)
+    .join(' + ');
+  // Sayısı girilmemiş randevu gün toplamına en az 1 olarak girer
+  return { etiket, implant: imp || Math.min(1, implantlar.length), baslik: ib || Math.min(1, basliklar.length) };
+}
+
+/** Tek randevunun kısa defter etiketi: "2 imp", "1 imp + çekim", "12 i.b.", "Kontrol" */
+export const defterEtiketi = (randevu, { implantSayisi = 0 } = {}) => defterSatiri([randevu], implantSayisi).etiket;
+
+/**
+ * Seçilen gün ve cerrahın listesi. Aynı hastanın aynı saatteki randevuları (ameliyat işlenince her işlem ayrı
+ * satır olur) tek satırda toplanır. İptal edilen ve gelinmeyen randevular listeye girmez.
+ * doktorId boşsa bütün hekimlerin yalnızca cerrahi randevuları listelenir.
+ */
+export function cerrahiGunListesi({ randevular = [], tarih, doktorId = '', items = [] }) {
+  const secilir = (r) =>
+    doktorId
+      ? r.doktorId === doktorId
+      : isIyilesmeBasligi(r.islem) || detectProcedureMeta(r.islem).kategori === CERRAHI_KATEGORI;
+  const gruplar = new Map();
+  randevular
+    .filter((r) => r.tarih === tarih && secilir(r) && !['İptal', 'Gelmedi'].includes(r.durum))
+    .forEach((r) => {
+      const k = `${r.baslangicSaati}|${trLower(r.hasta)}`;
+      if (!gruplar.has(k)) gruplar.set(k, []);
+      gruplar.get(k).push(r);
+    });
+  const satirlar = [...gruplar.entries()]
+    .map(([k, list]) => ({
+      key: k,
+      saat: list[0].baslangicSaati || '',
+      hasta: String(list[0].hasta || '').trim(),
+      ...defterSatiri(list, findCerrahiItem(items, list[0].hasta)?.implantSayisi),
+    }))
+    .sort((a, b) => a.saat.localeCompare(b.saat) || a.hasta.localeCompare(b.hasta, 'tr-TR'));
+  return {
+    tarih,
+    satirlar,
+    hastaSayisi: new Set(satirlar.map((s) => trLower(s.hasta))).size,
+    toplamImplant: satirlar.reduce((s, x) => s + x.implant, 0),
+    toplamBaslik: satirlar.reduce((s, x) => s + x.baslik, 0),
+  };
+}
+
+/** "7 hasta · 8 implant · 24 i.b." */
+export function cerrahiGunOzeti(liste) {
+  return [
+    `${liste.hastaSayisi} hasta`,
+    liste.toplamImplant && `${liste.toplamImplant} implant`,
+    liste.toplamBaslik && `${liste.toplamBaslik} i.b.`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/** Panoya / WhatsApp'a kopyalanan düz metin: ilk satır tarih, sonra her satır bir hasta */
+export function cerrahiGunMetni(liste) {
+  return [formatDateTR(liste.tarih), ...liste.satirlar.map((s) => `${s.saat} — ${s.hasta} (${s.etiket})`)].join('\n');
 }

@@ -6,7 +6,9 @@ import {
 import {
   buildCurrentTariffList,
   buildLegacyProtezNameMap,
+  cerrahiTarifeEksikleri,
   detectProcedureMeta,
+  isPrimsizCerrahi,
   normalizeCategoryName,
 } from './procedureCatalog';
 import { matchPatientName } from './patientNameMatcher';
@@ -41,6 +43,9 @@ import {
   gunEkle,
   isCerrahiAmeliyat,
   isCerrahUzmanlik,
+  isIyilesmeBasligi,
+  ekIslemAdedi,
+  ondalikSayi,
 } from './cerrahi';
 import { katalogBirlestir, ogrenilecekler, refDuzelt } from './implantKatalog';
 import { hesaplaOdemeDurumu } from './odemeTakip';
@@ -63,6 +68,7 @@ import {
   getToothBasedUnitPrim,
   getSelectedProtezMeta,
   getSelectedToothCount,
+  formatTL,
   hasPrimsizTag,
   isImplantPlacementProcedure,
   isKanalUstuDolguProcedure,
@@ -73,6 +79,7 @@ import {
   parseNoteMetadata,
   parseRecordTeeth,
   parseTimeRange,
+  setAdetTag,
   setTeslimFormuTag,
   setDestekTag,
   setProtezBitisTag,
@@ -575,6 +582,45 @@ export async function getDoctorTrackingData(startDate, endDate) {
 // TARİFE
 // ---------------------------------------------------------------------------
 
+let cerrahiTarifeYazimi = null; // aynı anda gelen çağrılar "Membran" satırını iki kez eklemesin
+
+async function cerrahiTarifeYaz({ duzeltmeler, eklenecekler }) {
+  const sutun = { birimPrim: 'birim_prim', hastaUcreti: 'hasta_ucreti' };
+  for (const d of duzeltmeler) {
+    // Bu sırada başka cihazdan elle değiştirilen tutarın üstüne yazılmaz
+    const { error } = await supabase.from('tarife').update({ [sutun[d.alan]]: d.yeni }).eq('id', d.id).eq(sutun[d.alan], d.eski);
+    if (error) throw error;
+  }
+  if (eklenecekler.length === 0) return [];
+  const { data: varOlan, error: okuErr } = await supabase.from('tarife').select('*').eq('islem_adi', eklenecekler[0].islem_adi).limit(1);
+  if (okuErr) throw okuErr;
+  if (varOlan.length > 0) return varOlan;
+  const { data, error } = await supabase.from('tarife').insert(eklenecekler).select('*');
+  if (error) throw error;
+  return data || [];
+}
+
+/** Cerrahi prim / ücret varsayılanlarını tarifeye işler. Yazılamazsa tarife yine doğru tutarlarla döner. */
+async function cerrahiTarifeTamamla(rows) {
+  const eksik = cerrahiTarifeEksikleri(rows);
+  if (eksik.duzeltmeler.length + eksik.eklenecekler.length === 0) return rows;
+  const sonuc = rows.map((r) =>
+    eksik.duzeltmeler.filter((d) => d.id === r.id).reduce((s, d) => ({ ...s, [d.alan]: d.yeni }), r)
+  );
+  // Doktor hesabı tarifeyi yalnızca okur
+  if (isDoctorRole()) return sonuc;
+  cerrahiTarifeYazimi ||= cerrahiTarifeYaz(eksik).finally(() => {
+    cerrahiTarifeYazimi = null;
+  });
+  try {
+    const eklenen = await cerrahiTarifeYazimi;
+    return eksik.eklenecekler.length ? [...sonuc, ...eklenen.map(mapTarifeRow)] : sonuc;
+  } catch (err) {
+    console.warn('Cerrahi tarife varsayılanları yazılamadı:', err?.message || err);
+    return sonuc;
+  }
+}
+
 export async function ensureDefaultTarife() {
   const { data: existing, error } = await fetchAllRows(() =>
     supabase.from('tarife').select('*').order('created_at', { ascending: true }).order('id')
@@ -582,7 +628,7 @@ export async function ensureDefaultTarife() {
   if (error) throw error;
 
   if (existing && existing.length > 0) {
-    return existing.map(mapTarifeRow);
+    return cerrahiTarifeTamamla(existing.map(mapTarifeRow));
   }
 
   const { data: inserted, error: insErr } = await supabase
@@ -596,7 +642,7 @@ export async function ensureDefaultTarife() {
     )
     .select('*');
   if (insErr) throw insErr;
-  return (inserted || []).map(mapTarifeRow);
+  return cerrahiTarifeTamamla((inserted || []).map(mapTarifeRow));
 }
 
 export async function seedMissingDefaultTarife() {
@@ -729,9 +775,14 @@ export async function updateTariffItem({ id, islemAdi, birimPrim, hastaUcreti, s
   if (error) throw error;
 
   const tarife = await ensureDefaultTarife();
+  // Cerrahi varsayılanları girilen tutarı değiştirdiyse (ör. 0 girilen implant primi) geçerli tutar söylenir
+  const satir = tarife.find((t) => (id ? t.id === id : t.islemAdi === islemAdi));
+  const degisti = satir && (satir.birimPrim !== prim || satir.hastaUcreti !== ucret);
   return {
     success: true,
-    message: `"${islemAdi}" tarife kalemi güncellendi.`,
+    message: degisti
+      ? `"${islemAdi}" için cerrahi varsayılanı uygulandı: prim ${formatTL(satir.birimPrim)}, hasta ücreti ${formatTL(satir.hastaUcreti)}.`
+      : `"${islemAdi}" tarife kalemi güncellendi.`,
     tarife,
   };
 }
@@ -775,7 +826,9 @@ export async function deleteTariffItem(id, islemAdi) {
   const tarife = await ensureDefaultTarife();
   return {
     success: true,
-    message: `"${islemAdi}" tarifeden kaldırıldı.`,
+    message: tarife.some((t) => t.islemAdi === islemAdi)
+      ? `"${islemAdi}" zorunlu cerrahi kalemidir; varsayılan ücretiyle yeniden eklendi.`
+      : `"${islemAdi}" tarifeden kaldırıldı.`,
     tarife,
   };
 }
@@ -791,7 +844,7 @@ export async function resetAllTariffPrices() {
   return {
     success: true,
     count: tarife.length,
-    message: `${tarife.length} işlemin ücret ve prim tutarları 0 ₺ olarak sıfırlandı.`,
+    message: `${tarife.length} işlemin ücret ve prim tutarları 0 ₺ olarak sıfırlandı; implant, açık sinüs, kemik grefti ve membran varsayılanlarına döndü.`,
     tarife,
   };
 }
@@ -1661,10 +1714,16 @@ async function syncRecordToAppointment(rec, durationMinutes = 30) {
       patientAppts.find((a) => slotMatches(a) && String(a.durum || '').trim() !== 'Tamamlandı');
   }
 
+  // Diş seçilmeden planlanan implant / başlık sayısı, yapılan sayıyla güncellenir
+  const adetli = isImplantPlacementProcedure(rec.islem) || isIyilesmeBasligi(rec.islem);
+  const adet = adetli ? rec.randevuAdet || rec.adet : 0;
+
   if (match) {
+    const etiketli = parseNoteMetadata(match.not_text).adet > 0 || (adetli && rec.randevuAdet);
     await supabase
       .from('randevular')
       .update({
+        ...(etiketli ? { not_text: setAdetTag(match.not_text, adet) } : {}),
         baslangic_saati: start,
         bitis_saati: end,
         doktor_id: rec.doktorId || match.doktor_id || null,
@@ -1829,7 +1888,7 @@ export async function addRecord(payload) {
   }
 
   const toplamPrim = roundCurrency(adet * birimPrim);
-  const toplamUcret = adet * birimUcret;
+  const toplamUcret = roundCurrency(adet * birimUcret);
 
   const { data: inserted, error } = await supabase
     .from('kayitlar')
@@ -1857,7 +1916,7 @@ export async function addRecord(payload) {
 
   await ensurePatientExists(hasta, { doktorId: doktorId || '' });
   const savedRecord = mapRecordRow(inserted);
-  await syncRecordToAppointment(savedRecord, 30);
+  await syncRecordToAppointment({ ...savedRecord, randevuAdet: payload?.randevuAdet }, 30);
   let followUpRecord = null;
   if (followUpIslem) {
     followUpRecord = await insertDeliveryFollowUpRecord({
@@ -2369,7 +2428,7 @@ export async function updateRecord(payload) {
     storedNot = setTeslimFormuTag(not, '');
   }
   const toplamPrim = roundCurrency(adet * effectiveBirimPrim);
-  const toplamUcret = adet * birimUcret;
+  const toplamUcret = roundCurrency(adet * birimUcret);
   const kategori = detectProcedureMeta(islem).kategori;
 
   const { data: updated, error } = await supabase
@@ -4211,7 +4270,7 @@ export async function saveAppointment(payload) {
       const hastaLower = hasta.toLocaleLowerCase('tr-TR');
       const islemLower = islem.toLocaleLowerCase('tr-TR');
       const unitFee = getProcedureDefaultFee(islem, tarifeList);
-      const teethCount = getSelectedToothCount(disNo);
+      const teethCount = parseNoteMetadata(not).adet || getSelectedToothCount(disNo);
       const adet =
         teethCount > 0 && !isSessionOnlyProcedure(islem, tarifeList) ? teethCount : 1;
       const toplamUcret = adet * unitFee;
@@ -4242,7 +4301,7 @@ export async function saveAppointment(payload) {
           toplam_prim: 0,
           birim_ucret: unitFee,
           toplam_ucret: toplamUcret,
-          not_text: stripPrimsizTag(not),
+          not_text: setAdetTag(stripPrimsizTag(not)),
           teslim_durumu: '',
           simantasyon_durumu: '',
         });
@@ -4293,7 +4352,8 @@ export async function completeAppointmentWithPrim(appt, { withPrim, labAction = 
   const followUpIslem = deliveryFollowUp && labAction === 'done' ? deliveryFollowUp : '';
   const unitFee = deliveryFollowUp ? 0 : getProcedureDefaultFee(appt.islem, tarifeList);
 
-  const teethCount = getSelectedToothCount(appt.disNo);
+  // Diş seçilmeden planlanan implantta sayı nottaki [Adet: N] etiketinden gelir
+  const teethCount = parseNoteMetadata(appt.not).adet || getSelectedToothCount(appt.disNo);
   const adet =
     teethCount > 0 && !isSessionOnlyProcedure(appt.islem, tarifeList) ? teethCount : 1;
   const rawUnit = getToothBasedUnitPrim(appt.islem, appt.disNo, adet, tarifeList);
@@ -4352,8 +4412,8 @@ export async function completeAppointmentWithPrim(appt, { withPrim, labAction = 
       toplam_ucret: toplamUcret,
       not_text:
         teslimDurumu === 'Teslim Edildi' && teslimFormu
-          ? setTeslimFormuTag(stripPrimsizTag(appt.not), teslimFormu)
-          : stripPrimsizTag(appt.not),
+          ? setTeslimFormuTag(setAdetTag(stripPrimsizTag(appt.not)), teslimFormu)
+          : setAdetTag(stripPrimsizTag(appt.not)),
       teslim_durumu: teslimDurumu,
       simantasyon_durumu: '',
     });
@@ -6854,6 +6914,14 @@ export async function deleteCerrahiKart(kartId) {
   return { success: true, message: 'Cerrahi kartı kaldırıldı. İşlem ve ödeme kayıtları duruyor.' };
 }
 
+/** Cerrahi günü listesi için seçilen günün randevuları (geçmiş günler dahil) */
+export async function getGunRandevulari(tarih) {
+  if (!ISO_DATE_RE.test(tarih || '')) return [];
+  const { data, error } = await fetchAllRows(() => supabase.from('randevular').select('*').eq('tarih', tarih).order('id'));
+  if (error) throw error;
+  return data.map(mapAppointmentRow);
+}
+
 // Toplu aktarım listesi: cerrahi kartı olmayan kayıtlı hastalar; planında cerrahi işlem olanlar üstte
 export async function getCerrahiAdaylari() {
   const [hastaRes, kartRes, planRes] = await Promise.all([
@@ -7072,7 +7140,8 @@ export async function setEskiImplantTarihi({ kayitId, disler = [], tarih }) {
 }
 
 // Ameliyat: her işlem türü + marka için ayrı kayıt, her implant için ayrı ölçü satırı
-// implantlar: [{ dis, marka, cap, boy, ref, lot, immediat }] · ekIslemler: [{ islem, disNo, not }]
+// implantlar: [{ dis, marka, cap, boy, ref, lot, immediat }] · ekIslemler: [{ islem, disNo, not, adet, cc, ucret }]
+//   adet: açık sinüs (kaç implantlık) ve membran · cc: kemik tozu miktarı · ucret: kemik tozu / membranın toplam hasta bedeli
 // gecmis: tarihi bilinmeyen eski işlem → anamnez + "Tarih Belirsiz" (takip, hatırlatma ve prim oluşmaz)
 export async function saveAmeliyat({
   item,
@@ -7093,6 +7162,12 @@ export async function saveAmeliyat({
   const bosDis = ekIslemler.find((e) => e.islem === CERRAHI_ISLEM.sokum && !String(e.disNo || '').trim());
   if (bosDis) throw new Error('Sökülen implantın dişini seçiniz.');
   if (implantlar.length + ekIslemler.length === 0) throw new Error('En az bir implant veya işlem seçiniz.');
+  if (!gecmis) {
+    ekIslemler.forEach((e) => {
+      if (e.islem === CERRAHI_ISLEM.greft && !ondalikSayi(e.cc)) throw new Error('Kemik tozu miktarını (cc) giriniz.');
+      if (e.ucret !== undefined && !(Number(e.ucret) >= 0)) throw new Error(`${e.islem}: geçerli bir hasta bedeli giriniz.`);
+    });
+  }
   implantlar.forEach(implantOlcuRow);
   const { error: tabloErr } = await supabase.from('implantlar').select('id').limit(1);
   if (tabloErr) throw cerrahiHatasi(tabloErr);
@@ -7106,12 +7181,18 @@ export async function saveAmeliyat({
   });
   const saat = randevu ? [randevu.baslangicSaati, randevu.bitisSaati].filter(Boolean).join(' - ') : '';
   const isler = [
-    ...ekIslemler.map((e) => ({
-      islem: e.islem,
-      disNo: String(e.disNo || '').trim(),
-      adet: Math.max(1, /çene|bölge/i.test(e.disNo || '') ? 1 : parseRecordTeeth(e.disNo).length),
-      ekNot: String(e.not || '').trim(),
-    })),
+    ...ekIslemler.map((e) => {
+      const adet = ekIslemAdedi(e, implantlar.length);
+      // Geçmiş kayıtta miktar sorulmaz, bilinmeyen miktar nota yazılmaz
+      const kemikTozu = e.islem === CERRAHI_ISLEM.greft && !gecmis ? `Kemik tozu: ${String(ondalikSayi(e.cc)).replace('.', ',')} cc` : '';
+      return {
+        islem: e.islem,
+        disNo: String(e.disNo || '').trim(),
+        adet,
+        birimUcret: e.ucret === undefined ? undefined : Number(e.ucret) / adet,
+        ekNot: [kemikTozu, String(e.not || '').trim()].filter(Boolean).join(' · '),
+      };
+    }),
     ...[...gruplar.values()].map((g) => ({
       islem: g.islem,
       disNo: g.liste.map((i) => i.dis).join(', '),
@@ -7132,7 +7213,10 @@ export async function saveAmeliyat({
         disNo: is.disNo,
         islem: is.islem,
         adet: is.adet,
-        primsiz: hasPrimsizTag(randevu?.not),
+        birimUcret: is.birimUcret,
+        // Markası farklı implantlar ayrı kayıttır; randevuda toplam sayı görünür
+        randevuAdet: is.liste ? implantlar.filter((i) => Boolean(i.immediat) === (is.islem === CERRAHI_ISLEM.immediat)).length : 0,
+        primsiz: hasPrimsizTag(randevu?.not) || isPrimsizCerrahi(is.islem),
         anamnez: gecmis,
         not: buildNoteWithTags({
           not: [yazilan === 0 ? not : '', is.ekNot].filter(Boolean).join(' · '),
