@@ -1,4 +1,4 @@
-﻿# VERSION: 1.0.0
+﻿# VERSION: 1.0.1
 <#
 .SYNOPSIS
     MacroDental -> Klinik-Takip (Supabase) tek yönlü senkronizasyon.
@@ -17,7 +17,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$ConfigPath = (Join-Path $PSScriptRoot 'sync-config.json'),
+    [string]$ConfigPath = '',
     [switch]$DryRun,
     [ValidateSet('auto', 'mysql', 'backup')][string]$SourceMode = 'auto',
     [string]$BackupDir = 'D:\macroyedek',
@@ -26,6 +26,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if (-not $ConfigPath) { $ConfigPath = Join-Path $PSScriptRoot 'sync-config.json' }
 $ProgressPreference = 'SilentlyContinue'
 # Türkçe Windows'ta I/i dönüşümü regex ve hashtable karşılaştırmalarını bozar; Türkçe işlemler $TR ile yapılır.
 [System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::InvariantCulture
