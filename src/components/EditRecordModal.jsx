@@ -349,7 +349,7 @@ export default function EditRecordModal({
     }
 
     let nextTeslim = teslimDurumu;
-    if (!m.isDeliveryStage && !m.isEndo) {
+    if (!m.isDeliveryStage && !m.isResimantasyon && !m.isEndo) {
       nextTeslim = '';
       setTeslimDurumu('');
     } else if (val.toLocaleLowerCase('tr-TR').includes('kanal dolumu')) {
@@ -478,7 +478,9 @@ export default function EditRecordModal({
       }
     }
 
-    const simVisible = !(isDentinFlow && dentinValue.teslim !== 'Teslim Edildi');
+    const simVisible =
+      !(isDentinFlow && dentinValue.teslim !== 'Teslim Edildi') &&
+      !(procMeta.isResimantasyon && teslimDurumu === 'Teslim Edilmedi (Beklemede)');
     if (procMeta.needsSimanQuestion && simVisible && simAnswer === 'Evet') {
       if (simLegacyText && !simScope && !simMaterial) {
         finalSim = simLegacyText;
@@ -920,7 +922,7 @@ export default function EditRecordModal({
               />
             )}
 
-            {procMeta.isDeliveryStage && !noteMeta.isAnamnez && (
+            {(procMeta.isDeliveryStage || procMeta.isResimantasyon) && !noteMeta.isAnamnez && (
               <div className="rounded-xl border border-teal-200 bg-teal-50/50 p-3 space-y-1.5">
                 <label className="block text-sm font-bold text-teal-950">Teslim Durumu</label>
                 <div className="grid grid-cols-2 gap-2">
@@ -930,7 +932,8 @@ export default function EditRecordModal({
                       type="button"
                       onClick={() => {
                         setTeslimDurumu(opt);
-                        setBirimPrim(computeUnitFor(islem, opt));
+                        // Resimantasyonda prim teslime bağlı değil; elle girilen prim korunur
+                        if (procMeta.isDeliveryStage) setBirimPrim(computeUnitFor(islem, opt));
                       }}
                       className={`py-1.5 px-3 rounded-lg border text-sm font-semibold transition ${
                         teslimDurumu === opt
@@ -951,7 +954,8 @@ export default function EditRecordModal({
 
             {procMeta.needsSimanQuestion &&
               !noteMeta.isAnamnez &&
-              !(isDentinFlow && dentinValue.teslim !== 'Teslim Edildi') && (
+              !(isDentinFlow && dentinValue.teslim !== 'Teslim Edildi') &&
+              !(procMeta.isResimantasyon && teslimDurumu === 'Teslim Edilmedi (Beklemede)') && (
               <div className="rounded-xl border border-sky-200 bg-sky-50/50 p-3 space-y-2">
                 <label className="block text-sm font-bold text-sky-950">Simantasyon</label>
                 <div className="grid grid-cols-2 gap-2">

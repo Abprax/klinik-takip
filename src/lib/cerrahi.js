@@ -4,7 +4,6 @@
 // Takip, işlem kayıtlarından türetilir: bir kayıt silinir / düzeltilirse takip de düzelir.
 // Cerrahi kartı yalnızca kayıtlardan bilinemeyenleri tutar (ameliyat öncesi aşama, plan, elle verilen tarih).
 import { aralikEkle, gunFarki } from './orto.js';
-import { IMPLANT_RESIMANTASYON_ISLEM } from './procedureCatalog.js';
 import { isImplantPlacementProcedure, parseNoteMetadata, parseRecordTeeth } from './utils.js';
 
 export const CERRAHI_KATEGORI = 'Cerrahi & İmplantoloji';
@@ -68,8 +67,6 @@ export const CERRAHI_ASAMALAR = [
   { id: 'karar', label: 'Karar / Ücret Bekliyor', cls: 'bg-orange-50 text-orange-900 border-orange-200' },
   { id: 'hazir', label: 'Ameliyat Bekliyor', cls: 'bg-teal-50 text-teal-800 border-teal-200' },
   { id: 'takip', label: 'Ameliyat Oldu', cls: 'bg-indigo-50 text-indigo-800 border-indigo-200' },
-  // Hesaplanır, elle seçilmez: protezi çıkıp başlığı yeniden açılan hasta
-  { id: 'protez', label: 'Protez Takılacak', cls: 'bg-violet-50 text-violet-800 border-violet-200' },
   { id: 'bitti', label: 'Tamamlandı', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
   { id: 'birakti', label: 'Vazgeçti', cls: 'bg-slate-100 text-slate-600 border-slate-200' },
 ];
@@ -82,7 +79,6 @@ export const GOREV_TURLERI = {
   kontrol: 'Aylık Kontrol',
   ust_yapi: 'Üst Yapı Zamanı',
   implant: 'İmplant Zamanı (Greft Sonrası)',
-  yeniden: 'Protez Yeniden Takılacak',
 };
 
 const DIKIS_MIN = 7;
@@ -160,10 +156,13 @@ export function hesaplaCerrahiDurum({
   const yerlestirme = kayitlar.filter((r) => isImplantPlacementProcedure(r.islem));
   const ustYapilar = kayitlar.filter((r) => r.ad.startsWith('implant üstü'));
   const basliklar = ustYapilar.filter((r) => r.ad.includes('iyileşme başlığı'));
+  const tumUstYapilar = tumKayitlar.filter((r) => r.ad.startsWith('implant üstü'));
   // Dişe daha önce protez işlemi girildiyse (ör. protez abutment ile çıktı, diş eti kapandı) başlık yeniden açılmıştır:
-  // ameliyat sonrası takip değildir, hastayı cerrahi listesine almaz.
+  // ameliyat sonrası takip değildir, hastayı cerrahi listesine almaz. Anamnez / tarihi belirsiz protez de sayılır.
   const yenidenAcilis = (b) =>
-    ustYapilar.some((u) => u !== b && u.tarih <= b.tarih && !basliklar.includes(u) && kesisir(u.dis, b.dis));
+    tumUstYapilar.some(
+      (u) => u !== b && (!u.tarih || u.tarih <= b.tarih) && !u.ad.includes('iyileşme başlığı') && kesisir(u.dis, b.dis)
+    );
   const alimlar = kayitlar.filter((r) => r.ad.startsWith('alveolit pansumanı')).map((r) => r.tarih);
   const kontroller = kayitlar.filter((r) => r.ad === trLower(CERRAHI_ISLEM.kontrol)).map((r) => r.tarih);
 
@@ -177,7 +176,6 @@ export function hesaplaCerrahiDurum({
   const eskiYerlestirme = tumKayitlar.filter(
     (r) => isImplantPlacementProcedure(r.islem) && (r.meta.isAnamnez || r.meta.isTarihBelirsiz)
   );
-  const tumUstYapilar = tumKayitlar.filter((r) => r.ad.startsWith('implant üstü'));
   const tumSokumler = tumKayitlar.filter((r) => r.ad === trLower(CERRAHI_ISLEM.sokum));
   const implantlar = [...yerlestirme, ...eskiYerlestirme]
     .flatMap((r) => {
@@ -248,7 +246,7 @@ export function hesaplaCerrahiDurum({
     const kalanGun = gunFarki(todayIso, g.tarih);
     const sonGun = gunFarki(todayIso, g.son);
     // Aylar sonraki başka bir randevu, bugün alınması gereken dikişi "randevulu" göstermemeli
-    const sinir = gunEkle(g.son > todayIso ? g.son : todayIso, ['dikis', 'baslik', 'yeniden'].includes(g.tur) ? 7 : 45);
+    const sinir = gunEkle(g.son > todayIso ? g.son : todayIso, ['dikis', 'baslik'].includes(g.tur) ? 7 : 45);
     gorevler.push({
       ...g,
       kalanGun,
@@ -308,28 +306,6 @@ export function hesaplaCerrahiDurum({
     });
   eskiBasliklar.forEach((disSet, kaynak) => {
     ekle({ tur: 'baslik', kaynak, dis: [...disSet].join(', '), belirsiz: true, tarih: todayIso, son: todayIso, haber: DIKIS_HABER });
-  });
-
-  // Yeniden açılan başlık: 7-10 gün sonra protez yeniden takılır. Dişe sonradan protez işlemi
-  // (resimantasyon, yeni ölçü, teslim...) girilince kapanır.
-  const yenidenAcilanlar = new Map();
-  basliklar.filter(yenidenAcilis).forEach((r) => {
-    const dis = yenidenAcilanlar.get(r.tarih) || new Set();
-    r.dis.forEach((d) => dis.add(d));
-    yenidenAcilanlar.set(r.tarih, dis);
-  });
-  yenidenAcilanlar.forEach((disSet, tarih) => {
-    const dis = [...disSet];
-    if (!acik(tarih) || gunFarki(tarih, todayIso) > BASLIK_UNUTULDU) return;
-    if (ustYapilar.some((u) => u.tarih > tarih && !basliklar.includes(u) && kesisir(u.dis, dis))) return;
-    ekle({
-      tur: 'yeniden',
-      kaynak: tarih,
-      dis: dis.join(', '),
-      tarih: gunEkle(tarih, DIKIS_MIN),
-      son: gunEkle(tarih, DIKIS_MAX),
-      haber: DIKIS_HABER,
-    });
   });
 
   // Üst yapı: implantın üstüne protez işlemi girilene ya da implant sökülene kadar beklenir
@@ -404,10 +380,8 @@ export function hesaplaCerrahiDurum({
     !ameliyatlar.some((a) => a.tarih >= (kart.asamaTarihi || ''))
       ? kart.asama
       : '';
-  const yalnizProtez = gorevler.length > 0 && gorevler.every((g) => g.tur === 'yeniden');
   const asama =
-    bekleyenAsama ||
-    (yalnizProtez ? 'protez' : gorevler.length > 0 ? 'takip' : kart?.asama === 'birakti' ? 'birakti' : 'bitti');
+    bekleyenAsama || (gorevler.length > 0 ? 'takip' : kart?.asama === 'birakti' ? 'birakti' : 'bitti');
 
   return {
     ...(kart || {}),
@@ -563,7 +537,6 @@ export function cerrahiRandevuTaslagi(item, gorev, { todayIso, cerrahId = '' }) 
     baslik: 'İmplant Üstü Porselen — Ölçü Postu ile Ölçü (1. Ölçü)',
     kontrol: CERRAHI_ISLEM.kontrol,
     ust_yapi: 'İmplant Üstü Porselen — İyileşme Başlığı (Gingiva Former) Açma / Takma',
-    yeniden: IMPLANT_RESIMANTASYON_ISLEM,
   }[gorev.tur];
   return { tarih: enErken(gorev.tarih), doktorId: '', islem, disNo: gorev.dis };
 }
@@ -576,7 +549,6 @@ export function cerrahiMesaji(item, gorev, klinik = 'Kliniğimiz') {
     kontrol: 'implant tedavinizin aylık kontrol zamanı geldi.',
     ust_yapi: 'implantınızın iyileşme süresi tamamlanıyor. Üst yapı (diş) aşaması için sizi kontrole bekliyoruz.',
     implant: 'kemik grefti sonrası iyileşme süreniz tamamlanıyor. İmplant aşaması için sizi kontrole bekliyoruz.',
-    yeniden: 'implant üstü protezinizin yeniden takılma zamanı geldi.',
   }[gorev?.tur];
   return [
     `Merhaba ${String(item?.hasta || '').trim()},`,

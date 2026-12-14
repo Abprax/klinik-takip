@@ -717,6 +717,7 @@ export function detectProcedureMeta(islemName, tarife = []) {
       isDeliveryStage: false,
       deliveryFollowUp: '',
       asksDelivery: false,
+      isResimantasyon: false,
       isImplantPlacement: false,
       isMuayene: false,
       isTomografiReferral: false,
@@ -739,7 +740,11 @@ export function detectProcedureMeta(islemName, tarife = []) {
   const isDeliveryStage = stageLower.includes('teslim');
   // Dentin provasında da "Teslim edildi mi?" sorulur; teslim edildiyse teslim kaydı ayrıca eklenir
   const deliveryFollowUp = getDeliveryFollowUpIslem(clean);
-  const asksDelivery = isDeliveryStage || Boolean(deliveryFollowUp);
+  // Resimantasyonda teslim ve siman sorulur; ilk teslim olmadığı için teslim formu sorulmaz
+  const isResimantasyon =
+    lower === IMPLANT_RESIMANTASYON_ISLEM.toLocaleLowerCase('tr-TR') ||
+    lower === SABIT_PROTEZ_RESIMANTASYON_ISLEM.toLocaleLowerCase('tr-TR');
+  const asksDelivery = isDeliveryStage || Boolean(deliveryFollowUp) || isResimantasyon;
 
   const isImplantPlacement =
     lower === 'implant yerleştirme' || lower === 'immediat implant yerleştirme';
@@ -820,7 +825,7 @@ export function detectProcedureMeta(islemName, tarife = []) {
     (asksDelivery && isSabitOrImplantStage) ||
     (isSabitOrImplantStage && stageLower.includes('simantasyon') && !stageLower.includes('geçici')) ||
     lower === 'dış hasta simantasyonu' ||
-    lower === SABIT_PROTEZ_RESIMANTASYON_ISLEM.toLocaleLowerCase('tr-TR') ||
+    isResimantasyon ||
     lower === 'simantasyon';
 
   return {
@@ -834,6 +839,7 @@ export function detectProcedureMeta(islemName, tarife = []) {
     isDeliveryStage,
     deliveryFollowUp,
     asksDelivery,
+    isResimantasyon,
     isImplantPlacement,
     isMuayene,
     isTomografiReferral,

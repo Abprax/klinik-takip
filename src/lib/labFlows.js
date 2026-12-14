@@ -572,7 +572,7 @@ export function planClinicRecordsForLabClose({
 }) {
   // Abutment ile çıkan protez labda ayrılıp geri geldi → klinikte yeniden simante / vidalanır (primsiz)
   if (isAdi === AYRILMIS_PROTEZ_ITEM) {
-    return delivered ? [{ islem: IMPLANT_RESIMANTASYON_ISLEM, teslimEdildi: false, primsiz: true }] : [];
+    return delivered ? [{ islem: IMPLANT_RESIMANTASYON_ISLEM, teslimEdildi: true, primsiz: true }] : [];
   }
   // Labda tamir edilen sabit protez geri geldi → klinikte yeniden simante / vidalanır (primsiz).
   // implantDestekli: protez implant üstüyse implant resimantasyonu, değilse diş destekli resimantasyon.
@@ -580,7 +580,7 @@ export function planClinicRecordsForLabClose({
   if (protezTuru === SABIT_TAMIR_TURU) {
     if (!delivered || isAdi !== TAMIR_EDILMIS_PROTEZ) return [];
     const islem = implantDestekli ? IMPLANT_RESIMANTASYON_ISLEM : SABIT_PROTEZ_RESIMANTASYON_ISLEM;
-    return [{ islem, teslimEdildi: false, primsiz: true }];
+    return [{ islem, teslimEdildi: true, primsiz: true }];
   }
   if (protezTuru === HAREKETLI_TAMIR_TURU) return [];
 

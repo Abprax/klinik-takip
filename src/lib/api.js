@@ -2515,7 +2515,7 @@ export async function bulkUpdateRecords(records = [], changes = {}) {
         islem = yeniIslem;
         const m = detectProcedureMeta(islem, tarifeList);
         if (islem.toLocaleLowerCase('tr-TR').includes('kanal dolumu')) teslimDurumu = 'Kanal Tamamlandı';
-        else if (!m.isDeliveryStage && !m.isEndo) teslimDurumu = '';
+        else if (!m.isDeliveryStage && !m.isResimantasyon && !m.isEndo) teslimDurumu = '';
         if (!m.needsSimanQuestion) simantasyonDurumu = '';
         if (meta.isPrimsiz || meta.isAnamnez || meta.revisedTo) birimPrim = 0;
         else if (m.isDeliveryStage && teslimDurumu !== 'Teslim Edildi') birimPrim = 0;

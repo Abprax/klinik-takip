@@ -358,15 +358,26 @@ export default function QuickAddTab({
   const showLabQuestion = !anamnez && !isDentinFlow && hasLabAutomation(selectedIslem);
   // Dentin provası teslim edilmediyse siman sorusu sorulmaz (teslim kaydı eklenmez)
   const showSimanQuestion =
-    procMeta.needsSimanQuestion && !(procMeta.deliveryFollowUp && teslimAnswer !== 'Teslim Edildi');
+    procMeta.needsSimanQuestion &&
+    !(procMeta.deliveryFollowUp && teslimAnswer !== 'Teslim Edildi') &&
+    !(procMeta.isResimantasyon && teslimAnswer === 'Teslim Edilmedi (Beklemede)');
 
-  // Protez teslim edildiyse teslim formu sorulur (simantasyon tipinden bağımsız)
-  const showTeslimFormu = procMeta.asksDelivery && !anamnez && teslimAnswer === 'Teslim Edildi';
+  // Protez teslim edildiyse teslim formu sorulur (simantasyon tipinden bağımsız; resimantasyonda sorulmaz)
+  const showTeslimFormu =
+    (procMeta.isDeliveryStage || Boolean(procMeta.deliveryFollowUp)) &&
+    !anamnez &&
+    teslimAnswer === 'Teslim Edildi';
 
   // Dentin provasında teslim yanıtı, ücreti otomatik eklenecek teslim kaydının ücretine çevirir
   const applyTeslimAnswer = (ans) => {
     setTeslimAnswer(ans);
     if (ans !== 'Teslim Edildi') setTeslimFormu('');
+    if (procMeta.isResimantasyon && ans !== 'Teslim Edildi') {
+      setSimantasyonAnswer('');
+      setSimScope('');
+      setSimMaterial('');
+      setCustomSiman('');
+    }
     if (procMeta.deliveryFollowUp) {
       setBirimUcret(
         ans === 'Teslim Edildi'

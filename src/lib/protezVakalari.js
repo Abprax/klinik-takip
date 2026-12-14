@@ -220,7 +220,7 @@ export function protezAsamaSirasi(islem) {
 }
 
 // Otomatik eklenmeyen (çoğu zaman yapılmayan / ayrı seans olmayan) aşamalar
-const OTOMATIK_ATLANAN = new Set(['tirnak', 'gecici', 'mockup', 'kontrol', 'teslim']);
+const OTOMATIK_ATLANAN = new Set(['tirnak', 'gecici', 'mockup', 'kontrol', 'teslim', 'dentin']);
 
 /**
  * Geçmişe dair eksik protez adımları: her vakada kaydı olan en ileri aşamadan önceki, kaydı olmayan aşamalar.
@@ -663,7 +663,7 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
     else if (x.bolge) v.bolgeler.add(x.bolge);
     else if (x.teeth.size) v.disliKayit = true;
     if (cls.stageKey) v.stageKeys.add(cls.stageKey);
-    const isDelivery = cls.stageKey === 'teslim' && trLower(x.rec.teslimDurumu) !== 'teslim edilmedi';
+    const isDelivery = cls.stageKey === 'teslim' && !trLower(x.rec.teslimDurumu).startsWith('teslim edilmedi');
     v.events.push(recordEvent(x, { teslimAdimi: isDelivery }));
     if (isDelivery) {
       (x.teeth.size ? x.teeth : v.teeth).forEach((t) => v.deliveredTeeth.add(t));
@@ -702,6 +702,20 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
   const labDayOf = (i) => (i.durum === 'bekleniyor' && ISO_RE.test(i.tarih || '') ? i.tarih : dayOf(i.createdAt));
   const yetimMi = (i) => i.yon === 'gelen' && !labById.has(i.kaynakId);
   const yetimler = labList.filter(yetimMi).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+  // Tek lab işi birden çok vakanın dişini kapsıyorsa (ör. farklı simanla ayrı girilen dişler) bunlar tek vakadır
+  const vakalariBirlestir = (ana, diger) => {
+    for (const alan of ['teeth', 'deliveredTeeth', 'materials', 'labTurleri', 'labs', 'stageKeys', 'destek', 'bolgeler', 'cerrahiIds']) {
+      diger[alan].forEach((x) => ana[alan].add(x));
+    }
+    ana.events.push(...diger.events);
+    ana.sonrasi.push(...diger.sonrasi);
+    ana.disliKayit = ana.disliKayit || diger.disliKayit;
+    ana.bitis = ana.bitis || diger.bitis;
+    if (diger.teslimTarihi > ana.teslimTarihi) ana.teslimTarihi = diger.teslimTarihi;
+    ana.teslim = [...ana.teeth].every((t) => ana.deliveredTeeth.has(t));
+    vakalar.splice(vakalar.indexOf(diger), 1);
+    for (const bag of labVaka.values()) if (bag.v === diger) bag.v = ana;
+  };
   for (const g of [...gidenler, ...yetimler]) {
     const aile = labTuruAilesi(g.protezTuru);
     if (!aile) continue;
@@ -712,13 +726,30 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
       if (v) labVaka.set(g.id, { v, sonrasi: true });
       continue;
     }
+    // Teslim sonrası yeniden glaze yeni protez değildir: teslim edilmiş vakanın sonrasına yazılır
+    const isAdiLower = trLower(g.isAdi);
+    if (isAdiLower.includes('glaze') && !isAdiLower.includes('glazesiz') && !findOpen(aile, teeth, '')) {
+      const teslimli = findDelivered(aile, teeth, gun);
+      if (teslimli) {
+        labVaka.set(g.id, { v: teslimli, sonrasi: true });
+        continue;
+      }
+    }
     // Açık vaka; yoksa bu tarihten sonra teslim edilmiş vaka (geçmişe dönük girilmiş teslim); yoksa yeni (yalnız lab) vaka.
-    let v =
-      vakalar.find((c) => !c.teslim && matches(c, aile, teeth, '')) ||
-      vakalar.find(
+    const adaylar = [
+      ...vakalar.filter((c) => !c.teslim && matches(c, aile, teeth, '')),
+      ...vakalar.filter(
         (c) => c.teslim && matches(c, aile, teeth, '') && (!c.teslimTarihi || !gun || c.teslimTarihi >= gun)
-      );
-    if (!v) v = newVaka(aile, '', teeth);
+      ),
+    ];
+    const v = adaylar[0] || newVaka(aile, '', teeth);
+    // Yalnız dişi gerçekten örtüşenler birleşir (dişsiz kayıt veya teslim tarihi belirsiz eski vaka birleştirilmez)
+    if (overlaps(teeth, v.teeth)) {
+      adaylar
+        .slice(1)
+        .filter((c) => overlaps(teeth, c.teeth) && (!c.teslim || Boolean(c.teslimTarihi)))
+        .forEach((c) => vakalariBirlestir(v, c));
+    }
     teeth.forEach((t) => v.teeth.add(t));
     labVaka.set(g.id, { v, sonrasi: false });
   }
