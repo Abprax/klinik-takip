@@ -728,7 +728,9 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
     }
     // Teslim sonrası yeniden glaze yeni protez değildir: teslim edilmiş vakanın sonrasına yazılır
     const isAdiLower = trLower(g.isAdi);
-    if (isAdiLower.includes('glaze') && !isAdiLower.includes('glazesiz') && !findOpen(aile, teeth, '')) {
+    const isReGlaze =
+      isAdiLower === "glaze'e gönderim" || (yetimMi(g) && isAdiLower === "glaze'li protez");
+    if (isReGlaze && !findOpen(aile, teeth, '')) {
       const teslimli = findDelivered(aile, teeth, gun);
       if (teslimli) {
         labVaka.set(g.id, { v: teslimli, sonrasi: true });
