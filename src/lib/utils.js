@@ -1176,11 +1176,10 @@ function sortRecordsChronologicalForOdontogram(records) {
 
     const belRank = (isBel, isProst, meta, rec) => {
       if (!isBel) return 1;
-      if (!isProst) return 0;
-      // Yalnız anamnezdeki mevcut (aşamasız) protez/implant sona alınır; otomatik eklenen
-      // tarihi belirsiz ara aşamalar (iyileşme başlığı, ölçü vb.) teslimden önce gelir.
-      if (!meta.isAnamnez || String(rec.islem || '').includes(' — ')) return 0.5;
-      return touchesRemoved(rec) ? 0.5 : 2;
+      if (!isProst) return 0; // Tarih belirsiz / anamnez çekim, dolgu, kanal vb. en başta
+      if (isImplantPlacementProcedure(rec.islem)) return 0.25; // İmplant yerleştirme çekimden sonra, üst yapıdan önce
+      if (!meta.isAnamnez || String(rec.islem || '').includes(' — ')) return 0.5; // Otomatik eklenen ara aşamalar (iyileşme başlığı, ölçü vb.)
+      return 0.75; // Anamnez mevcut (aşamasız) protez: implanttan sonra, tarihli klinik kayıtlardan önce
     };
     const aRank = belRank(aBel, aIsImplantOrProst, aMeta, a);
     const bRank = belRank(bBel, bIsImplantOrProst, bMeta, b);
