@@ -559,6 +559,10 @@ export default function Odontogram({
   allowedTeeth = null,
   disabledToothHint = '',
   onDisabledToothClick = null,
+  // Başka yere atanmış dişler: dolu yeşil görünür, tıklanamaz
+  assignedTeeth = null,
+  // Çene kısayolları, süt dişi düğmesi ve açıklama satırı olmadan yalnız şema
+  bare = false,
   onTogglePrimary,
   onToggleTooth,
   onSelectArch,
@@ -784,18 +788,21 @@ export default function Odontogram({
 
     const isSel = selectedTeeth.includes(num);
     const isDisallowed = allowedSet !== null && !allowedSet.has(num);
+    const isAssigned = Boolean(assignedTeeth?.includes(num));
     const barZemin = !isPrimary && jawProtez[isUpper ? 'ust' : 'alt'].barSpan.has(num) ? 'bg-transparent' : 'bg-white';
     const archHl = !isDisallowed && isToothInArchOrQuadrant(num, selectedArch, isUpper);
 
     let cls = `tooth-btn relative flex flex-col items-center justify-between ${padCls} border select-none ${
       isPrimary ? primaryWidthCls : 'w-full '
     }`;
-    if (isSel && isDisallowed) {
+    if (isAssigned) {
+      cls += 'border-emerald-700 ring-2 ring-emerald-600 bg-emerald-200 pointer-events-none';
+    } else if (isSel && isDisallowed) {
       cls += 'border-rose-500 ring-2 ring-rose-500/30 bg-rose-50/70 cursor-pointer';
     } else if (isDisallowed) {
       cls += `${
         dentureProps ? 'border-transparent bg-transparent' : 'border-slate-200 bg-slate-100/70'
-      } opacity-35 cursor-not-allowed`;
+      } ${onDisabledToothClick ? 'opacity-35 cursor-not-allowed' : 'opacity-25 pointer-events-none'}`;
     } else if (isSel) {
       cls += 'border-emerald-500 ring-2 ring-emerald-500/30 bg-emerald-50/60 cursor-pointer';
     } else if (archHl) {
@@ -844,6 +851,7 @@ export default function Odontogram({
       <button
         key={num}
         type="button"
+        disabled={isAssigned || (isDisallowed && !isSel && !onDisabledToothClick)}
         onClick={() => {
           if (isDisallowed && !isSel) {
             onDisabledToothClick?.(num);
@@ -873,7 +881,7 @@ export default function Odontogram({
 
   return (
     <div className="space-y-3.5">
-      {mode === 'interactive' && (
+      {mode === 'interactive' && !bare && (
         <>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
@@ -996,7 +1004,7 @@ export default function Odontogram({
         </div>
       )}
 
-      <OdontogramLegend size={size} />
+      {!bare && <OdontogramLegend size={size} />}
     </div>
   );
 }

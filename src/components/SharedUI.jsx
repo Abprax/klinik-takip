@@ -219,7 +219,7 @@ export function ConfirmModal({ open, title, message, onConfirm, onCancel }) {
   );
 }
 
-export function RecordItemCard({ rec, doctors = [], onEdit, onDelete, onOpenPatient }) {
+export function RecordItemCard({ rec, doctors = [], onEdit, onDelete, onOpenPatient, onKlinikSec }) {
   const showTeslim =
     rec.teslimDurumu === 'Teslim Edildi' || rec.teslimDurumu === 'Kanal Tamamlandı';
   const meta = parseNoteMetadata(rec.not);
@@ -323,6 +323,15 @@ export function RecordItemCard({ rec, doctors = [], onEdit, onDelete, onOpenPati
           )}
         </div>
         {meta.cleanNote && <p className="text-xs text-slate-500 mt-1">{meta.cleanNote}</p>}
+        {onKlinikSec && meta.isAnamnez && !isRevised && (
+          <button
+            type="button"
+            onClick={() => onKlinikSec(rec)}
+            className="mt-1.5 px-2 py-1 rounded-md border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-700 text-[11px] font-bold transition"
+          >
+            Klinikte yapılanları seç
+          </button>
+        )}
       </div>
 
       <div className="flex items-center gap-2 shrink-0">

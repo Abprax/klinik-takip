@@ -49,7 +49,12 @@ import {
 } from './cerrahi';
 import { katalogBirlestir, ogrenilecekler, refDuzelt } from './implantKatalog';
 import { hesaplaOdemeDurumu } from './odemeTakip';
-import { classifyProtezIslem, protezOnAdimEksikleri } from './protezVakalari';
+import {
+  buildDonusumAdimlari,
+  classifyProtezIslem,
+  protezOnAdimEksikleri,
+  tekTekDisler,
+} from './protezVakalari';
 import { buildOrtoListe, isOrtoKategori, ORTO_CENELER, ORTO_KATEGORI, varsayilanAralik } from './orto';
 import {
   addDaysIso,
@@ -66,6 +71,7 @@ import {
   getProcedureUnitPrim,
   getProtezDeliveryUnitPrim,
   getToothBasedUnitPrim,
+  groupContiguousBridgeTeeth,
   getSelectedProtezMeta,
   getSelectedToothCount,
   formatTL,
@@ -1784,6 +1790,121 @@ export async function checkKanalUstuDolguEligibility(hasta, disNo, { excludeReco
   return evaluateKanalUstuDolgu(disNo, patientRecords, { excludeRecordId });
 }
 
+// ---------------------------------------------------------------------------
+// Sonradan eklenen diş: aynı işlemin mevcut kaydına katılır, ayrı satır açılmaz
+// ---------------------------------------------------------------------------
+const trKucuk = (v) => String(v || '').trim().toLocaleLowerCase('tr-TR');
+
+/** Mevcut kaydın ve yeni dişlerin birleşimi; birleşemezse null. Sabit protezde sonuç tek köprü olmalı. */
+function birlesikDisler(islem, mevcutDisNo, yeniDisler) {
+  const mevcut = tekTekDisler(islem, mevcutDisNo);
+  if (mevcut.length === 0) return null;
+  const disler = sortTeethFdi([...new Set([...mevcut, ...yeniDisler])]);
+  const protez = classifyProtezIslem(islem);
+  const sabit =
+    (protez?.kind === 'butun' || protez?.kind === 'asama') && (protez.aile === 'sabit' || protez.aile === 'implant');
+  return sabit && groupContiguousBridgeTeeth(disler).length !== 1 ? null : disler;
+}
+
+// RLS'nin süzdüğü güncelleme 0 satır döner (ör. doktor hekimsiz / geçmiş kayıt): null → ayrı satır açılır
+async function kaydaDisYaz(id, patch) {
+  const { data, error } = await supabase.from('kayitlar').update(patch).eq('id', id).select('*');
+  if (error) throw error;
+  return data?.length ? mapRecordRow(data[0]) : null;
+}
+
+/** satir (kayitlar satırı) tarihi belirsiz bir anamnez bulgusuysa dişlerini mevcut anamnez kaydına ekler. */
+async function anamnezKaydinaEkle(mevcutlar, satir) {
+  const yeni = tekTekDisler(satir.islem, satir.dis_no);
+  const meta = parseNoteMetadata(satir.not_text);
+  if (yeni.length === 0 || !meta.isAnamnez || !meta.isTarihBelirsiz) return null;
+  for (const r of mevcutlar) {
+    const m = parseNoteMetadata(r.not);
+    const ayni =
+      m.isAnamnez &&
+      m.isTarihBelirsiz &&
+      !m.revisedTo &&
+      trKucuk(r.islem) === trKucuk(satir.islem) &&
+      m.implantBrand === meta.implantBrand &&
+      r.teslimDurumu === satir.teslim_durumu &&
+      m.cleanNote === meta.cleanNote;
+    const disler = ayni && birlesikDisler(satir.islem, r.disNo, yeni);
+    if (!disler) continue;
+    const guncel = await kaydaDisYaz(r.id, { dis_no: disler.join(', '), adet: disler.length });
+    if (guncel) return Object.assign(r, guncel);
+  }
+  return null;
+}
+
+/** Aynı gün / hekim / işlem / tutar / not taşıyan klinik kayda yeni dişleri ekler; yoksa null. */
+async function klinikKaydaEkle(satir) {
+  const yeni = tekTekDisler(satir.islem, satir.dis_no);
+  if (yeni.length === 0 || satir.adet !== yeni.length) return null;
+
+  // Bu saatte aynı işlem için bekleyen randevu varsa kayıt ona bağlanır (ayrı satır)
+  const { start } = parseTimeRange(satir.saat);
+  if (start) {
+    const { data: gun } = await supabase.from('randevular').select('*').eq('tarih', satir.tarih);
+    const bekleyen = (gun || []).some(
+      (a) =>
+        trKucuk(a.hasta) === trKucuk(satir.hasta) &&
+        trKucuk(a.islem) === trKucuk(satir.islem) &&
+        String(a.baslangic_saati || '').trim() === start &&
+        String(a.durum || '').trim() !== 'Tamamlandı'
+    );
+    if (bekleyen) return null;
+  }
+
+  for (const r of await fetchPatientRecordsByName(satir.hasta)) {
+    const mevcut = tekTekDisler(r.islem, r.disNo);
+    const ayni =
+      r.tarih === satir.tarih &&
+      (r.doktorId || null) === satir.doktor_id &&
+      trKucuk(r.islem) === trKucuk(satir.islem) &&
+      r.birimPrim === satir.birim_prim &&
+      r.birimUcret === satir.birim_ucret &&
+      r.teslimDurumu === satir.teslim_durumu &&
+      r.simantasyonDurumu === satir.simantasyon_durumu &&
+      r.not === satir.not_text &&
+      r.adet === mevcut.length &&
+      // Aynı dişe ikinci kez yapılan iş ayrı satırdır (adet ve prim kaybolmasın)
+      !yeni.some((t) => mevcut.includes(t));
+    const disler = ayni && birlesikDisler(satir.islem, r.disNo, yeni);
+    if (!disler) continue;
+    const guncel = await kaydaDisYaz(r.id, {
+      dis_no: disler.join(', '),
+      adet: disler.length,
+      toplam_prim: roundCurrency(disler.length * satir.birim_prim),
+      toplam_ucret: roundCurrency(disler.length * satir.birim_ucret),
+    });
+    if (guncel) return guncel;
+  }
+  return null;
+}
+
+// Birleşen kaydın randevusuna yeni dişler yazılır; yeni randevu açılmaz
+async function randevuDislerineEkle(rec) {
+  const { start } = parseTimeRange(rec.saat || '');
+  if (!start) return;
+  const { data: gun } = await supabase.from('randevular').select('*').eq('tarih', rec.tarih);
+  const match = (gun || []).find(
+    (a) =>
+      trKucuk(a.hasta) === trKucuk(rec.hasta) &&
+      trKucuk(a.islem) === trKucuk(rec.islem) &&
+      String(a.baslangic_saati || '').trim() === start
+  );
+  if (!match) return;
+  const disler = sortTeethFdi([...new Set([...parseRecordTeeth(match.dis_no), ...parseRecordTeeth(rec.disNo)])]);
+  const etiketli = parseNoteMetadata(match.not_text).adet > 0;
+  await supabase
+    .from('randevular')
+    .update({
+      dis_no: disler.join(', '),
+      ...(etiketli ? { not_text: setAdetTag(match.not_text, disler.length) } : {}),
+    })
+    .eq('id', match.id);
+}
+
 export async function addRecord(payload) {
   const isUnknownDate = String(payload?.tarih || '').trim() === 'Belirsiz';
   const tarih = isUnknownDate ? 'Belirsiz' : String(payload?.tarih || '').trim();
@@ -1890,33 +2011,44 @@ export async function addRecord(payload) {
   const toplamPrim = roundCurrency(adet * birimPrim);
   const toplamUcret = roundCurrency(adet * birimUcret);
 
-  const { data: inserted, error } = await supabase
-    .from('kayitlar')
-    .insert({
-      tarih,
-      saat,
-      hasta,
-      doktor_id: doktorId,
-      dis_no: disNo,
-      islem,
-      kategori: meta.kategori,
-      adet,
-      birim_prim: birimPrim,
-      toplam_prim: toplamPrim,
-      birim_ucret: birimUcret,
-      toplam_ucret: toplamUcret,
-      not_text: not,
-      teslim_durumu: teslimDurumu,
-      simantasyon_durumu: meta.deliveryFollowUp ? '' : simantasyonDurumu,
-    })
-    .select('*')
-    .single();
+  const satir = {
+    tarih,
+    saat,
+    hasta,
+    doktor_id: doktorId,
+    dis_no: disNo,
+    islem,
+    kategori: meta.kategori,
+    adet,
+    birim_prim: birimPrim,
+    toplam_prim: toplamPrim,
+    birim_ucret: birimUcret,
+    toplam_ucret: toplamUcret,
+    not_text: not,
+    teslim_durumu: teslimDurumu,
+    simantasyon_durumu: meta.deliveryFollowUp ? '' : simantasyonDurumu,
+  };
 
-  if (error) throw error;
+  // Lab / dentin otomasyonu olan ve seans bazlı işlemler birleştirilmez
+  const birlesebilir =
+    payload?.birlestir !== false && !followUpIslem && !labAction && !isSessionOnlyProcedure(islem, tarifeList);
+  let birlesen = null;
+  if (birlesebilir) {
+    birlesen = anamnez
+      ? await anamnezKaydinaEkle(await fetchPatientRecordsByName(hasta), satir)
+      : await klinikKaydaEkle(satir);
+  }
+
+  let savedRecord = birlesen;
+  if (!birlesen) {
+    const { data: inserted, error } = await supabase.from('kayitlar').insert(satir).select('*').single();
+    if (error) throw error;
+    savedRecord = mapRecordRow(inserted);
+  }
 
   await ensurePatientExists(hasta, { doktorId: doktorId || '' });
-  const savedRecord = mapRecordRow(inserted);
-  await syncRecordToAppointment({ ...savedRecord, randevuAdet: payload?.randevuAdet }, 30);
+  if (!birlesen) await syncRecordToAppointment({ ...savedRecord, randevuAdet: payload?.randevuAdet }, 30);
+  else if (!anamnez) await randevuDislerineEkle(savedRecord);
   let followUpRecord = null;
   if (followUpIslem) {
     followUpRecord = await insertDeliveryFollowUpRecord({
@@ -1944,8 +2076,9 @@ export async function addRecord(payload) {
   });
   const kanalAdim = anamnez ? null : await ensureKanalOnAdimlariSafe({ hasta, disNo, islem });
 
-  const baseMsg =
-    kanalUstuEval?.primBlocked && !primsiz && !anamnez
+  const baseMsg = birlesen
+    ? `Diş ${disNo} mevcut "${islem}" kaydına eklendi (${savedRecord.disNo}).`
+    : kanalUstuEval?.primBlocked && !primsiz && !anamnez
       ? 'Kanal Üstü Dolgu kaydedildi (kanal primi işlendiği için dolgu primi 0 ₺ uygulandı).'
       : followUpRecord
       ? `Dentin provası ve teslim kaydı (${followUpRecord.islem.split(' — ')[1] || 'Teslim'}) kaydedildi.`
@@ -2180,14 +2313,28 @@ export async function addAnamnezRecords(hastaAdi, items = [], doktorId = '') {
     simantasyon_durumu: '',
   }));
 
-  const { error } = await supabase.from('kayitlar').insert(rows);
-  if (error) throw error;
+  const mevcutlar = await fetchPatientRecordsByName(hasta);
+  const yeniSatirlar = [];
+  let birlesen = 0;
+  for (const row of rows) {
+    if (await anamnezKaydinaEkle(mevcutlar, row)) birlesen += 1;
+    else yeniSatirlar.push(row);
+  }
+  if (yeniSatirlar.length) {
+    const { error } = await supabase.from('kayitlar').insert(yeniSatirlar);
+    if (error) throw error;
+  }
 
   await ensurePatientExists(hasta, { doktorId });
+  const eklenen = yeniSatirlar.length;
   return {
     success: true,
     count: rows.length,
-    message: `${rows.length} anamnez kaydı eklendi (0 ₺).`,
+    message: !birlesen
+      ? `${eklenen} anamnez kaydı eklendi (0 ₺).`
+      : eklenen
+        ? `${eklenen} yeni anamnez kaydı eklendi, ${birlesen} bulgu mevcut kayda birleştirildi (0 ₺).`
+        : `${birlesen} bulgu mevcut anamnez kaydına eklendi (0 ₺).`,
   };
 }
 
@@ -2269,6 +2416,132 @@ export async function saveGecmisProtezAdimlari({ hasta, doktorId = '', convert =
   return {
     success: true,
     message: `${n} geçmiş adım kaydedildi (primsiz, laba işlenmedi).${
+      onAdim ? ` Tarihi bilinmeyen ${onAdim} önceki adım tarihsiz eklendi.` : ''
+    }`,
+  };
+}
+
+/** Anamnez işleminin klinik adı: "(Anamnez)" eki atılır; bütün protez teslim aşamasına döner. */
+function klinikIslemAdi(anamnezIslem) {
+  const islem = String(anamnezIslem || '').replace(/\s*\(Anamnez\)\s*$/i, '').trim();
+  const protez = classifyProtezIslem(islem);
+  const teslim =
+    protez?.kind === 'butun' ? buildDonusumAdimlari({ material: protez.material }).find((r) => r.teslim) : null;
+  return teslim ? { islem: teslim.islem, teslim: true } : { islem, teslim: false };
+}
+
+/**
+ * Anamnez kaydındaki dişlerin klinikte yapılanlarını tarih grubu başına ayrı klinik kaydına çevirir
+ * (primsiz, 0 ₺, randevuya ve laba yansımaz). Seçilmeyen dişler anamnez kaydında kalır; hepsi
+ * seçildiyse ilk grup mevcut kaydın kendisidir. İmplant ölçüleri dişiyle birlikte taşınır.
+ * groups: [{ teeth: number[], tarih: 'YYYY-AA-GG', doktorId? }]
+ */
+export async function splitAnamnezToClinic({ recordId, hasta, groups = [] } = {}) {
+  if (!recordId) throw new Error('Kayıt bilgisi eksik.');
+  if (!groups.length) throw new Error('En az bir tarih grubu ekleyiniz.');
+  const todayIso = toIsoDateLocal(new Date());
+  for (const g of groups) {
+    if (!ISO_DATE_RE.test(String(g.tarih || ''))) throw new Error('Lütfen her grup için tarih seçiniz.');
+    if (g.tarih > todayIso) throw new Error('Tarih bugünden ileri olamaz.');
+  }
+
+  const { data: row, error } = await supabase.from('kayitlar').select('*').eq('id', recordId).single();
+  if (error) throw error;
+  const meta = parseNoteMetadata(row.not_text || '');
+  if (!meta.isAnamnez) throw new Error('Bu kayıt artık anamnez kaydı değil.');
+  if (hasta && trKucuk(row.hasta) !== trKucuk(hasta)) throw new Error('Kayıt bu hastaya ait değil.');
+
+  const disler = tekTekDisler(row.islem, row.dis_no);
+  const secilen = new Set();
+  if (disler.length) {
+    for (const g of groups) {
+      if (!g.teeth?.length) throw new Error('Her grupta en az bir diş olmalıdır.');
+      for (const t of g.teeth) {
+        if (!disler.includes(t)) throw new Error(`Diş ${t} bu kayıtta yok.`);
+        if (secilen.has(t)) throw new Error(`Diş ${t} birden fazla grupta.`);
+        secilen.add(t);
+      }
+    }
+  } else if (groups.length !== 1) {
+    throw new Error('Dişsiz kayıt tek tarihle kaydedilir.');
+  }
+  const kalan = sortTeethFdi(disler.filter((t) => !secilen.has(t)));
+
+  const klinik = klinikIslemAdi(row.islem);
+  const yamalar = groups.map((g) => ({
+    tarih: g.tarih,
+    saat: '',
+    doktor_id: g.doktorId || null,
+    dis_no: disler.length ? sortTeethFdi(g.teeth).join(', ') : row.dis_no,
+    islem: klinik.islem,
+    kategori: detectProcedureMeta(klinik.islem).kategori,
+    adet: disler.length ? g.teeth.length : row.adet || 1,
+    birim_prim: 0,
+    toplam_prim: 0,
+    birim_ucret: 0,
+    toplam_ucret: 0,
+    not_text: buildNoteWithTags({
+      not: meta.cleanNote,
+      isPrimsiz: true,
+      implantBrand: meta.implantBrand,
+      teslimFormu: meta.teslimFormu,
+      revisedTo: meta.revisedTo,
+    }),
+    teslim_durumu: klinik.teslim ? 'Teslim Edildi' : row.teslim_durumu || '',
+  }));
+
+  // Tüm dişler seçildiyse ilk grup mevcut kaydı dönüştürür (kayıt kimliği korunur)
+  const eklenecek = kalan.length ? yamalar : yamalar.slice(1);
+  const mevcutYama = kalan.length ? { dis_no: kalan.join(', '), adet: kalan.length } : yamalar[0];
+
+  let yeniKayitlar = [];
+  if (eklenecek.length) {
+    const { data, error: insErr } = await supabase
+      .from('kayitlar')
+      .insert(eklenecek.map((y) => ({ ...y, hasta: row.hasta, simantasyon_durumu: row.simantasyon_durumu || '' })))
+      .select('id, dis_no');
+    if (insErr) throw insErr;
+    yeniKayitlar = data || [];
+  }
+  try {
+    const { data, error: upErr } = await supabase.from('kayitlar').update(mevcutYama).eq('id', recordId).select('id');
+    if (upErr) throw upErr;
+    if (!data || data.length === 0) throw new Error(YETKI_YOK_MESAJI);
+    if (isImplantPlacementProcedure(row.islem)) {
+      for (const yeni of yeniKayitlar) {
+        const { error: mvErr } = await supabase
+          .from('implantlar')
+          .update({ kayit_id: yeni.id, updated_at: new Date().toISOString() })
+          .eq('kayit_id', recordId)
+          .in('dis_no', parseRecordTeeth(yeni.dis_no).map(String));
+        // Cerrahi tabloları kurulmamışsa taşınacak ölçü de yoktur
+        if (mvErr && !isMissingColumnOrTableError(mvErr, 'implantlar')) throw mvErr;
+      }
+    }
+  } catch (e) {
+    // Yarım kalan bölme geri alınır: ölçüler ve dişler eski kayda döner, yeni satırlar silinir
+    const ids = yeniKayitlar.map((y) => y.id);
+    if (ids.length) {
+      await supabase.from('implantlar').update({ kayit_id: recordId }).in('kayit_id', ids);
+      await supabase.from('kayitlar').delete().in('id', ids);
+    }
+    const eski = Object.fromEntries(Object.keys(mevcutYama).map((k) => [k, row[k]]));
+    await supabase.from('kayitlar').update(eski).eq('id', recordId);
+    throw e;
+  }
+
+  let onAdim = 0;
+  if (klinik.teslim) {
+    try {
+      onAdim = await ensureProtezOnAdimlari({ hasta: row.hasta, islem: klinik.islem });
+    } catch {
+      /* ön adımlar sonraki protez kaydında yeniden denenir */
+    }
+  }
+  const ozet = disler.length ? `${secilen.size} diş` : 'Kayıt';
+  return {
+    success: true,
+    message: `${ozet} klinik kaydına çevrildi (primsiz).${kalan.length ? ` ${kalan.length} diş anamnezde kaldı.` : ''}${
       onAdim ? ` Tarihi bilinmeyen ${onAdim} önceki adım tarihsiz eklendi.` : ''
     }`,
   };
@@ -5283,6 +5556,8 @@ export async function recordClinicStageForLabClose(item, { delivered = false, ne
         ? 'Teslim Edilmedi (Beklemede)'
         : '',
       labAction: '',
+      // "Tekrar Aç" eklenen kayıtları siler; mevcut bir kayda katılırsa o da silinirdi
+      birlestir: false,
     });
     added.push(res.record?.islem || step.islem);
     if (res.record?.id) addedIds.push(res.record.id);
@@ -7228,7 +7503,7 @@ export async function saveAmeliyat({
       if (is.liste) {
         const { error } = await supabase
           .from('implantlar')
-          .insert(is.liste.map((i) => ({ ...implantOlcuRow(i), kayit_id: res.record.id })));
+          .upsert(is.liste.map((i) => ({ ...implantOlcuRow(i), kayit_id: res.record.id })), { onConflict: 'kayit_id,dis_no' });
         if (error) throw new Error(`implant ölçüleri yazılamadı, "Ölçüleri Gir" ile tamamlayın (${error.message})`);
       }
     }

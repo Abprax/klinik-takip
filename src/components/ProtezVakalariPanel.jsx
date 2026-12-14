@@ -10,7 +10,8 @@ import {
 import { implantOlcuMetni } from '../lib/cerrahi';
 import { LABS } from '../lib/labFlows';
 import { protezAsamaTipi } from '../lib/protezAsamaTipi';
-import { buildDonusumAdimlari, buildProtezVakalari } from '../lib/protezVakalari';
+import { buildProtezVakalari } from '../lib/protezVakalari';
+import AnamnezKlinikSecimModal from './AnamnezKlinikSecimModal';
 import { FDI_LOWER, FDI_UPPER } from '../lib/constants';
 import { formatDateTR, parseRecordTeeth, sortTeethFdi, toIsoDateLocal } from '../lib/utils';
 import DisSemasi from './DisSemasi';
@@ -368,11 +369,11 @@ function EventRow({ e, aile = '', vakaTeeth = [], vakaBolge = '', onConvert = nu
         {e.anamnez && e.recordId && onConvert && (
           <button
             type="button"
-            onClick={() => onConvert(e)}
+            onClick={() => onConvert(e.recordId)}
             className={SATIR_BTN}
             title="Bu adım klinikte yapıldıysa klinik kaydına çevirin (primsiz, laba işlenmez)"
           >
-            {e.tarih ? 'Klinikte yapıldıysa çevir' : 'Klinikte yapıldıysa tarih gir'}
+            Klinikte yapılanları seç
           </button>
         )}
         {tarihGirilebilir && onTarih && (
@@ -395,25 +396,6 @@ function EventRow({ e, aile = '', vakaTeeth = [], vakaBolge = '', onConvert = nu
       </span>
     </li>
   );
-}
-
-// Anamnez olayını klinik kaydına çevirme penceresi
-function donusturSpec(ev) {
-  return {
-    mode: 'gecmis',
-    title: 'Anamnez kaydı klinikte yapıldı',
-    rows: [
-      {
-        key: ev.recordId,
-        label: ev.islem,
-        islem: ev.islem,
-        recordId: ev.recordId,
-        teslim: Boolean(ev.teslimAdimi),
-        required: true,
-        defaultTarih: ev.tarih || '',
-      },
-    ],
-  };
 }
 
 // Lab kaydı olmayan adıma veriliş / geliş tarihi girme penceresi
@@ -461,7 +443,7 @@ function tarihSpec(ev, v) {
   };
 }
 
-export function VakaCard({ v, defaultOpen = false, onGecmis = null, onDestek = null, implantlar = [] }) {
+export function VakaCard({ v, defaultOpen = false, onGecmis = null, onKlinikSec = null, onDestek = null, implantlar = [] }) {
   const [open, setOpen] = useState(defaultOpen);
   useEffect(() => setOpen(defaultOpen), [defaultOpen]);
   const title = v.material || v.labTurleri[0] || `${v.aileLabel} Protez`;
@@ -528,7 +510,7 @@ export function VakaCard({ v, defaultOpen = false, onGecmis = null, onDestek = n
                 vakaTeeth={v.teeth}
                 vakaBolge={v.bolge}
                 implantlar={e.tur === 'cerrahi' ? implantlar.filter((i) => i.kayitId === e.recordId && v.teeth.includes(Number(i.dis))) : []}
-                onConvert={onGecmis ? (ev) => onGecmis(donusturSpec(ev)) : null}
+                onConvert={onKlinikSec}
                 onTarih={onGecmis ? (ev) => onGecmis(tarihSpec(ev, v)) : null}
               />
             ))}
@@ -1166,6 +1148,8 @@ export default function ProtezVakalariPanel({
   hastaAdi = '',
   doktorId = '',
   implantlar = [],
+  records = [],
+  doctors = [],
   onChanged,
   showLoading,
   hideLoading,
@@ -1173,6 +1157,8 @@ export default function ProtezVakalariPanel({
 }) {
   const duzenle = useVakaDuzenleme({ hastaAdi, doktorId, onChanged, showLoading, hideLoading, showToast });
   const setGecmis = duzenle.open;
+  const [secKaydi, setSecKaydi] = useState(null);
+  const openKlinikSec = (recordId) => setSecKaydi((records || []).find((r) => r.id === recordId) || null);
   if (error) {
     return (
       <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm text-sm text-rose-600">{error}</div>
@@ -1190,37 +1176,6 @@ export default function ProtezVakalariPanel({
 
   const devam = vakalar.filter((v) => !v.teslim).length;
   const onGecmis = editable ? setGecmis : null;
-
-  const openDonusum = (m) =>
-    setGecmis({
-      mode: 'gecmis',
-      title: `${m.material} · ${m.bolge || sortTeethFdi(m.teeth).join(' ') || '—'} — klinikte yapıldı`,
-      aciklama:
-        'Hatırladığınız adımların tarihini girin, diğerlerinin işaretini kaldırın. Teslim tarihi zorunlu; anamnez kaydı teslim adımına dönüşür.',
-      rows: buildDonusumAdimlari({
-        material: m.material,
-        teeth: m.teeth,
-        protezRecordId: m.recordId,
-        anamnezKayitlari,
-      }).map((r) => ({ ...r, key: `${r.key}-${r.islem}`, disNo: m.bolge || sortTeethFdi(m.teeth).join(', '), defaultChecked: Boolean(r.recordId) })),
-    });
-
-  const openTekKayit = (a) =>
-    setGecmis({
-      mode: 'gecmis',
-      title: 'Anamnez kaydı klinikte yapıldı',
-      rows: [
-        {
-          key: a.recordId,
-          label: a.islem,
-          islem: a.islem,
-          recordId: a.recordId,
-          teslim: false,
-          required: true,
-          defaultTarih: a.tarih || '',
-        },
-      ],
-    });
 
   return (
     <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
@@ -1242,6 +1197,7 @@ export default function ProtezVakalariPanel({
               v={v}
               defaultOpen={toothFilter !== null || !v.teslim}
               onGecmis={onGecmis}
+              onKlinikSec={editable ? openKlinikSec : null}
               onDestek={onGecmis ? (vaka) => onGecmis(destekSpec(vaka, data)) : null}
               implantlar={implantlar}
             />
@@ -1268,8 +1224,8 @@ export default function ProtezVakalariPanel({
                 </span>
                 {m.oncekiProtez && <span> (önceki)</span>}
                 {editable && m.anamnez && !m.oncekiProtez && (
-                  <button type="button" onClick={() => openDonusum(m)} className={KLINIKTE_YAPILDI_BTN}>
-                    Klinikte yapıldıysa tarih gir
+                  <button type="button" onClick={() => openKlinikSec(m.recordId)} className={KLINIKTE_YAPILDI_BTN}>
+                    Klinikte yapılanları seç
                   </button>
                 )}
               </span>
@@ -1281,8 +1237,8 @@ export default function ProtezVakalariPanel({
               >
                 {a.islem} · {a.teeth.length ? <DisSemasi teeth={a.teeth} size="xs" /> : '—'}
                 {editable && a.anamnez && (
-                  <button type="button" onClick={() => openTekKayit(a)} className={KLINIKTE_YAPILDI_BTN}>
-                    Klinikte yapıldıysa tarih gir
+                  <button type="button" onClick={() => openKlinikSec(a.recordId)} className={KLINIKTE_YAPILDI_BTN}>
+                    Klinikte yapılanları seç
                   </button>
                 )}
               </span>
@@ -1292,6 +1248,20 @@ export default function ProtezVakalariPanel({
       )}
 
       {duzenle.modal}
+      {secKaydi && (
+        <AnamnezKlinikSecimModal
+          open
+          record={secKaydi}
+          hastaAdi={hastaAdi}
+          defaultDoktorId={doktorId}
+          doctors={doctors}
+          onClose={() => setSecKaydi(null)}
+          onSaved={onChanged}
+          showLoading={showLoading}
+          hideLoading={hideLoading}
+          showToast={showToast}
+        />
+      )}
     </div>
   );
 }

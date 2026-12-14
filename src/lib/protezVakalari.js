@@ -31,6 +31,7 @@ import {
   parseProtezBitis,
   parseRecordTeeth,
   sortTeethFdi,
+  isArchOrQuadrantSelection,
 } from './utils';
 
 export const VAKA_AILE_LABEL = {
@@ -156,6 +157,15 @@ export function classifyProtezIslem(islem) {
   const stageKey = stageKeyOf(stage);
   if (stageKey === 'kontrol') return { kind: 'sonrasi', aile: mat.aile, material: mat.name, stage };
   return { kind: 'asama', aile: mat.aile, material: mat.name, stage, stageKey };
+}
+
+/**
+ * Kaydın diş diş ayrılabilen / birleştirilebilen dişleri. Hareketli protez ve çene / bölge yazılmış
+ * kayıt tek bütündür: boş liste döner.
+ */
+export function tekTekDisler(islem, disNo) {
+  if (classifyProtezIslem(islem)?.aile === 'hareketli' || isArchOrQuadrantSelection(disNo)) return [];
+  return parseRecordTeeth(disNo);
 }
 
 // Çene bilgisi olmadan diş şemasına çizilemeyen hareketli protezler (gece plağı hariç)

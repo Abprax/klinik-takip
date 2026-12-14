@@ -43,6 +43,7 @@ import {
   toIsoDateLocal,
 } from '../lib/utils';
 import { protezAsamaSirasi } from '../lib/protezVakalari';
+import AnamnezKlinikSecimModal from './AnamnezKlinikSecimModal';
 import AnamnezModal from './AnamnezModal';
 import BulkEditRecordsModal from './BulkEditRecordsModal';
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
@@ -251,6 +252,7 @@ export default function PatientsTab({
   const [showFilmModal, setShowFilmModal] = useState(false);
   const [showRecordModal, setShowRecordModal] = useState(false);
   const [showAnamnezModal, setShowAnamnezModal] = useState(false);
+  const [klinikSecKaydi, setKlinikSecKaydi] = useState(null);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [editingProfile, setEditingProfile] = useState(null);
   const [showDoctorHistory, setShowDoctorHistory] = useState(false);
@@ -265,6 +267,7 @@ export default function PatientsTab({
     setBulkSelected(new Set());
     setShowBulkModal(false);
     setBulkDeleteRecs(null);
+    setKlinikSecKaydi(null);
   }, [detailHastaAdi]);
 
   const handleBulkDelete = async () => {
@@ -960,6 +963,8 @@ export default function PatientsTab({
           implantlar={cerrahiItem?.implantlar || []}
           hastaAdi={d.hastaAdi}
           doktorId={profile.doktorId || ''}
+          records={d.records}
+          doctors={doctors}
           onChanged={async () => {
             await onPatientRecordAdded?.();
           }}
@@ -1101,11 +1106,27 @@ export default function PatientsTab({
                   doctors={doctors}
                   onEdit={onEditRecord}
                   onDelete={onDeleteRecord}
+                  onKlinikSec={isDoctor ? undefined : setKlinikSecKaydi}
                 />
               ))
             )}
           </div>
         </div>
+
+        {klinikSecKaydi && (
+          <AnamnezKlinikSecimModal
+            open
+            record={klinikSecKaydi}
+            hastaAdi={d.hastaAdi}
+            defaultDoktorId={profile.doktorId || ''}
+            doctors={doctors}
+            onClose={() => setKlinikSecKaydi(null)}
+            onSaved={onPatientRecordAdded}
+            showLoading={showLoading}
+            hideLoading={hideLoading}
+            showToast={showToast}
+          />
+        )}
 
         <ConfirmModal
           open={Boolean(bulkDeleteRecs)}
