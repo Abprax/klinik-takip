@@ -1,0 +1,21 @@
+{
+  "supabaseUrl": "https://<proje-ref>.supabase.co",
+  "supabaseServiceRoleKey": "",
+  "supabaseAnonKey": "",
+  "supabaseEmail": "",
+  "supabasePassword": "",
+  "klinikUserId": "<klinik_user_uuid>",
+  "mysqlExe": "C:\\Macro\\DataBase\\MySQL\\bin\\mysql.exe",
+  "mysqlHost": "localhost",
+  "mysqlPort": 3306,
+  "mysqlUser": "",
+  "mysqlPassword": "",
+  "mysqlDb": "macrodental",
+  "baslangicTarihi": "2026-09-01",
+  "doktorEslestirme": {
+    "DOK-2026-09-10-14-14-28-0601": "<doktor_uuid>",
+    "DOK-2026-09-10-14-13-35-0581": "<doktor_uuid>",
+    "DOK-2023-08-29-14-30-44-0375": "<doktor_uuid>"
+  },
+  "autoUpdateUrl": "https://raw.githubusercontent.com/Abprax/klinik-takip/main/scripts/macrodental-sync/macrodental-sync.ps1"
+}

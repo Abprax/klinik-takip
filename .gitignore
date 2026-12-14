@@ -20,3 +20,8 @@ whatsapp-bridge/.env
 whatsapp-bridge/wa-auth/
 whatsapp-bridge/node_modules/
 supabase/.temp/
+scripts/macrodental-sync/sync-config.json
+scripts/macrodental-sync/*.log
+scripts/macrodental-sync/.last_update_check
+scripts/macrodental-sync/.sync-state.json*
+scripts/macrodental-sync/*.bak
