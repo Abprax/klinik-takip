@@ -1152,13 +1152,16 @@ function sortRecordsChronologicalForOdontogram(records) {
       bProc.includes('e-max') ||
       bProc.includes('lamine');
 
-    const belRank = (isBel, isProst, rec) => {
+    const belRank = (isBel, isProst, meta, rec) => {
       if (!isBel) return 1;
       if (!isProst) return 0;
+      // Yalnız anamnezdeki mevcut (aşamasız) protez/implant sona alınır; otomatik eklenen
+      // tarihi belirsiz ara aşamalar (iyileşme başlığı, ölçü vb.) teslimden önce gelir.
+      if (!meta.isAnamnez || String(rec.islem || '').includes(' — ')) return 0.5;
       return touchesRemoved(rec) ? 0.5 : 2;
     };
-    const aRank = belRank(aBel, aIsImplantOrProst, a);
-    const bRank = belRank(bBel, bIsImplantOrProst, b);
+    const aRank = belRank(aBel, aIsImplantOrProst, aMeta, a);
+    const bRank = belRank(bBel, bIsImplantOrProst, bMeta, b);
     if (aRank !== bRank) return aRank - bRank;
 
     const dateCmp = String(a.tarih || '').localeCompare(String(b.tarih || ''));
