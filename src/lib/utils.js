@@ -1168,6 +1168,23 @@ function sortRecordsChronologicalForOdontogram(records) {
     if (dateCmp !== 0) return dateCmp;
     const saatCmp = String(a.saat || '').localeCompare(String(b.saat || ''));
     if (saatCmp !== 0) return saatCmp;
+    // Aynı gün/saatteki protez aşamaları klinik sırayla dizilsin (ör. Dentin Provası → Teslim)
+    const stageRank = (islem) => {
+      const s = String(islem || '').split(' — ')[1]?.toLocaleLowerCase('tr-TR') || '';
+      if (!s) return -1;
+      if (s.includes('preparasyon') || s.includes('iyileşme') || s.includes('gingiva former')) return 1;
+      if (s.includes('2. ölçü') || s.includes('abutment') || s.includes('kişisel kaşık')) return 3;
+      if (s.includes('ölçü')) return 2;
+      if (s.includes('geçici')) return 3.5;
+      if (s.includes('altyapı') || s.includes('metal prova') || s.includes('iskelet') || s.includes('dişli prova')) return 4;
+      if (s.includes('dentin')) return 5;
+      if (s.includes('kontrol') || s.includes('yükseklik')) return 7;
+      if (s.includes('teslim') || s.includes('bitim') || s.includes('simantasyon')) return 6;
+      return -1;
+    };
+    const aStage = stageRank(a.islem);
+    const bStage = stageRank(b.islem);
+    if (aStage >= 0 && bStage >= 0 && aStage !== bStage) return aStage - bStage;
     return String(a.olusturmaZamani || a.createdAt || a.created_at || a.id || '').localeCompare(
       String(b.olusturmaZamani || b.createdAt || b.created_at || b.id || '')
     );
