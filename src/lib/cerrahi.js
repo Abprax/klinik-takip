@@ -631,37 +631,10 @@ export function ameliyatOzeti({ implantlar = [], ekIslemler = [], primsiz = fals
 }
 
 // ---------------------------------------------------------------------------
-// Cerrahi günü listesi: "10:00 — İhsan Yağmur (12 iyileşme başlığı)"
+// Cerrahi günü listesi: mevcut işlem listesindeki adlarla gösterilir
 // ---------------------------------------------------------------------------
 
 export const isIyilesmeBasligi = (islem) => trLower(islem).includes('iyileşme başlığı');
-
-const DEFTER_ADI = new Map(
-  Object.entries({
-    [CERRAHI_ISLEM.kontrol]: 'Kontrol',
-    [CERRAHI_ISLEM.muayene]: 'Muayene',
-    [CERRAHI_ISLEM.dikisAlma]: 'Dikiş alımı',
-    'Alveolit Pansumanı / Dikiş Alımı': 'Dikiş alımı',
-    'Sütür Atma': 'Dikiş',
-    [CERRAHI_ISLEM.greft]: 'Kemik tozu',
-    [CERRAHI_ISLEM.tekMembran]: 'Membran',
-    [CERRAHI_ISLEM.membran]: 'Kemik tozu + membran',
-    [CERRAHI_ISLEM.kapaliSinus]: 'Kapalı sinüs',
-    [CERRAHI_ISLEM.acikSinus]: 'Açık sinüs',
-    [CERRAHI_ISLEM.sokum]: 'İmplant sökümü',
-    'Gömülü Diş Çekimi (Mukoza Retansiyonlu)': 'Gömülü çekim',
-    'Gömülü Diş Çekimi (Kemik Retansiyonlu)': 'Gömülü çekim',
-    'Kök Artığı / Komplike Çekim': 'Komplike çekim',
-    'Kist Enükleasyonu': 'Kist',
-    'Alveoloplasti / Kemik Düzeltme': 'Kemik düzeltme',
-  }).map(([islem, ad]) => [trLower(islem), ad])
-);
-
-/** Listede karşılığı olmayan işlem: protezde yalnızca aşama adı, parantez içi açıklamalar atılır */
-const kisaIslemAdi = (islem) =>
-  DEFTER_ADI.get(trLower(islem)) ||
-  String(islem || '').split(' — ').pop().replace(/\s*\([^)]*\)/g, '').trim() ||
-  String(islem || '').trim();
 
 /** Nottaki [Adet: N] > seçili diş sayısı > (implantta) cerrahi kartındaki sayı. Bilinmiyorsa 0. */
 export function randevuAdedi(randevu, implantSayisi = 0) {
@@ -678,19 +651,27 @@ function defterSatiri(randevular, implantSayisi = 0) {
   const topla = (list, sayi) => list.reduce((s, r) => s + randevuAdedi(r, sayi), 0);
   const imp = topla(implantlar, implantlar.length === 1 ? implantSayisi : 0);
   const ib = topla(basliklar, 0);
-  const etiket = [
-    implantlar.length && (imp ? `${imp} implant` : 'İmplant'),
-    implantlar.some((r) => trLower(r.islem) === trLower(CERRAHI_ISLEM.immediat)) && 'çekim',
-    basliklar.length && (ib ? `${ib} iyileşme başlığı` : 'İyileşme başlığı'),
-    ...new Set(randevular.filter((r) => !implantlar.includes(r) && !basliklar.includes(r)).map((r) => kisaIslemAdi(r.islem))),
-  ]
-    .filter(Boolean)
+
+  const islemler = new Map();
+  randevular.forEach((r) => {
+    const ad = String(r.islem || '').trim();
+    if (!ad) return;
+    const adet =
+      isImplantPlacementProcedure(ad) || isIyilesmeBasligi(ad)
+        ? randevuAdedi(r, implantlar.length === 1 ? implantSayisi : 0)
+        : 0;
+    islemler.set(ad, (islemler.get(ad) || 0) + adet);
+  });
+
+  const etiket = [...islemler.entries()]
+    .map(([ad, adet]) => (adet > 0 ? `${adet} × ${ad}` : ad))
     .join(' + ');
+
   // Sayısı girilmemiş randevu gün toplamına en az 1 olarak girer
   return { etiket, implant: imp || Math.min(1, implantlar.length), baslik: ib || Math.min(1, basliklar.length) };
 }
 
-/** Tek randevunun cerrahi liste etiketi: "2 implant", "1 implant + çekim", "12 iyileşme başlığı", "Kontrol" */
+/** Tek randevunun cerrahi liste etiketi (mevcut işlem listesindeki adıyla) */
 export const defterEtiketi = (randevu, { implantSayisi = 0 } = {}) => defterSatiri([randevu], implantSayisi).etiket;
 
 /**

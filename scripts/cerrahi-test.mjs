@@ -355,14 +355,14 @@ try {
   // Defter formatı
   const r = (baslangicSaati, hasta, islem, x = {}) => ({ tarih: '2026-12-19', baslangicSaati, hasta, islem, durum: 'Planlandı', doktorId: 'cerrah', disNo: '', not: '', ...x });
   const e = C.defterEtiketi;
-  assert.equal(e(r('', 'A', I.implant, { not: '[Adet: 2]', disNo: '36' }), { implantSayisi: 5 }), '2 implant');
-  assert.equal(e(r('', 'A', I.implant, { disNo: '36, 37, 46' }), { implantSayisi: 5 }), '3 implant');
-  assert.equal(e(r('', 'A', I.implant, { disNo: 'Üst Çene' }), { implantSayisi: 5 }), '5 implant');
-  assert.equal(e(r('', 'A', I.implant)), 'İmplant');
-  assert.equal(e(r('', 'A', I.immediat, { disNo: '11' })), '1 implant + çekim');
-  assert.deepEqual([e(r('', 'A', baslik, { not: '[Adet: 12]' })), e(r('', 'A', baslik), { implantSayisi: 4 })], ['12 iyileşme başlığı', 'İyileşme başlığı']);
-  assert.deepEqual([e(r('', 'A', I.kontrol)), e(r('', 'A', I.acikSinus))], ['Kontrol', 'Açık sinüs']);
-  assert.equal(e(r('', 'A', 'İmplant Üstü Porselen — Ölçü Postu ile Ölçü (1. Ölçü)')), 'Ölçü Postu ile Ölçü');
+  assert.equal(e(r('', 'A', I.implant, { not: '[Adet: 2]', disNo: '36' }), { implantSayisi: 5 }), `2 × ${I.implant}`);
+  assert.equal(e(r('', 'A', I.implant, { disNo: '36, 37, 46' }), { implantSayisi: 5 }), `3 × ${I.implant}`);
+  assert.equal(e(r('', 'A', I.implant, { disNo: 'Üst Çene' }), { implantSayisi: 5 }), `5 × ${I.implant}`);
+  assert.equal(e(r('', 'A', I.implant)), I.implant);
+  assert.equal(e(r('', 'A', I.immediat, { disNo: '11' })), `1 × ${I.immediat}`);
+  assert.deepEqual([e(r('', 'A', baslik, { not: '[Adet: 12]' })), e(r('', 'A', baslik), { implantSayisi: 4 })], [`12 × ${baslik}`, baslik]);
+  assert.deepEqual([e(r('', 'A', I.kontrol)), e(r('', 'A', I.acikSinus))], [I.kontrol, I.acikSinus]);
+  assert.equal(e(r('', 'A', 'İmplant Üstü Porselen — Ölçü Postu ile Ölçü (1. Ölçü)')), 'İmplant Üstü Porselen — Ölçü Postu ile Ölçü (1. Ölçü)');
   const gunListe = C.cerrahiGunListesi({
     tarih: '2026-12-19',
     doktorId: 'cerrah',
@@ -385,12 +385,12 @@ try {
     C.cerrahiGunMetni(gunListe),
     [
       '19.12.2026',
-      '10:00 — İhsan Yağmur (12 iyileşme başlığı)',
-      '13:00 — Oğuzhan Akıncı (Kontrol)',
-      '14:00 — ŞAHİN ATMACA (3 implant)',
-      '15:00 — Funda Cihanteke (1 implant + çekim)',
-      '16:40 — Ünzile Şahin (İyileşme başlığı)',
-      '17:00 — Özlem Çimen (2 implant + Kemik tozu)',
+      `10:00 — İhsan Yağmur (12 × ${baslik})`,
+      `13:00 — Oğuzhan Akıncı (${I.kontrol})`,
+      `14:00 — ŞAHİN ATMACA (3 × ${I.implant})`,
+      `15:00 — Funda Cihanteke (1 × ${I.immediat})`,
+      `16:40 — Ünzile Şahin (${baslik})`,
+      `17:00 — Özlem Çimen (${I.greft} + 2 × ${I.implant})`,
     ].join('\n')
   );
   assert.equal(C.cerrahiGunOzeti(gunListe), '6 hasta · 6 implant · 13 iyileşme başlığı');
