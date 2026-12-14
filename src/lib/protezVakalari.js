@@ -826,7 +826,12 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
     let bagli = false;
     for (const v of vakalar) {
       if (v.aile !== 'implant' || !overlaps(c.teeth, v.teeth)) continue;
-      const ilk = v.events.map((e) => e.tarih).filter(Boolean).sort()[0] || '';
+      // İlk protez (cerrahi dışı) adımına göre kıyasla; önceki cerrahiler sonraki cerrahiyi elemesin
+      const ilk = v.events
+        .filter((e) => e.tur !== 'cerrahi')
+        .map((e) => e.tarih)
+        .filter(Boolean)
+        .sort()[0] || '';
       if (c.tarih && ilk && c.tarih > ilk) continue;
       v.events.push(recordEvent(c, { tur: 'cerrahi', label: c.rec.islem }));
       v.cerrahiIds.add(c.rec.id);
