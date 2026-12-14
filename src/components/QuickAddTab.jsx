@@ -400,7 +400,7 @@ export default function QuickAddTab({
   const conditionalCount = conditionalQuestionCount + (isKanalUstu ? 1 : 0);
 
   const previewUnitPrim = useMemo(() => {
-    if (!selectedIslem || primsiz || anamnez) return 0;
+    if (!selectedIslem || primsiz || anamnez || (tarihBelirsiz && !doktorId)) return 0;
     if (procMeta.asksDelivery && teslimAnswer !== 'Teslim Edildi') return 0;
     // Dentin provası teslim edildiyse prim otomatik eklenen teslim kaydında görünür
     if (procMeta.deliveryFollowUp) {
@@ -412,7 +412,7 @@ export default function QuickAddTab({
     }
     const u = getToothBasedUnitPrim(selectedIslem, disNo, adet, tarife);
     return u !== null ? u : 0;
-  }, [selectedIslem, primsiz, anamnez, procMeta, teslimAnswer, tarife, isKanalUstu, kanalUstuEval, disNo, adet]);
+  }, [selectedIslem, primsiz, anamnez, tarihBelirsiz, doktorId, procMeta, teslimAnswer, tarife, isKanalUstu, kanalUstuEval, disNo, adet]);
 
   const previewTotalPrim = useMemo(() => {
     const qty = Math.max(1, Number(adet) || 1);

@@ -1970,7 +1970,7 @@ export async function addRecord(payload) {
   }
 
   let birimPrim = 0;
-  if (primsiz || anamnez || kanalUstuEval?.primBlocked) {
+  if (primsiz || anamnez || !doktorId || kanalUstuEval?.primBlocked) {
     birimPrim = 0;
   } else if (meta.isProtezStage) {
     if (meta.isDeliveryStage && teslimDurumu === 'Teslim Edildi') {
