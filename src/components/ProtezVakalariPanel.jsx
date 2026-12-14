@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, Layers, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Layers, Plus, X } from 'lucide-react';
 import {
   getProtezVakaVerisi,
   saveGecmisLabHareketi,
@@ -15,6 +15,7 @@ import AnamnezKlinikSecimModal from './AnamnezKlinikSecimModal';
 import { FDI_LOWER, FDI_UPPER } from '../lib/constants';
 import { formatDateTR, parseRecordTeeth, sortTeethFdi, toIsoDateLocal } from '../lib/utils';
 import DisSemasi from './DisSemasi';
+import DoctorSelect from './DoctorSelect';
 import ProtezAsamaIkon from './ProtezAsamaIkon';
 
 // Vaka renkleri (diş şeması şeridi ve kart noktası)
@@ -308,10 +309,11 @@ function EventRow({ e, aile = '', vakaTeeth = [], vakaBolge = '', onConvert = nu
     disMetni = sortTeethFdi(evTeeth).join(', ');
   }
   const ikonTipi = protezAsamaTipi(e, aile);
-  const tarihGirilebilir = !e.anamnez && !e.tarih && (e.eksikLab || e.recordId || (e.labId && e.tarihBelirsiz));
+  // Klinik kaydı her zaman düzenlenebilir; lab satırı yalnız tarihi eksikse
+  const duzenlenebilir = !e.anamnez && Boolean(e.recordId || (!e.tarih && (e.eksikLab || (e.labId && e.tarihBelirsiz))));
   const muted = e.tur === 'planli' || e.bekliyor || e.eksikLab;
   const isTeslim = e.teslimAdimi;
-  const aksiyonVar = Boolean(e.eksikLab || e.anamnez || (tarihGirilebilir && onTarih));
+  const aksiyonVar = Boolean(e.eksikLab || e.anamnez || (duzenlenebilir && onTarih));
   const gunFarki = e.oncekindenGun != null && e.oncekindenGun > 0 ? `+${e.oncekindenGun} g` : '';
   // Her satır aynı sabit sütunları kullanır: tarih · ikon · işlem · diş · durum/aksiyon · gün farkı.
   // Boş hücreler sm ve üstünde yerini korur; telefonda diş ve aksiyon işlem adının altına iner.
@@ -376,14 +378,20 @@ function EventRow({ e, aile = '', vakaTeeth = [], vakaBolge = '', onConvert = nu
             Klinikte yapılanları seç
           </button>
         )}
-        {tarihGirilebilir && onTarih && (
+        {duzenlenebilir && onTarih && (
           <button
             type="button"
             onClick={() => onTarih(e)}
             className={SATIR_BTN}
-            title={e.eksikLab ? 'Laba veriliş / labdan geliş tarihlerini girin' : 'Bu adımın tarihi girilmemiş; tarihini girin'}
+            title={
+              e.eksikLab
+                ? 'Laba veriliş / labdan geliş tarihlerini girin'
+                : e.recordId
+                ? 'Kaydın hekimini, tarihini ve bilgilerini düzenleyin'
+                : 'Bu adımın tarihi girilmemiş; tarihini girin'
+            }
           >
-            Tarih gir
+            Düzenle
           </button>
         )}
       </span>
@@ -427,10 +435,10 @@ function tarihSpec(ev, v) {
   if (ev.eksikLab) return labGecmisSpec(ev, v);
   return {
     mode: 'tarih',
-    title: 'Tarih gir',
+    title: ev.recordId ? 'Kaydı düzenle' : 'Tarih gir',
     aciklama: ev.labId
       ? 'Lab işinin tarihini girin (laba veriliş / labdan geliş).'
-      : 'Kaydın tarihini girin. Prim ve ücret değişmez.',
+      : 'Kaydın tarihini ve hekimini girin. Prim ve ücret tutarı değişmez.',
     rows: [
       {
         key: ev.recordId || ev.labId,
@@ -438,16 +446,34 @@ function tarihSpec(ev, v) {
         recordId: ev.recordId || '',
         labId: ev.labId || '',
         required: true,
+        defaultTarih: ev.tarih || '',
+        defaultDoktorId: ev.doktorId || '',
       },
     ],
   };
 }
 
-export function VakaCard({ v, defaultOpen = false, onGecmis = null, onKlinikSec = null, onDestek = null, implantlar = [] }) {
+export function VakaCard({
+  v,
+  defaultOpen = false,
+  onGecmis = null,
+  onKlinikSec = null,
+  onDestek = null,
+  onEditRecord = null,
+  records = [],
+  onAddForVaka = null,
+  implantlar = [],
+}) {
   const [open, setOpen] = useState(defaultOpen);
   useEffect(() => setOpen(defaultOpen), [defaultOpen]);
   const title = v.material || v.labTurleri[0] || `${v.aileLabel} Protez`;
   const sure = sureText(v.sureGun);
+  // Klinik kaydı tam düzenleme penceresinde açılır; o yoksa (Lab sayfası) tarih / hekim penceresi
+  const duzenleSatiri = (ev) => {
+    const kayit = onEditRecord && ev.recordId ? (records || []).find((r) => r.id === ev.recordId) : null;
+    if (kayit) onEditRecord(kayit);
+    else onGecmis(tarihSpec(ev, v));
+  };
   return (
     <div className="border border-slate-200 rounded-xl overflow-hidden bg-white">
       <button
@@ -511,10 +537,21 @@ export function VakaCard({ v, defaultOpen = false, onGecmis = null, onKlinikSec 
                 vakaBolge={v.bolge}
                 implantlar={e.tur === 'cerrahi' ? implantlar.filter((i) => i.kayitId === e.recordId && v.teeth.includes(Number(i.dis))) : []}
                 onConvert={onKlinikSec}
-                onTarih={onGecmis ? (ev) => onGecmis(tarihSpec(ev, v)) : null}
+                onTarih={onGecmis ? duzenleSatiri : null}
               />
             ))}
           </ol>
+          {onAddForVaka && (
+            <button
+              type="button"
+              onClick={() => onAddForVaka(v)}
+              title="Bu vakanın dişleri seçili olarak yeni işlem ekleyin"
+              className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-teal-200 bg-teal-50 text-teal-700 text-xs sm:text-sm font-bold hover:bg-teal-100 transition"
+            >
+              <Plus className="w-4 h-4" />
+              İşlem Ekle
+            </button>
+          )}
           {onDestek && DESTEKLI_MALZEMELER.has(v.material) && (
             <p className="mt-2 text-xs sm:text-sm text-slate-500">
               {v.destekDisler?.length ? <>Destek dişleri: <b className="tabular-nums">{v.destekDisler.join(', ')}</b></> : 'Destek dişleri girilmedi'}
@@ -572,7 +609,7 @@ export function VakaCard({ v, defaultOpen = false, onGecmis = null, onKlinikSec 
               <div className="text-xs font-bold uppercase tracking-wide text-slate-400 mb-1">Teslim sonrası</div>
               <ol>
                 {v.sonrasi.map((e, i) => (
-                  <EventRow key={`s-${e.recordId || e.labId || ''}-${i}`} e={e} aile={v.aile} vakaTeeth={v.teeth} vakaBolge={v.bolge} onTarih={onGecmis ?(ev) => onGecmis(tarihSpec(ev)) : null} />
+                  <EventRow key={`s-${e.recordId || e.labId || ''}-${i}`} e={e} aile={v.aile} vakaTeeth={v.teeth} vakaBolge={v.bolge} onTarih={onGecmis ? duzenleSatiri : null} />
                 ))}
               </ol>
             </div>
@@ -590,6 +627,7 @@ export function VakaModal({
   onClose,
   editable = false,
   doktorId = '',
+  doctors = [],
   onChanged,
   showLoading,
   hideLoading,
@@ -599,6 +637,7 @@ export function VakaModal({
   const duzenle = useVakaDuzenleme({
     hastaAdi: hasta,
     doktorId,
+    doctors,
     onChanged: async () => {
       await reload();
       await onChanged?.();
@@ -673,10 +712,13 @@ export function VakaModal({
  * Geçmiş protez adımlarını girme penceresi. Her satır: tarih (+ isteğe bağlı adımlar için seçim kutusu).
  * recordId olan satır mevcut anamnez kaydını dönüştürür, olmayan yeni kayıt ekler. Hepsi primsiz, laba işlenmez.
  */
-function GecmisAdimModal({ mode = 'gecmis', title, aciklama = '', rows, onClose, onSave }) {
+function GecmisAdimModal({ mode = 'gecmis', title, aciklama = '', rows, doctors = [], onClose, onSave }) {
   const [state, setState] = useState(() =>
     Object.fromEntries(
-      rows.map((r) => [r.key, { checked: r.required || Boolean(r.defaultChecked), tarih: r.defaultTarih || '' }])
+      rows.map((r) => [
+        r.key,
+        { checked: r.required || Boolean(r.defaultChecked), tarih: r.defaultTarih || '', doktorId: r.defaultDoktorId || '' },
+      ])
     )
   );
   const today = toIsoDateLocal(new Date());
@@ -686,7 +728,7 @@ function GecmisAdimModal({ mode = 'gecmis', title, aciklama = '', rows, onClose,
     if (!chosen.length) return onSave(null, 'En az bir adım seçiniz.');
     const eksik = chosen.find((r) => !state[r.key].tarih);
     if (eksik) return onSave(null, `"${eksik.label}" için tarih seçiniz.`);
-    const items = chosen.map((r) => ({ ...r, tarih: state[r.key].tarih }));
+    const items = chosen.map((r) => ({ ...r, tarih: state[r.key].tarih, doktorId: state[r.key].doktorId }));
     return onSave({
       convert: items.filter((r) => r.recordId),
       add: items.filter((r) => !r.recordId),
@@ -751,6 +793,17 @@ function GecmisAdimModal({ mode = 'gecmis', title, aciklama = '', rows, onClose,
                     onChange={(e) => set(r.key, { tarih: e.target.value })}
                     className="px-2.5 py-1.5 border border-slate-200 rounded-lg text-sm disabled:opacity-40"
                   />
+                  {mode === 'tarih' && r.recordId && (
+                    <div className="w-full">
+                      <DoctorSelect
+                        id={`vakaHekim-${r.key}`}
+                        value={st.doktorId || ''}
+                        onChange={(doktorId) => set(r.key, { doktorId })}
+                        doctors={doctors}
+                        emptyLabel="Hekimi değiştirme"
+                      />
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -1070,7 +1123,7 @@ function destekSpec(v, data) {
  * Vaka düzenleme (geçmiş adım ekleme / anamnezi dönüştürme / tarih girme) penceresi ve kaydı.
  * open(spec): spec = { mode: 'gecmis' | 'tarih' | 'lab-gecmis' | 'destek', title, aciklama, rows }
  */
-function useVakaDuzenleme({ hastaAdi, doktorId, onChanged, showLoading, hideLoading, showToast }) {
+function useVakaDuzenleme({ hastaAdi, doktorId, doctors = [], onChanged, showLoading, hideLoading, showToast }) {
   const [spec, setSpec] = useState(null);
   const save = async (payload, err) => {
     if (err) {
@@ -1084,7 +1137,7 @@ function useVakaDuzenleme({ hastaAdi, doktorId, onChanged, showLoading, hideLoad
       destekModu
         ? 'Protez ayarları kaydediliyor...'
         : tarihModu || labModu
-        ? 'Tarih kaydediliyor...'
+        ? 'Kaydediliyor...'
         : 'Geçmiş adımlar kaydediliyor...'
     );
     try {
@@ -1103,7 +1156,12 @@ function useVakaDuzenleme({ hastaAdi, doktorId, onChanged, showLoading, hideLoad
         message = res.message;
       } else if (tarihModu) {
         for (const it of [...payload.convert, ...payload.add]) {
-          const res = await setProtezOlayTarihi({ recordId: it.recordId, labId: it.labId, tarih: it.tarih });
+          const res = await setProtezOlayTarihi({
+            recordId: it.recordId,
+            labId: it.labId,
+            tarih: it.tarih,
+            doktorId: it.recordId ? it.doktorId : '',
+          });
           message = res.message;
         }
       } else {
@@ -1129,6 +1187,7 @@ function useVakaDuzenleme({ hastaAdi, doktorId, onChanged, showLoading, hideLoad
       title={spec.title}
       aciklama={spec.aciklama}
       rows={spec.rows}
+      doctors={doctors}
       onClose={() => setSpec(null)}
       onSave={save}
     />
@@ -1150,12 +1209,14 @@ export default function ProtezVakalariPanel({
   implantlar = [],
   records = [],
   doctors = [],
+  onEditRecord = null,
+  onAddForVaka = null,
   onChanged,
   showLoading,
   hideLoading,
   showToast,
 }) {
-  const duzenle = useVakaDuzenleme({ hastaAdi, doktorId, onChanged, showLoading, hideLoading, showToast });
+  const duzenle = useVakaDuzenleme({ hastaAdi, doktorId, doctors, onChanged, showLoading, hideLoading, showToast });
   const setGecmis = duzenle.open;
   const [secKaydi, setSecKaydi] = useState(null);
   const openKlinikSec = (recordId) => setSecKaydi((records || []).find((r) => r.id === recordId) || null);
@@ -1199,6 +1260,9 @@ export default function ProtezVakalariPanel({
               onGecmis={onGecmis}
               onKlinikSec={editable ? openKlinikSec : null}
               onDestek={onGecmis ? (vaka) => onGecmis(destekSpec(vaka, data)) : null}
+              onEditRecord={onEditRecord}
+              records={records}
+              onAddForVaka={onAddForVaka}
               implantlar={implantlar}
             />
           ))}

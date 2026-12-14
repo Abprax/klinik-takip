@@ -2594,7 +2594,7 @@ export async function saveProtezDestekDisleri({ recordIds = [], teeth = undefine
  * - recordId: klinik kaydı (anamnez olmayan) — tarih yazılır, [Tarih Belirsiz] etiketi kalkar; prim / ücret değişmez.
  * - labId: lab kaydının veriliş / geliş tarihi ("Belirsiz" yerine).
  */
-export async function setProtezOlayTarihi({ recordId = '', labId = '', tarih = '' } = {}) {
+export async function setProtezOlayTarihi({ recordId = '', labId = '', tarih = '', doktorId = '' } = {}) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(tarih || ''))) throw new Error('Lütfen tarih seçiniz.');
   if (tarih > toIsoDateLocal(new Date())) throw new Error('Tarih bugünden ileri olamaz.');
   if (recordId) {
@@ -2605,6 +2605,7 @@ export async function setProtezOlayTarihi({ recordId = '', labId = '', tarih = '
       .from('kayitlar')
       .update({
         tarih,
+        ...(doktorId ? { doktor_id: doktorId } : {}),
         not_text: buildNoteWithTags({
           not: meta.cleanNote,
           isPrimsiz: meta.isPrimsiz,
@@ -2612,11 +2613,12 @@ export async function setProtezOlayTarihi({ recordId = '', labId = '', tarih = '
           implantBrand: meta.implantBrand,
           teslimFormu: meta.teslimFormu,
           revisedTo: meta.revisedTo,
+          adet: meta.adet,
         }),
       })
       .eq('id', recordId);
     if (upErr) throw upErr;
-    return { success: true, message: 'Kaydın tarihi girildi.' };
+    return { success: true, message: 'Kayıt güncellendi.' };
   }
   if (labId) {
     const { error } = await supabase.from('lab_isleri').update({ tarih }).eq('id', labId);

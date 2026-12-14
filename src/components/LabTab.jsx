@@ -1439,6 +1439,7 @@ export default function LabTab({
           onClose={() => setVakaTarget(null)}
           editable={!isDoctor}
           doktorId={vakaTarget.doktorId || ''}
+          doctors={doctors}
           onChanged={async () => {
             await load();
             onChanged?.();

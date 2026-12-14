@@ -39,6 +39,7 @@ import {
   parseNoteMetadata,
   parseRecordTeeth,
   parseTimeRange,
+  sortTeethFdi,
   timeToMinutes,
   toIsoDateLocal,
 } from '../lib/utils';
@@ -251,6 +252,8 @@ export default function PatientsTab({
   const [toothFilter, setToothFilter] = useState(null);
   const [showFilmModal, setShowFilmModal] = useState(false);
   const [showRecordModal, setShowRecordModal] = useState(false);
+  // Vaka kartındaki "İşlem Ekle"den açılınca vakanın dişleri seçili gelir
+  const [addModalPrefill, setAddModalPrefill] = useState(null);
   const [showAnamnezModal, setShowAnamnezModal] = useState(false);
   const [klinikSecKaydi, setKlinikSecKaydi] = useState(null);
   const [showProfileModal, setShowProfileModal] = useState(false);
@@ -805,7 +808,10 @@ export default function PatientsTab({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setShowRecordModal(false)}
+                  onClick={() => {
+                    setShowRecordModal(false);
+                    setAddModalPrefill(null);
+                  }}
                   title="Kapat"
                   className="shrink-0 p-2 rounded-xl border border-slate-200 bg-white text-slate-500 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition"
                 >
@@ -820,9 +826,11 @@ export default function PatientsTab({
                 lockedPatient={d.hastaAdi}
                 lockedDoktorId={profile.doktorId || ''}
                 lockedPatientRecords={d.records}
+                prefill={addModalPrefill}
                 compactHeader
                 onSaved={async () => {
                   setShowRecordModal(false);
+                  setAddModalPrefill(null);
                   await onPatientRecordAdded?.();
                 }}
                 showLoading={showLoading}
@@ -965,6 +973,11 @@ export default function PatientsTab({
           doktorId={profile.doktorId || ''}
           records={d.records}
           doctors={doctors}
+          onEditRecord={onEditRecord}
+          onAddForVaka={(v) => {
+            setAddModalPrefill({ disNo: v.bolge || sortTeethFdi(v.teeth).join(', ') });
+            setShowRecordModal(true);
+          }}
           onChanged={async () => {
             await onPatientRecordAdded?.();
           }}
