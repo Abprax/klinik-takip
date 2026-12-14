@@ -631,7 +631,7 @@ export function ameliyatOzeti({ implantlar = [], ekIslemler = [], primsiz = fals
 }
 
 // ---------------------------------------------------------------------------
-// Cerrahi günü listesi (defter formatı): "10:00 — İhsan Yağmur (12 i.b.)"
+// Cerrahi günü listesi: "10:00 — İhsan Yağmur (12 iyileşme başlığı)"
 // ---------------------------------------------------------------------------
 
 export const isIyilesmeBasligi = (islem) => trLower(islem).includes('iyileşme başlığı');
@@ -679,9 +679,9 @@ function defterSatiri(randevular, implantSayisi = 0) {
   const imp = topla(implantlar, implantlar.length === 1 ? implantSayisi : 0);
   const ib = topla(basliklar, 0);
   const etiket = [
-    implantlar.length && (imp ? `${imp} imp` : 'imp'),
+    implantlar.length && (imp ? `${imp} implant` : 'İmplant'),
     implantlar.some((r) => trLower(r.islem) === trLower(CERRAHI_ISLEM.immediat)) && 'çekim',
-    basliklar.length && (ib ? `${ib} i.b.` : 'i. başlığı'),
+    basliklar.length && (ib ? `${ib} iyileşme başlığı` : 'İyileşme başlığı'),
     ...new Set(randevular.filter((r) => !implantlar.includes(r) && !basliklar.includes(r)).map((r) => kisaIslemAdi(r.islem))),
   ]
     .filter(Boolean)
@@ -690,7 +690,7 @@ function defterSatiri(randevular, implantSayisi = 0) {
   return { etiket, implant: imp || Math.min(1, implantlar.length), baslik: ib || Math.min(1, basliklar.length) };
 }
 
-/** Tek randevunun kısa defter etiketi: "2 imp", "1 imp + çekim", "12 i.b.", "Kontrol" */
+/** Tek randevunun cerrahi liste etiketi: "2 implant", "1 implant + çekim", "12 iyileşme başlığı", "Kontrol" */
 export const defterEtiketi = (randevu, { implantSayisi = 0 } = {}) => defterSatiri([randevu], implantSayisi).etiket;
 
 /**
@@ -728,12 +728,12 @@ export function cerrahiGunListesi({ randevular = [], tarih, doktorId = '', items
   };
 }
 
-/** "7 hasta · 8 implant · 24 i.b." */
+/** "7 hasta · 8 implant · 24 iyileşme başlığı" */
 export function cerrahiGunOzeti(liste) {
   return [
     `${liste.hastaSayisi} hasta`,
     liste.toplamImplant && `${liste.toplamImplant} implant`,
-    liste.toplamBaslik && `${liste.toplamBaslik} i.b.`,
+    liste.toplamBaslik && `${liste.toplamBaslik} iyileşme başlığı`,
   ]
     .filter(Boolean)
     .join(' · ');
