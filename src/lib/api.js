@@ -44,6 +44,7 @@ import {
   gunEkle,
   isCerrahiAmeliyat,
   isCerrahUzmanlik,
+  isImplantUstuSonrasi,
   isIyilesmeBasligi,
   ekIslemAdedi,
   ondalikSayi,
@@ -7150,7 +7151,10 @@ export async function getCerrahiData() {
       hastalar,
       todayIso,
       appointments: appointments.filter(
-        (a) => !isKayitsizDisHasta(a.hasta) && (cerrahlar.has(a.doktorId) || a.islem !== CERRAHI_ISLEM.kontrol)
+        (a) =>
+          !isKayitsizDisHasta(a.hasta) &&
+          !isImplantUstuSonrasi(a.islem) &&
+          (cerrahlar.has(a.doktorId) || a.islem !== CERRAHI_ISLEM.kontrol)
       ),
     }),
   };

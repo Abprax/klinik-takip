@@ -247,7 +247,11 @@ export function hesaplaCerrahiDurum({
     })
     .sort(tarihAzalan);
 
-  const planli = appointments.filter((a) => a.durum === 'Planlandı' && a.tarih >= todayIso).sort(randevuSirala);
+  const planliTumu = appointments.filter((a) => a.durum === 'Planlandı' && a.tarih >= todayIso).sort(randevuSirala);
+  // İyileşme başlığından sonraki protez aşaması randevuları (1. ölçü, prova, teslim vb.) cerrahi randevusu değildir
+  const planli = planliTumu.filter((a) => !isImplantUstuSonrasi(a.islem));
+  const protezRandevusuVar = (dis = []) =>
+    planliTumu.some((a) => isImplantUstuSonrasi(a.islem) && kesisir(disler(a.disNo), dis));
 
   const gorevler = [];
   const ekle = (g) => {
@@ -280,7 +284,11 @@ export function hesaplaCerrahiDurum({
     const gecen = gunFarki(tarih, todayIso);
     if (!acik(tarih) || gecen > (g.tur === 'baslik' ? BASLIK_UNUTULDU : DIKIS_UNUTULDU)) return;
     if (g.tur === 'dikis' && alimlar.some((a) => gunFarki(tarih, a) >= PANSUMAN_GUN)) return;
-    if (g.tur === 'baslik' && ustYapilar.some((u) => u.tarih > tarih && !basliklar.includes(u))) return;
+    if (
+      g.tur === 'baslik' &&
+      (protezRandevusuVar([...g.dis]) || ustYapilar.some((u) => u.tarih > tarih && !basliklar.includes(u)))
+    )
+      return;
     ekle({
       tur: g.tur,
       kaynak: tarih,
@@ -300,6 +308,7 @@ export function hesaplaCerrahiDurum({
     .forEach((r) => {
       const dis = r.dis.filter(
         (d) =>
+          !protezRandevusuVar([d]) &&
           !tumKayitlar.some(
             (u) =>
               ((u.ad.startsWith('implant üstü') && !u.ad.includes('iyileşme başlığı')) || u.ad === trLower(CERRAHI_ISLEM.sokum)) &&
@@ -307,7 +316,11 @@ export function hesaplaCerrahiDurum({
           )
       );
       if (r.dis.length && dis.length === 0) return;
-      if (!r.dis.length && tumKayitlar.some((u) => u.ad.startsWith('implant üstü') && !u.ad.includes('iyileşme başlığı'))) return;
+      if (
+        !r.dis.length &&
+        (protezRandevusuVar() || tumKayitlar.some((u) => u.ad.startsWith('implant üstü') && !u.ad.includes('iyileşme başlığı')))
+      )
+        return;
       const set = eskiBasliklar.get(r.tarih) || new Set();
       dis.forEach((d) => set.add(d));
       eskiBasliklar.set(r.tarih, set);
@@ -503,7 +516,7 @@ export function cerrahiRandevuluListe({ items = [], appointments = [], hastalar 
   const hastaByName = new Map(hastalar.map((h) => [trLower(h.hasta), h]));
   const kartsiz = new Map();
   appointments
-    .filter((a) => a.durum === 'Planlandı' && a.tarih >= todayIso)
+    .filter((a) => a.durum === 'Planlandı' && a.tarih >= todayIso && !isImplantUstuSonrasi(a.islem))
     .forEach((a) => {
       const key = trLower(a.hasta);
       if (!key || listede.has(key)) return;
@@ -667,6 +680,11 @@ export function ameliyatOzeti({ implantlar = [], ekIslemler = [], primsiz = fals
 // ---------------------------------------------------------------------------
 
 export const isIyilesmeBasligi = (islem) => trLower(islem).includes('iyileşme başlığı');
+/** İyileşme başlığından sonraki implant üstü protez aşamaları (1. ölçü, prova, teslim, desimantasyon vb.) */
+export const isImplantUstuSonrasi = (islem) => {
+  const ad = trLower(islem);
+  return ad.startsWith('implant üstü') && !isIyilesmeBasligi(islem);
+};
 
 /** Nottaki [Adet: N] > seçili diş sayısı > (implantta) cerrahi kartındaki sayı. Bilinmiyorsa 0. */
 export function randevuAdedi(randevu, implantSayisi = 0) {
