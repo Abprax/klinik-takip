@@ -897,6 +897,62 @@ export function buildLegacyProtezNameMap() {
   );
   return map;
 }
+
+// Malzeme + aşama adı → klinik sıra numarası (1..N); PROTEZ_3LEVEL'deki kesin sıradan üretilir.
+const PROTEZ_STAGE_ORDER_MAP = new Map();
+(() => {
+  const reverseLegacy = new Map(Object.entries(LEGACY_STAGE_RENAMES).map(([o, n]) => [n, o]));
+  PROTEZ_3LEVEL.forEach((g) =>
+    g.materials.forEach((m) => {
+      const matKey = trKey(m.name);
+      (m.stages || []).forEach((stage, idx) => {
+        const order = idx + 1;
+        PROTEZ_STAGE_ORDER_MAP.set(`${matKey}|${trKey(stripStageNo(stage))}`, order);
+        if (reverseLegacy.has(stage)) {
+          PROTEZ_STAGE_ORDER_MAP.set(`${matKey}|${trKey(stripStageNo(reverseLegacy.get(stage)))}`, order);
+        }
+      });
+    })
+  );
+})();
+
+/**
+ * Aynı gün / saatteki protez ve implant işlemlerini klinik sıraya dizmek için sıra numarası döner.
+ * İmplant yerleştirme: 0, protez aşamaları: 1..N (PROTEZ_3LEVEL sırası), teslim sonrası: 20..21.
+ * Protezle ilgisiz işlemlerde -1 döner.
+ */
+export function getProtezStageSortOrder(islemName) {
+  const clean = String(islemName || '').trim();
+  if (!clean) return -1;
+  const lower = trKey(clean);
+  if (lower === 'implant yerleştirme' || lower === 'immediat implant yerleştirme') return 0;
+  if (clean.includes(' — ')) {
+    const [matRaw, stageRaw = ''] = clean.split(' — ');
+    const matKey = trKey(resolveProtezMaterialName(matRaw));
+    const stageClean = trKey(stripStageNo(stageRaw));
+    const exact = PROTEZ_STAGE_ORDER_MAP.get(`${matKey}|${stageClean}`);
+    if (exact !== undefined) return exact;
+    // Eski / özel aşama adları için genel klinik sıra fallback'i
+    if (stageClean.includes('tırnak') || stageClean.includes('mock-up')) return 1;
+    if (stageClean.includes('preparasyon') || stageClean.includes('iyileşme') || stageClean.includes('gingiva former')) return 2;
+    if (stageClean.includes('2. ölçü') || stageClean.includes('abutment') || stageClean.includes('kişisel kaşık') || stageClean.includes('bar /')) return 4;
+    if (stageClean.includes('ölçü')) return 3;
+    if (stageClean.includes('geçici')) return 4.5;
+    if (stageClean.includes('iskelet') || stageClean.includes('altyapı') || stageClean.includes('metal prova') || stageClean.includes('zirkon prova')) return 5;
+    if (stageClean.includes('kapanış') || stageClean.includes('mum duvar')) return 5.5;
+    if (stageClean.includes('dişli prova')) return 6;
+    if (stageClean.includes('dentin') && !stageClean.includes('teslim')) return 7;
+    if (stageClean.includes('kontrol') || stageClean.includes('vuruk') || stageClean.includes('yükseklik')) return 9;
+    if (stageClean.includes('teslim') || stageClean.includes('bitim') || stageClean.includes('simantasyon')) return 8;
+    if (stageClean.includes('prova')) return 5;
+    return -1;
+  }
+  if (lower.includes('desimantasyon')) return 20;
+  if (lower.includes('resimantasyon')) return 21;
+  if (lower === 'protez tamiri / kırık onarımı' || lower === 'protez besleme (reline)' || lower.startsWith('protez yükseklik kontrolü')) return 20;
+  if (lower === 'kron / köprü sökümü' || lower === 'implant sökümü') return 22;
+  return -1;
+}
 // ─────────────────────────────────────────────────────────────────────────────
 // GÜNCEL TARİFE LİSTESİ — Tarife sayfası işlem listesiyle birebir aynı olmalı.
 // Protez: her malzeme (ör. "Zirkon Kron / Köprü") kendi tarife satırıdır; teslim
