@@ -903,16 +903,20 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
       // Tarihi belirsiz klinik aşama, aşama sırasına göre tarihli adımların arasına yerleşir
       const matDef0 = getMaterialDef([...v.materials].filter(Boolean)[0] || '');
       const stageKeys0 = matDef0 ? matDef0.stages.map((s) => stageKeyOf(s)) : [];
+      // İmplant cerrahisi 0, klinik protez aşamaları 1..N
       const asamaSirasi = (e) => {
+        if (e.tur === 'cerrahi') return 0;
         if (e.tur !== 'klinik' || !e.islem) return -1;
-        return stageKeys0.indexOf(stageKeyOf(String(e.islem).split(' — ')[1] || ''));
+        const idx = stageKeys0.indexOf(stageKeyOf(String(e.islem).split(' — ')[1] || ''));
+        return idx >= 0 ? idx + 1 : -1;
       };
       const kopya = v.events.map((e) => ({ ...e, asamaIdx: asamaSirasi(e) }));
       for (const e of kopya) {
         if (e.tarih || e.siraTarihi || e.asamaIdx < 0) continue;
-        const sonra = kopya.filter((o) => o.tarih && o.asamaIdx > e.asamaIdx).map((o) => o.tarih).sort()[0];
         const once = kopya.filter((o) => o.tarih && o.asamaIdx >= 0 && o.asamaIdx < e.asamaIdx).map((o) => o.tarih).sort().at(-1);
-        if (sonra || once) e.siraTarihi = sonra || once;
+        const sonra = kopya.filter((o) => o.tarih && o.asamaIdx > e.asamaIdx).map((o) => o.tarih).sort()[0];
+        // Önceki aşama varsa onun tarihinde (aşama sırasıyla arkasında), yoksa sonrakinin önünde
+        if (once || sonra) e.siraTarihi = once || sonra;
       }
       const events = kopya
         .sort((a, b) => {
@@ -920,8 +924,8 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
           const kb = b.tarih || b.siraTarihi || '0000-00-00';
           if (ka !== kb) return ka.localeCompare(kb);
           // Veriliş tarihi belirsiz iş, aynı gün gelişinden önce
-          const ra = a.tarihBelirsiz ? -1 : TUR_SIRA[a.tur] ?? 5;
-          const rb = b.tarihBelirsiz ? -1 : TUR_SIRA[b.tur] ?? 5;
+          const ra = a.tur === 'lab-gitti' && a.tarihBelirsiz ? -1 : TUR_SIRA[a.tur] ?? 5;
+          const rb = b.tur === 'lab-gitti' && b.tarihBelirsiz ? -1 : TUR_SIRA[b.tur] ?? 5;
           if (ra !== rb) return ra - rb;
           if (a.asamaIdx >= 0 && b.asamaIdx >= 0 && a.asamaIdx !== b.asamaIdx) return a.asamaIdx - b.asamaIdx;
           return String(a.sira || '').localeCompare(String(b.sira || ''));

@@ -1130,73 +1130,107 @@ export function isCompletedRootCanalProcedure(islemName) {
   );
 }
 
+// Kaydın tedavi döngüsündeki klinik aşaması (küçük = önce)
+function getOdontogramClinicalOrder(islemName) {
+  const lower = String(islemName || '').trim().toLocaleLowerCase('tr-TR');
+  if (isKronKopruSokumu(lower) || isImplantSokumu(lower)) return 50;
+  if (lower.includes('çekim')) return 0;
+  if (lower.includes('gömülü') || lower.includes('kök artığı') || lower.includes('radix')) return -1; // çekim öncesi durum
+  if (isImplantPlacementProcedure(islemName)) return 20;
+  if (isKanalUstuDolguProcedure(islemName)) return 14;
+  if (lower.includes('kanal başlangıcı')) return 10;
+  if (lower.includes('kanal ara seansı')) return 11;
+  if (lower.includes('pansuman')) return 12;
+  if (isCompletedRootCanalProcedure(islemName)) return 13;
+  if (lower.includes('post') && !lower.includes(' — ')) return 15; // kanal postu ("Ölçü Postu" değil)
+  if (lower.includes('dolgu') || lower.includes('kompozit lamine')) return 5;
+  const stage = getProtezStageSortOrder(islemName);
+  if (stage >= 20) return 45; // kontrol / resimantasyon
+  if (stage >= 1 && lower.includes(' — ')) return 30 + stage - 1;
+  if (/implant|porselen|zirkon|kron|köprü|e-max|emax|lamine|protez|gece plağı/.test(lower)) return 40; // aşamasız protez
+  return 8;
+}
+
+// Tedavi zinciri: tarihi belirsiz bir adım yalnızca aynı zincirdeki tarihli adımlara göre konumlanır
+function getOdontogramChain(islemName) {
+  const lower = String(islemName || '').trim().toLocaleLowerCase('tr-TR');
+  if (isImplantPlacementProcedure(islemName) || lower.startsWith('implant üstü') || isImplantSokumu(lower)) return 'implant';
+  if (isKronKopruSokumu(lower)) return 'sabit-sokum';
+  if (/kanal|pansuman/.test(lower)) return 'kanal';
+  if (lower.includes(' — ')) {
+    return `protez:${resolveProtezMaterialName(String(islemName).split(' — ')[0].trim()).toLocaleLowerCase('tr-TR')}`;
+  }
+  return '';
+}
+
+// Kron / köprü sökümü her sabit protez zinciriyle (implant üstü dahil) eşleşir
+function isSameOdontogramChain(a, b) {
+  if (!a || !b) return false;
+  return (
+    a === b ||
+    (a === 'sabit-sokum' && (b === 'implant' || b.startsWith('protez:'))) ||
+    (b === 'sabit-sokum' && (a === 'implant' || a.startsWith('protez:')))
+  );
+}
+
+/**
+ * Sıra: anamnez (klinik öncesi) → çapasız tarihsizler → tarihli kayıtlar. Tarihi belirsiz klinik kayıt,
+ * aynı diş + zincirdeki tarihli komşusunun tarih / saatini alır: önce gelen aşama varsa onun arkasına,
+ * yoksa sonraki aşamanın önüne yerleşir. Eşit tarih / saatte klinik aşama sırası belirleyicidir.
+ */
 function sortRecordsChronologicalForOdontogram(records) {
-  // Tarihi belirsiz (anamnez) protez/implant normalde en sona alınır ki mevcut durumu yansıtsın.
-  // Ancak o dişler daha sonra tarihli bir sökümle kaldırıldıysa, söküm etkili olsun diye öne alınır.
-  const removedTeeth = new Set();
-  (records || []).forEach((r) => {
-    if (!isKronKopruSokumu(r.islem) && !isImplantSokumu(r.islem)) return;
-    const m = parseNoteMetadata(r.not ?? r.not_text);
-    if (r.tarih === 'Belirsiz' || m.isTarihBelirsiz || m.revisedTo) return;
-    parseRecordTeeth(r.disNo ?? r.dis_no ?? '').forEach((n) => removedTeeth.add(n));
-  });
-  const touchesRemoved = (r) =>
-    removedTeeth.size > 0 &&
-    parseRecordTeeth(r.disNo ?? r.dis_no ?? '').some((n) => removedTeeth.has(n));
-
-  return [...(records || [])].sort((a, b) => {
-    const aMeta = parseNoteMetadata(a.not ?? a.not_text);
-    const bMeta = parseNoteMetadata(b.not ?? b.not_text);
-    const aBel = a.tarih === 'Belirsiz' || aMeta.isTarihBelirsiz;
-    const bBel = b.tarih === 'Belirsiz' || bMeta.isTarihBelirsiz;
-    const aProc = String(a.islem || '').toLocaleLowerCase('tr-TR');
-    const bProc = String(b.islem || '').toLocaleLowerCase('tr-TR');
-    const aIsImplantOrProst =
-      isImplantPlacementProcedure(a.islem) ||
-      aProc.includes('implant') ||
-      aProc.includes('porselen') ||
-      aProc.includes('zirkon') ||
-      aProc.includes('kron') ||
-      aProc.includes('köprü') ||
-      aProc.includes('e-max') ||
-      aProc.includes('lamine') ||
-      aProc.includes('protez') ||
-      aProc.includes('gece plağı');
-    const bIsImplantOrProst =
-      isImplantPlacementProcedure(b.islem) ||
-      bProc.includes('implant') ||
-      bProc.includes('porselen') ||
-      bProc.includes('zirkon') ||
-      bProc.includes('kron') ||
-      bProc.includes('köprü') ||
-      bProc.includes('e-max') ||
-      bProc.includes('lamine') ||
-      bProc.includes('protez') ||
-      bProc.includes('gece plağı');
-
-    const belRank = (isBel, isProst, meta, rec) => {
-      if (!isBel) return 1;
-      if (!isProst) return 0; // Tarih belirsiz / anamnez çekim, dolgu, kanal vb. en başta
-      if (isImplantPlacementProcedure(rec.islem)) return 0.25; // İmplant yerleştirme çekimden sonra, üst yapıdan önce
-      if (!meta.isAnamnez || String(rec.islem || '').includes(' — ')) return 0.5; // Otomatik eklenen ara aşamalar (iyileşme başlığı, ölçü vb.)
-      return 0.75; // Anamnez mevcut (aşamasız) protez: implanttan sonra, tarihli klinik kayıtlardan önce
+  const entries = (records || []).map((rec) => {
+    const meta = parseNoteMetadata(rec.not ?? rec.not_text);
+    const isBel = rec.tarih === 'Belirsiz' || meta.isTarihBelirsiz;
+    const order = getOdontogramClinicalOrder(rec.islem);
+    const isRemoval = isKronKopruSokumu(rec.islem) || isImplantSokumu(rec.islem);
+    const dated = !meta.isAnamnez && !isBel;
+    return {
+      rec,
+      revised: Boolean(meta.revisedTo),
+      anamnez: meta.isAnamnez,
+      dated,
+      order,
+      isRemoval,
+      chain: getOdontogramChain(rec.islem),
+      teeth: parseRecordTeeth(rec.disNo ?? rec.dis_no ?? ''),
+      tier: meta.isAnamnez ? 0 : isBel ? 0.5 : 1,
+      tarih: dated ? String(rec.tarih || '') : '',
+      saat: dated ? String(rec.saat || '') : '',
+      // Aynı gün / saatte önce eski kaplama / implant sökülür, sonra yeni işlemler gelir
+      sortOrder: dated && isRemoval ? -2 : order,
     };
-    const aRank = belRank(aBel, aIsImplantOrProst, aMeta, a);
-    const bRank = belRank(bBel, bIsImplantOrProst, bMeta, b);
-    if (aRank !== bRank) return aRank - bRank;
-
-    const dateCmp = String(a.tarih || '').localeCompare(String(b.tarih || ''));
-    if (dateCmp !== 0) return dateCmp;
-    const saatCmp = String(a.saat || '').localeCompare(String(b.saat || ''));
-    if (saatCmp !== 0) return saatCmp;
-    // Aynı gün/saatteki protez aşamaları klinik sırayla dizilsin (PROTEZ_3LEVEL sırası)
-    const aStage = getProtezStageSortOrder(a.islem);
-    const bStage = getProtezStageSortOrder(b.islem);
-    if (aStage >= 0 && bStage >= 0 && aStage !== bStage) return aStage - bStage;
-    return String(a.olusturmaZamani || a.createdAt || a.created_at || a.id || '').localeCompare(
-      String(b.olusturmaZamani || b.createdAt || b.created_at || b.id || '')
-    );
   });
+
+  const datedEntries = entries.filter((e) => e.dated && !e.revised);
+  entries.forEach((e) => {
+    if (e.tier !== 0.5 || !e.chain) return;
+    const related = datedEntries.filter(
+      (x) => isSameOdontogramChain(x.chain, e.chain) && x.teeth.some((t) => e.teeth.includes(t))
+    );
+    const byDate = (x, y) => x.tarih.localeCompare(y.tarih) || x.saat.localeCompare(y.saat);
+    const prev = related.filter((x) => x.order < e.order).sort(byDate).at(-1);
+    const next = related.filter((x) => x.order > e.order).sort(byDate)[0];
+    const anchor = prev || next;
+    if (!anchor) return;
+    e.tier = 1;
+    e.tarih = anchor.tarih;
+    e.saat = anchor.saat;
+    // Tarihli sökümün önüne yerleşen adım, aynı gün sökümden de önce gelmeli
+    if (!prev && anchor.isRemoval) e.sortOrder = -3 + e.order / 1000;
+  });
+
+  const createdKey = (r) => String(r.olusturmaZamani || r.createdAt || r.created_at || r.id || '');
+  return entries
+    .sort(
+      (a, b) =>
+        a.tier - b.tier ||
+        a.tarih.localeCompare(b.tarih) ||
+        a.saat.localeCompare(b.saat) ||
+        a.sortOrder - b.sortOrder ||
+        createdKey(a.rec).localeCompare(createdKey(b.rec))
+    )
+    .map((e) => e.rec);
 }
 
 export function getToothRootCanalStatusMap(records = []) {
