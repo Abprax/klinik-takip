@@ -1,4 +1,12 @@
-import { formatDateTR, formatTL } from './utils.js';
+import { isOrtoKategori } from './orto.js';
+import { detectProcedureMeta } from './procedureCatalog.js';
+import {
+  formatDateTR,
+  formatTL,
+  getProcedureDefaultFee,
+  isNonClinicalRecord,
+  parseNoteMetadata,
+} from './utils.js';
 
 const FALLBACK_TOPLAM_RE = /\n?<!--TOPLAM:(-?[0-9]+(?:\.[0-9]+)?)-->/g;
 
@@ -140,12 +148,14 @@ export function computePaymentCardLedger({ payments = [], recordsTotalUcret = 0 
   const unassignedPaidCount = sorted.filter((p) => (Number(p?.tutar) || 0) > 0 && !p?.doktorId).length;
 
   let running = usesRecordsFallback ? recTotal : 0;
+  let runningToplam = running;
   let seenToplam = false;
 
   const rows = sorted.map((p) => {
     const rowToplam = roundCurrency(Number(p?.toplamTutar) || 0);
     const rowOdenen = roundCurrency(Math.max(0, Number(p?.tutar) || 0));
     running = roundCurrency(running + rowToplam - rowOdenen);
+    runningToplam = roundCurrency(runningToplam + rowToplam);
     const isExtraTotal = rowToplam > 0 && seenToplam && !p?.ortoTur;
     const isReduction = rowToplam < 0;
     if (rowToplam > 0 && !p?.ortoTur) seenToplam = true;
@@ -154,6 +164,7 @@ export function computePaymentCardLedger({ payments = [], recordsTotalUcret = 0 
       toplamTutar: rowToplam,
       tutar: rowOdenen,
       runningKalan: running,
+      runningToplam,
       isExtraTotal,
       isReduction,
       isApproxDate: isApproxPaymentDate(p),
@@ -178,6 +189,159 @@ export function computePaymentCardLedger({ payments = [], recordsTotalUcret = 0 
     ortoKalan: roundCurrency(ortoToplam - ortoOdenen),
     genelKalan: roundCurrency(genelToplam - sumOdenen(genel)),
   };
+}
+
+const trKey = (s) => String(s || '').trim().toLocaleLowerCase('tr-TR');
+const isActivePlan = (p) => p?.durum !== 'İptal';
+const planAdet = (p) => Math.max(1, Number(p?.adet) || 1);
+const isOrtoPlan = (p) => isOrtoKategori(detectProcedureMeta(p.islem).kategori);
+
+/** Plan kaleminin liste tutarı: kalemde ücret varsa o, yoksa tarifedeki birim fiyat × adet. */
+export function planItemTotal(plan, tarife = []) {
+  const toplam = roundCurrency(plan?.toplamUcret);
+  return toplam > 0 ? toplam : roundCurrency(getProcedureDefaultFee(plan?.islem, tarife) * planAdet(plan));
+}
+
+/**
+ * İptal edilmemiş plan kalemlerinin tavsiye edilen (liste / plan) toplamı.
+ * Orto ücreti karta ayrıca yazıldıysa `excludeOrto` ile orto kalemleri dışarıda bırakılır.
+ */
+export function computeRecommendedTotal(treatmentPlans = [], tarife = [], { excludeOrto = false } = {}) {
+  return roundCurrency(
+    treatmentPlans
+      .filter((p) => isActivePlan(p) && !(excludeOrto && isOrtoPlan(p)))
+      .reduce((sum, p) => sum + planItemTotal(p, tarife), 0)
+  );
+}
+
+/** İptal edilmemiş plan kalemlerini işlem adına göre gruplar (çok olandan aza). */
+export function groupPlanItems(treatmentPlans = [], tarife = []) {
+  const groups = new Map();
+  treatmentPlans.filter(isActivePlan).forEach((p) => {
+    const key = trKey(p.islem);
+    if (!key) return;
+    const g = groups.get(key) || { key, islem: String(p.islem).trim(), adet: 0, tamamlanan: 0, toplam: 0 };
+    g.adet += planAdet(p);
+    if (p.durum === 'Tamamlandı') g.tamamlanan += planAdet(p);
+    g.toplam = roundCurrency(g.toplam + planItemTotal(p, tarife));
+    groups.set(key, g);
+  });
+  return [...groups.values()]
+    .map((g) => ({ ...g, birimFiyat: roundCurrency(g.toplam / g.adet) }))
+    .sort((a, b) => b.adet - a.adet || a.islem.localeCompare(b.islem, 'tr-TR'));
+}
+
+/** "2 İmplant, 1 Dolgu" biçiminde işlem özeti. */
+export function formatPlanItems(groups = []) {
+  return groups.map((g) => `${g.adet} ${g.islem}`).join(', ');
+}
+
+/**
+ * Kartın genel toplamı en son yazıldıktan sonra plana eklenen kalemler (kart henüz güncellenmemiş).
+ * Toplam, ödeme satırına sonradan işlenmiş olabilir; o satırın oluşturulma zamanı güvenilmez olduğundan
+ * yalnızca kart, yeni kalemler hariç plan toplamına eşitse uyarılır. Böylece indirimli anlaşma alarm üretmez.
+ */
+export function findPlanItemsAddedAfterTotal({ treatmentPlans = [], tarife = [], ledger, excludeOrto = false }) {
+  if (!ledger?.hasCardTotal) return [];
+  const lastTotal = ledger.rows
+    .filter((r) => !r.ortoTur && r.toplamTutar !== 0 && r.createdAt)
+    .reduce((last, r) => (!last || r.createdAt > last.createdAt ? r : last), null);
+  if (!lastTotal) return [];
+  const added = treatmentPlans.filter(
+    (p) => isActivePlan(p) && !(excludeOrto && isOrtoPlan(p)) && p.createdAt > lastTotal.createdAt
+  );
+  if (added.length === 0) return [];
+  const recommended = computeRecommendedTotal(treatmentPlans, tarife, { excludeOrto });
+  if (ledger.cardTotal >= recommended) return [];
+  if (lastTotal.tutar > 0) {
+    const before = recommended - computeRecommendedTotal(added, tarife);
+    if (Math.abs(before - ledger.cardTotal) >= 1) return [];
+  }
+  return added;
+}
+
+/**
+ * Hesap kesimi için yapılmış tedavileri kalem kalem çıkarır (eskiden yeniye).
+ * Ücreti 0 olan kayıtta tarifedeki birim fiyat önerilir. Anamnez (önceden mevcut) ve revize edilmiş
+ * ücretsiz kayıtlar listeye girmez; tarihi belirsiz ücretsiz kayıtlar işaretsiz gelir.
+ */
+export function buildSettlementItems(records = [], tarife = [], hasta = '') {
+  return records
+    .map((r) => {
+      const meta = parseNoteMetadata(r.not);
+      const adet = Math.max(1, Number(r.adet) || 1);
+      const kayitUcreti = roundCurrency(r.toplamUcret);
+      if (kayitUcreti <= 0 && (meta.isAnamnez || meta.revisedTo)) return null;
+      return {
+        id: r.id,
+        hasta: r.hasta || hasta,
+        tarih: r.tarih || '',
+        tarihMetni: formatDateTR(r.tarih, r.not) || '—',
+        islem: r.islem || '',
+        disNo: r.disNo || '',
+        adet,
+        orto: isOrtoKategori(r.kategori),
+        tutar: kayitUcreti > 0 ? kayitUcreti : roundCurrency(getProcedureDefaultFee(r.islem, tarife) * adet),
+        tarifeden: kayitUcreti <= 0,
+        dahil: !isNonClinicalRecord(r),
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.tarih.localeCompare(b.tarih));
+}
+
+const sumItems = (items) =>
+  roundCurrency(items.reduce((sum, i) => sum + (i.dahil ? Math.max(0, Number(i.tutar) || 0) : 0), 0));
+
+export const SETTLEMENT_LABELS = {
+  iade: 'İade Edilecek Tutar',
+  alacak: 'Hastadan Kalan Alacak',
+  denk: 'Hesap Denk',
+};
+
+/** Yapılan tedaviler ile ödenen tutarın karşılaştırması. net > 0: iade, net < 0: alacak. */
+export function computeSettlement(items = [], totalOdenen = 0) {
+  const yapilanToplam = sumItems(items);
+  const odenen = roundCurrency(totalOdenen);
+  const net = roundCurrency(odenen - yapilanToplam);
+  return { yapilanToplam, odenen, net, durum: net > 0 ? 'iade' : net < 0 ? 'alacak' : 'denk' };
+}
+
+/**
+ * Kart toplamını yapılan tedavilere çekecek satırlar. Orto ücreti genel tedaviden ayrı izlendiği için
+ * (hekim payı orto satırlarından hesaplanır) fark, orto anlaşması olan hastanın orto satırına ve genel satıra ayrılır.
+ */
+export function buildSettlementRows({ items = [], ledger, hastaAdi }) {
+  const ortoAnlasma = new Map();
+  ledger.rows
+    .filter((r) => r.ortoTur && r.toplamTutar !== 0)
+    .forEach((r) => {
+      const key = trKey(r.hasta || hastaAdi);
+      const prev = ortoAnlasma.get(key);
+      ortoAnlasma.set(key, {
+        hasta: r.hasta || hastaAdi,
+        toplam: roundCurrency((prev?.toplam || 0) + r.toplamTutar),
+      });
+    });
+  ortoAnlasma.forEach((v, key) => {
+    if (v.toplam === 0) ortoAnlasma.delete(key);
+  });
+  const isOrtoItem = (i) => i.orto && ortoAnlasma.has(trKey(i.hasta));
+  return [
+    { hasta: hastaAdi, ortoTur: '', fark: sumItems(items.filter((i) => !isOrtoItem(i))) - ledger.cardTotal },
+    ...[...ortoAnlasma].map(([key, v]) => ({
+      hasta: v.hasta,
+      ortoTur: 'orto',
+      fark: sumItems(items.filter((i) => isOrtoItem(i) && trKey(i.hasta) === key)) - v.toplam,
+    })),
+  ]
+    .map(({ fark, ...row }) => ({
+      ...row,
+      toplamTutar: roundCurrency(fark),
+      tutar: 0,
+      aciklama: fark < 0 ? 'Hesap kesimi — kalan tedaviler iptal' : 'Hesap kesimi — yapılan tedavi farkı',
+    }))
+    .filter((row) => row.toplamTutar !== 0);
 }
 
 function formatRemainingText(amount) {
@@ -384,6 +548,106 @@ export function printPaymentCardDocument({ hastaAdi = '', protokolNo = '', ledge
   summaryBar.appendChild(summaryText);
 
   doc.body.append(card, summaryBar);
+  w.focus();
+  w.print();
+  return true;
+}
+
+/**
+ * İade / hesap kesim dökümü: yapılan tedaviler, ödenen ve net sonuç (hastaya gösterilmek üzere).
+ */
+export function printSettlementDocument({ hastaAdi = '', protokolNo = '', tarih = '', items = [], totalOdenen = 0, showHasta = false }) {
+  const w = window.open('', '_blank', 'width=820,height=720');
+  if (!w) return false;
+
+  const doc = w.document;
+  doc.open();
+  doc.write('<!doctype html><html><head><meta charset="utf-8"><title></title></head><body></body></html>');
+  doc.close();
+  doc.title = `Hesap Kesim Dökümü - ${hastaAdi}`;
+
+  const style = doc.createElement('style');
+  style.textContent = `
+    @page { size: A4; margin: 16mm; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      color: #0f172a;
+      margin: 0;
+      padding: 16px;
+      font-size: 13px;
+    }
+    h1 { font-size: 19px; margin: 0 0 12px; }
+    .meta { display: flex; flex-wrap: wrap; gap: 4px 28px; padding-bottom: 12px; border-bottom: 1.5px solid #334155; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-variant-numeric: tabular-nums; }
+    th, td { padding: 7px 8px; text-align: left; border-bottom: 1px solid #cbd5e1; vertical-align: top; }
+    th { font-size: 12px; color: #475569; }
+    th.num, td.num { text-align: right; white-space: nowrap; }
+    tr { break-inside: avoid; }
+    .summary { margin: 18px 0 0 auto; width: 100%; max-width: 360px; break-inside: avoid; }
+    .summary div { display: flex; justify-content: space-between; gap: 16px; padding: 6px 8px; font-variant-numeric: tabular-nums; }
+    .summary .net { margin-top: 4px; padding: 10px 8px; border: 1.5px solid #334155; font-size: 15px; font-weight: 700; }
+    .sign { margin-top: 56px; display: flex; justify-content: space-between; color: #475569; break-inside: avoid; }
+    .sign span { width: 200px; border-top: 1px solid #475569; padding-top: 6px; text-align: center; }
+  `;
+  doc.head.appendChild(style);
+
+  const el = (tag, text = '', className = '') => {
+    const node = doc.createElement(tag);
+    node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  };
+
+  const meta = el('div', '', 'meta');
+  meta.append(
+    el('span', `Adı Soyadı: ${hastaAdi}`),
+    el('span', `Protokol No: ${protokolNo || '—'}`),
+    el('span', `Tarih: ${formatDateTR(tarih)}`)
+  );
+
+  const columns = ['Tarih', ...(showHasta ? ['Hasta'] : []), 'Yapılan Tedavi', 'Diş', 'Adet', 'Tutar'];
+  const numeric = new Set(['Adet', 'Tutar']);
+  const makeRow = (tag, cells) => {
+    const tr = doc.createElement('tr');
+    cells.forEach((text, i) => tr.appendChild(el(tag, text, numeric.has(columns[i]) ? 'num' : '')));
+    return tr;
+  };
+  const table = doc.createElement('table');
+  const thead = doc.createElement('thead');
+  thead.appendChild(makeRow('th', columns));
+  const tbody = doc.createElement('tbody');
+  items
+    .filter((i) => i.dahil)
+    .forEach((i) =>
+      tbody.appendChild(
+        makeRow('td', [
+          i.tarihMetni,
+          ...(showHasta ? [i.hasta] : []),
+          i.islem,
+          i.disNo || '—',
+          String(i.adet),
+          formatTL(Math.max(0, Number(i.tutar) || 0)),
+        ])
+      )
+    );
+  table.append(thead, tbody);
+
+  const { yapilanToplam, odenen, net, durum } = computeSettlement(items, totalOdenen);
+  const summary = el('div', '', 'summary');
+  const addLine = (label, value, className = '') => {
+    const line = el('div', '', className);
+    line.append(el('span', label), el('span', value));
+    summary.appendChild(line);
+  };
+  addLine('Yapılan Tedaviler Toplamı', formatTL(yapilanToplam));
+  addLine('Toplam Ödeme', formatTL(odenen));
+  addLine(SETTLEMENT_LABELS[durum], durum === 'denk' ? '' : formatTL(Math.abs(net)), 'net');
+
+  const sign = el('div', '', 'sign');
+  sign.append(el('span', 'Hasta / Yakını'), el('span', 'Klinik'));
+
+  doc.body.append(el('h1', 'İade / Hesap Kesim Dökümü'), meta, table, summary, sign);
   w.focus();
   w.print();
   return true;

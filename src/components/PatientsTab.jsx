@@ -25,8 +25,7 @@ import {
 import { odemeDurumuMetni, odemeGecikmeMetni } from './OdemeTakipKarti';
 import { cerrahiAsama, disImplantOzetleri, findCerrahiItem } from '../lib/cerrahi';
 import { exportWorkbookToExcel } from '../lib/excelExport';
-import { findOrtoItem, isOrtoKategori, ortoAsama } from '../lib/orto';
-import { detectProcedureMeta } from '../lib/procedureCatalog';
+import { findOrtoItem, ortoAsama } from '../lib/orto';
 import { useRole } from '../lib/role';
 import {
   formatDisNoFdi,
@@ -507,26 +506,14 @@ export default function PatientsTab({
       return found ? formatDoctorName(found) : 'Bilinmeyen Hekim';
     };
 
-    const ayniAd = (n) => String(n || '').trim().toLocaleLowerCase('tr-TR') === d.hastaAdi.trim().toLocaleLowerCase('tr-TR');
     const ortoItem = findOrtoItem(ortoData?.items, d.hastaAdi);
     const cerrahiItem = findCerrahiItem(cerrahiData?.items, d.hastaAdi);
-    // Orto ücreti karta yazıldıysa plandaki orto işlemleri genel toplama ikinci kez girmez
-    const ortoUcretVar =
-      (d.payments || [])
-        .filter((p) => p.ortoTur && ayniAd(p.hasta))
-        .reduce((s, p) => s + (Number(p.toplamTutar) || 0), 0) !== 0;
 
     // Yalnızca gerçek değişiklikler: önceden bir doktor varken başka doktora geçiş / kaldırma.
     // Doktorsuz kaydedilen hastaya sonradan doktor atanması değişiklik sayılmaz.
     const doctorChanges = (Array.isArray(profile.doktorGecmisi) ? profile.doktorGecmisi : []).filter(
       (h) => h && h.fromDoktorId && h.fromDoktorId !== (h.doktorId || '')
     );
-
-    const activePlanTotal = (d.treatmentPlans || [])
-      .filter(
-        (p) => p.durum !== 'İptal' && !(ortoUcretVar && isOrtoKategori(detectProcedureMeta(p.islem).kategori))
-      )
-      .reduce((s, p) => s + (Number(p.toplamUcret) || 0), 0);
 
     return (
       <section className="space-y-4">
@@ -750,12 +737,10 @@ export default function PatientsTab({
           patientNames={patientNameOptions}
           ortoHastalar={ortoData?.items || []}
           onOpenPatient={(name) => onOpenPatientDetail(name)}
-          totalUcret={d.totalUcret || 0}
-          cardTotal={d.cardTotal || 0}
           recordsTotalUcret={d.recordsTotalUcret || 0}
-          treatmentPlanTotal={activePlanTotal + (Number(d.account?.otherPlanTotal) || 0)}
-          totalOdenen={d.totalOdenen || 0}
-          bakiye={d.bakiye || 0}
+          treatmentPlans={d.treatmentPlans || []}
+          patientRecords={d.records || []}
+          tarife={tarife}
           payments={d.payments || []}
           onChanged={async () => {
             if (onPatientPaymentsChanged) {
