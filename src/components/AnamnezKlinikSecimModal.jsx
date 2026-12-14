@@ -31,6 +31,7 @@ export default function AnamnezKlinikSecimModal({
   const [gruplar, setGruplar] = useState([]);
   const [secili, setSecili] = useState(() => (disler.length === 1 ? disler : []));
   const [tarih, setTarih] = useState('');
+  const [tarihBelirsiz, setTarihBelirsiz] = useState(false);
   const [doktorId, setDoktorId] = useState(defaultDoktorId);
   const [sutDisi, setSutDisi] = useState(() =>
     disler.some((n) => FDI_PRIMARY_UPPER.includes(n) || FDI_PRIMARY_LOWER.includes(n))
@@ -43,11 +44,12 @@ export default function AnamnezKlinikSecimModal({
   const bugun = toIsoDateLocal(new Date());
 
   const tarihHatasi = () => {
+    if (tarihBelirsiz) return '';
     if (!tarih) return 'Lütfen tarih seçiniz.';
     if (tarih > bugun) return 'Tarih bugünden ileri olamaz.';
     return '';
   };
-  const aktifGrup = () => ({ teeth: sortTeethFdi(secili), tarih, doktorId });
+  const aktifGrup = () => ({ teeth: sortTeethFdi(secili), tarih: tarihBelirsiz ? 'Belirsiz' : tarih, doktorId });
 
   const toggle = (num) => setSecili((s) => (s.includes(num) ? s.filter((t) => t !== num) : [...s, num]));
 
@@ -60,6 +62,7 @@ export default function AnamnezKlinikSecimModal({
     setGruplar((g) => [...g, aktifGrup()]);
     setSecili([]);
     setTarih('');
+    setTarihBelirsiz(false);
   };
 
   const kaydet = async () => {
@@ -156,12 +159,22 @@ export default function AnamnezKlinikSecimModal({
                 <input
                   id="klinikSecTarih"
                   type="date"
-                  value={tarih}
+                  value={tarihBelirsiz ? '' : tarih}
+                  disabled={tarihBelirsiz}
                   max={bugun}
                   onChange={(e) => setTarih(e.target.value)}
-                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-500 outline-none"
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-500 outline-none disabled:opacity-50"
                 />
               </div>
+              <label className="inline-flex items-center gap-2 py-2 text-sm font-semibold text-slate-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={tarihBelirsiz}
+                  onChange={(e) => setTarihBelirsiz(e.target.checked)}
+                  className="w-4 h-4 rounded text-amber-600 focus:ring-amber-500 border-slate-300"
+                />
+                Tarih belirsiz
+              </label>
               <div className="flex-1 min-w-[180px]">
                 <DoctorSelect
                   id="klinikSecHekim"
@@ -193,7 +206,7 @@ export default function AnamnezKlinikSecimModal({
                   className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-slate-800"
                 >
                   <span>
-                    <strong>{formatDateTR(g.tarih)}</strong> · {g.teeth.join(', ')} ({g.teeth.length}) ·{' '}
+                    <strong>{g.tarih === 'Belirsiz' ? 'Tarih Belirsiz' : formatDateTR(g.tarih)}</strong> · {g.teeth.join(', ')} ({g.teeth.length}) ·{' '}
                     {hekimAdi(g.doktorId)}
                   </span>
                   <button

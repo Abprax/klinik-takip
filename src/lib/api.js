@@ -2434,13 +2434,14 @@ function klinikIslemAdi(anamnezIslem) {
  * Anamnez kaydındaki dişlerin klinikte yapılanlarını tarih grubu başına ayrı klinik kaydına çevirir
  * (primsiz, 0 ₺, randevuya ve laba yansımaz). Seçilmeyen dişler anamnez kaydında kalır; hepsi
  * seçildiyse ilk grup mevcut kaydın kendisidir. İmplant ölçüleri dişiyle birlikte taşınır.
- * groups: [{ teeth: number[], tarih: 'YYYY-AA-GG', doktorId? }]
+ * groups: [{ teeth: number[], tarih: 'YYYY-AA-GG' | 'Belirsiz', doktorId? }]
  */
 export async function splitAnamnezToClinic({ recordId, hasta, groups = [] } = {}) {
   if (!recordId) throw new Error('Kayıt bilgisi eksik.');
   if (!groups.length) throw new Error('En az bir tarih grubu ekleyiniz.');
   const todayIso = toIsoDateLocal(new Date());
   for (const g of groups) {
+    if (g.tarih === 'Belirsiz') continue;
     if (!ISO_DATE_RE.test(String(g.tarih || ''))) throw new Error('Lütfen her grup için tarih seçiniz.');
     if (g.tarih > todayIso) throw new Error('Tarih bugünden ileri olamaz.');
   }
@@ -2483,6 +2484,7 @@ export async function splitAnamnezToClinic({ recordId, hasta, groups = [] } = {}
     not_text: buildNoteWithTags({
       not: meta.cleanNote,
       isPrimsiz: true,
+      isTarihBelirsiz: g.tarih === 'Belirsiz',
       implantBrand: meta.implantBrand,
       teslimFormu: meta.teslimFormu,
       revisedTo: meta.revisedTo,

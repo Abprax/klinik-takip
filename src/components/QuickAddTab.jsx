@@ -106,14 +106,17 @@ export default function QuickAddTab({
 
   const hastaInputRef = useRef(null);
   const fetchRequestIdRef = useRef(0);
+  // Kullanıcı "Hekim Belirsiz" seçtiyse sonradan gelen hasta bağlamı hekimi ezmesin
+  const hekimBelirsizRef = useRef(false);
+  hekimBelirsizRef.current = tarihBelirsiz && !doktorId;
 
-  // Varsayılan aktif doktoru seç
+  // Varsayılan aktif doktoru seç (tarih belirsizken boş seçim "Hekim Belirsiz" demektir)
   useEffect(() => {
-    if (!doktorId && doctors.length > 0 && !lockedDoktorId) {
+    if (!doktorId && !tarihBelirsiz && doctors.length > 0 && !lockedDoktorId) {
       const firstActive = doctors.find((d) => d.aktif !== false);
       if (firstActive) setDoktorId(firstActive.id);
     }
-  }, [doctors, doktorId, lockedDoktorId]);
+  }, [doctors, doktorId, lockedDoktorId, tarihBelirsiz]);
 
   const procMeta = useMemo(
     () => detectProcedureMeta(selectedIslem, tarife),
@@ -169,7 +172,7 @@ export default function QuickAddTab({
       const recs = res.records || [];
       setActivePatientRecords(recs);
       setActiveOdontogramMap(resolvePatientOdontogram(recs));
-      if (res.profile?.doktorId && !lockedDoktorId) {
+      if (res.profile?.doktorId && !lockedDoktorId && !hekimBelirsizRef.current) {
         setDoktorId(res.profile.doktorId);
       }
     } catch {
@@ -457,7 +460,7 @@ export default function QuickAddTab({
       showToast('Lütfen listeden bir işlem seçiniz.', 'error');
       return;
     }
-    if (!doktorId && doctors.length > 0 && !anamnez) {
+    if (!doktorId && doctors.length > 0 && !anamnez && !tarihBelirsiz) {
       showToast('Lütfen işlemi yapan hekimi seçiniz.', 'error');
       return;
     }
@@ -696,7 +699,14 @@ export default function QuickAddTab({
           <div className="sm:col-span-6 xl:col-span-3">
             <DoctorSelect
               id="quickAddDoctor"
-              label={anamnez ? 'Hekim (anamnez kaydına yazılmaz)' : 'İşlemi Yapan Hekim *'}
+              label={
+                anamnez
+                  ? 'Hekim (anamnez kaydına yazılmaz)'
+                  : tarihBelirsiz
+                    ? 'İşlemi Yapan Hekim'
+                    : 'İşlemi Yapan Hekim *'
+              }
+              emptyLabel={tarihBelirsiz && !anamnez ? 'Hekim Belirsiz' : undefined}
               value={doktorId}
               onChange={setDoktorId}
               doctors={doctors}
@@ -704,6 +714,11 @@ export default function QuickAddTab({
               size="lg"
               className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base text-slate-900 focus:border-teal-500 outline-none"
             />
+            {tarihBelirsiz && !anamnez && !doktorId && (
+              <p className="mt-1 text-xs text-amber-800">
+                Tarihi ve hekimi bilinmeyen, klinikte yapılmış işlem olarak kaydedilir; protez işlemiyse vakaya eklenir.
+              </p>
+            )}
           </div>
 
           <div className="sm:col-span-6 xl:col-span-3">
