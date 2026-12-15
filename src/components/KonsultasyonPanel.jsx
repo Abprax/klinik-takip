@@ -3,6 +3,7 @@ import {
   Check,
   Copy,
   FileText,
+  HeartPulse,
   Pencil,
   Printer,
   RefreshCw,
@@ -20,6 +21,7 @@ import {
   getPatientProfileByName,
   isGecerliKonsultasyonTarihi,
   linkKagitToKonsultasyon,
+  saveHastaSaglik,
   syncKonsultasyonTarihSatiri,
   updateKonsultasyon,
   updateKonsultasyonTarih,
@@ -40,7 +42,7 @@ import { formatDateTR, formatDoctorName, toIsoDateLocal } from '../lib/utils';
 import AutocompleteInput from './AutocompleteInput';
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
 import { copyText } from './ReceteFormModal';
-import { KronikIlacEtiketleri } from './SaglikUyari';
+import { AlerjikIlacSecici, KronikIlacEtiketleri } from './SaglikUyari';
 import { ConfirmModal } from './SharedUI';
 import TitckIlacArama from './TitckIlacArama';
 
@@ -73,6 +75,7 @@ export default function KonsultasyonPanel({
   hideLoading,
   showToast,
   compact = false,
+  onSaglikSaved,
 }) {
   const [tarih, setTarih] = useState(() => toIsoDateLocal(new Date()));
   const [hasta, setHasta] = useState(lockedHasta || '');
@@ -82,6 +85,8 @@ export default function KonsultasyonPanel({
   const [patientProfile, setPatientProfile] = useState(null);
   const [hastaliklar, setHastaliklar] = useState([]);
   const [ilaclar, setIlaclar] = useState([]);
+  const [alerjikIlaclar, setAlerjikIlaclar] = useState([]);
+  const [saglikSaving, setSaglikSaving] = useState(false);
   const [islemler, setIslemler] = useState(['Basit diş çekimi']);
   const [customIslem, setCustomIslem] = useState('');
   const [disNo, setDisNo] = useState('');
@@ -91,6 +96,8 @@ export default function KonsultasyonPanel({
   const [ekBilgi, setEkBilgi] = useState('');
   const [metin, setMetin] = useState('');
   const [metinEdited, setMetinEdited] = useState(false);
+  // Konsültasyon metni yalnızca "Konsültasyon Oluştur" düğmesiyle üretilir (açılışta taslak oluşmaz)
+  const [olusturuldu, setOlusturuldu] = useState(false);
 
   const [history, setHistory] = useState([]);
   const [localOnly, setLocalOnly] = useState(false);
@@ -170,10 +177,12 @@ export default function KonsultasyonPanel({
         if (profile?.doktorId && !defaultDoktorId) {
           setDoktorId(profile.doktorId);
         }
+        // Bu ekrandan sağlık bilgisi kaydedildiği için önceki hastanın bilgileri yeni hastaya taşınmaz
         if (saglik) {
-          if (saglik.etiketler?.length) setHastaliklar(saglik.etiketler);
-          if (saglik.kullandigiIlaclar?.length) setIlaclar(saglik.kullandigiIlaclar);
-          if (saglik.not) setEkBilgi(saglik.not);
+          setHastaliklar(saglik.etiketler || []);
+          setIlaclar(saglik.kullandigiIlaclar || []);
+          setAlerjikIlaclar(saglik.alerjikIlaclar || []);
+          setEkBilgi(saglik.not || '');
         }
       } catch {
         // ignore
@@ -209,19 +218,55 @@ export default function KonsultasyonPanel({
         brans: brans.trim(),
         hastaliklar,
         ilaclar,
+        alerjikIlaclar,
         islemler,
         disNo: disNo.trim(),
         anestezi,
         ekBilgi: ekBilgi.trim(),
       }),
-    [tarih, hasta, patientProfile, selectedDocObj, brans, hastaliklar, ilaclar, islemler, disNo, anestezi, ekBilgi]
+    [tarih, hasta, patientProfile, selectedDocObj, brans, hastaliklar, ilaclar, alerjikIlaclar, islemler, disNo, anestezi, ekBilgi]
   );
 
+  // Oluşturulduktan sonra elle düzenlenmediyse seçimler değiştikçe metin güncel tutulur
   useEffect(() => {
-    if (!metinEdited) {
+    if (olusturuldu && !metinEdited) {
       setMetin(generatedText);
     }
-  }, [generatedText, metinEdited]);
+  }, [generatedText, metinEdited, olusturuldu]);
+
+  const handleOlustur = () => {
+    if (!hasta.trim()) {
+      showToast?.('Lütfen hasta seçiniz.', 'error');
+      return;
+    }
+    setMetinEdited(false);
+    setOlusturuldu(true);
+    setMetin(generatedText);
+  };
+
+  // Sağlık bilgileri (ilaçlar, alerjiler, sistemik hastalıklar, not) konsültasyon oluşturmadan kaydedilir
+  const handleSaveSaglik = async () => {
+    const name = hasta.trim();
+    if (!name) {
+      showToast?.('Lütfen hasta seçiniz.', 'error');
+      return;
+    }
+    setSaglikSaving(true);
+    try {
+      const res = await saveHastaSaglik(name, {
+        etiketler: hastaliklar,
+        kullandigiIlaclar: ilaclar,
+        alerjikIlaclar,
+        not: ekBilgi,
+      });
+      showToast?.('Sağlık bilgileri ve not kaydedildi.', 'success');
+      onSaglikSaved?.(res);
+    } catch (err) {
+      showToast?.(err?.message || 'Sağlık bilgileri kaydedilemedi.', 'error');
+    } finally {
+      setSaglikSaving(false);
+    }
+  };
 
   const selectedMedNames = useMemo(
     () => new Set(ilaclar.map((m) => normalizeIlacAdi(m.ad))),
@@ -405,14 +450,21 @@ export default function KonsultasyonPanel({
               <Stethoscope className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-slate-900">
-                Otomatik Konsültasyon Oluşturucu
-              </h3>
+              <h3 className="text-base font-bold text-slate-900">İlaçlar ve Konsültasyon</h3>
               <p className="text-xs sm:text-sm text-slate-500">
-                Kullandığı ilaçları ve yapılacak işlemi seçin; ilgili branşa uygun resmi konsültasyon metni otomatik oluşturulsun.
+                Kullandığı ilaçları, alerjilerini ve öyküsünü kaydedin. Konsültasyon gerekirse işlemi seçip &quot;Konsültasyon Oluştur&quot;a basın.
               </p>
             </div>
           </div>
+          <button
+            type="button"
+            onClick={handleSaveSaglik}
+            disabled={saglikSaving || !hasta.trim()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <HeartPulse className="w-4 h-4" />
+            {saglikSaving ? 'Kaydediliyor...' : 'Sağlık Bilgilerini & Notu Kaydet'}
+          </button>
         </div>
 
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 xl:gap-6 items-start">
@@ -532,6 +584,9 @@ export default function KonsultasyonPanel({
               )}
             </div>
 
+            {/* Alerjisi Olan İlaçlar */}
+            <AlerjikIlacSecici value={alerjikIlaclar} onChange={setAlerjikIlaclar} compact />
+
             {/* Sistemik Hastalık / Geçmiş */}
             <div>
               <span className="block text-sm font-semibold text-slate-600 mb-1.5">
@@ -631,16 +686,27 @@ export default function KonsultasyonPanel({
             {/* Ek Klinik Bilgi */}
             <label className="block">
               <span className="block text-sm font-semibold text-slate-600 mb-1">
-                Ek Öykü / Not <span className="font-normal text-slate-500">(opsiyonel — örn. M.I. tarihi, stent sayısı, son INR)</span>
+                Ek Öykü / Not <span className="font-normal text-slate-500">(hastanın sağlık notu olarak da kaydedilir — örn. M.I. tarihi, stent sayısı, son INR)</span>
               </span>
-              <input
-                type="text"
+              <textarea
+                rows={2}
                 value={ekBilgi}
                 onChange={(e) => setEkBilgi(e.target.value)}
                 placeholder="Örn: 8 ay önce M.I. sonrası 2 ilaç salınımlı stent takılmış."
-                className={inputCls}
+                className={`${inputCls} resize-y`}
               />
             </label>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={handleSaveSaglik}
+                disabled={saglikSaving || !hasta.trim()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800 text-sm font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <Save className="w-4 h-4" />
+                Sağlık Bilgilerini &amp; Notu Kaydet
+              </button>
+            </div>
           </div>
 
           {/* Sağ Sütun: Oluşturulan Konsültasyon Metni */}
@@ -648,10 +714,18 @@ export default function KonsultasyonPanel({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-sm sm:text-base font-bold text-teal-950 inline-flex items-center gap-1.5">
                 <FileText className="w-4 h-4 text-teal-700" />
-                Oluşturulan Konsültasyon Metni
+                Konsültasyon Metni
               </span>
               <div className="flex flex-wrap items-center gap-1.5">
-                {metinEdited && (
+                <button
+                  type="button"
+                  onClick={handleOlustur}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold transition"
+                >
+                  <Stethoscope className="w-4 h-4" />
+                  {olusturuldu ? 'Yeniden Oluştur' : 'Konsültasyon Oluştur'}
+                </button>
+                {olusturuldu && metinEdited && (
                   <button
                     type="button"
                     onClick={() => {
@@ -667,7 +741,8 @@ export default function KonsultasyonPanel({
                 <button
                   type="button"
                   onClick={() => handleCopy(metin)}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-semibold transition"
+                  disabled={!metin.trim()}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Copy className="w-4 h-4" />
                   Kopyala
@@ -675,7 +750,8 @@ export default function KonsultasyonPanel({
                 <button
                   type="button"
                   onClick={() => handlePrint()}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-teal-300 bg-white hover:bg-teal-50 text-teal-800 text-xs sm:text-sm font-semibold transition"
+                  disabled={!metin.trim()}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-teal-300 bg-white hover:bg-teal-50 text-teal-800 text-xs sm:text-sm font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Printer className="w-4 h-4" />
                   A4 Yazdır (Yanıt Formlu)
@@ -683,17 +759,24 @@ export default function KonsultasyonPanel({
                 <button
                   type="button"
                   onClick={handleSave}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold transition"
+                  disabled={!metin.trim()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Save className="w-4 h-4" />
-                  Kaydet
+                  Konsültasyonu Kaydet
                 </button>
               </div>
             </div>
 
+            {!olusturuldu && !metin && (
+              <p className="text-xs sm:text-sm text-teal-900/80 rounded-xl border border-dashed border-teal-300 bg-white/70 px-3 py-2">
+                Henüz konsültasyon oluşturulmadı. Yapılacak işlemi ve branşı seçip &quot;Konsültasyon Oluştur&quot;a basın; yalnızca sağlık bilgisi girecekseniz &quot;Sağlık Bilgilerini &amp; Notu Kaydet&quot; yeterli.
+              </p>
+            )}
             <textarea
               rows={compact ? 15 : 19}
               value={metin}
+              placeholder="Konsültasyon metni burada oluşturulur..."
               onChange={(e) => {
                 setMetin(e.target.value);
                 setMetinEdited(true);
@@ -967,10 +1050,10 @@ export function KonsultasyonModal({ open, onClose, ...props }) {
         <div className="shrink-0 flex items-center justify-between gap-4 px-4 sm:px-6 py-2.5 sm:py-3 border-b border-slate-200 bg-gradient-to-r from-teal-50/80 via-white to-white">
           <div className="min-w-0">
             <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 truncate">
-              Konsültasyon Hazırla{props.lockedHasta ? ` — ${props.lockedHasta}` : ''}
+              İlaçlar ve Konsültasyon{props.lockedHasta ? ` — ${props.lockedHasta}` : ''}
             </h3>
             <p className="text-xs sm:text-sm text-slate-500">
-              Hastanın sistemik hastalıklarına ve kullandığı ilaçlara göre resmi konsültasyon formu
+              Kullandığı ilaçlar, ilaç alerjileri, sistemik hastalıklar ve not; gerekirse resmi konsültasyon formu
             </p>
           </div>
           <button

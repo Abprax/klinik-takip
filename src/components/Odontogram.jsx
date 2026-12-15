@@ -451,9 +451,18 @@ export function AnatomicalToothSvg({
     st.radix ? CIZGI.kokArtigi : st.impacted ? CIZGI.gomulu : arka ? CIZGI.kokArka : CIZGI.kok;
   const kokKalinligi = (arka) => (st.radix ? 1.5 : arka ? 0.85 : 0.9);
 
+  // Yarı gömülü diş: oklüzal hizadan kemiğe doğru (üstte yukarı, altta aşağı) kaydırılır ve
+  // kole çevresinde hafif mezyal eğimle döndürülür (sağ kadranlarda mezyal = +x, solda aynalı)
+  const gomuluAci = (isUpper ? -1 : 1) * (aynali ? -1 : 1) * 14;
+  const gomuluTransform =
+    st.impacted && !st.extracted
+      ? `translate(0, ${isUpper ? -6 : 6}) rotate(${gomuluAci} 20 ${isUpper ? 38.5 : 33.5})`
+      : undefined;
+
   return (
     <svg viewBox="0 0 40 72" className={svgCls}>
       <g
+        transform={gomuluTransform}
         opacity={st.extracted ? 0.2 : st.impacted ? 0.75 : 1}
         className={st.extracted ? 'dark:opacity-30' : undefined}
       >
@@ -590,6 +599,24 @@ export function AnatomicalToothSvg({
         )}
       </g>
 
+      {/* Yarı gömülü: kronun gömülü kısmını örten yarı saydam mukoza + kesikli mukoza (dişeti) çizgisi */}
+      {gomuluTransform && (
+        <g transform={altCevir} pointerEvents="none">
+          <path
+            d="M-1,-4 L41,-4 L41,50 Q30.5,46.6 20,50 Q9.5,53.4 -1,50 Z"
+            className="fill-[rgba(244,114,182,0.30)] dark:fill-[rgba(244,114,182,0.22)]"
+          />
+          <path
+            d="M-1,50 Q9.5,53.4 20,50 Q30.5,46.6 41,50"
+            fill="none"
+            className="stroke-[#DB2777] dark:stroke-[#F472B6]"
+            strokeWidth="1.5"
+            strokeDasharray="3,2"
+            strokeLinecap="round"
+          />
+        </g>
+      )}
+
       {destekRole && !st.extracted && (
         <g transform={altCevir}>
           <DestekTutucu role={destekRole} x0={crownX0} x1={crownX1} />
@@ -720,8 +747,34 @@ export function OdontogramLegend({ size = 'default', showPlanned = true }) {
       <span className="inline-flex items-center gap-1.5">
         <span className="px-1.5 py-0.5 rounded bg-amber-600 text-white text-[11px] font-bold leading-none">K</span> Kanat
       </span>
-      <span className="inline-flex items-center gap-1.5">
-        <span className="px-1.5 py-0.5 rounded bg-purple-600 text-white text-[11px] font-bold leading-none">Göm</span> Gömülü
+      <span
+        className="inline-flex items-center gap-1.5"
+        title="Gömülü diş: kemiğe doğru kaydırılmış, hafif açılı; gömülü kısım pembe mukoza ile örtülü"
+      >
+        <svg viewBox="0 0 24 14" className="w-6 h-3.5" aria-hidden="true">
+          <g transform="rotate(-16 12 9)" opacity="0.85">
+            <path
+              d="M8,3.5 Q12,2 16,3.5 L16.4,9.5 Q12,12.2 7.6,9.5 Z"
+              fill="#F8FAFC"
+              className="stroke-[#7C3AED] dark:stroke-[#A78BFA]"
+              strokeWidth="1"
+              strokeDasharray="2,1.4"
+            />
+          </g>
+          <path
+            d="M0,0 L24,0 L24,7 Q18,5.4 12,7 Q6,8.6 0,7 Z"
+            className="fill-[rgba(244,114,182,0.34)] dark:fill-[rgba(244,114,182,0.26)]"
+          />
+          <path
+            d="M0,7 Q6,8.6 12,7 Q18,5.4 24,7"
+            fill="none"
+            className="stroke-[#DB2777] dark:stroke-[#F472B6]"
+            strokeWidth="1.1"
+            strokeDasharray="2.2,1.4"
+          />
+        </svg>
+        <span className="px-1.5 py-0.5 rounded bg-purple-600 text-white text-[11px] font-bold leading-none">Göm</span>{' '}
+        Yarı Gömülü
       </span>
       <span className="inline-flex items-center gap-1.5">
         <span className="px-1.5 py-0.5 rounded bg-amber-700 text-white text-[11px] font-bold leading-none">Kök</span> Kök Artığı

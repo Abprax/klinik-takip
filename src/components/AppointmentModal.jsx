@@ -18,6 +18,7 @@ import {
   resolvePatientOdontogram,
   toIsoDateLocal,
 } from '../lib/utils';
+import ActiveProtezQuickBar from './ActiveProtezQuickBar';
 import AutocompleteInput from './AutocompleteInput';
 import DoctorSelect from './DoctorSelect';
 import Odontogram from './Odontogram';
@@ -227,6 +228,17 @@ export default function AppointmentModal({
     setSelectedTeeth([]);
     setSelectedArch('');
     setDisNo('');
+  };
+
+  // Aktif protez vakasından tek tıkla: sıradaki aşama (varsa) + o aşamaya uygun dişler
+  const applyProtezQuick = ({ islem: quickIslem, teeth }) => {
+    if (quickIslem && quickIslem !== islem) handleIslemChange(quickIslem);
+    const list = Array.isArray(teeth) ? teeth : [];
+    setFormError('');
+    setSelectedArch('');
+    setSelectedTeeth(list);
+    setDisNo(list.join(', '));
+    setAdet(null);
   };
 
   const handleIslemChange = (val) => {
@@ -537,6 +549,9 @@ export default function AppointmentModal({
           )}
 
           <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-3 space-y-2.5">
+            {!patientRecordsLoading && (
+              <ActiveProtezQuickBar records={patientRecords} onApply={applyProtezQuick} />
+            )}
             <Odontogram
               mode="interactive"
               size="lg"

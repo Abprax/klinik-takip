@@ -1590,7 +1590,7 @@ export async function deletePatient(hastaAdi) {
     if (error) throw error;
   }
 
-  await saveHastaSaglik(target, { etiketler: [], kullandigiIlaclar: [], not: '' }).catch(() => {});
+  await saveHastaSaglik(target, { etiketler: [], kullandigiIlaclar: [], alerjikIlaclar: [], not: '' }).catch(() => {});
   await supabase.from('konsultasyonlar').delete().ilike('hasta', escapeLikePattern(target)).catch(() => {});
 
   return { success: true, message: `"${target}" ve tüm kayıtları silindi.` };
@@ -4743,7 +4743,11 @@ export async function saveAppointment(payload) {
   };
 }
 
-export async function completeAppointmentWithPrim(appt, { withPrim, labAction = '', teslimFormu = '' }) {
+export async function completeAppointmentWithPrim(
+  appt,
+  { withPrim, labAction = '', teslimFormu = '', simantasyonDurumu = '' }
+) {
+  const simText = String(simantasyonDurumu || '').trim();
   if (!appt || !appt.id) throw new Error('Randevu bilgisi eksik.');
   const isRpt = isLabActionNotDelivered(labAction);
 
@@ -4827,7 +4831,8 @@ export async function completeAppointmentWithPrim(appt, { withPrim, labAction = 
           ? setTeslimFormuTag(setAdetTag(stripPrimsizTag(appt.not)), teslimFormu)
           : setAdetTag(stripPrimsizTag(appt.not)),
       teslim_durumu: teslimDurumu,
-      simantasyon_durumu: '',
+      // Dentin provasında siman bilgisi otomatik eklenen teslim kaydına yazılır
+      simantasyon_durumu: deliveryFollowUp ? '' : simText,
     });
     if (insErr) throw insErr;
   }
@@ -4844,6 +4849,7 @@ export async function completeAppointmentWithPrim(appt, { withPrim, labAction = 
       adet,
       withPrim: effectiveWithPrim,
       teslimFormu,
+      simantasyonDurumu: simText,
       tarifeList,
     });
   }
@@ -6323,8 +6329,23 @@ function cleanKullandigiIlaclar(list) {
   return out;
 }
 
+// alerjik_ilaclar sütunu açılmamış veritabanlarında alerjik ilaçlar notun sonunda görünmez bir işaretle saklanır
+const ALLERGY_MARKER_RE = /\n?<!--ALERJIK_ILAC:([\s\S]*?)-->/;
+
 function unpackSaglikRow(row) {
-  const rawNot = String(row?.not_text || '');
+  let rawNot = String(row?.not_text || '');
+  let embeddedAllergies = [];
+  const am = rawNot.match(ALLERGY_MARKER_RE);
+  if (am) {
+    rawNot = (rawNot.slice(0, am.index) + rawNot.slice(am.index + am[0].length)).trim();
+    try {
+      embeddedAllergies = cleanKullandigiIlaclar(JSON.parse(am[1]));
+    } catch {
+      embeddedAllergies = [];
+    }
+  }
+  const colAllergies = cleanKullandigiIlaclar(row?.alerjik_ilaclar);
+  const alerjikIlaclar = colAllergies.length > 0 ? colAllergies : embeddedAllergies;
   let cleanNot = rawNot;
   let embeddedMeds = [];
   const m = rawNot.match(CHRONIC_MARKER_RE);
@@ -6341,16 +6362,23 @@ function unpackSaglikRow(row) {
   return {
     etiketler: cleanEtiketler(row?.etiketler),
     kullandigiIlaclar,
+    alerjikIlaclar,
     not: cleanNot,
     tableMissing: false,
   };
 }
 
-function packNotWithFallbackMeds(not, meds) {
-  const base = String(not || '').trim();
-  if (!meds.length) return base;
-  const marker = `<!--KRONIK_ILAC:${JSON.stringify(meds)}-->`;
-  return base ? `${base}\n${marker}` : marker;
+function packNotWithFallbackMeds(not, meds, allergies = []) {
+  let out = String(not || '').trim();
+  if (meds.length) {
+    const marker = `<!--KRONIK_ILAC:${JSON.stringify(meds)}-->`;
+    out = out ? `${out}\n${marker}` : marker;
+  }
+  if (allergies.length) {
+    const marker = `<!--ALERJIK_ILAC:${JSON.stringify(allergies)}-->`;
+    out = out ? `${out}\n${marker}` : marker;
+  }
+  return out;
 }
 
 async function findSaglikRow(target) {
@@ -6363,7 +6391,7 @@ async function findSaglikRow(target) {
 
 export async function getHastaSaglik(hastaAdi) {
   const target = String(hastaAdi || '').trim();
-  const empty = { etiketler: [], kullandigiIlaclar: [], not: '', tableMissing: false };
+  const empty = { etiketler: [], kullandigiIlaclar: [], alerjikIlaclar: [], not: '', tableMissing: false };
   if (!target) return empty;
   const { row, error } = await findSaglikRow(target);
   if (error) throw error;
@@ -6371,51 +6399,77 @@ export async function getHastaSaglik(hastaAdi) {
   return unpackSaglikRow(row);
 }
 
-export async function saveHastaSaglik(hastaAdi, { etiketler = [], kullandigiIlaclar = [], not = '' } = {}) {
+export async function saveHastaSaglik(
+  hastaAdi,
+  { etiketler = [], kullandigiIlaclar = [], alerjikIlaclar, not = '' } = {}
+) {
   const target = String(hastaAdi || '').trim();
   if (!target) throw new Error('Hasta adı belirtilmelidir.');
   const cleanedEtiketler = cleanEtiketler(etiketler);
   const cleanedMeds = cleanKullandigiIlaclar(kullandigiIlaclar);
   const cleanedNot = String(not || '').trim();
+  const emptyResult = { etiketler: [], kullandigiIlaclar: [], alerjikIlaclar: [], not: '' };
 
   const { row, error } = await findSaglikRow(target);
   if (error) throw error;
-  const isEmpty = cleanedEtiketler.length === 0 && cleanedMeds.length === 0 && !cleanedNot;
+  // alerjikIlaclar gönderilmediyse (eski çağrılar) kayıtlı alerji listesi korunur
+  const allergySource = alerjikIlaclar === undefined ? (row ? unpackSaglikRow(row).alerjikIlaclar : []) : alerjikIlaclar;
+  const cleanedAllergies = cleanKullandigiIlaclar(allergySource).map(({ ad, etkenMadde, atcKodu }) => ({
+    ad,
+    etkenMadde,
+    atcKodu,
+  }));
+  const isEmpty =
+    cleanedEtiketler.length === 0 && cleanedMeds.length === 0 && cleanedAllergies.length === 0 && !cleanedNot;
 
   if (row && isEmpty) {
     const res = await supabase.from('hasta_saglik').delete().eq('id', row.id);
     if (res.error) throw res.error;
-    return { etiketler: [], kullandigiIlaclar: [], not: '' };
+    return emptyResult;
   }
   if (isEmpty) {
-    return { etiketler: [], kullandigiIlaclar: [], not: '' };
+    return emptyResult;
   }
 
-  const nativePayload = {
-    etiketler: cleanedEtiketler,
-    kullandigi_ilaclar: cleanedMeds,
-    not_text: cleanedNot,
-    updated_at: new Date().toISOString(),
-  };
-
-  let res = row
-    ? await supabase.from('hasta_saglik').update(nativePayload).eq('id', row.id)
-    : await supabase.from('hasta_saglik').insert({ hasta: target, ...nativePayload });
-
-  // Eğer Supabase'de henüz kullandigi_ilaclar sütunu açılmadıysa geriye dönük uyumlu kaydet
-  if (res?.error && isMissingColumnOrTableError(res.error, 'kullandigi_ilaclar')) {
-    const fallbackPayload = {
+  // Önce yerel sütunlarla kaydedilir; Supabase'de kullandigi_ilaclar / alerjik_ilaclar sütunu henüz
+  // açılmadıysa o liste notun sonuna görünmez işaretle eklenerek geriye dönük uyumlu kaydedilir.
+  let useMedsCol = true;
+  let useAllergyCol = true;
+  let res = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const payload = {
       etiketler: cleanedEtiketler,
-      not_text: packNotWithFallbackMeds(cleanedNot, cleanedMeds),
+      not_text: packNotWithFallbackMeds(
+        cleanedNot,
+        useMedsCol ? [] : cleanedMeds,
+        useAllergyCol ? [] : cleanedAllergies
+      ),
       updated_at: new Date().toISOString(),
     };
+    if (useMedsCol) payload.kullandigi_ilaclar = cleanedMeds;
+    if (useAllergyCol) payload.alerjik_ilaclar = cleanedAllergies;
     res = row
-      ? await supabase.from('hasta_saglik').update(fallbackPayload).eq('id', row.id)
-      : await supabase.from('hasta_saglik').insert({ hasta: target, ...fallbackPayload });
+      ? await supabase.from('hasta_saglik').update(payload).eq('id', row.id)
+      : await supabase.from('hasta_saglik').insert({ hasta: target, ...payload });
+    if (!res?.error) break;
+    if (useAllergyCol && isMissingColumnOrTableError(res.error, 'alerjik_ilaclar')) {
+      useAllergyCol = false;
+      continue;
+    }
+    if (useMedsCol && isMissingColumnOrTableError(res.error, 'kullandigi_ilaclar')) {
+      useMedsCol = false;
+      continue;
+    }
+    break;
   }
 
   if (res?.error) throw res.error;
-  return { etiketler: cleanedEtiketler, kullandigiIlaclar: cleanedMeds, not: cleanedNot };
+  return {
+    etiketler: cleanedEtiketler,
+    kullandigiIlaclar: cleanedMeds,
+    alerjikIlaclar: cleanedAllergies,
+    not: cleanedNot,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -8021,6 +8075,7 @@ export async function restoreBackupData(backupJson) {
       r.hasta &&
       ((Array.isArray(r.etiketler) && r.etiketler.length) ||
         (Array.isArray(r.kullandigi_ilaclar) && r.kullandigi_ilaclar.length) ||
+        (Array.isArray(r.alerjik_ilaclar) && r.alerjik_ilaclar.length) ||
         r.not_text)
   );
   for (const r of saglikRows) {
@@ -8028,6 +8083,7 @@ export async function restoreBackupData(backupJson) {
     await saveHastaSaglik(r.hasta, {
       etiketler: unpacked.etiketler,
       kullandigiIlaclar: unpacked.kullandigiIlaclar,
+      alerjikIlaclar: unpacked.alerjikIlaclar,
       not: unpacked.not,
     });
   }

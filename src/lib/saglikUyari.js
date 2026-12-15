@@ -152,7 +152,65 @@ export function getPatientAgeYears(dogumTarihi) {
   return age >= 0 && age < 130 ? age : null;
 }
 
-export function getIlacUyarilari(etiketler = [], item, { kullandigiIlaclar = [], yas = null } = {}) {
+// Ad / etken madde karşılaştırması için sadeleştirme (boşluk, noktalama ve doz ifadeleri atılır)
+const sadeAd = (s) =>
+  low(s)
+    .replace(/\d+([.,]\d+)?\s*(mg|mcg|g|ml|iu|%)?/g, ' ')
+    .replace(/[^a-zçğıöşü]+/g, ' ')
+    .trim();
+const ilkKelime = (s) => sadeAd(s).split(' ')[0] || '';
+const ALERJI_SINIFLARI = [
+  ['penisilin', 'penisilin grubu'],
+  ['sefalosporin', 'sefalosporin grubu'],
+  ['florokinolon', 'florokinolon grubu'],
+  ['nsaii', 'NSAİİ grubu'],
+  ['makrolid', 'makrolid grubu'],
+  ['metronidazol', 'nitroimidazol grubu'],
+  ['kortikosteroid', 'kortikosteroid grubu'],
+  ['klorheksidin', 'klorheksidin'],
+  ['parasetamol', 'parasetamol'],
+];
+
+/**
+ * Reçeteye eklenen ilaç hastanın "Alerjisi Olan İlaçlar" listesindeki bir ilaçla eşleşiyor mu?
+ * Aynı ilaç / etken madde / ATC kodu → tehlike; aynı ilaç grubu (ör. Apranax alerjisi + başka NSAİİ) → dikkat.
+ */
+export function getAlerjikIlacUyarilari(alerjikIlaclar = [], item) {
+  const list = Array.isArray(alerjikIlaclar) ? alerjikIlaclar : [];
+  const out = [];
+  if (!item || !list.length) return out;
+  const itemAd = ilkKelime(item.ad);
+  const itemEtken = sadeAd(item.etkenMadde);
+  const itemAtc = atcOf(item);
+  for (const a of list) {
+    const aAd = ilkKelime(a.ad);
+    const aEtken = sadeAd(a.etkenMadde);
+    const aAtc = atcOf(a);
+    const ayni =
+      (aAd && aAd.length >= 3 && aAd === itemAd) ||
+      (aEtken && itemEtken && (aEtken === itemEtken || itemEtken.includes(aEtken) || aEtken.includes(itemEtken))) ||
+      (aAtc.length >= 7 && aAtc === itemAtc) ||
+      (aAd && aAd.length >= 4 && (itemEtken.includes(aAd) || sadeAd(item.ad).includes(aAd)));
+    if (ayni) {
+      out.push({ seviye: 'tehlike', mesaj: `ALERJİ! Hasta "${a.ad}" ilacına alerjik. Bu ilacı yazmayın.` });
+      continue;
+    }
+    const sinif = ALERJI_SINIFLARI.find(([key]) => ilacSinifi[key](a) && ilacSinifi[key](item));
+    if (sinif) {
+      out.push({
+        seviye: sinif[0] === 'penisilin' || sinif[0] === 'nsaii' ? 'tehlike' : 'dikkat',
+        mesaj: `Alerji uyarısı: Hasta "${a.ad}" ilacına alerjik; bu ilaç da ${sinif[1]} (çapraz reaksiyon riski).`,
+      });
+    }
+  }
+  return out;
+}
+
+export function getIlacUyarilari(
+  etiketler = [],
+  item,
+  { kullandigiIlaclar = [], alerjikIlaclar = [], yas = null } = {}
+) {
   const c = ilacSinifi;
   const chronic = Array.isArray(kullandigiIlaclar) ? kullandigiIlaclar : [];
 
@@ -167,6 +225,8 @@ export function getIlacUyarilari(etiketler = [], item, { kullandigiIlaclar = [],
   const add = (seviye, mesaj) => {
     if (!out.some((x) => x.mesaj === mesaj)) out.push({ seviye, mesaj });
   };
+
+  getAlerjikIlacUyarilari(alerjikIlaclar, item).forEach((u) => add(u.seviye, u.mesaj));
 
   if (hasTag(T.penisilin) && c.penisilin(item)) {
     add('tehlike', 'Penisilin alerjisi! Bu ilaç penisilin grubundandır. Alternatif: klindamisin veya azitromisin.');
@@ -304,7 +364,7 @@ export function isCerrahiIslem(islem) {
   return CERRAHI_RE.test(low(islem));
 }
 
-export function getIslemUyarilari(etiketler = [], islem = '', kullandigiIlaclar = []) {
+export function getIslemUyarilari(etiketler = [], islem = '', kullandigiIlaclar = [], alerjikIlaclar = []) {
   const has = (t) => etiketler.includes(t);
   const chronic = Array.isArray(kullandigiIlaclar) ? kullandigiIlaclar : [];
   const proc = low(islem);
@@ -319,6 +379,8 @@ export function getIslemUyarilari(etiketler = [], islem = '', kullandigiIlaclar 
   const hasBifosfonat = has(T.bifosfonat) || chronic.some(ilacSinifi.bifosfonat);
   const hasNonSelBeta = chronic.some(ilacSinifi.betaBlokerNonSelektif);
 
+  const alerjikler = (Array.isArray(alerjikIlaclar) ? alerjikIlaclar : []).map((a) => a?.ad).filter(Boolean);
+  if (alerjikler.length) add('tehlike', `Alerjisi olan ilaçlar: ${alerjikler.join(', ')}. Reçete ve anestezide dikkat!`);
   if (has(T.lokal)) add('tehlike', 'Lokal anestezik alerjisi! Anestezi öncesi alerji öyküsünü kontrol edin.');
   if (has(T.lateks)) add('tehlike', 'Lateks alerjisi! Lateks içermeyen eldiven ve malzeme kullanın.');
   if (hasNonSelBeta) {

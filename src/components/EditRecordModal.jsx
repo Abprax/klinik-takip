@@ -39,6 +39,7 @@ function parseSimantasyon(text) {
   const raw = String(text || '').trim();
   const empty = { answer: '', scope: '', material: '', custom: '', legacyText: '' };
   if (!raw) return empty;
+  if (raw === 'Simante Edilmedi') return { ...empty, answer: 'Hayır' };
   const m = raw.match(/^Simante Edildi \((Geçici|Daimi) - (.+)\)$/);
   if (!m) return { ...empty, answer: 'Evet', legacyText: raw };
   const scope = m[1];

@@ -36,6 +36,7 @@ import {
 } from '../lib/utils';
 import { addPayment, addRecord, getPatientDetail } from '../lib/api';
 import { buildProtezVakalari, hareketliCeneGerekli } from '../lib/protezVakalari';
+import ActiveProtezQuickBar from './ActiveProtezQuickBar';
 import AutocompleteInput from './AutocompleteInput';
 import DoctorSelect from './DoctorSelect';
 import Odontogram from './Odontogram';
@@ -314,6 +315,17 @@ export default function QuickAddTab({
     setSelectedTeeth([]);
     setSelectedArch('');
     setDisNo('');
+  };
+
+  // Aktif protez vakasından tek tıkla: sıradaki aşama (varsa) + o aşamaya uygun dişler
+  const applyProtezQuick = ({ islem: quickIslem, teeth }) => {
+    const procName = quickIslem || selectedIslem;
+    if (quickIslem && quickIslem !== selectedIslem) handleProcedureChange(quickIslem);
+    const list = Array.isArray(teeth) ? teeth : [];
+    setSelectedArch('');
+    setSelectedTeeth(list);
+    setDisNo(list.join(', '));
+    if (list.length > 0) syncAdetFromCount(list.length, procName);
   };
 
   const handleProcedureChange = (islemAdi) => {
@@ -888,6 +900,9 @@ export default function QuickAddTab({
           >
           {/* 1) İnteraktif Odontogram — büyük, ezilmeden */}
           <div className="w-full rounded-2xl border border-slate-200 bg-slate-50/70 p-3 sm:p-4 2xl:p-5 space-y-4">
+            {!kayitsiz && !patientContextLoading && (
+              <ActiveProtezQuickBar records={activePatientRecords} onApply={applyProtezQuick} />
+            )}
             <Odontogram
               mode="interactive"
               size="lg"

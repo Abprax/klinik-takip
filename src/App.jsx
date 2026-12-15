@@ -103,6 +103,7 @@ import DentinDeliveryChoice, {
   TESLIM_EDILDI,
 } from './components/DentinDeliveryChoice';
 import TeslimFormuChoice, { getTeslimFormuError } from './components/TeslimFormuChoice';
+import SimanChoice, { EMPTY_SIMAN, buildSimanText, getSimanError } from './components/SimanChoice';
 import WhatsAppRemindersModal from './components/WhatsAppRemindersModal';
 import WhatsAppZipImportModal from './components/WhatsAppZipImportModal';
 
@@ -754,9 +755,9 @@ export default function App() {
   }, []);
 
   const loadSchedule = useCallback(
-    async (view = scheduleView, dateIso = scheduleDate) => {
+    async (view = scheduleView, dateIso = scheduleDate, { silent = false } = {}) => {
       const range = getScheduleRangeFor(view, dateIso);
-      showLoading('Çizelge yükleniyor...');
+      if (!silent) showLoading('Çizelge yükleniyor...');
       try {
         const res = await getScheduleData(range.start, range.end);
         setScheduleLoaded(true);
@@ -765,13 +766,44 @@ export default function App() {
         scheduleAppointmentsRef.current = res.appointments || [];
         loadWaReminderMeta(res.appointments || []);
       } catch (err) {
-        showToast(err.message || 'Çizelge yüklenemedi.', 'error');
+        if (!silent) showToast(err.message || 'Çizelge yüklenemedi.', 'error');
       } finally {
-        hideLoading();
+        if (!silent) hideLoading();
       }
     },
     [scheduleView, scheduleDate, getScheduleRangeFor, loadWaReminderMeta, showLoading, hideLoading, showToast]
   );
+
+  // Randevu, Cerrahi ve Orto ekranları aynı randevu / işlem verisinden beslenir: herhangi birinde
+  // yapılan değişiklikten sonra diğerleri de yenilenir (çizelge yalnızca bir kez açıldıysa, sessizce).
+  const scheduleSyncRef = useRef({ loaded: false, view: 'daily', date: '' });
+  scheduleSyncRef.current = { loaded: scheduleLoaded, view: scheduleView, date: scheduleDate };
+  const syncLinkedViews = useCallback(
+    async ({ schedule = true, orto = true, cerrahi = true } = {}) => {
+      if (orto) loadOrto();
+      if (cerrahi) loadCerrahi();
+      const s = scheduleSyncRef.current;
+      if (schedule && s.loaded) await loadSchedule(s.view, s.date, { silent: true });
+    },
+    [loadOrto, loadCerrahi, loadSchedule]
+  );
+
+  // Başka bir cihazda / sekmede randevu değişirse açık ekranlar da kendini yeniler
+  useEffect(() => {
+    if (!session?.user?.id || !supabase) return undefined;
+    let timer = null;
+    const channel = supabase
+      .channel(`klinik-randevu-sync-${session.user.id}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'randevular' }, () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => syncLinkedViews(), 1200);
+      })
+      .subscribe();
+    return () => {
+      clearTimeout(timer);
+      supabase.removeChannel(channel);
+    };
+  }, [session?.user?.id, syncLinkedViews]);
 
   const handleOpenPatientDetail = useCallback(
     async (hastaAdi, { pushUrl = true } = {}) => {
@@ -1263,10 +1295,19 @@ export default function App() {
         ? arrivalPrompt.dentin.teslim === TESLIM_EDILDI
         : arrivalPrompt.isDeliveryStage && !isLabActionNotDelivered(arrivalPrompt.labAction))
   );
+  // Teslim / simantasyon / resimantasyonda "Simante edildi mi?" sorusu (Hızlı Ekle ile aynı kural):
+  // dentin provasında yalnızca teslim edildiyse, diğerlerinde laba geri gitmediyse sorulur
+  const arrivalShowSiman = Boolean(
+    arrivalPrompt?.needsSiman &&
+      (arrivalPrompt.dentin
+        ? arrivalPrompt.dentin.teslim === TESLIM_EDILDI
+        : !isLabActionNotDelivered(arrivalPrompt.labAction))
+  );
   const arrivalDentinError =
     (arrivalPrompt?.dentin ? getDentinDeliveryError(arrivalPrompt.dentin) : '') ||
     arrivalRptError ||
-    (arrivalShowTeslimFormu ? getTeslimFormuError(arrivalPrompt.teslimFormu) : '');
+    (arrivalShowTeslimFormu ? getTeslimFormuError(arrivalPrompt.teslimFormu) : '') ||
+    (arrivalShowSiman ? getSimanError(arrivalPrompt.siman) : '');
   const arrivalPrimless = arrivalPrompt
     ? arrivalPrompt.primless || Boolean(arrivalPrompt.dentin && arrivalPrompt.dentin.teslim !== TESLIM_EDILDI)
     : true;
@@ -1279,6 +1320,7 @@ export default function App() {
         withPrim,
         labAction,
         teslimFormu: arrivalShowTeslimFormu ? arrivalPrompt?.teslimFormu || '' : '',
+        simantasyonDurumu: arrivalShowSiman ? buildSimanText(arrivalPrompt?.siman) : '',
       });
       setScheduleAppointments((prev) =>
         prev.map((a) => (a.id === appt.id ? { ...a, durum: 'Tamamlandı' } : a))
@@ -1301,7 +1343,8 @@ export default function App() {
     await loadAppData(year, month);
     if (currentPatientDetail) await handleOpenPatientDetail(currentPatientDetail.hastaAdi, { pushUrl: false });
     if (activeTab === 'hastalar') await loadPatientsOverview();
-    if (activeTab === 'randevu') await loadSchedule(scheduleView, scheduleDate);
+    // Cerrahi / Orto ekranından yapılan değişiklik randevu çizelgesine de yansır (sekme açık olmasa da)
+    await syncLinkedViews({ orto: false, cerrahi: false });
   };
 
   const handleOrtoRandevu = (item) => {
@@ -1450,7 +1493,10 @@ export default function App() {
     );
     const needsLabQuestion = hasLabAutomation(appt.islem);
     // Teslim aşamasında teslim formu sorulacağı için pencere her zaman açılır
-    const isDeliveryStage = !followUpIslem && detectProcedureMeta(appt.islem, tarifeNow).isDeliveryStage;
+    const apptMeta = detectProcedureMeta(appt.islem, tarifeNow);
+    const isDeliveryStage = !followUpIslem && apptMeta.isDeliveryStage;
+    // Teslim / simantasyon / resimantasyonda siman sorusu sorulacağı için pencere açılır
+    const needsSiman = Boolean(apptMeta.needsSimanQuestion);
 
     if (isKanalUstuDolguProcedure(appt.islem)) {
       showLoading('Kanal tedavisi uygunluğu kontrol ediliyor...');
@@ -1480,7 +1526,7 @@ export default function App() {
     }
 
     const primless = hasPrimsizTag(appt.not) || rawUnit === 0;
-    if (primless && !needsLabQuestion && !isDeliveryStage) {
+    if (primless && !needsLabQuestion && !isDeliveryStage && !needsSiman) {
       executeAppointmentArrival(appt, false);
       return;
     }
@@ -1493,6 +1539,8 @@ export default function App() {
       dentin: followUpIslem ? { teslim: '', labAction: '' } : null,
       isDeliveryStage,
       teslimFormu: '',
+      needsSiman,
+      siman: { ...EMPTY_SIMAN },
     });
   };
 
@@ -2275,7 +2323,7 @@ export default function App() {
 
       {arrivalPrompt && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 px-4">
-          <div className="bg-white rounded-2xl shadow-xl max-w-xl w-full p-5 border border-slate-100 space-y-4">
+          <div className="bg-white rounded-2xl shadow-xl max-w-xl w-full max-h-[92vh] overflow-y-auto p-5 border border-slate-100 space-y-4">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
                 <CheckCircle2 className="w-5 h-5" />
@@ -2317,8 +2365,18 @@ export default function App() {
                 compact
               />
             )}
+            {arrivalShowSiman && (
+              <SimanChoice
+                value={arrivalPrompt.siman}
+                onChange={(v) => setArrivalPrompt((s) => (s ? { ...s, siman: v } : s))}
+                compact
+              />
+            )}
             {arrivalRptError && (
               <p className="text-xs font-semibold text-amber-800">{arrivalRptError}</p>
+            )}
+            {!arrivalRptError && arrivalShowSiman && getSimanError(arrivalPrompt.siman) && (
+              <p className="text-xs font-semibold text-amber-800">{getSimanError(arrivalPrompt.siman)}</p>
             )}
             <div className="flex flex-col sm:flex-row justify-end gap-2">
               <button

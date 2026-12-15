@@ -13,7 +13,13 @@ import { formatDateTR, formatDoctorName } from '../lib/utils';
 import { DoctorBadge } from './DoctorSelect';
 import { KonsultasyonModal } from './KonsultasyonPanel';
 import ReceteFormModal, { copyText, printReceteDocument } from './ReceteFormModal';
-import { KronikIlacEtiketleri, SaglikEtiketleri, SaglikModal, useHastaSaglik } from './SaglikUyari';
+import {
+  AlerjikIlacEtiketleri,
+  KronikIlacEtiketleri,
+  SaglikEtiketleri,
+  SaglikModal,
+  useHastaSaglik,
+} from './SaglikUyari';
 import { ConfirmModal } from './SharedUI';
 
 const GORUNEN_RECETE = 3;
@@ -142,8 +148,9 @@ export default function HastaSaglikVeRecete({
     }
   };
 
+  const alerjikIlaclar = saglik.alerjikIlaclar || [];
   const hasSaglik =
-    saglik.etiketler.length > 0 || saglik.kullandigiIlaclar.length > 0 || saglik.not;
+    saglik.etiketler.length > 0 || saglik.kullandigiIlaclar.length > 0 || alerjikIlaclar.length > 0 || saglik.not;
   const visible = showAll ? receteler : receteler.slice(0, GORUNEN_RECETE);
 
   return (
@@ -165,7 +172,7 @@ export default function HastaSaglikVeRecete({
               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-indigo-200 bg-indigo-50 text-xs sm:text-sm font-semibold text-indigo-800 hover:bg-indigo-100 transition"
             >
               <Stethoscope className="w-4 h-4" />
-              Konsültasyon
+              İlaçlar ve Konsültasyon
             </button>
             <button
               type="button"
@@ -180,6 +187,14 @@ export default function HastaSaglikVeRecete({
         <div className="px-4 sm:px-5 py-3">
           {hasSaglik ? (
             <div className="space-y-2.5">
+              {alerjikIlaclar.length > 0 && (
+                <div className="space-y-1">
+                  <span className="block text-xs font-bold uppercase tracking-wide text-rose-700">
+                    Alerjisi Olan İlaçlar ({alerjikIlaclar.length})
+                  </span>
+                  <AlerjikIlacEtiketleri ilaclar={alerjikIlaclar} size="sm" />
+                </div>
+              )}
               <SaglikEtiketleri etiketler={saglik.etiketler} />
               {saglik.kullandigiIlaclar.length > 0 && (
                 <div className="space-y-1">
@@ -193,7 +208,7 @@ export default function HastaSaglikVeRecete({
             </div>
           ) : (
             <p className="text-xs sm:text-sm text-slate-600">
-              Alerji, sistemik hastalık veya kullandığı ilaç kaydı yok. Eklerseniz reçete, işlem ve konsültasyon ekranlarında otomatik kullanılır.
+              Alerji, ilaç alerjisi, sistemik hastalık veya kullandığı ilaç kaydı yok. Eklerseniz reçete, işlem ve konsültasyon ekranlarında otomatik kullanılır.
             </p>
           )}
         </div>
@@ -328,7 +343,11 @@ export default function HastaSaglikVeRecete({
 
       <KonsultasyonModal
         open={konsOpen}
-        onClose={() => setKonsOpen(false)}
+        onClose={() => {
+          setKonsOpen(false);
+          setRefreshKey((k) => k + 1);
+        }}
+        onSaglikSaved={() => setRefreshKey((k) => k + 1)}
         lockedHasta={hasta}
         defaultDoktorId={defaultDoktorId}
         doctors={doctors}

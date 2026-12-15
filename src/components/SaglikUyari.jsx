@@ -5,7 +5,7 @@ import { ALERJI_ETIKETLERI, SAGLIK_GRUPLARI, getIslemUyarilari } from '../lib/sa
 import { normalizeIlacAdi } from '../lib/receteData';
 import TitckIlacArama from './TitckIlacArama';
 
-const EMPTY = { etiketler: [], kullandigiIlaclar: [], not: '', tableMissing: false };
+const EMPTY = { etiketler: [], kullandigiIlaclar: [], alerjikIlaclar: [], not: '', tableMissing: false };
 
 // Sık karşılaşılan kritik kronik ilaç kısayolları (tek tıkla ekleme)
 const HIZLI_KRONIK_ILACLAR = [
@@ -104,6 +104,82 @@ export function KronikIlacEtiketleri({ ilaclar = [], onRemove = null, size = 'md
   );
 }
 
+// Alerjisi olan ilaçlar: kırmızı (rose) rozetler
+export function AlerjikIlacEtiketleri({ ilaclar = [], onRemove = null, size = 'md' }) {
+  if (!ilaclar.length) return null;
+  const pad = size === 'sm' ? 'px-2 py-0.5 text-xs' : 'px-2.5 py-1 text-xs';
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {ilaclar.map((m) => (
+        <span
+          key={m.ad}
+          className={`inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-rose-50 text-rose-800 font-bold ${pad}`}
+          title={[m.etkenMadde, m.atcKodu ? `ATC: ${m.atcKodu}` : ''].filter(Boolean).join(' · ') || 'Alerjisi olan ilaç'}
+        >
+          <ShieldAlert className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+          <span>{m.ad}</span>
+          {m.etkenMadde && <span className="font-normal text-rose-700/80 hidden sm:inline">({m.etkenMadde})</span>}
+          {onRemove && (
+            <button
+              type="button"
+              onClick={() => onRemove(m.ad)}
+              className="ml-0.5 p-0.5 rounded hover:bg-rose-200/70 text-rose-700 transition"
+              title="Kaldır"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+export function toAlerjikIlac(med) {
+  return { ad: String(med?.ad || '').trim(), etkenMadde: med?.etkenMadde || '', atcKodu: med?.atcKodu || '' };
+}
+
+// "Alerjisi Olan İlaçlar" alanı: TİTCK araması + serbest metin ekleme, tek tıkla kaldırma
+export function AlerjikIlacSecici({ value = [], onChange, compact = false }) {
+  const selected = useMemo(() => new Set(value.map((m) => normalizeIlacAdi(m.ad))), [value]);
+  const add = (med) => {
+    const item = toAlerjikIlac(med);
+    const key = normalizeIlacAdi(item.ad);
+    if (!key) return;
+    if (selected.has(key)) onChange(value.filter((x) => normalizeIlacAdi(x.ad) !== key));
+    else onChange([...value, item]);
+  };
+  const remove = (ad) => {
+    const key = normalizeIlacAdi(ad);
+    onChange(value.filter((x) => normalizeIlacAdi(x.ad) !== key));
+  };
+  return (
+    <div className={`rounded-xl border border-rose-200 bg-rose-50/40 ${compact ? 'p-3' : 'p-3.5'} space-y-2.5`}>
+      <div>
+        <span className="flex items-center gap-1.5 text-base font-bold text-rose-900">
+          <ShieldAlert className="w-4 h-4" />
+          Alerjisi Olan İlaçlar
+        </span>
+        <span className="block text-xs sm:text-sm text-rose-800/80">
+          TİTCK kataloğundan aratın veya listede yoksa yazıp ekleyin (örn: Apranax, Favipiravir). Reçete yazarken uyarı verilir.
+        </span>
+      </div>
+      <TitckIlacArama
+        onSelect={add}
+        selectedNames={selected}
+        placeholder="Alerjisi olan ilacı ara (örn: Apranax, Augmentin, Favipiravir)..."
+        allowFreeAdd
+        compact
+      />
+      {value.length > 0 ? (
+        <AlerjikIlacEtiketleri ilaclar={value} onRemove={remove} />
+      ) : (
+        <span className="block text-xs text-rose-700/70">Kayıtlı ilaç alerjisi yok.</span>
+      )}
+    </div>
+  );
+}
+
 export function UyariListesi({ uyarilar = [] }) {
   if (!uyarilar.length) return null;
   return (
@@ -133,6 +209,7 @@ export function SaglikKutusu({ saglik, uyarilar = [], title = 'Hasta Sağlık Uy
   const hasInfo =
     saglik?.etiketler?.length > 0 ||
     saglik?.kullandigiIlaclar?.length > 0 ||
+    saglik?.alerjikIlaclar?.length > 0 ||
     saglik?.not;
   if (!hasInfo && uyarilar.length === 0) return null;
   return (
@@ -142,6 +219,14 @@ export function SaglikKutusu({ saglik, uyarilar = [], title = 'Hasta Sağlık Uy
         {title}
       </div>
       <SaglikEtiketleri etiketler={saglik?.etiketler || []} />
+      {saglik?.alerjikIlaclar?.length > 0 && (
+        <div className="space-y-1">
+          <span className="block text-xs font-bold uppercase tracking-wide text-rose-800">
+            Alerjisi Olan İlaçlar
+          </span>
+          <AlerjikIlacEtiketleri ilaclar={saglik.alerjikIlaclar} size="sm" />
+        </div>
+      )}
       {saglik?.kullandigiIlaclar?.length > 0 && (
         <div className="space-y-1">
           <span className="block text-xs font-bold uppercase tracking-wide text-indigo-800">
@@ -158,13 +243,14 @@ export function SaglikKutusu({ saglik, uyarilar = [], title = 'Hasta Sağlık Uy
 
 export function IslemSaglikUyarisi({ hasta, islem }) {
   const saglik = useHastaSaglik(hasta);
-  const uyarilar = getIslemUyarilari(saglik.etiketler, islem, saglik.kullandigiIlaclar);
+  const uyarilar = getIslemUyarilari(saglik.etiketler, islem, saglik.kullandigiIlaclar, saglik.alerjikIlaclar);
   return <SaglikKutusu saglik={saglik} uyarilar={uyarilar} />;
 }
 
 export function SaglikModal({ open, hasta, initial, onClose, onSaved, showToast }) {
   const [etiketler, setEtiketler] = useState([]);
   const [kullandigiIlaclar, setKullandigiIlaclar] = useState([]);
+  const [alerjikIlaclar, setAlerjikIlaclar] = useState([]);
   const [not, setNot] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -172,6 +258,7 @@ export function SaglikModal({ open, hasta, initial, onClose, onSaved, showToast 
     if (!open) return;
     setEtiketler(initial?.etiketler || []);
     setKullandigiIlaclar(initial?.kullandigiIlaclar || []);
+    setAlerjikIlaclar(initial?.alerjikIlaclar || []);
     setNot(initial?.not || '');
   }, [open, initial]);
 
@@ -218,7 +305,7 @@ export function SaglikModal({ open, hasta, initial, onClose, onSaved, showToast 
   const handleSave = async () => {
     setSaving(true);
     try {
-      const res = await saveHastaSaglik(hasta, { etiketler, kullandigiIlaclar, not });
+      const res = await saveHastaSaglik(hasta, { etiketler, kullandigiIlaclar, alerjikIlaclar, not });
       showToast?.('Sağlık bilgileri kaydedildi.', 'success');
       onSaved?.(res);
     } catch (err) {
@@ -303,6 +390,8 @@ export function SaglikModal({ open, hasta, initial, onClose, onSaved, showToast 
               </div>
             )}
           </div>
+
+          <AlerjikIlacSecici value={alerjikIlaclar} onChange={setAlerjikIlaclar} />
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
             {SAGLIK_GRUPLARI.map((g) => (

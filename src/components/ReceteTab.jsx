@@ -57,7 +57,7 @@ import { ConfirmModal } from './SharedUI';
 
 const SECTIONS = [
   { id: 'receteler', label: 'Reçeteler', Icon: ScrollText },
-  { id: 'konsultasyon', label: 'Konsültasyon', Icon: Stethoscope },
+  { id: 'konsultasyon', label: 'İlaçlar ve Konsültasyon', Icon: Stethoscope },
   { id: 'presetler', label: 'Presetler', Icon: Layers },
   { id: 'ilaclar', label: 'İlaçlar', Icon: Pill },
 ];

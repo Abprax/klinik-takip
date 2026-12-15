@@ -492,6 +492,7 @@ export default function ReceteFormModal({
       ? []
       : getIlacUyarilari(saglik.etiketler, item, {
           kullandigiIlaclar: saglik.kullandigiIlaclar,
+          alerjikIlaclar: saglik.alerjikIlaclar,
           yas: patientAge,
         });
   const genelUyarilar = isPreset ? [] : getReceteGenelUyarilari(items);

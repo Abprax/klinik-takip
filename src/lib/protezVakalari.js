@@ -1060,3 +1060,124 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
 
   return { vakalar: out, mevcutProtezler, anamnezKayitlari };
 }
+
+// Sıradaki adım önerisinde atlanan (isteğe bağlı / ayrı seans olmayan) aşamalar
+const HIZLI_ATLANAN = new Set(['tirnak', 'gecici', 'mockup', 'kontrol']);
+const ERKEN_ASAMALAR = new Set(['iyilesme', 'olcu1', 'olcu2', 'olcu', 'preparasyon']);
+
+/**
+ * Aktif (teslim edilmemiş) implant üstü / diş destekli sabit protez vakaları için tek tıkla seçim özeti.
+ * - siradakiIslem: vakanın malzemesi + ulaşılan en ileri aşamadan sonraki mantıklı aşama
+ * - siradakiDisler: erken aşamalarda (iyileşme / ölçüler) implant ya da prep dişleri; altyapı provasında
+ *   aynı dişler (gövdeleri hekim ekler); dentin / teslimde altyapı (yoksa dentin) provasındaki tüm dişler,
+ *   kısmi teslim varsa kalan dişler
+ * - toothGroups: ayrı ayrı tek tıkla seçilebilen diş grupları
+ * @returns [{ id, title, aile, aileLabel, material, sonAsamaLabel, siradakiIslem, siradakiAsama, siradakiDisler, toothGroups }]
+ */
+export function getActiveProtezQuickPresets(records = [], { labItems = [] } = {}) {
+  if (!Array.isArray(records) || records.length === 0) return [];
+  let vakalar = [];
+  try {
+    vakalar = buildProtezVakalari({ records, labItems }).vakalar || [];
+  } catch {
+    return [];
+  }
+  const disler = (events) => sortTeethFdi([...new Set(events.flatMap((e) => parseRecordTeeth(e.disNo)))]);
+  const asamaKey = (e) => stageKeyOf(String(e.islem || '').split(' — ')[1] || '');
+  const sonKayit = (klinik, key) => {
+    const list = klinik.filter((e) => asamaKey(e) === key && parseRecordTeeth(e.disNo).length > 0);
+    return list.length ? list[list.length - 1] : null;
+  };
+
+  return vakalar
+    // Yalnız cerrahisi girilmiş implant vakası da aktiftir; tamamı anamnez olan vaka atlanır
+    .filter((v) => !v.teslim && !v.events.every((e) => e.anamnez) && (v.aile === 'implant' || v.aile === 'sabit'))
+    .map((v) => {
+      const klinik = v.events.filter((e) => e.tur === 'klinik' && e.islem);
+      const implantDisleri = disler(v.events.filter((e) => e.tur === 'cerrahi'));
+      const prepDisleri = disler(klinik.filter((e) => asamaKey(e) === 'preparasyon'));
+      const altyapiKaydi = sonKayit(klinik, 'altyapi');
+      const dentinKaydi = sonKayit(klinik, 'dentin');
+      const altyapiDisleri = altyapiKaydi ? sortTeethFdi(parseRecordTeeth(altyapiKaydi.disNo)) : [];
+      const dentinDisleri = dentinKaydi ? sortTeethFdi(parseRecordTeeth(dentinKaydi.disNo)) : [];
+      const kismiTeslim = v.deliveredTeeth.length > 0 && v.kalanTeeth.length > 0;
+      const tumDisler = sortTeethFdi(v.teeth);
+      const temelDisler =
+        (v.aile === 'implant' ? implantDisleri : prepDisleri).length > 0
+          ? v.aile === 'implant'
+            ? implantDisleri
+            : prepDisleri
+          : tumDisler;
+
+      // Ulaşılan en ileri aşama ve sıradaki aşama
+      const matDef = getMaterialDef(v.material);
+      const keys = matDef ? matDef.stages.map((s) => stageKeyOf(s)) : [];
+      const reached = keys.reduce((max, k, idx) => (v.stageKeys.includes(k) ? idx : max), -1);
+      let siradakiAsama = '';
+      let siradakiKey = '';
+      if (matDef) {
+        if (kismiTeslim) {
+          const tIdx = keys.indexOf('teslim');
+          if (tIdx >= 0) {
+            siradakiAsama = matDef.stages[tIdx];
+            siradakiKey = 'teslim';
+          }
+        } else {
+          for (let i = reached + 1; i < keys.length; i += 1) {
+            if (HIZLI_ATLANAN.has(keys[i])) continue;
+            siradakiAsama = matDef.stages[i];
+            siradakiKey = keys[i];
+            break;
+          }
+        }
+      } else if (v.aile === 'implant') {
+        // Malzemesi henüz belli olmayan (yalnız cerrahisi girilmiş) vaka: sıradaki aşama iyileşme
+        siradakiKey = 'iyilesme';
+      }
+      const siradakiIslem = matDef && siradakiAsama ? `${matDef.name} — ${siradakiAsama}` : '';
+
+      let siradakiDisler;
+      if (!siradakiKey || ERKEN_ASAMALAR.has(siradakiKey) || siradakiKey === 'altyapi') {
+        siradakiDisler = siradakiKey === 'altyapi' && altyapiDisleri.length ? altyapiDisleri : temelDisler;
+      } else if (kismiTeslim) {
+        siradakiDisler = v.kalanTeeth;
+      } else {
+        siradakiDisler = altyapiDisleri.length ? altyapiDisleri : dentinDisleri.length ? dentinDisleri : tumDisler;
+      }
+
+      const sonKlinik = klinik[klinik.length - 1];
+      const sonAsamaLabel = sonKlinik
+        ? String(sonKlinik.islem).split(' — ')[1] || sonKlinik.islem
+        : implantDisleri.length
+        ? 'İmplant Yerleştirme'
+        : '';
+
+      const toothGroups = [];
+      const grupEkle = (id, label, teeth) => {
+        if (!teeth.length) return;
+        if (toothGroups.some((g) => g.teeth.join(',') === teeth.join(','))) return;
+        toothGroups.push({ id, label: `${label} (${teeth.length} diş)`, teeth });
+      };
+      grupEkle('implant', 'İmplantlar', implantDisleri);
+      grupEkle('prep', 'Prep Dişleri', prepDisleri);
+      grupEkle('altyapi', 'Metal / Altyapı Prova', altyapiDisleri);
+      grupEkle('dentin', 'Dentin Prova', dentinDisleri);
+      if (kismiTeslim) grupEkle('kalan', 'Kalan Dişler', v.kalanTeeth);
+      grupEkle('tum', 'Vakanın Tüm Dişleri', tumDisler);
+
+      return {
+        id: v.id,
+        title: v.material || 'İmplant Üstü (Cerrahi Tamam)',
+        aile: v.aile,
+        aileLabel: v.aileLabel,
+        material: v.material,
+        sonAsamaLabel,
+        siradakiIslem,
+        siradakiAsama,
+        siradakiKey,
+        siradakiDisler,
+        toothGroups,
+      };
+    })
+    .filter((p) => p.siradakiDisler.length > 0 || p.toothGroups.length > 0);
+}

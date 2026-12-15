@@ -142,6 +142,7 @@ export function generateKonsultasyonMetni({
   brans = 'Kardiyoloji',
   hastaliklar = [],
   ilaclar = [],
+  alerjikIlaclar = [],
   islemler = [],
   disNo = '',
   anestezi = ANESTEZI_SECENEKLERI[0],
@@ -196,6 +197,14 @@ export function generateKonsultasyonMetni({
   lines.push(
     `Kliniğimize başvuran, ${anamnezClause}hastamız için ${anestezi ? `${anestezi.toLocaleLowerCase('tr-TR')} altında ` : ''}${islemStr} planlanmaktadır.`
   );
+
+  const alerjiler = (Array.isArray(alerjikIlaclar) ? alerjikIlaclar : [])
+    .map((m) => (m?.etkenMadde ? `${m.ad} (${m.etkenMadde})` : m?.ad))
+    .filter(Boolean);
+  if (alerjiler.length > 0) {
+    lines.push('');
+    lines.push(`İlaç Alerjisi: Hastanın ${alerjiler.join(', ')} ilacına/ilaçlarına alerjisi mevcuttur.`);
+  }
 
   if (ekBilgi) {
     lines.push('');
