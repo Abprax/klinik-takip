@@ -1474,15 +1474,10 @@ export function computePatientOdontogram(records) {
         proc === 'porselen' ||
         proc === 'e-max / tam seramik';
 
-      // Grupta zaten implant kaydı olan diş varsa köprü aralığı seçilmiştir: implantı olmayan ara
-      // dişlere implant vidası çizilmez. Hiç implant kaydı yoksa (anamnez / dışarıdan gelen vaka)
-      // seçilen tüm dişler implant kabul edilir.
-      const groupHasImplant =
-        isEarlyImplantStage && isImplantProsthetic && teeth.some((num) => map[num]?.implant === true);
       teeth.forEach((num) => {
         const st = ensureToothMapEntry(map, num);
         st.history.push(historyLine);
-        if (isEarlyImplantStage && isImplantProsthetic && !(groupHasImplant && !st.implant)) {
+        if (isEarlyImplantStage && isImplantProsthetic) {
           st.extracted = false;
           st.extractedSource = '';
           st.implant = true;
