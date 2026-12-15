@@ -109,6 +109,8 @@ export const IMPLANT_RESIMANTASYON_ISLEM = 'İmplant Üstü Protez Resimantasyon
 export const SABIT_PROTEZ_RESIMANTASYON_ISLEM = 'Diş Destekli Sabit Protez Resimantasyonu';
 // Kırık protez: ağız içinde (dolguyla) tamir edilir ya da çıkmışsa laba gönderilir (girişte sorulur)
 export const PROTEZ_TAMIR_ISLEM = 'Protez Tamiri / Kırık Onarımı';
+// Teslim sonrası yükseklik kontrolü: aşındırma gerekirse porselen yığma / yeniden glaze için laba gidebilir
+export const PROTEZ_YUKSEKLIK_ISLEM = 'Protez Yükseklik Kontrolü / Oklüzal Uyumlama';
 
 // Eski adlarla kaydedilmiş protez malzemeleri → güncel malzeme adı (veritabanındaki kayıtlar değişmez).
 // "Parsiyel Protez" ve yanlış adlandırılmış "Hassas Bağlantılı Protez (HBP)" = Hareketli Bölümlü Protez (HBP).

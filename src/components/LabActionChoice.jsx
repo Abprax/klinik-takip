@@ -8,6 +8,7 @@ import {
   isRptAction,
   LAB_KARARI_ITEM,
   REVIZYON_STEP_NAME,
+  YUKSEKLIK_LAB_ACTIONS,
 } from '../lib/labFlows';
 
 /**
@@ -70,7 +71,16 @@ export default function LabActionChoice({ islem, value, onChange, compact = fals
   const info = getLabAutomationForProcedure(islem);
   if (!info) return null;
 
-  const options = info.isTamir
+  // Yükseklik kontrolünde varsayılan "ağız içinde bitti": boş / geçersiz değer 'none' seçili görünür
+  const effectiveValue = info.isYukseklikKontrolu && !YUKSEKLIK_LAB_ACTIONS[value] ? 'none' : value;
+
+  const options = info.isYukseklikKontrolu
+    ? [
+        { id: 'none', label: 'Hayır, ağız içinde bitti', hint: 'Laba gitmez' },
+        { id: 'yukseklik_tamir', label: 'Porselen Yığma / Tamir', hint: 'Osman Abi: metal açığa çıktıysa' },
+        { id: 'yukseklik_glaze', label: 'Yeniden Glaze', hint: 'Osman Abi: aşındırılan yer parlatılacaksa' },
+      ]
+    : info.isTamir
     ? [
         { id: 'none', label: 'Ağız İçinde Tamir', hint: 'Dolguyla kapatıldı, laba gitmez' },
         { id: 'tamir_sabit', label: 'Laba — Sabit Protez', hint: 'Osman Abi: porselen yığma vb.' },
@@ -103,7 +113,9 @@ export default function LabActionChoice({ islem, value, onChange, compact = fals
       <div className="flex items-center gap-2 text-sm font-bold text-violet-900">
         <FlaskConical className="w-4 h-4 shrink-0" />
         <span>
-          {info.isTamir
+          {info.isYukseklikKontrolu
+            ? 'Protez laba gidecek mi?'
+            : info.isTamir
             ? 'Protez nerede tamir edildi? *'
             : info.isDesimante
             ? 'Lab: Protez ve abutment ayrılmak üzere laba gidecek mi?'
@@ -112,7 +124,7 @@ export default function LabActionChoice({ islem, value, onChange, compact = fals
       </div>
       <div className={`grid grid-cols-1 gap-1.5 ${options.length > 3 ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
         {options.map((o) => {
-          const on = o.id === 'rpt' ? isRptAction(value) : value === o.id;
+          const on = o.id === 'rpt' ? isRptAction(value) : effectiveValue === o.id;
           return (
             <button
               key={o.id}

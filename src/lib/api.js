@@ -119,6 +119,7 @@ import {
   resolveLabStepForAction,
   resolvePendingExpectsForLabItem,
   TAMIR_LAB_ACTIONS,
+  YUKSEKLIK_LAB_ACTIONS,
 } from './labFlows';
 import {
   buildWaMeUrl,
@@ -5768,8 +5769,9 @@ export async function applyLabAutomation({ hasta, doktorId = '', islem, disNo = 
   const hastaLower = cleanHasta.toLocaleLowerCase('tr-TR');
   const isoTarih = /^\d{4}-\d{2}-\d{2}$/.test(String(tarih || '')) ? tarih : toIsoDateLocal(new Date());
   const step = resolveLabStepForAction(info, action);
-  const tamir = info.isTamir ? TAMIR_LAB_ACTIONS[action] : null;
-  if (info.isTamir && !tamir) return null;
+  const tamir = info.isTamir ? TAMIR_LAB_ACTIONS[action] : info.isYukseklikKontrolu ? YUKSEKLIK_LAB_ACTIONS[action] : null;
+  // Tamir ve yükseklik kontrolünde geçerli bir laba gönderim yanıtı yoksa ('' / 'none' / 'done') lab kaydı açılmaz
+  if ((info.isTamir || info.isYukseklikKontrolu) && !tamir) return null;
   const protezTuru = info.isDesimante
     ? await resolvePatientImplantLabType(cleanHasta)
     : tamir

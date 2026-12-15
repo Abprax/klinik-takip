@@ -733,7 +733,8 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
     const teeth = new Set(parseRecordTeeth(g.disNo));
     const gun = g.yon === 'gelen' ? (ISO_RE.test(g.tarih || '') ? g.tarih : dayOf(g.createdAt)) : labDayOf(g);
     if (isTamirLabTuru(g.protezTuru)) {
-      const v = findDelivered(aile, teeth, gun);
+      // "Sabit Protez Tamiri" hem diş destekli hem implant üstü sabit protezi kapsar
+      const v = findDelivered(aile, teeth, gun) || (aile === 'sabit' ? findDelivered('implant', teeth, gun) : null);
       if (v) labVaka.set(g.id, { v, sonrasi: true });
       continue;
     }

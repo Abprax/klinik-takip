@@ -3,6 +3,7 @@ import {
   IMPLANT_RESIMANTASYON_ISLEM,
   PROTEZ_3LEVEL,
   PROTEZ_TAMIR_ISLEM,
+  PROTEZ_YUKSEKLIK_ISLEM,
   SABIT_PROTEZ_RESIMANTASYON_ISLEM,
 } from './procedureCatalog';
 
@@ -105,8 +106,8 @@ const TAMIR_GROUP = {
       name: SABIT_TAMIR_TURU,
       flow: {
         lab: 'Osman Abi',
-        steps: [SABIT_TAMIR_STEP, REVIZYON_STEP],
-        gelenItems: [TAMIR_EDILMIS_PROTEZ],
+        steps: [SABIT_TAMIR_STEP, YENIDEN_GLAZE_STEP, REVIZYON_STEP],
+        gelenItems: [TAMIR_EDILMIS_PROTEZ, GLAZELI_PROTEZ],
         nextStepByGelen: {},
       },
     },
@@ -126,6 +127,12 @@ const TAMIR_GROUP = {
 export const TAMIR_LAB_ACTIONS = {
   tamir_sabit: { protezTuru: SABIT_TAMIR_TURU, lab: 'Osman Abi', step: SABIT_TAMIR_STEP.name },
   tamir_hareketli: { protezTuru: HAREKETLI_TAMIR_TURU, lab: 'Hacı Abi', step: HAREKETLI_TAMIR.name },
+};
+
+// Protez yükseklik kontrolünde aşındırma sonrası "laba gidecek mi?" yanıtları ('none' / boş = ağız içinde bitti)
+export const YUKSEKLIK_LAB_ACTIONS = {
+  yukseklik_tamir: { protezTuru: SABIT_TAMIR_TURU, lab: 'Osman Abi', step: SABIT_TAMIR_STEP.name },
+  yukseklik_glaze: { protezTuru: SABIT_TAMIR_TURU, lab: 'Osman Abi', step: YENIDEN_GLAZE_STEP.name },
 };
 
 const IMPLANT_GROUP = {
@@ -472,9 +479,29 @@ export function getLabAutomationForProcedure(islem) {
       stage: '',
     };
   }
+  // Protez yükseklik kontrolü: varsayılan ağız içinde biter; aşındırma sonrası porselen yığma / yeniden glaze için laba gidebilir
+  const yukseklikInfo = (material = '', stage = '') => ({
+    protezTuru: '',
+    isYukseklikKontrolu: true,
+    lab: '',
+    nextStep: '',
+    glazeStep: '',
+    isDelivery: false,
+    material,
+    stage,
+  });
+  if (clean === PROTEZ_YUKSEKLIK_ISLEM) return yukseklikInfo();
   if (!clean.includes(' — ')) return null;
   const [material, stageRaw = ''] = clean.split(' — ');
   const protezTuru = MATERIAL_TO_LAB_TYPE[material.trim()];
+  // Sabit / implant üstü protezlerin (E-max, veneer, hibrit dahil) yükseklik kontrolü aşaması; hareketli protezde yok
+  if (
+    trLower(stageRaw).includes('yükseklik kontrolü') &&
+    protezTuru !== 'Total Protez' &&
+    protezTuru !== 'Parsiyel Protez (HBP)'
+  ) {
+    return yukseklikInfo(material.trim(), stageRaw.replace(/^\d+\.\s*/, '').trim());
+  }
   if (!protezTuru) return null;
   const typeDef = getLabType(protezTuru);
   const flow = typeDef?.flow;
@@ -577,8 +604,9 @@ export function planClinicRecordsForLabClose({
   // Labda tamir edilen sabit protez geri geldi → klinikte yeniden simante / vidalanır (primsiz).
   // implantDestekli: protez implant üstüyse implant resimantasyonu, değilse diş destekli resimantasyon.
   // Hareketli protez tamiri hastaya verilir; ayrıca klinik kayıt gerekmez.
+  // Yeniden glaze (Glaze'li Protez) de aynı şekilde primsiz resimantasyondur; ikinci teslim primi oluşmaz.
   if (protezTuru === SABIT_TAMIR_TURU) {
-    if (!delivered || isAdi !== TAMIR_EDILMIS_PROTEZ) return [];
+    if (!delivered || (isAdi !== TAMIR_EDILMIS_PROTEZ && isAdi !== GLAZELI_PROTEZ)) return [];
     const islem = implantDestekli ? IMPLANT_RESIMANTASYON_ISLEM : SABIT_PROTEZ_RESIMANTASYON_ISLEM;
     return [{ islem, teslimEdildi: true, primsiz: true }];
   }
@@ -661,6 +689,8 @@ export function getRptStageError(islem, action) {
       ? ''
       : 'Lütfen protezin ağız içinde mi tamir edildiğini yoksa laba mı gideceğini seçiniz.';
   }
+  // Yükseklik kontrolünde seçim zorunlu değil: boş / 'none' = ağız içinde bitti
+  if (getLabAutomationForProcedure(islem)?.isYukseklikKontrolu) return '';
   if (!isRptAction(action) || getRptStage(action)) return '';
   return getRptStageOptions(islem).length > 0
     ? 'Lütfen RPT için hangi aşamanın labdan tekrar geleceğini seçiniz.'
@@ -671,6 +701,7 @@ export function getRptStageError(islem, action) {
 export function resolveLabStepForAction(info, action) {
   if (!info || !action || action === 'none') return '';
   if (info.isTamir) return TAMIR_LAB_ACTIONS[action]?.step || '';
+  if (info.isYukseklikKontrolu) return YUKSEKLIK_LAB_ACTIONS[action]?.step || '';
   if (isRptAction(action)) return REVIZYON_STEP_NAME;
   if (action === 'glaze') return info.glazeStep || GLAZE_STEP.name;
   return info.nextStep || '';
