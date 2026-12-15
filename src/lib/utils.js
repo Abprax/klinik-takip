@@ -1049,7 +1049,7 @@ export function groupContiguousBridgeTeeth(teeth) {
   return groups;
 }
 
-export function applyBridgeAndCantileverGroup(map, groupTeeth, isDelivered = false) {
+export function applyBridgeAndCantileverGroup(map, groupTeeth, isDelivered = false, isImplantBridge = false) {
   const uniqueTeeth = [...new Set(groupTeeth || [])];
   if (uniqueTeeth.length === 0) return map;
 
@@ -1076,15 +1076,22 @@ export function applyBridgeAndCantileverGroup(map, groupTeeth, isDelivered = fal
       });
     }
 
+    // İmplant üstü köprüde en az bir implant varsa, doğal diş kökü destek değildir;
+    // implant dışındaki tüm üyeler (çekim kaydı girilmemiş olsa bile) gövde/kanat olur.
+    const spanHasImplant = isImplantBridge && [...spanSet].some((i) => map[jaw[i]]?.implant === true);
+
     const abutmentIndices = [...spanSet].filter((i) => {
       const tState = map[jaw[i]];
+      if (spanHasImplant) return tState?.implant === true;
       return tState?.implant === true || tState?.extracted !== true;
     });
 
     jawGroupIndices.forEach((idx) => {
       const num = jaw[idx];
       const st = ensureToothMapEntry(map, num);
-      const isPonticSpace = st.extracted === true && !st.implant;
+      const isPonticSpace = spanHasImplant
+        ? !st.implant
+        : st.extracted === true && !st.implant;
 
       st.extracted = false;
       st.extractedSource = '';
@@ -1485,7 +1492,7 @@ export function computePatientOdontogram(records) {
       });
 
       if (!isEarlyImplantStage) {
-        bridgeGroups.push({ teeth, isDelivered });
+        bridgeGroups.push({ teeth, isDelivered, isImplantBridge: isImplantProsthetic });
       }
       return;
     }
@@ -1562,7 +1569,7 @@ export function computePatientOdontogram(records) {
   });
 
   bridgeGroups.forEach((g) => {
-    applyBridgeAndCantileverGroup(map, g.teeth, g.isDelivered);
+    applyBridgeAndCantileverGroup(map, g.teeth, g.isDelivered, g.isImplantBridge);
   });
 
   return map;
