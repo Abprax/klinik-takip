@@ -22,6 +22,7 @@ import {
   getLabAutomationForProcedure,
   getLabType,
   isAbutmentAyirmaItem,
+  REVIZYON_STEP_NAME,
 } from './labFlows';
 import { PROTEZ_3LEVEL, isImplantSokumu, isKronKopruSokumu, resolveProtezMaterialName } from './procedureCatalog';
 import {
@@ -736,11 +737,15 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
       if (v) labVaka.set(g.id, { v, sonrasi: true });
       continue;
     }
-    // Teslim sonrası yeniden glaze yeni protez değildir: teslim edilmiş vakanın sonrasına yazılır
+    // Teslim sonrası yeniden glaze, revizyon veya abutment ayırma yeni protez değildir:
+    // aynı dişte açık vaka yoksa teslim edilmiş vakanın sonrasına yazılır
     const isAdiLower = trLower(g.isAdi);
-    const isReGlaze =
-      isAdiLower === "glaze'e gönderim" || (yetimMi(g) && isAdiLower === "glaze'li protez");
-    if (isReGlaze && !findOpen(aile, teeth, '')) {
+    const isPostDeliveryLab =
+      isAdiLower === "glaze'e gönderim" ||
+      (yetimMi(g) && isAdiLower === "glaze'li protez") ||
+      isAdiLower === trLower(REVIZYON_STEP_NAME) ||
+      isAbutmentAyirmaItem(g.isAdi);
+    if (isPostDeliveryLab && !findOpen(aile, teeth, '')) {
       const teslimli = findDelivered(aile, teeth, gun);
       if (teslimli) {
         labVaka.set(g.id, { v: teslimli, sonrasi: true });
