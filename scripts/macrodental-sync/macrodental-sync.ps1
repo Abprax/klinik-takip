@@ -1,4 +1,4 @@
-﻿# VERSION: 1.0.1
+﻿# VERSION: 1.0.2
 <#
 .SYNOPSIS
     MacroDental -> Klinik-Takip (Supabase) tek yönlü senkronizasyon.
@@ -239,11 +239,16 @@ function Read-Config {
 # ---------------------------------------------------------------------
 function Update-Script($Cfg) {
     if ($DryRun -or $SkipAutoUpdate -or -not $Cfg.UpdateUrl) { return }
-    $bugun = Get-Date -Format 'yyyy-MM-dd'
+    $simdi = [datetime]::UtcNow
     try {
-        if ((Test-Path -LiteralPath $UPDATE_STAMP_PATH) -and
-            [System.IO.File]::ReadAllText($UPDATE_STAMP_PATH).Trim() -eq $bugun) { return }
-        [System.IO.File]::WriteAllText($UPDATE_STAMP_PATH, $bugun, $UTF8)
+        if (Test-Path -LiteralPath $UPDATE_STAMP_PATH) {
+            $sonMetin = [System.IO.File]::ReadAllText($UPDATE_STAMP_PATH).Trim()
+            $sonZaman = [datetime]::MinValue
+            if ([datetime]::TryParse($sonMetin, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::RoundtripKind, [ref]$sonZaman)) {
+                if (($simdi - $sonZaman.ToUniversalTime()).TotalMinutes -lt 15) { return }
+            }
+        }
+        [System.IO.File]::WriteAllText($UPDATE_STAMP_PATH, $simdi.ToString('o'), $UTF8)
         if ($Cfg.UpdateUrl -notmatch '^(https://|http://(localhost|127\.0\.0\.1)[:/])') { throw 'autoUpdateUrl https olmalıdır' }
 
         $yanit = Invoke-WebRequest -Uri $Cfg.UpdateUrl -UseBasicParsing -TimeoutSec 30 -UserAgent "macrodental-sync/$SURUM"
