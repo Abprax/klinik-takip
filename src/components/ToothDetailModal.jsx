@@ -1,8 +1,9 @@
-import { Image as ImageIcon, X } from 'lucide-react';
+import { CheckCircle2, ClipboardList, Image as ImageIcon, X } from 'lucide-react';
 import {
   computePatientOdontogram,
   formatDateTR,
   formatDateTimeTR,
+  formatTL,
   isImplantPlacementProcedure,
   parseNoteMetadata,
   parseRecordTeeth,
@@ -22,10 +23,16 @@ export default function ToothDetailModal({
   onEditRecord,
   onDeleteRecord,
   onOpenLightbox,
+  // Aktif plan kaleminden normal "Yeni İşlem Ekle" penceresini açar: onCompletePlan(planItem, disNo)
+  onCompletePlan,
 }) {
   if (!toothNum || !patientDetail) return null;
 
   const toothStr = String(toothNum);
+  const plannedItems = (patientDetail.treatmentPlans || []).filter(
+    (p) =>
+      (p.durum === 'Planlandı' || p.durum === 'Onaylandı') && parseRecordTeeth(p.disNo).includes(toothNum)
+  );
   const recs = (patientDetail.records || []).filter((r) =>
     parseRecordTeeth(r.disNo).includes(toothNum)
   );
@@ -117,6 +124,38 @@ export default function ToothDetailModal({
                   </dl>
                 );
               })}
+            </div>
+          )}
+
+          {plannedItems.length > 0 && (
+            <div className="rounded-xl border border-dashed border-amber-400 dark:border-amber-500 bg-amber-50/70 px-3.5 py-2.5 space-y-2">
+              <div className="text-xs font-bold uppercase tracking-wider text-amber-800 flex items-center gap-1.5">
+                <ClipboardList className="w-3.5 h-3.5" />
+                Planlanan İşlemler ({plannedItems.length})
+              </div>
+              {plannedItems.map((p) => (
+                <div key={p.id} className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-slate-800">{p.islem}</div>
+                    <div className="text-xs text-slate-500">
+                      {p.durum === 'Onaylandı' ? 'Hasta onayladı' : 'Planlandı'}
+                      {p.disNo ? ` • Diş: ${p.disNo}` : ''} • {formatTL(p.toplamUcret)}
+                      {p.tarih ? ` • ${formatDateTR(p.tarih)}` : ''}
+                    </div>
+                    {p.not && <div className="text-xs text-slate-500">{p.not}</div>}
+                  </div>
+                  {onCompletePlan && (
+                    <button
+                      type="button"
+                      onClick={() => onCompletePlan(p, toothStr)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition shrink-0"
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      Yapıldı İşle
+                    </button>
+                  )}
+                </div>
+              ))}
             </div>
           )}
 

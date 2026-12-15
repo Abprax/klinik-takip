@@ -4,6 +4,8 @@ import {
   ChevronRight,
   ClipboardList,
   FileSpreadsheet,
+  Eye,
+  EyeOff,
   History,
   ImagePlus,
   ListChecks,
@@ -30,6 +32,7 @@ import { useRole } from '../lib/role';
 import {
   formatDisNoFdi,
   computePatientOdontogram,
+  computePlannedOdontogram,
   formatDateTR,
   formatDateTimeTR,
   formatDoctorName,
@@ -229,6 +232,8 @@ export default function PatientsTab({
   onEditFilm,
   onDeleteFilm,
   onOpenToothModal,
+  planCompleteRequest = null,
+  onPlanCompleteRequestHandled,
   onPatientFilmUploaded,
   onPatientRecordAdded,
   onPatientPaymentsChanged,
@@ -259,6 +264,28 @@ export default function PatientsTab({
   const [showRecordModal, setShowRecordModal] = useState(false);
   // Vaka kartındaki "İşlem Ekle"den açılınca vakanın dişleri seçili gelir
   const [addModalPrefill, setAddModalPrefill] = useState(null);
+  // Diş şemasında aktif tedavi planlarını (kesikli "plan" katmanı + P rozeti) göster / gizle
+  const [showPlansOnChart, setShowPlansOnChart] = useState(true);
+  // "Yapıldı İşle": plan kaleminin bilgileriyle normal Yeni İşlem Ekle penceresini aç
+  const openRecordModalForPlan = (planItem, disNoOverride) => {
+    if (!planItem) return;
+    setAddModalPrefill({
+      islem: planItem.islem,
+      disNo: disNoOverride ? String(disNoOverride) : planItem.disNo || '',
+      birimUcret: planItem.birimUcret,
+      doktorId: planItem.doktorId || '',
+      not: planItem.not || '',
+      planItemId: planItem.id,
+    });
+    setShowRecordModal(true);
+  };
+  // Diş detay penceresinden (App) gelen "Yapıldı İşle" isteği
+  useEffect(() => {
+    if (!planCompleteRequest) return;
+    openRecordModalForPlan(planCompleteRequest.plan, planCompleteRequest.disNo);
+    onPlanCompleteRequestHandled?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [planCompleteRequest]);
   const [showAnamnezModal, setShowAnamnezModal] = useState(false);
   const [klinikSecKaydi, setKlinikSecKaydi] = useState(null);
   const [showProfileModal, setShowProfileModal] = useState(false);
@@ -465,8 +492,12 @@ export default function PatientsTab({
     const vakaMarkers = vakaToothMarkers(protezVaka.data);
     const profile = d.profile || {};
     const odoMap = computePatientOdontogram(d.records);
+    const plannedOdoMap = computePlannedOdontogram(d.treatmentPlans || [], odoMap);
+    const hasActivePlans = Object.keys(plannedOdoMap).length > 0;
     const hareketliCizim = hareketliProtezCizimi(protezVaka.data, odoMap);
-    let hasPrimary = false;
+    let hasPrimary = Object.keys(plannedOdoMap).some(
+      (n) => FDI_PRIMARY_UPPER.includes(Number(n)) || FDI_PRIMARY_LOWER.includes(Number(n))
+    );
     const archSet = new Set();
     const filmToothCounts = {};
 
@@ -774,6 +805,7 @@ export default function PatientsTab({
           tarife={tarife}
           patientRecords={d.records || []}
           plans={d.treatmentPlans || []}
+          onCompletePlan={(planItem) => openRecordModalForPlan(planItem)}
           onChanged={async () => {
             await onPatientRecordAdded?.();
           }}
@@ -831,6 +863,7 @@ export default function PatientsTab({
                 lockedPatient={d.hastaAdi}
                 lockedDoktorId={profile.doktorId || ''}
                 lockedPatientRecords={d.records}
+                lockedPatientPlans={d.treatmentPlans || []}
                 prefill={addModalPrefill}
                 compactHeader
                 onSaved={async () => {
@@ -915,6 +948,21 @@ export default function PatientsTab({
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 ml-auto">
+              {hasActivePlans && (
+                <button
+                  type="button"
+                  onClick={() => setShowPlansOnChart((v) => !v)}
+                  title="Aktif tedavi planlarını şemada kesikli çizimle göster / gizle"
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-sm font-semibold transition ${
+                    showPlansOnChart
+                      ? 'border-amber-400 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  {showPlansOnChart ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  {showPlansOnChart ? 'Planları Gizle' : 'Planları Göster'}
+                </button>
+              )}
               {toothFilter !== null && (
                 <button
                   type="button"
@@ -939,6 +987,7 @@ export default function PatientsTab({
             mode="detail"
             size="lg"
             odontogramMap={odoMap}
+            plannedOdontogramMap={showPlansOnChart ? plannedOdoMap : {}}
             filmToothCounts={filmToothCounts}
             activeToothFilter={toothFilter}
             showPrimaryTeeth={hasPrimary}

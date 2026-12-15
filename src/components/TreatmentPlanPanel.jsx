@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import DisSemasi from './DisSemasi';
-import { CheckCircle2, ClipboardCheck, Eye, EyeOff, Paintbrush, Plus, Trash2 } from 'lucide-react';
-import { FDI_PRIMARY_LOWER, FDI_PRIMARY_UPPER } from '../lib/constants';
+import { CheckCircle2, ClipboardCheck, Paintbrush, Plus, Trash2 } from 'lucide-react';
 import { detectProcedureMeta, getDeliveryFollowUpIslem, TOMOGRAFI_REFERRAL_NOTE } from '../lib/procedureCatalog';
 import {
   addTreatmentPlanItem,
@@ -10,7 +9,6 @@ import {
   updateTreatmentPlanStatus,
 } from '../lib/api';
 import {
-  computePatientOdontogram,
   evaluateKanalUstuDolgu,
   formatDateTR,
   formatTL,
@@ -19,7 +17,6 @@ import {
   getSelectedToothCount,
   isKanalUstuDolguProcedure,
   isSessionOnlyProcedure,
-  parseRecordTeeth,
   toIsoDateLocal,
 } from '../lib/utils';
 import DentinDeliveryChoice, {
@@ -29,7 +26,6 @@ import DentinDeliveryChoice, {
 } from './DentinDeliveryChoice';
 import TeslimFormuChoice, { getTeslimFormuError } from './TeslimFormuChoice';
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
-import Odontogram from './Odontogram';
 import { KanalUstuDolguBanner } from './SharedUI';
 import TreatmentPlanBrushModal from './TreatmentPlanBrushModal';
 import UnifiedProcedurePicker from './UnifiedProcedurePicker';
@@ -48,6 +44,8 @@ export default function TreatmentPlanPanel({
   tarife = [],
   patientRecords = [],
   plans = [],
+  // "Yapıldı İşle": hastanın normal "Yeni İşlem Ekle" penceresini plan bilgileriyle açar
+  onCompletePlan,
   onChanged,
   showLoading,
   hideLoading,
@@ -55,8 +53,6 @@ export default function TreatmentPlanPanel({
 }) {
   const [showForm, setShowForm] = useState(false);
   const [showBrushModal, setShowBrushModal] = useState(false);
-  const [showPlanChart, setShowPlanChart] = useState(true);
-  const [includeExistingOnChart, setIncludeExistingOnChart] = useState(false);
   const [islem, setIslem] = useState('');
   const [disNo, setDisNo] = useState('');
   const [adet, setAdet] = useState(1);
@@ -204,49 +200,6 @@ export default function TreatmentPlanPanel({
     .filter((p) => p.durum === 'Planlandı' || p.durum === 'Onaylandı')
     .reduce((s, p) => s + p.toplamUcret, 0);
 
-  const activeToothPlans = useMemo(
-    () =>
-      (plans || []).filter(
-        (p) =>
-          (p.durum === 'Planlandı' || p.durum === 'Onaylandı') &&
-          parseRecordTeeth(p.disNo).length > 0
-      ),
-    [plans]
-  );
-
-  const { planChartMap, planHasPrimary } = useMemo(() => {
-    const today = toIsoDateLocal(new Date());
-    const syntheticPlanRecords = activeToothPlans.map((p, idx) => ({
-      id: `plan-chart-${p.id || idx}`,
-      tarih: p.tarih || today,
-      saat: '',
-      hasta: hastaAdi,
-      disNo: p.disNo,
-      islem: p.islem,
-      adet: p.adet || 1,
-      birimPrim: 0,
-      toplamPrim: 0,
-      not: p.not ? `${p.not} [Plan]` : '[Plan]',
-      teslimDurumu: '',
-    }));
-
-    const combined = includeExistingOnChart
-      ? [...(patientRecords || []), ...syntheticPlanRecords]
-      : syntheticPlanRecords;
-
-    let hasPrimary = false;
-    combined.forEach((r) => {
-      parseRecordTeeth(r.disNo).forEach((n) => {
-        if (FDI_PRIMARY_UPPER.includes(n) || FDI_PRIMARY_LOWER.includes(n)) hasPrimary = true;
-      });
-    });
-
-    return {
-      planChartMap: computePatientOdontogram(combined),
-      planHasPrimary: hasPrimary,
-    };
-  }, [activeToothPlans, includeExistingOnChart, patientRecords, hastaAdi]);
-
   const promptShowsTeslimFormu = Boolean(
     dentinPrompt && (dentinPrompt.isDelivery || dentinPrompt.value?.teslim === TESLIM_EDILDI)
   );
@@ -337,44 +290,6 @@ export default function TreatmentPlanPanel({
           </button>
         </div>
       </div>
-
-      {activeToothPlans.length > 0 && (
-        <div className="rounded-xl border border-indigo-200 bg-indigo-50/35 p-3 space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-sm font-bold text-indigo-950">
-              Planlanan İşlemler Diş Şeması ({activeToothPlans.length} aktif diş kalemi)
-            </span>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setIncludeExistingOnChart((v) => !v)}
-                className={`px-2.5 py-1 rounded-lg border text-xs font-semibold transition ${
-                  includeExistingOnChart
-                    ? 'border-teal-300 bg-teal-50 text-teal-800'
-                    : 'border-indigo-200 bg-white text-indigo-800 hover:bg-indigo-50'
-                }`}
-              >
-                {includeExistingOnChart ? 'Mevcut + Planlanan' : 'Sadece Planlananlar'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowPlanChart((v) => !v)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 text-xs font-semibold transition"
-              >
-                {showPlanChart ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                {showPlanChart ? 'Gizle' : 'Göster'}
-              </button>
-            </div>
-          </div>
-          {showPlanChart && (
-            <Odontogram
-              mode="readonly"
-              odontogramMap={planChartMap}
-              showPrimaryTeeth={planHasPrimary}
-            />
-          )}
-        </div>
-      )}
 
       {showForm && (
         <form
@@ -521,7 +436,7 @@ export default function TreatmentPlanPanel({
                   <>
                     <button
                       type="button"
-                      onClick={() => handleComplete(p)}
+                      onClick={() => (onCompletePlan ? onCompletePlan(p) : handleComplete(p))}
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold transition"
                     >
                       <CheckCircle2 className="w-4 h-4" />

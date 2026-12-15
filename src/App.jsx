@@ -225,6 +225,8 @@ export default function App() {
   const [patientsLoaded, setPatientsLoaded] = useState(false);
   const [currentPatientDetail, setCurrentPatientDetail] = useState(null);
   const [toothModalNum, setToothModalNum] = useState(null);
+  // Diş detay penceresinden "Yapıldı İşle": hasta kartındaki Yeni İşlem Ekle penceresini plan bilgisiyle açtırır
+  const [planCompleteRequest, setPlanCompleteRequest] = useState(null);
 
   // Films state
   const [films, setFilms] = useState([]);
@@ -1884,6 +1886,8 @@ export default function App() {
             onEditFilm={(film) => setEditingFilm(film)}
             onDeleteFilm={handleAskDeleteFilm}
             onOpenToothModal={(num) => setToothModalNum(num)}
+            planCompleteRequest={planCompleteRequest}
+            onPlanCompleteRequestHandled={() => setPlanCompleteRequest(null)}
             onPatientFilmUploaded={async (newFilm, previewDataUrl) => {
               if (newFilm && previewDataUrl) {
                 setFilmUrlCache((p) => ({ ...p, [newFilm.storagePath]: previewDataUrl }));
@@ -2159,6 +2163,10 @@ export default function App() {
           handleAskDeleteRecord(rec);
         }}
         onOpenLightbox={handleOpenLightbox}
+        onCompletePlan={(plan, disNo) => {
+          setToothModalNum(null);
+          setPlanCompleteRequest({ plan, disNo });
+        }}
       />
 
       <LightboxModal

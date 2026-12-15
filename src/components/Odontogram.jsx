@@ -219,21 +219,176 @@ const KRON_TESLIM = 'stroke-[#172554] dark:stroke-[#BFDBFE]';
 const KRON_PLAN_CIZGI = 'stroke-[#2563EB] dark:stroke-[#3B82F6]';
 const KRON_PLAN_DOLGU = 'fill-[rgba(37,99,235,0.14)] dark:fill-[rgba(96,165,250,0.20)]';
 
+// Tedavi planı (henüz yapılmamış) katmanı: normal işlemlerden kesikli çizgi + amber / mor / fuşya renkle ayrılır
+const PLAN = {
+  amber: { stroke: '#D97706', dark: 'dark:stroke-[#FBBF24]', fill: 'rgba(245,158,11,0.22)' },
+  canal: { stroke: '#D946EF', dark: 'dark:stroke-[#F0ABFC]' },
+  ring: { stroke: '#C026D3', dark: 'dark:stroke-[#E879F9]' },
+  extract: { stroke: '#EA580C', dark: 'dark:stroke-[#FB923C]' },
+  crown: { stroke: '#9333EA', dark: 'dark:stroke-[#C084FC]', fill: 'rgba(147,51,234,0.16)' },
+  removal: { stroke: '#78716C', dark: 'dark:stroke-[#D6D3D1]' },
+};
+const PLAN_IMPLANT_YOLU = 'M15,39 L15.8,12 Q16,7 20,7 Q24,7 24.2,12 L25,39 Z';
+
+// Kanal çizgisinin kök ucu (yol mutlak koordinatlıdır; son sayı çifti uçtur)
+function canalTip(d) {
+  const n = String(d).match(/-?\d+(?:\.\d+)?/g);
+  return n && n.length >= 2 ? [Number(n[n.length - 2]), Number(n[n.length - 1])] : null;
+}
+
+/**
+ * plan: computePlannedOdontogram çıktısı (tek diş). Mevcut diş çiziminin üzerine kesikli "plan" katmanı çizer.
+ * Dolgu: kesikli amber + yarı saydam amber · Kanal: kesikli fuşya + kök ucunda halka · Post: kesikli amber çubuk ·
+ * Çekim: dişi soluklaştırmadan kesikli turuncu X · İmplant: kesikli amber hayalet vida · Kron / köprü: kesikli mor
+ * · Söküm: kesikli gri vurgu.
+ */
+function PlannedToothLayer({ anat, plan, st, isUpper, yarimCene, altCevir, crownX0, crownX1 }) {
+  const bridgeY = isUpper ? 48.5 : 23.5;
+  return (
+    <g aria-hidden="true">
+      {plan.filling && (
+        <path
+          transform={yarimCene}
+          d={anat.filling}
+          fill={PLAN.amber.fill}
+          stroke={PLAN.amber.stroke}
+          className={PLAN.amber.dark}
+          strokeWidth="1.7"
+          strokeDasharray="3,1.8"
+          strokeLinejoin="round"
+        />
+      )}
+      {plan.canal && (
+        <g
+          transform={yarimCene}
+          fill="none"
+          stroke={PLAN.canal.stroke}
+          className={PLAN.canal.dark}
+          strokeWidth="2.3"
+          strokeDasharray="3,2"
+          strokeLinecap="round"
+        >
+          {anat.canals.map((d) => {
+            const tip = canalTip(d);
+            return (
+              <g key={d}>
+                <path d={d} />
+                {tip && (
+                  <circle
+                    cx={tip[0]}
+                    cy={tip[1]}
+                    r="2.1"
+                    strokeDasharray="none"
+                    strokeWidth="1.3"
+                    stroke={PLAN.ring.stroke}
+                    className={PLAN.ring.dark}
+                    fill="rgba(217,70,239,0.18)"
+                  />
+                )}
+              </g>
+            );
+          })}
+        </g>
+      )}
+      {plan.post && (
+        <rect
+          transform={altCevir}
+          x="18.2"
+          y="17"
+          width="3.6"
+          height="30"
+          rx="1.3"
+          fill={PLAN.amber.fill}
+          stroke={PLAN.amber.stroke}
+          className={PLAN.amber.dark}
+          strokeWidth="1"
+          strokeDasharray="3,2"
+        />
+      )}
+      {plan.implant && !st.implant && (
+        <g transform={altCevir}>
+          <path
+            d={PLAN_IMPLANT_YOLU}
+            fill="rgba(245,158,11,0.18)"
+            stroke={PLAN.amber.stroke}
+            className={PLAN.amber.dark}
+            strokeWidth="1.2"
+            strokeDasharray="3,2"
+          />
+          <path
+            d="M14.4,14 L25.6,15.7 M14.4,19 L25.6,20.7 M14.6,24 L25.4,25.7 M14.8,29 L25.2,30.7 M15,34 L25,35.7"
+            stroke={PLAN.amber.stroke}
+            className={PLAN.amber.dark}
+            strokeWidth="1"
+            strokeLinecap="round"
+            strokeOpacity="0.8"
+          />
+        </g>
+      )}
+      {plan.removal && (
+        <path
+          transform={yarimCene}
+          d={anat.crown}
+          fill="rgba(120,113,108,0.12)"
+          stroke={PLAN.removal.stroke}
+          className={PLAN.removal.dark}
+          strokeWidth="2"
+          strokeDasharray="2.5,2"
+          strokeLinejoin="round"
+        />
+      )}
+      {plan.crown && (
+        <g>
+          <path
+            transform={yarimCene}
+            d={anat.crown}
+            fill={PLAN.crown.fill}
+            stroke={PLAN.crown.stroke}
+            className={PLAN.crown.dark}
+            strokeWidth="1.8"
+            strokeDasharray="3.5,2"
+            strokeLinejoin="round"
+          />
+          <g stroke={PLAN.crown.stroke} className={PLAN.crown.dark} strokeWidth="2.2" strokeDasharray="3.5,2">
+            {(plan.bridgeLeft || plan.pontic) && <line x1="-3" y1={bridgeY} x2={crownX0 + 1.5} y2={bridgeY} />}
+            {(plan.bridgeRight || plan.pontic) && <line x1={crownX1 - 1.5} y1={bridgeY} x2="43" y2={bridgeY} />}
+          </g>
+        </g>
+      )}
+      {plan.extracted && !st.extracted && (
+        <g
+          stroke={PLAN.extract.stroke}
+          className={PLAN.extract.dark}
+          strokeWidth="2.6"
+          strokeLinecap="round"
+          strokeDasharray="4,2.5"
+        >
+          <line x1="8" y1="14" x2="32" y2="58" />
+          <line x1="32" y1="14" x2="8" y2="58" />
+        </g>
+      )}
+    </g>
+  );
+}
+
 /**
  * dentureProps: { isSaddle, tur } — hareketli protezin eyer dişi: köksüz yapay diş (doğal diş ve X
  *   çizilmez). Pembe kaide burada değil, çene genişliğindeki ProtezKatmani'nda tek parça çizilir.
  * destekRole: { tur: 'hbp' | 'hassas', saddleSide: 'left' | 'right' | 'both' } — destek dişindeki tutucu.
  * Anamnez yoluyla eksik diş (extractedSource 'anamnez') hiç çizilmez; klinikte çekilen diş soluk + X.
  */
-export function AnatomicalToothSvg({ num, toothState, isUpper, size = 'default', dentureProps = null, destekRole = null }) {
+export function AnatomicalToothSvg({
+  num,
+  toothState,
+  isUpper,
+  size = 'default',
+  dentureProps = null,
+  destekRole = null,
+  plannedState = null,
+}) {
   const st = toothState || {};
   const svgCls = `w-full ${disKutusu(size).svgH} overflow-visible`;
   const isSaddle = dentureProps?.isSaddle === true;
-
-  // Anamnezden eksik (klinikten önce çekilmiş) diş: hiç çizilmez, yalnız yer tutucu boş alan
-  if (!isSaddle && st.extracted && st.extractedSource === 'anamnez') {
-    return <svg viewBox="0 0 40 72" className={svgCls} aria-hidden="true" />;
-  }
 
   // Süt azıları (54/55… 84/85) çok köklüdür: azı anatomisiyle çizilir
   const anat = getToothAnatomy(num, num > 50 && getToothRootCount(num) > 1);
@@ -245,6 +400,31 @@ export function AnatomicalToothSvg({ num, toothState, isUpper, size = 'default',
   const crownX1 = aynali ? 40 - anat.x0 : anat.x1;
   // Üst çene koordinatlarında yazılan ek çizimler (implant, post, tutucu…) alt dişte dikey çevrilir
   const altCevir = isUpper ? undefined : ALT_CEVIR;
+
+  // Tedavi planı katmanı (kesikli): mevcut çizimin üzerine biner
+  const plannedLayer =
+    plannedState && !isSaddle ? (
+      <PlannedToothLayer
+        anat={anat}
+        plan={plannedState}
+        st={st}
+        isUpper={isUpper}
+        yarimCene={yarimCene}
+        altCevir={altCevir}
+        crownX0={crownX0}
+        crownX1={crownX1}
+      />
+    ) : null;
+
+  // Anamnezden eksik (klinikten önce çekilmiş) diş: hiç çizilmez, yalnız yer tutucu boş alan
+  // (planlanan implant / köprü gövdesi varsa onun taslağı çizilir)
+  if (!isSaddle && st.extracted && st.extractedSource === 'anamnez') {
+    return (
+      <svg viewBox="0 0 40 72" className={svgCls} aria-hidden={plannedLayer ? undefined : 'true'}>
+        {plannedLayer}
+      </svg>
+    );
+  }
 
   const fillingColor = st.filling === 'estetik' ? '#06B6D4' : '#0284C7';
   const fillingStroke = st.filling === 'kuafaj' ? '#EAB308' : '#0369A1';
@@ -422,6 +602,8 @@ export function AnatomicalToothSvg({ num, toothState, isUpper, size = 'default',
           <line x1="32" y1="14" x2="8" y2="58" />
         </g>
       )}
+
+      {plannedLayer}
     </svg>
   );
 }
@@ -452,7 +634,40 @@ function renderToothOverlayBadge(tState, isUpper, size) {
   return null;
 }
 
-export function OdontogramLegend({ size = 'default' }) {
+// Aktif planı olan diş kutusu: kron / köprü planı mor, diğer planlar amber (kesikli çerçeve + "P" rozeti)
+const PLAN_KUTU = {
+  amber: {
+    border: 'border-dashed border-amber-500 dark:border-amber-400',
+    label: 'text-amber-700 dark:text-amber-300',
+    badge: 'bg-amber-500',
+  },
+  purple: {
+    border: 'border-dashed border-purple-500 dark:border-purple-400',
+    label: 'text-purple-700 dark:text-purple-300',
+    badge: 'bg-purple-600',
+  },
+};
+const planTone = (ps) => (ps?.items?.length > 0 ? (ps.crown ? 'purple' : 'amber') : null);
+const planLines = (ps) =>
+  (ps?.items || []).map(
+    (it) => `📋 Plan: ${it.islem}${it.disNo ? ` (${it.disNo})` : ''}${it.durum === 'Onaylandı' ? ' • onaylı' : ''}`
+  );
+
+function renderPlanRemovalBadge(isUpper, size) {
+  const posCls = isUpper ? 'bottom-0 -left-0.5' : 'top-0 -left-0.5';
+  const textCls =
+    size === 'lg' ? 'text-[11px] sm:text-xs px-1.5 py-0.5 rounded-md' : 'text-[9.5px] px-1 py-0.5 rounded';
+  return (
+    <span
+      className={`absolute ${posCls} ${textCls} font-extrabold leading-none ring-1 ring-white dark:ring-slate-100 shadow-xs bg-stone-500 text-white`}
+      title="Planlanan söküm"
+    >
+      Sök
+    </span>
+  );
+}
+
+export function OdontogramLegend({ size = 'default', showPlanned = true }) {
   return (
     <div
       className={
@@ -465,8 +680,28 @@ export function OdontogramLegend({ size = 'default' }) {
         <span className="w-3 h-3.5 rounded-sm bg-[#2563EB] border border-[#172554] dark:border-[#BFDBFE] inline-block" /> Teslim Kron/Protez
       </span>
       <span className="inline-flex items-center gap-1.5">
-        <span className="w-3 h-3.5 rounded-sm border border-dashed border-[#2563EB] dark:border-[#3B82F6] bg-[rgba(37,99,235,0.14)] dark:bg-[rgba(96,165,250,0.20)] inline-block" /> Planlanan Kron
+        <span className="w-3 h-3.5 rounded-sm border border-dashed border-[#2563EB] dark:border-[#3B82F6] bg-[rgba(37,99,235,0.14)] dark:bg-[rgba(96,165,250,0.20)] inline-block" /> Yapım Aşamasında Kron
       </span>
+      {showPlanned && (
+        <>
+          <span className="inline-flex items-center gap-1.5" title="Tedavi planındaki dolgu (henüz yapılmadı)">
+            <span className="w-3 h-3.5 rounded-sm border-[1.5px] border-dashed border-[#D97706] dark:border-[#FBBF24] bg-[rgba(245,158,11,0.22)] inline-block" /> Planlanan Dolgu
+          </span>
+          <span className="inline-flex items-center gap-1.5" title="Tedavi planındaki kanal tedavisi (henüz yapılmadı)">
+            <svg viewBox="0 0 24 14" className="w-6 h-3.5" aria-hidden="true">
+              <path d="M2,7 L19,7" fill="none" className="stroke-[#D946EF] dark:stroke-[#F0ABFC]" strokeWidth="2.3" strokeDasharray="3,2" strokeLinecap="round" />
+              <circle cx="20.5" cy="7" r="2.2" fill="rgba(217,70,239,0.18)" className="stroke-[#C026D3] dark:stroke-[#E879F9]" strokeWidth="1.2" />
+            </svg>
+            Planlanan Kanal
+          </span>
+          <span className="inline-flex items-center gap-1.5" title="Tedavi planındaki kron / köprü (henüz yapılmadı)">
+            <span className="w-3 h-3.5 rounded-sm border-[1.5px] border-dashed border-[#9333EA] dark:border-[#C084FC] bg-[rgba(147,51,234,0.16)] inline-block" /> Planlanan Kron/Köprü
+          </span>
+          <span className="inline-flex items-center gap-1.5" title="Üzerinde aktif tedavi planı olan diş">
+            <span className="px-1.5 py-0.5 rounded bg-amber-500 text-white text-[11px] font-extrabold leading-none">P</span> Aktif Planlı Diş
+          </span>
+        </>
+      )}
       <span className="inline-flex items-center gap-1.5">
         <span className="w-3 h-3 rounded-sm bg-[#EF4444] inline-block" /> Kırmızı Kök: Kanal
       </span>
@@ -576,6 +811,9 @@ export default function Odontogram({
   protezBantlari = null,
   // Hareketli protezin destek dişleri: { [num]: { tur: 'hbp' | 'hassas', color, title, saddleSide } }
   destekIsaretleri = {},
+  // Aktif tedavi planları (computePlannedOdontogram): { [num]: { filling, canal, crown, ..., items[] } } —
+  // kesikli "plan" katmanı + "P" rozeti olarak mevcut ağız durumunun üzerine çizilir
+  plannedOdontogramMap = {},
 }) {
   const [hoveredTooth, setHoveredTooth] = useState(null);
   const isLg = size === 'lg';
@@ -677,7 +915,14 @@ export default function Odontogram({
       tState?.extractedSource === 'anamnez' &&
       !tState?.pontic &&
       !tState?.implant;
-    const badgeEl = dentureProps ? null : renderToothOverlayBadge(tState, isUpper, size);
+    const plannedState = plannedOdontogramMap?.[num] || null;
+    const tone = planTone(plannedState);
+    const planPaint = tone ? PLAN_KUTU[tone] : null;
+    const planSatirlari = planLines(plannedState);
+    const badgeEl = dentureProps
+      ? null
+      : renderToothOverlayBadge(tState, isUpper, size) ||
+        (plannedState?.removal ? renderPlanRemovalBadge(isUpper, size) : null);
     const toothSvg = (
       <AnatomicalToothSvg
         num={num}
@@ -686,11 +931,25 @@ export default function Odontogram({
         size={size}
         dentureProps={dentureProps}
         destekRole={destekRole}
+        plannedState={plannedState}
       />
     );
+    // Aktif plan rozeti: film noktasıyla çakışmaması için film varsa soldan biraz içeride durur
+    const planBadgeEl = tone ? (
+      <span
+        className={`absolute z-10 -top-1.5 ${
+          filmCount > 0 ? 'right-2' : '-right-1'
+        } px-1 py-0.5 rounded text-[9px] sm:text-[10px] font-extrabold leading-none text-white ring-1 ring-white dark:ring-slate-100 shadow-xs ${planPaint.badge}`}
+        title={planSatirlari.join(' | ')}
+      >
+        P
+      </span>
+    ) : null;
 
     if (mode === 'detail') {
-      const count = history.length + filmCount;
+      const planCount = planSatirlari.length;
+      // Yalnızca planı olan (kaydı / filmi olmayan) diş de tıklanabilir: detay penceresinde plan görünür
+      const count = history.length + filmCount + planCount;
       const isActive = activeToothFilter === num;
       const barArkasi = !isPrimary && jawProtez[isUpper ? 'ust' : 'alt'].barSpan.has(num);
       const zemin = barArkasi ? 'bg-transparent' : 'bg-white';
@@ -706,11 +965,15 @@ export default function Odontogram({
           count > 0 ? 'hover:border-rose-400/70 hover:bg-rose-500/10 ' : ''
         }${imlec}`;
       } else if (anamnezBos) {
-        cls += `border-dashed border-slate-200/80 dark:border-slate-300 bg-slate-50/40 ${count > 0 ? 'hover:border-emerald-500 ' : ''}${imlec}`;
+        cls += `${
+          planPaint ? planPaint.border : 'border-dashed border-slate-200/80 dark:border-slate-300'
+        } bg-slate-50/40 ${count > 0 ? 'hover:border-emerald-500 ' : ''}${imlec}`;
       } else if (destekRole) {
         cls += `${
           destekRole.tur === 'hassas' ? 'border-amber-500 ring-1 ring-amber-300' : 'border-slate-500 ring-1 ring-slate-300'
         } ${zemin} ${count > 0 ? 'hover:border-emerald-500 ' : ''}${imlec}`;
+      } else if (planPaint) {
+        cls += `${planPaint.border} ${zemin} hover:border-emerald-500 cursor-pointer`;
       } else if (count > 0) {
         cls += `border-teal-300 ${zemin} hover:border-emerald-500 cursor-pointer`;
       } else {
@@ -723,6 +986,8 @@ export default function Odontogram({
               ? 'text-emerald-700'
               : dentureProps
               ? 'text-rose-700'
+              : planPaint
+              ? planPaint.label
               : anamnezBos
               ? 'text-slate-400'
               : count > 0
@@ -746,6 +1011,7 @@ export default function Odontogram({
         ...(destekIsaretleri?.[num]?.title ? [`🔗 ${destekIsaretleri[num].title}`] : []),
         ...history,
         ...(filmCount > 0 ? [`📷 ${filmCount} Radyografi Filmi`] : []),
+        ...planSatirlari,
       ];
 
       return (
@@ -764,6 +1030,7 @@ export default function Odontogram({
               title={`${filmCount} film`}
             />
           )}
+          {planBadgeEl}
           {toothMarkers[num] && (
             <span
               className={`absolute left-1 right-1 h-1 rounded-full z-10 ${isUpper ? 'bottom-0.5' : 'top-0.5'}`}
@@ -812,7 +1079,11 @@ export default function Odontogram({
     } else if (allowedSet !== null) {
       cls += `border-teal-300 ${anamnezBos ? 'border-dashed ' : ''}bg-teal-50/35 hover:border-teal-500 cursor-pointer`;
     } else if (anamnezBos) {
-      cls += 'border-dashed border-slate-200/80 dark:border-slate-300 bg-slate-50/40 hover:border-teal-400 cursor-pointer';
+      cls += `${
+        planPaint ? planPaint.border : 'border-dashed border-slate-200/80 dark:border-slate-300'
+      } bg-slate-50/40 hover:border-teal-400 cursor-pointer`;
+    } else if (planPaint) {
+      cls += `${planPaint.border} ${barZemin} hover:border-teal-400 cursor-pointer`;
     } else {
       cls += `border-slate-200 ${barZemin} hover:border-teal-400 cursor-pointer`;
     }
@@ -824,7 +1095,11 @@ export default function Odontogram({
             ? 'text-rose-700'
             : isSel
             ? 'text-emerald-700'
-            : isDisallowed || anamnezBos
+            : isDisallowed
+            ? 'text-slate-400'
+            : planPaint
+            ? planPaint.label
+            : anamnezBos
             ? 'text-slate-400'
             : 'text-slate-700'
         }`}
@@ -838,13 +1113,14 @@ export default function Odontogram({
         {badgeEl}
       </div>
     );
+    const tumSatirlar = [...history, ...planSatirlari];
     const toothTitle =
       isDisallowed && disabledToothHint
-        ? history.length > 0
-          ? `${disabledToothHint} (${num}: ${history.join(', ')})`
+        ? tumSatirlar.length > 0
+          ? `${disabledToothHint} (${num}: ${tumSatirlar.join(', ')})`
           : disabledToothHint
-        : history.length > 0
-        ? `${num}: ${history.join(', ')}`
+        : tumSatirlar.length > 0
+        ? `${num}: ${tumSatirlar.join(', ')}`
         : undefined;
 
     return (
@@ -859,11 +1135,12 @@ export default function Odontogram({
           }
           onToggleTooth && onToggleTooth(num);
         }}
-        onMouseEnter={() => history.length > 0 && setHoveredTooth({ num, history })}
+        onMouseEnter={() => tumSatirlar.length > 0 && setHoveredTooth({ num, history: tumSatirlar })}
         onMouseLeave={() => setHoveredTooth(null)}
         title={toothTitle}
         className={cls}
       >
+        {planBadgeEl}
         {isUpper ? (
           <>
             {label}
@@ -1004,7 +1281,9 @@ export default function Odontogram({
         </div>
       )}
 
-      {!bare && <OdontogramLegend size={size} />}
+      {!bare && (
+        <OdontogramLegend size={size} showPlanned={Object.keys(plannedOdontogramMap || {}).length > 0} />
+      )}
     </div>
   );
 }

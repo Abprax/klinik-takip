@@ -64,6 +64,7 @@ import {
   buildNoteWithTags,
   compressImageToJpeg,
   createThumbnailJpeg,
+  doesRecordMatchPlanProcedure,
   evaluateKanalUstuDolgu,
   formatDateTR,
   getDisSimantasyonUnitPrim,
@@ -2079,6 +2080,29 @@ export async function addRecord(payload) {
   });
   const kanalAdim = anamnez ? null : await ensureKanalOnAdimlariSafe({ hasta, disNo, islem });
 
+  // Girilen işlem tedavi planındaki kalemleri (diş bazlı, kısmi / tam) otomatik tamamlar; hata kaydı bozmaz
+  let planSync = null;
+  if (!anamnez && payload?.skipPlanSync !== true && savedRecord?.id) {
+    planSync = await syncTreatmentPlansOnRecordAddedSafe({
+      hasta,
+      islem,
+      disNo,
+      recordId: savedRecord.id,
+      planItemId: payload?.planItemId,
+      teslimDurumu,
+    });
+    if (followUpRecord?.id) {
+      const fuSync = await syncTreatmentPlansOnRecordAddedSafe({
+        hasta,
+        islem: followUpRecord.islem,
+        disNo,
+        recordId: followUpRecord.id,
+        teslimDurumu: 'Teslim Edildi',
+      });
+      planSync = fuSync?.count ? fuSync : planSync;
+    }
+  }
+
   const baseMsg = birlesen
     ? `Diş ${disNo} mevcut "${islem}" kaydına eklendi (${savedRecord.disNo}).`
     : kanalUstuEval?.primBlocked && !primsiz && !anamnez
@@ -2086,14 +2110,121 @@ export async function addRecord(payload) {
       : followUpRecord
       ? `Dentin provası ve teslim kaydı (${followUpRecord.islem.split(' — ')[1] || 'Teslim'}) kaydedildi.`
       : 'İşlem başarıyla kaydedildi.';
-  const msg = [baseMsg, labResult?.message, kanalAdim?.message].filter(Boolean).join(' ');
+  const msg = [baseMsg, labResult?.message, kanalAdim?.message, planSync?.message].filter(Boolean).join(' ');
   return {
     success: true,
     message: msg,
     record: savedRecord,
     followUpRecord,
     lab: labResult,
+    planSync,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Tedavi planı ↔ yapılan işlem: kayıt eklenince eşleşen aktif plan kalemleri diş bazlı tamamlanır.
+// Kısmi (örn. 16, 26, 36 planlı, 16 yapıldı): mevcut kalem kalan dişlerle güncellenir, yapılan diş
+// ayrı "Tamamlandı" kalemi olur. Plan şeması değişmez.
+// ---------------------------------------------------------------------------
+async function syncTreatmentPlansOnRecordAdded({ hasta, islem, disNo, recordId, planItemId = null, teslimDurumu = '' }) {
+  const name = String(hasta || '').trim();
+  if (!name || !recordId || isKayitsizDisHasta(name)) return { count: 0, message: '' };
+
+  const { data, error } = await supabase
+    .from('tedavi_planlari')
+    .select('*')
+    .ilike('hasta', escapeLikePattern(name))
+    .in('durum', ['Planlandı', 'Onaylandı'])
+    .order('id');
+  if (error) throw error;
+  const plans = (data || []).map(mapTreatmentPlanRow);
+  if (plans.length === 0) return { count: 0, message: '' };
+
+  const remainingRec = new Set(parseRecordTeeth(disNo));
+  const explicitId = planItemId !== undefined && planItemId !== null && planItemId !== '' ? String(planItemId) : '';
+  const explicitPlan = explicitId ? plans.find((p) => String(p.id) === explicitId) : null;
+  let done = 0;
+
+  const completeOne = async (plan, { force }) => {
+    const planTeeth = parseRecordTeeth(plan.disNo);
+    if (planTeeth.length === 0) {
+      // Dişsiz plan (örn. Detpol): açıkça seçildiyse ya da işlem adı birebir aynıysa tamamlanır
+      const exact =
+        String(plan.islem || '').trim().toLocaleLowerCase('tr-TR') ===
+        String(islem || '').trim().toLocaleLowerCase('tr-TR');
+      if (!force && !exact) return false;
+      const { error: upErr } = await supabase
+        .from('tedavi_planlari')
+        .update({ durum: 'Tamamlandı', tamamlanan_kayit_id: recordId })
+        .eq('id', plan.id);
+      if (upErr) throw upErr;
+      return true;
+    }
+    const matched = planTeeth.filter((t) => remainingRec.has(t));
+    if (matched.length === 0) return false;
+    matched.forEach((t) => remainingRec.delete(t));
+    const matchedSet = new Set(matched);
+    const remaining = planTeeth.filter((t) => !matchedSet.has(t));
+    if (remaining.length === 0) {
+      const { error: upErr } = await supabase
+        .from('tedavi_planlari')
+        .update({ durum: 'Tamamlandı', tamamlanan_kayit_id: recordId })
+        .eq('id', plan.id);
+      if (upErr) throw upErr;
+      return true;
+    }
+    const unit = Number(plan.birimUcret) || 0;
+    const { error: upErr } = await supabase
+      .from('tedavi_planlari')
+      .update({
+        dis_no: remaining.join(', '),
+        adet: remaining.length,
+        toplam_ucret: remaining.length * unit,
+      })
+      .eq('id', plan.id);
+    if (upErr) throw upErr;
+    const { error: insErr } = await supabase.from('tedavi_planlari').insert({
+      hasta: plan.hasta || name,
+      doktor_id: plan.doktorId || null,
+      tarih: plan.tarih || toIsoDateLocal(new Date()),
+      dis_no: matched.join(', '),
+      islem: plan.islem,
+      adet: matched.length,
+      birim_ucret: unit,
+      toplam_ucret: matched.length * unit,
+      durum: 'Tamamlandı',
+      not_text: plan.not || '',
+      tamamlanan_kayit_id: recordId,
+    });
+    if (insErr) throw insErr;
+    return true;
+  };
+
+  let handledExplicit = false;
+  if (explicitPlan) handledExplicit = await completeOne(explicitPlan, { force: true });
+  if (handledExplicit) done += 1;
+
+  if (!handledExplicit) {
+    for (const plan of plans) {
+      if (explicitPlan && plan.id === explicitPlan.id) continue;
+      if (!doesRecordMatchPlanProcedure(islem, plan.islem, { teslimDurumu })) continue;
+      if (await completeOne(plan, { force: false })) done += 1;
+    }
+  }
+
+  return {
+    count: done,
+    message: done > 0 ? `Tedavi planında ${done} kalem tamamlandı olarak güncellendi.` : '',
+  };
+}
+
+async function syncTreatmentPlansOnRecordAddedSafe(args) {
+  try {
+    return await syncTreatmentPlansOnRecordAdded(args);
+  } catch (err) {
+    console.warn('Tedavi planı otomatik tamamlanamadı:', err);
+    return null;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -3583,6 +3714,7 @@ export async function completeTreatmentPlanItem(
     teslimDurumu,
     teslimFormu,
     labAction: meta.deliveryFollowUp ? labAction : '',
+    skipPlanSync: true,
   });
 
   await supabase

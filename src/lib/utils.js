@@ -1570,6 +1570,160 @@ export function computePatientOdontogram(records) {
 
 export const resolvePatientOdontogram = computePatientOdontogram;
 
+/**
+ * Tedavi planı kaleminin klinik grubu (diş şemasındaki planlanan çizim + plan↔kayıt eşleştirmesi için).
+ * 'crownRemoval' | 'implantRemoval' | 'implant' | 'fixed' | 'extraction' | 'canal' | 'canalStage' | 'post'
+ * | 'filling' | 'restor' | 'pulpa' | 'fissur' | '' (şemada çizilmeyen işlem).
+ * Kurallar computePatientOdontogram ile uyumludur.
+ */
+export function classifyPlanProcedure(islemName) {
+  const clean = String(islemName || '').trim();
+  const proc = clean.toLocaleLowerCase('tr-TR');
+  if (!proc || proc.includes('muayene') || proc.includes('röntgen') || proc.includes('tomografi')) return '';
+  if (isKronKopruSokumu(clean)) return 'crownRemoval';
+  if (isImplantSokumu(clean)) return 'implantRemoval';
+  if (isImplantPlacementProcedure(clean)) return 'implant';
+  if (
+    proc.startsWith('implant üstü') ||
+    (!proc.includes('kompozit lamine') &&
+      (proc.includes('porselen') ||
+        proc.includes('zirkon') ||
+        proc.includes('kron') ||
+        proc.includes('köprü') ||
+        proc.includes('e-max') ||
+        proc.includes('emax') ||
+        proc.includes('lamine veneer')))
+  ) {
+    return 'fixed';
+  }
+  if (proc.includes('çekim')) return 'extraction';
+  if (isCompletedRootCanalProcedure(clean)) return 'canal';
+  if (proc.includes('kanal başlangıcı') || proc.includes('kanal ara seansı')) return 'canalStage';
+  if (proc.includes('post') && !proc.includes(' — ')) return 'post';
+  if (proc.includes('kuafaj') || proc.includes('amputasyon')) return 'pulpa';
+  if (
+    proc.includes('bonding') ||
+    proc.includes('kompozit lamine') ||
+    proc.includes('inley') ||
+    proc.includes('onley')
+  ) {
+    return 'restor';
+  }
+  if (proc.includes('estetik dolgu') || proc.includes('dolgu')) return 'filling';
+  if (proc.includes('fissür')) return 'fissur';
+  return '';
+}
+
+/**
+ * Girilen (yapılan) işlem, planlanan işlemi karşılar mı?
+ * Birebir aynı ad her zaman eşleşir; aksi halde aynı klinik grup. Kanal başlangıcı / ara seansı yalnızca birebir
+ * aynı adla eşleşir (planlanan kanal dolumunu erken tamamlamaz). Sabit protez yalnızca teslim edildiyse
+ * (veya aşamasız doğrudan kron / köprü kaydıysa) eşleşir; ölçü / preparasyon / geçici aşamaları planı tamamlamaz.
+ */
+export function doesRecordMatchPlanProcedure(recordIslem, planIslem, { teslimDurumu = '' } = {}) {
+  const r = String(recordIslem || '').trim().toLocaleLowerCase('tr-TR');
+  const p = String(planIslem || '').trim().toLocaleLowerCase('tr-TR');
+  if (!r || !p) return false;
+  if (r === p) return true;
+  const rk = classifyPlanProcedure(recordIslem);
+  const pk = classifyPlanProcedure(planIslem);
+  if (!rk || rk !== pk) return false;
+  if (rk === 'canalStage') return false;
+  if (rk === 'fixed') {
+    if (
+      r.includes('resimantasyon') ||
+      r.includes('desimantasyon') ||
+      r.includes('kontrol') ||
+      r.includes('revizyon') ||
+      r.includes('tamir')
+    ) {
+      return false;
+    }
+    if (r.startsWith('implant üstü') !== p.startsWith('implant üstü')) return false;
+    return String(teslimDurumu || '').trim() === 'Teslim Edildi' || !r.includes(' — ');
+  }
+  return true;
+}
+
+/**
+ * Aktif tedavi planlarından (Planlandı / Onaylandı) diş başına planlanan durum haritası.
+ * odontogramMap (mevcut ağız durumu) verilirse, eksik dişe planlanan kron / köprü gövde (pontic) sayılır.
+ * Dönüş: { [diş]: { filling, canal, post, extracted, implant, crown, pontic, bridgeLeft, bridgeRight, removal, items[] } }
+ */
+export function computePlannedOdontogram(plans, odontogramMap = {}) {
+  const map = {};
+  const entry = (num) => {
+    if (!map[num]) {
+      map[num] = {
+        filling: false,
+        canal: false,
+        post: false,
+        extracted: false,
+        implant: false,
+        crown: false,
+        pontic: false,
+        bridgeLeft: false,
+        bridgeRight: false,
+        removal: false,
+        items: [],
+      };
+    }
+    return map[num];
+  };
+
+  (plans || []).forEach((plan) => {
+    if (plan?.durum !== 'Planlandı' && plan?.durum !== 'Onaylandı') return;
+    const proc = String(plan.islem || '').toLocaleLowerCase('tr-TR');
+    const kind = classifyPlanProcedure(plan.islem);
+    if (!kind) return;
+    const teeth =
+      isArchOrQuadrantSelection(plan.disNo) && !proc.includes('çekim')
+        ? parseExplicitTeeth(plan.disNo)
+        : parseRecordTeeth(plan.disNo);
+    if (teeth.length === 0) return;
+
+    const item = {
+      id: plan.id,
+      islem: plan.islem,
+      disNo: plan.disNo,
+      adet: plan.adet,
+      birimUcret: plan.birimUcret,
+      durum: plan.durum,
+      tarih: plan.tarih,
+      not: plan.not || '',
+    };
+
+    teeth.forEach((num) => {
+      const st = entry(num);
+      st.items.push(item);
+      if (kind === 'filling' || kind === 'restor' || kind === 'pulpa' || kind === 'fissur') st.filling = true;
+      else if (kind === 'canal' || kind === 'canalStage') st.canal = true;
+      else if (kind === 'post') st.post = true;
+      else if (kind === 'extraction') st.extracted = true;
+      else if (kind === 'implant') st.implant = true;
+      else if (kind === 'crownRemoval' || kind === 'implantRemoval') st.removal = true;
+      else if (kind === 'fixed') {
+        st.crown = true;
+        const cur = odontogramMap?.[num];
+        if (cur?.extracted && !cur?.implant) st.pontic = true;
+      }
+    });
+
+    if (kind === 'fixed') {
+      groupContiguousBridgeTeeth(teeth).forEach((grp) => {
+        if (grp.length < 2) return;
+        grp.forEach((num, i) => {
+          const st = entry(num);
+          if (i > 0) st.bridgeLeft = true;
+          if (i < grp.length - 1) st.bridgeRight = true;
+        });
+      });
+    }
+  });
+
+  return map;
+}
+
 export function isSlotOffHours(slotTime, vardiyaTipi) {
   if (!vardiyaTipi) return false;
   if (vardiyaTipi === 'İzinli') return true;

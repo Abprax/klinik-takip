@@ -30,6 +30,7 @@ import {
   isSessionOnlyProcedure,
   DIS_SIMANTASYON_ISLEM,
   KAYITSIZ_DIS_HASTA,
+  computePlannedOdontogram,
   resolvePatientOdontogram,
   toIsoDateLocal,
 } from '../lib/utils';
@@ -55,6 +56,8 @@ export default function QuickAddTab({
   lockedPatient = '',
   lockedPatientRecords = null,
   lockedDoktorId = '',
+  // Hastanın tedavi planları (verilmezse hasta bağlamından okunur): şemada planlanan ağız durumu çizilir
+  lockedPatientPlans = null,
   compactHeader = false,
   onClearPrefill,
   onSaved,
@@ -78,6 +81,9 @@ export default function QuickAddTab({
 
   const [activePatientRecords, setActivePatientRecords] = useState([]);
   const [activeOdontogramMap, setActiveOdontogramMap] = useState({});
+  const [fetchedPlans, setFetchedPlans] = useState([]);
+  // "Yapıldı İşle" ile gelindiyse tamamlanacak plan kalemi (kayıtta planItemId olarak gider)
+  const [planItemId, setPlanItemId] = useState(null);
   const [patientContextLoading, setPatientContextLoading] = useState(false);
 
   const [selectedIslem, setSelectedIslem] = useState('');
@@ -106,17 +112,24 @@ export default function QuickAddTab({
 
   const hastaInputRef = useRef(null);
   const fetchRequestIdRef = useRef(0);
-  // Kullanıcı "Hekim Belirsiz" seçtiyse sonradan gelen hasta bağlamı hekimi ezmesin
+  // Kullanıcı hekimi bilerek boş ("Doktor Seçilmedi / Belirsiz") bıraktıysa sonradan gelen hasta bağlamı
+  // veya varsayılan hekim seçimi bunu ezmesin
   const hekimBelirsizRef = useRef(false);
-  hekimBelirsizRef.current = tarihBelirsiz && !doktorId;
+  const varsayilanHekimUygulandiRef = useRef(false);
+  const handleDoctorChange = (val) => {
+    hekimBelirsizRef.current = !val;
+    setDoktorId(val);
+  };
 
-  // Varsayılan aktif doktoru seç (tarih belirsizken boş seçim "Hekim Belirsiz" demektir)
+  // Varsayılan aktif doktoru yalnızca bir kez seç; sonrasında boş seçim kullanıcıya aittir
   useEffect(() => {
-    if (!doktorId && !tarihBelirsiz && doctors.length > 0 && !lockedDoktorId) {
+    if (varsayilanHekimUygulandiRef.current || doctors.length === 0) return;
+    varsayilanHekimUygulandiRef.current = true;
+    if (!doktorId && !lockedDoktorId && !hekimBelirsizRef.current) {
       const firstActive = doctors.find((d) => d.aktif !== false);
       if (firstActive) setDoktorId(firstActive.id);
     }
-  }, [doctors, doktorId, lockedDoktorId, tarihBelirsiz]);
+  }, [doctors, doktorId, lockedDoktorId]);
 
   const procMeta = useMemo(
     () => detectProcedureMeta(selectedIslem, tarife),
@@ -135,14 +148,28 @@ export default function QuickAddTab({
       setHasta(prefill.hasta);
       fetchPatientContext(prefill.hasta);
     }
-    if (prefill.doktorId) setDoktorId(prefill.doktorId);
+    if (prefill.doktorId) {
+      hekimBelirsizRef.current = false;
+      setDoktorId(prefill.doktorId);
+    }
     if (prefill.disNo !== undefined) {
       setDisNo(prefill.disNo || '');
       parseManualDisNo(prefill.disNo || '');
+      const hasPrimaryPrefill = String(prefill.disNo || '')
+        .split(/[\s,;]+/)
+        .map((t) => parseInt(t, 10))
+        .some((n) => FDI_PRIMARY_UPPER.includes(n) || FDI_PRIMARY_LOWER.includes(n));
+      if (hasPrimaryPrefill) setShowPrimaryTeeth(true);
     }
     if (prefill.islem) {
       handleProcedureChange(prefill.islem);
     }
+    // Plan ücreti varsayılan tarife ücretini ezer (plandaki fiyat korunur)
+    if (prefill.birimUcret !== undefined && prefill.birimUcret !== null && prefill.birimUcret !== '') {
+      setBirimUcret(prefill.birimUcret);
+    }
+    if (prefill.not) setNot(String(prefill.not));
+    setPlanItemId(prefill.planItemId ?? null);
     onClearPrefill?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefill]);
@@ -153,6 +180,7 @@ export default function QuickAddTab({
     if (!trimmed) {
       setActivePatientRecords([]);
       setActiveOdontogramMap({});
+      setFetchedPlans([]);
       setPatientContextLoading(false);
       return;
     }
@@ -162,6 +190,7 @@ export default function QuickAddTab({
     if (!exact) {
       setActivePatientRecords([]);
       setActiveOdontogramMap({});
+      setFetchedPlans([]);
       setPatientContextLoading(false);
       return;
     }
@@ -172,6 +201,7 @@ export default function QuickAddTab({
       const recs = res.records || [];
       setActivePatientRecords(recs);
       setActiveOdontogramMap(resolvePatientOdontogram(recs));
+      setFetchedPlans(res.treatmentPlans || []);
       if (res.profile?.doktorId && !lockedDoktorId && !hekimBelirsizRef.current) {
         setDoktorId(res.profile.doktorId);
       }
@@ -188,7 +218,7 @@ export default function QuickAddTab({
   useEffect(() => {
     if (lockedPatient) {
       setHasta(lockedPatient);
-      if (lockedDoktorId) setDoktorId(lockedDoktorId);
+      if (lockedDoktorId && !hekimBelirsizRef.current) setDoktorId(lockedDoktorId);
       if (Array.isArray(lockedPatientRecords)) {
         setActivePatientRecords(lockedPatientRecords);
         setActiveOdontogramMap(resolvePatientOdontogram(lockedPatientRecords));
@@ -207,6 +237,7 @@ export default function QuickAddTab({
       fetchRequestIdRef.current += 1;
       setActivePatientRecords([]);
       setActiveOdontogramMap({});
+      setFetchedPlans([]);
       setPatientContextLoading(false);
       return;
     }
@@ -400,7 +431,7 @@ export default function QuickAddTab({
   const conditionalCount = conditionalQuestionCount + (isKanalUstu ? 1 : 0);
 
   const previewUnitPrim = useMemo(() => {
-    if (!selectedIslem || primsiz || anamnez || (tarihBelirsiz && !doktorId)) return 0;
+    if (!selectedIslem || primsiz || anamnez || !doktorId) return 0;
     if (procMeta.asksDelivery && teslimAnswer !== 'Teslim Edildi') return 0;
     // Dentin provası teslim edildiyse prim otomatik eklenen teslim kaydında görünür
     if (procMeta.deliveryFollowUp) {
@@ -412,7 +443,7 @@ export default function QuickAddTab({
     }
     const u = getToothBasedUnitPrim(selectedIslem, disNo, adet, tarife);
     return u !== null ? u : 0;
-  }, [selectedIslem, primsiz, anamnez, tarihBelirsiz, doktorId, procMeta, teslimAnswer, tarife, isKanalUstu, kanalUstuEval, disNo, adet]);
+  }, [selectedIslem, primsiz, anamnez, doktorId, procMeta, teslimAnswer, tarife, isKanalUstu, kanalUstuEval, disNo, adet]);
 
   const previewTotalPrim = useMemo(() => {
     const qty = Math.max(1, Number(adet) || 1);
@@ -436,6 +467,16 @@ export default function QuickAddTab({
     return cloned;
   }, [activeOdontogramMap, selectedTeeth, selectedIslem, teslimAnswer]);
 
+  // Planlanan ağız durumu: mevcut durumun üzerine kesikli / "P" rozetli planlanan işlemler çizilir
+  const activePlannedOdontogramMap = useMemo(
+    () =>
+      computePlannedOdontogram(
+        Array.isArray(lockedPatientPlans) ? lockedPatientPlans : fetchedPlans,
+        activeOdontogramMap
+      ),
+    [lockedPatientPlans, fetchedPlans, activeOdontogramMap]
+  );
+
   // Hareketli protez çizimi: hastanın mevcut protezleri + şu an girilen (çene / diş seçilince görünür)
   const ceneGerekli = useMemo(() => hareketliCeneGerekli(selectedIslem), [selectedIslem]);
   const hareketliCizim = useMemo(() => {
@@ -458,10 +499,6 @@ export default function QuickAddTab({
     }
     if (!selectedIslem) {
       showToast('Lütfen listeden bir işlem seçiniz.', 'error');
-      return;
-    }
-    if (!doktorId && doctors.length > 0 && !anamnez && !tarihBelirsiz) {
-      showToast('Lütfen işlemi yapan hekimi seçiniz.', 'error');
       return;
     }
     if (ceneGerekli && !isKayitsiz && getSelectedToothCount(disNo) === 0) {
@@ -558,6 +595,7 @@ export default function QuickAddTab({
           : showLabQuestion
           ? labAction
           : '',
+        planItemId: planItemId ?? undefined,
       });
 
       const payVal = Number(paymentAmount) || 0;
@@ -602,6 +640,7 @@ export default function QuickAddTab({
       setTakePayment(false);
       setPaymentTotalAmount('');
       setPaymentAmount('');
+      setPlanItemId(null);
 
       if (!lockedPatient) hastaInputRef.current?.focus();
       await onSaved?.(res.record);
@@ -699,24 +738,20 @@ export default function QuickAddTab({
           <div className="sm:col-span-6 xl:col-span-3">
             <DoctorSelect
               id="quickAddDoctor"
-              label={
-                anamnez
-                  ? 'Hekim (anamnez kaydına yazılmaz)'
-                  : tarihBelirsiz
-                    ? 'İşlemi Yapan Hekim'
-                    : 'İşlemi Yapan Hekim *'
-              }
-              emptyLabel={tarihBelirsiz && !anamnez ? 'Hekim Belirsiz' : undefined}
+              label={anamnez ? 'Hekim (anamnez kaydına yazılmaz)' : 'İşlemi Yapan Hekim (isteğe bağlı)'}
+              emptyLabel="Doktor Seçilmedi / Belirsiz"
               value={doktorId}
-              onChange={setDoktorId}
+              onChange={handleDoctorChange}
               doctors={doctors}
               onlyActive={!(tarihBelirsiz || (tarih && tarih < toIsoDateLocal(new Date())))}
               size="lg"
               className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base text-slate-900 focus:border-teal-500 outline-none"
             />
-            {tarihBelirsiz && !anamnez && !doktorId && (
+            {!anamnez && !doktorId && (
               <p className="mt-1 text-xs text-amber-800">
-                Tarihi ve hekimi bilinmeyen, klinikte yapılmış işlem olarak kaydedilir; protez işlemiyse vakaya eklenir.
+                {tarihBelirsiz
+                  ? 'Tarihi ve hekimi bilinmeyen, klinikte yapılmış işlem olarak kaydedilir; protez işlemiyse vakaya eklenir.'
+                  : 'Hekim seçilmediği için işlem hekimsiz (primsiz) kaydedilir.'}
               </p>
             )}
           </div>
@@ -858,6 +893,7 @@ export default function QuickAddTab({
               size="lg"
               showQuadrants
               odontogramMap={previewOdontogramMap}
+              plannedOdontogramMap={activePlannedOdontogramMap}
               protezBantlari={hareketliCizim?.bantlar || null}
               destekIsaretleri={hareketliCizim?.destek || {}}
               selectedTeeth={selectedTeeth}

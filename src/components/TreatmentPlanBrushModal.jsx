@@ -14,6 +14,7 @@ import { addTreatmentPlanItemsBatch } from '../lib/api';
 import {
   formatDisNoFdi,
   computePatientOdontogram,
+  computePlannedOdontogram,
   formatTL,
   getProcedureDefaultFee,
   groupContiguousBridgeTeeth,
@@ -164,22 +165,6 @@ export default function TreatmentPlanBrushModal({
   const previewOdontogramMap = useMemo(() => {
     const today = toIsoDateLocal(new Date());
 
-    const activeSavedPlanRecords = (plans || [])
-      .filter((p) => (p.durum === 'Planlandı' || p.durum === 'Onaylandı') && p.disNo)
-      .map((p, idx) => ({
-        id: `saved-plan-${p.id || idx}`,
-        tarih: p.tarih || today,
-        saat: '',
-        hasta: hastaAdi,
-        disNo: p.disNo,
-        islem: p.islem,
-        adet: p.adet || 1,
-        birimPrim: 0,
-        toplamPrim: 0,
-        not: p.not ? `${p.not} [Kayıtlı Plan]` : '[Kayıtlı Plan]',
-        teslimDurumu: '',
-      }));
-
     const syntheticDraftRecords = resolvedPlanItems.map((it, idx) => ({
       // Sıfır dolgulu sıra: önizlemede söküm, aynı günkü yeni protezden önce işlensin
       id: `draft-plan-${String(idx).padStart(3, '0')}-${it.itemKey}`,
@@ -196,11 +181,20 @@ export default function TreatmentPlanBrushModal({
     }));
 
     const combined = showExistingMouth
-      ? [...(patientRecords || []), ...activeSavedPlanRecords, ...syntheticDraftRecords]
+      ? [...(patientRecords || []), ...syntheticDraftRecords]
       : syntheticDraftRecords;
 
     return computePatientOdontogram(combined);
-  }, [patientRecords, plans, resolvedPlanItems, showExistingMouth, hastaAdi]);
+  }, [patientRecords, resolvedPlanItems, showExistingMouth, hastaAdi]);
+
+  // Kayıtlı aktif planlar ana şemadaki gibi kesikli "plan" katmanıyla gösterilir
+  const savedPlannedMap = useMemo(
+    () =>
+      showExistingMouth
+        ? computePlannedOdontogram(plans, computePatientOdontogram(patientRecords || []))
+        : {},
+    [plans, patientRecords, showExistingMouth]
+  );
 
   if (!open) return null;
 
@@ -487,6 +481,7 @@ export default function TreatmentPlanBrushModal({
             mode="interactive"
             size="lg"
             odontogramMap={previewOdontogramMap}
+            plannedOdontogramMap={savedPlannedMap}
             selectedTeeth={draftToothNumbers}
             showPrimaryTeeth={showPrimaryTeeth}
             onTogglePrimary={() => setShowPrimaryTeeth((v) => !v)}
