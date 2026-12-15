@@ -91,14 +91,16 @@ const MONOLITIK_VARIANTS_SABIT = [
 const KAPANIS_STEP = { name: 'Kapanış Kaydı Sonrası (Diş Dizimi)', expects: ['Mum Duvar / Dişli Prova'] };
 
 const TAMIR_EDILMIS_PROTEZ = 'Tamir Edilmiş Protez';
+const TAMIR_GLAZELI = "Tamir Edilmiş Glaze'li Protez";
+const TAMIR_GLAZESIZ = 'Tamir Edilmiş Glazesiz Protez';
 const HAREKETLI_TAMIR = { name: 'Tamir / Besleme', expects: [TAMIR_EDILMIS_PROTEZ] };
 
 // "Protez Tamiri / Kırık Onarımı": çıkan protez laba tamire gider
 // (sabit: porselen yığma vb. → Osman Abi; hareketli: kaide kırığı, diş ekleme vb. → Hacı Abi)
 export const SABIT_TAMIR_TURU = 'Sabit Protez Tamiri';
 export const HAREKETLI_TAMIR_TURU = 'Hareketli Protez Tamiri';
-const SABIT_TAMIR_STEP = { name: 'Porselen Tamiri / Yığma', expects: [TAMIR_EDILMIS_PROTEZ] };
-const YENIDEN_GLAZE_STEP = { name: 'Yeniden Glaze', expects: [GLAZELI_PROTEZ] };
+const SABIT_TAMIR_STEP = { name: 'Porselen Tamiri / Yığma', expects: [TAMIR_GLAZELI] };
+const YENIDEN_GLAZE_STEP = { name: 'Yeniden Glaze', expects: [TAMIR_GLAZELI] };
 
 const TAMIR_GROUP = {
   title: 'Protez Tamiri',
@@ -108,8 +110,10 @@ const TAMIR_GROUP = {
       flow: {
         lab: 'Osman Abi',
         steps: [SABIT_TAMIR_STEP, YENIDEN_GLAZE_STEP, REVIZYON_STEP],
-        gelenItems: [TAMIR_EDILMIS_PROTEZ, GLAZELI_PROTEZ],
-        nextStepByGelen: {},
+        gelenItems: [TAMIR_GLAZELI, TAMIR_GLAZESIZ],
+        nextStepByGelen: {
+          [TAMIR_GLAZESIZ]: YENIDEN_GLAZE_STEP.name,
+        },
       },
     },
     {
@@ -607,7 +611,8 @@ export function planClinicRecordsForLabClose({
   // Hareketli protez tamiri hastaya verilir; ayrıca klinik kayıt gerekmez.
   // Yeniden glaze (Glaze'li Protez) de aynı şekilde primsiz resimantasyondur; ikinci teslim primi oluşmaz.
   if (protezTuru === SABIT_TAMIR_TURU) {
-    if (!delivered || (isAdi !== TAMIR_EDILMIS_PROTEZ && isAdi !== GLAZELI_PROTEZ)) return [];
+    const tamirDonus = [TAMIR_GLAZELI, TAMIR_GLAZESIZ, TAMIR_EDILMIS_PROTEZ, GLAZELI_PROTEZ];
+    if (!delivered || !tamirDonus.includes(isAdi)) return [];
     const islem = implantDestekli ? IMPLANT_RESIMANTASYON_ISLEM : SABIT_PROTEZ_RESIMANTASYON_ISLEM;
     return [{ islem, teslimEdildi: true, primsiz: true }];
   }
