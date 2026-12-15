@@ -188,7 +188,8 @@ export default function AppointmentModal({
       cloned[k] = { ...v, history: [...(v.history || [])] };
     });
     if (selectedTeeth.length > 0 && isImplantBridgeStage(islem)) {
-      applyBridgeAndCantileverGroup(cloned, selectedTeeth, durum === 'Tamamlandı', true);
+      const isImplantProc = String(islem || '').trim().toLocaleLowerCase('tr-TR').startsWith('implant üstü');
+      applyBridgeAndCantileverGroup(cloned, selectedTeeth, durum === 'Tamamlandı', isImplantProc);
     }
     return cloned;
   }, [patientOdontogramMap, selectedTeeth, islem, durum]);

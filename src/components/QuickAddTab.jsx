@@ -474,7 +474,8 @@ export default function QuickAddTab({
       cloned[k] = { ...v, history: [...(v.history || [])] };
     });
     if (selectedTeeth.length > 0 && isImplantBridgeStage(selectedIslem)) {
-      applyBridgeAndCantileverGroup(cloned, selectedTeeth, teslimAnswer === 'Teslim Edildi', true);
+      const isImplantProc = String(selectedIslem || '').trim().toLocaleLowerCase('tr-TR').startsWith('implant üstü');
+      applyBridgeAndCantileverGroup(cloned, selectedTeeth, teslimAnswer === 'Teslim Edildi', isImplantProc);
     }
     return cloned;
   }, [activeOdontogramMap, selectedTeeth, selectedIslem, teslimAnswer]);

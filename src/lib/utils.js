@@ -1077,13 +1077,15 @@ export function applyBridgeAndCantileverGroup(map, groupTeeth, isDelivered = fal
     }
 
     // İmplant üstü köprüde en az bir implant varsa, doğal diş kökü destek değildir;
-    // implant dışındaki tüm üyeler (çekim kaydı girilmemiş olsa bile) gövde/kanat olur.
+    // implant dışındaki tüm üyeler gövde/kanat olur.
+    // Ayrıca önceki köprü aşaması bir dişi gövde (extracted=false, pontic=true) yaptıysa,
+    // sonraki aşamalarda (dentin prova, teslim, canlı önizleme) tekrar doğal diş sayılmaması için st.pontic korunur.
     const spanHasImplant = isImplantBridge && [...spanSet].some((i) => map[jaw[i]]?.implant === true);
 
     const abutmentIndices = [...spanSet].filter((i) => {
       const tState = map[jaw[i]];
       if (spanHasImplant) return tState?.implant === true;
-      return tState?.implant === true || tState?.extracted !== true;
+      return tState?.implant === true || (tState?.extracted !== true && tState?.pontic !== true);
     });
 
     jawGroupIndices.forEach((idx) => {
@@ -1091,7 +1093,7 @@ export function applyBridgeAndCantileverGroup(map, groupTeeth, isDelivered = fal
       const st = ensureToothMapEntry(map, num);
       const isPonticSpace = spanHasImplant
         ? !st.implant
-        : st.extracted === true && !st.implant;
+        : (st.extracted === true || st.pontic === true) && !st.implant;
 
       st.extracted = false;
       st.extractedSource = '';
