@@ -98,6 +98,7 @@ const HAREKETLI_TAMIR = { name: 'Tamir / Besleme', expects: [TAMIR_EDILMIS_PROTE
 export const SABIT_TAMIR_TURU = 'Sabit Protez Tamiri';
 export const HAREKETLI_TAMIR_TURU = 'Hareketli Protez Tamiri';
 const SABIT_TAMIR_STEP = { name: 'Porselen Tamiri / Yığma', expects: [TAMIR_EDILMIS_PROTEZ] };
+const YENIDEN_GLAZE_STEP = { name: 'Yeniden Glaze', expects: [GLAZELI_PROTEZ] };
 
 const TAMIR_GROUP = {
   title: 'Protez Tamiri',
