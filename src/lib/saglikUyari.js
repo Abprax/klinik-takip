@@ -1,3 +1,5 @@
+import { extractSubstanceComponents, getTurkishSubstanceLabel } from './titckCatalog';
+
 export const SAGLIK_GRUPLARI = [
   {
     baslik: 'Alerjiler',
@@ -181,18 +183,29 @@ export function getAlerjikIlacUyarilari(alerjikIlaclar = [], item) {
   if (!item || !list.length) return out;
   const itemAd = ilkKelime(item.ad);
   const itemEtken = sadeAd(item.etkenMadde);
+  const itemSade = sadeAd(item.ad);
   const itemAtc = atcOf(item);
+  const itemTokens = new Set(extractSubstanceComponents(item));
   for (const a of list) {
     const aAd = ilkKelime(a.ad);
     const aEtken = sadeAd(a.etkenMadde);
     const aAtc = atcOf(a);
+    // Etken madde bazlı eşleşme: ortak kanonik etken madde bileşeni (naproksen = naproxen = Apranax = Aprol ...)
+    const ortak = extractSubstanceComponents(a).filter((t) => itemTokens.has(t));
     const ayni =
-      (aAd && aAd.length >= 3 && aAd === itemAd) ||
-      (aEtken && itemEtken && (aEtken === itemEtken || itemEtken.includes(aEtken) || aEtken.includes(itemEtken))) ||
+      ortak.length > 0 ||
       (aAtc.length >= 7 && aAtc === itemAtc) ||
-      (aAd && aAd.length >= 4 && (itemEtken.includes(aAd) || sadeAd(item.ad).includes(aAd)));
+      (aAd && aAd.length >= 3 && aAd === itemAd) ||
+      (aEtken && itemEtken && aEtken === itemEtken) ||
+      (aAd && aAd.length >= 4 && (itemEtken.includes(aAd) || itemSade.includes(aAd)));
     if (ayni) {
-      out.push({ seviye: 'tehlike', mesaj: `ALERJİ! Hasta "${a.ad}" ilacına alerjik. Bu ilacı yazmayın.` });
+      const etiket = ortak.length
+        ? ortak.map(getTurkishSubstanceLabel).join(', ')
+        : getTurkishSubstanceLabel(a.etkenMadde) || a.ad;
+      out.push({
+        seviye: 'tehlike',
+        mesaj: `ALERJİ! Aynı etken madde (${etiket}): Hasta "${a.ad}" alerjisi bildirdi. Bu ilacı yazmayın.`,
+      });
       continue;
     }
     const sinif = ALERJI_SINIFLARI.find(([key]) => ilacSinifi[key](a) && ilacSinifi[key](item));

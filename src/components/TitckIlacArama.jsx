@@ -11,6 +11,7 @@ export default function TitckIlacArama({
   limit = 25,
   allowFreeAdd = false,
   compact = false,
+  isRisky = () => false,
 }) {
   const [catalog, setCatalog] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -115,13 +116,18 @@ export default function TitckIlacArama({
             <>
               {results.map((item) => {
                 const already = selectedNames.has(normalizeIlacAdi(item.ad));
+                const risky = !already && isRisky(item);
                 return (
                   <button
                     key={item.barkod || item.ad}
                     type="button"
                     onClick={() => handlePick(item)}
                     className={`w-full text-left px-3 py-2 flex items-start justify-between gap-2 transition ${
-                      already ? 'bg-teal-50/70 hover:bg-teal-50' : 'hover:bg-slate-50'
+                      already
+                        ? 'bg-teal-50/70 hover:bg-teal-50'
+                        : risky
+                        ? 'bg-rose-50/70 hover:bg-rose-50'
+                        : 'hover:bg-slate-50'
                     }`}
                   >
                     <div className="min-w-0">
@@ -144,10 +150,12 @@ export default function TitckIlacArama({
                       className={`shrink-0 px-2 py-0.5 rounded-md text-[10px] font-bold ${
                         already
                           ? 'bg-teal-600 text-white'
+                          : risky
+                          ? 'bg-rose-600 text-white'
                           : 'bg-teal-50 text-teal-800 border border-teal-200'
                       }`}
                     >
-                      {already ? 'Eklendi' : '+ Ekle'}
+                      {already ? 'Eklendi' : risky ? '⚠ Alerji / Risk' : '+ Ekle'}
                     </span>
                   </button>
                 );

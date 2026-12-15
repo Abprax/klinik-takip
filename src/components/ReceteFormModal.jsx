@@ -224,6 +224,7 @@ function IlacPicker({ ilaclar, selectedNames, onToggle, isRisky = () => false })
           placeholder="Sağlık Bakanlığı TİTCK listesinde herhangi bir ilaç veya etken madde ara..."
           allowFreeAdd
           compact
+          isRisky={isRisky}
         />
       ) : groupIlaclar.length === 0 ? (
         <p className="text-xs sm:text-sm text-slate-600 bg-white rounded-xl p-3 border border-slate-200">

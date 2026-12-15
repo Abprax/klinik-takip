@@ -30,7 +30,16 @@ const TR_SEARCH_ALIASES = {
   siprofloksasin: ['ciprofloxacin', 'cipro'],
   deksketoprofen: ['dexketoprofen', 'arveles', 'dexofen', 'dexday', 'dex-forte'],
   diklofenak: ['diclofenac', 'cataflam', 'voltaren', 'dikloron', 'dolorex'],
-  naproksen: ['naproxen', 'apranax', 'aprol'],
+  naproksen: ['naproxen', 'apranax', 'aprol', 'aleve', 'apraljin'],
+  favipiravir: ['favipiravir', 'favicovir', 'favimol'],
+  metamizol: ['metamizole', 'novalgin', 'andolor'],
+  dipiron: ['metamizole', 'novalgin', 'andolor'],
+  artikain: ['articaine', 'ultracain', 'maxicaine'],
+  lidokain: ['lidocaine', 'jetokain', 'aritmal'],
+  prilokain: ['prilocaine', 'citanest'],
+  mepivakain: ['mepivacaine', 'citocartin'],
+  sultamisilin: ['sultamicillin', 'alfasid'],
+  penisilin: ['penicillin', 'pen-os', 'deposilin'],
   flurbiprofen: ['flurbiprofen', 'majezik', 'maximus'],
   etodolak: ['etodolac', 'etol'],
   tenoksikam: ['tenoxicam', 'tilcotil', 'oksamen'],
@@ -90,6 +99,329 @@ export function foldTr(str) {
     .replace(/ö/g, 'o')
     .replace(/ç/g, 'c')
     .trim();
+}
+
+// ───────────────────────── Etken madde (INN) normalizasyonu ─────────────────────────
+// INN: [Türkçe başlık, ek Türkçe/İngilizce yazımlar, markalar]
+const SUBSTANCE_TABLE = {
+  naproxen: ['Naproksen', [], ['apranax', 'aprol', 'aleve', 'apraljin', 'naprosyn']],
+  amoxicillin: ['Amoksisilin', [], ['augmentin', 'amoklavin', 'klamoks', 'croxilex', 'largopen', 'amoxil']],
+  clavulanic: ['Klavulanik Asit', ['klavulanik', 'klavulanat', 'clavulanate'], []],
+  diclofenac: ['Diklofenak', [], ['voltaren', 'cataflam', 'dikloron', 'dolorex']],
+  dexketoprofen: ['Deksketoprofen', [], ['arveles', 'dexofen', 'dexday', 'dex-forte']],
+  flurbiprofen: ['Flurbiprofen', [], ['majezik', 'maximus']],
+  ibuprofen: ['İbuprofen', [], ['brufen', 'nurofen', 'dolven', 'pedifen']],
+  ketoprofen: ['Ketoprofen', [], []],
+  etodolac: ['Etodolak', [], ['etol']],
+  tenoxicam: ['Tenoksikam', [], ['tilcotil', 'oksamen']],
+  meloxicam: ['Meloksikam', [], ['melox']],
+  nimesulide: ['Nimesulid', [], []],
+  lornoxicam: ['Lornoksikam', [], []],
+  ketorolac: ['Ketorolak', [], []],
+  paracetamol: ['Parasetamol', [], ['parol', 'calpol', 'minofen', 'tylol']],
+  acetylsalicylic: ['Asetilsalisilik Asit', ['aspirin'], ['coraspin', 'ecoprin']],
+  metamizole: ['Metamizol', ['dipiron', 'dipyrone'], ['novalgin', 'andolor']],
+  codeine: ['Kodein', [], []],
+  clindamycin: ['Klindamisin', [], ['klindan', 'dalacin']],
+  metronidazole: ['Metronidazol', [], ['flagyl', 'nidazol']],
+  ornidazole: ['Ornidazol', [], ['biteral']],
+  azithromycin: ['Azitromisin', [], ['zitromax', 'azitro']],
+  clarithromycin: ['Klaritromisin', [], ['klacid', 'macrol']],
+  erythromycin: ['Eritromisin', [], []],
+  cefuroxime: ['Sefuroksim', [], ['zinnat', 'aksef']],
+  cefazolin: ['Sefazolin', [], []],
+  cefalexin: ['Sefaleksin', ['cephalexin'], []],
+  ceftriaxone: ['Seftriakson', [], []],
+  cefixime: ['Sefiksim', [], []],
+  ciprofloxacin: ['Siprofloksasin', [], ['cipro']],
+  levofloxacin: ['Levofloksasin', [], []],
+  moxifloxacin: ['Moksifloksasin', [], []],
+  ofloxacin: ['Ofloksasin', [], []],
+  sultamicillin: ['Sultamisilin', [], ['alfasid']],
+  ampicillin: ['Ampisilin', [], []],
+  penicillin: ['Penisilin', [], ['pen-os', 'deposilin']],
+  doxycycline: ['Doksisiklin', [], []],
+  tetracycline: ['Tetrasiklin', [], []],
+  chlorhexidine: ['Klorheksidin', [], ['kloroben', 'klorhex']],
+  benzydamine: ['Benzidamin', ['benzidamin'], ['tantum']],
+  dexamethasone: ['Deksametazon', [], ['dekort']],
+  methylprednisolone: ['Metilprednizolon', [], ['prednol']],
+  prednisolone: ['Prednizolon', [], ['deltacortril']],
+  betamethasone: ['Betametazon', [], ['diprospan']],
+  acyclovir: ['Asiklovir', ['aciclovir'], ['zovirax']],
+  valacyclovir: ['Valasiklovir', [], []],
+  nystatin: ['Nistatin', [], ['mikostatin']],
+  fluconazole: ['Flukonazol', [], []],
+  favipiravir: ['Favipiravir', [], ['favicovir', 'favimol']],
+  articaine: ['Artikain', [], ['ultracain', 'maxicaine']],
+  lidocaine: ['Lidokain', ['lignokain'], ['jetokain', 'aritmal']],
+  prilocaine: ['Prilokain', [], ['citanest']],
+  mepivacaine: ['Mepivakain', [], ['citocartin']],
+  warfarin: ['Varfarin', ['varfarin'], ['coumadin', 'warfmadin', 'plasorin', 'warsu']],
+  clopidogrel: ['Klopidogrel', [], ['plavix', 'pingel']],
+  ticagrelor: ['Tikagrelor', [], ['brilinta']],
+  rivaroxaban: ['Rivaroksaban', [], ['xarelto']],
+  apixaban: ['Apiksaban', [], ['eliquis']],
+  enoxaparin: ['Enoksaparin', [], ['clexane']],
+  lansoprazole: ['Lansoprazol', [], []],
+  pantoprazole: ['Pantoprazol', [], []],
+  esomeprazole: ['Esomeprazol', [], []],
+  omeprazole: ['Omeprazol', [], []],
+  rabeprazole: ['Rabeprazol', [], []],
+  amiodarone: ['Amiodaron', [], ['cordarone']],
+  carvedilol: ['Karvedilol', [], []],
+  candesartan: ['Kandesartan', [], []],
+  amlodipine: ['Amlodipin', [], []],
+  alendronic: ['Alendronik Asit', ['alendronat'], ['fosamax']],
+  zoledronic: ['Zoledronik Asit', ['zoledronik'], ['zometa', 'aclasta']],
+  sulfamethoxazole: ['Sülfametoksazol', ['sulfametoksazol'], []],
+  trimethoprim: ['Trimetoprim', [], []],
+  insulin: ['İnsülin', [], []],
+};
+
+const INN_ALIASES = new Map(); // katlanmış Türkçe/İngilizce yazım -> INN
+const BRAND_TO_INN = new Map(); // katlanmış marka -> INN
+const TR_LABELS = {}; // INN -> Türkçe başlık
+for (const [inn, [label, aliases, brands]] of Object.entries(SUBSTANCE_TABLE)) {
+  TR_LABELS[inn] = label;
+  INN_ALIASES.set(foldTr(inn), inn);
+  INN_ALIASES.set(foldTr(label), inn);
+  aliases.forEach((a) => INN_ALIASES.set(foldTr(a), inn));
+  brands.forEach((b) => BRAND_TO_INN.set(foldTr(b), inn));
+}
+
+// Farmasötik tuz / form / jenerik kelimeleri (etken madde bileşeni sayılmaz)
+const SUBSTANCE_STOP = new Set(
+  (
+    'hcl hidroklorur hidroklorür hydrochloride trometamol tromethamine aksetil axetil bisulfat bisulfate fumarat fumarate ' +
+    'suksinat succinate fosfat phosphate glukonat gluconate asit acid tablet tablets fort forte plus film kapli kapsul capsule capsules ' +
+    'surup syrup ampul gargara jel krem cream combinations combination excl psycholeptics other non opioid analgesics analgesic ' +
+    'with mesilat mesylate maleat maleate tartarat tartrate sitrat citrate bromur bromide sulfat sulfate monohidrat monohydrate ' +
+    'anhidr anhydrous dihidrat dihydrate draje suspansiyon solusyon solution enjeksiyon injection flakon damla drops sprey spray ' +
+    'merhem ointment pomad efervesan granul sase oral losyon setli cozelti toz infuzyon dilalti cigneme enterik retard depot mups ' +
+    'ilac etken madde products product agents agent'
+  ).split(' ')
+);
+// Sadece eşleştirmede atılan katyonlar (gruplamada korunur: "sodium chloride" ≠ "potassium chloride")
+const SUBSTANCE_CATION = new Set(['sodyum', 'sodium', 'potasyum', 'potassium']);
+
+const FOLD_WORD_CLEAN = /^[^a-z0-9]+|[^a-z0-9]+$/g;
+
+export function canonicalizeSubstanceToken(token) {
+  const f = foldTr(token).replace(FOLD_WORD_CLEAN, '');
+  return INN_ALIASES.get(f) || BRAND_TO_INN.get(f) || f;
+}
+
+function isKnownSubstanceWord(f) {
+  return INN_ALIASES.has(f) || BRAND_TO_INN.has(f);
+}
+
+// Kelimelere böler; tireli kelimeler sözlükte (dex-forte, pen-os) yoksa parçalanır (non-opioid -> non, opioid)
+function splitSubstanceWords(folded) {
+  const out = [];
+  for (const w0 of folded.split(/[^a-z0-9-]+/)) {
+    const w = w0.replace(/^-+|-+$/g, '');
+    if (!w) continue;
+    if (w.includes('-') && !isKnownSubstanceWord(w)) out.push(...w.split('-').filter(Boolean));
+    else out.push(w);
+  }
+  return out;
+}
+
+const tokenCache = new Map();
+
+// Serbest metinden (INN / Türkçe etken / marka karışık) anlamlı etken madde token'larını çıkarır.
+function substanceTokens(raw, { group = false } = {}) {
+  const cacheKey = `${group ? 'g' : 'm'}|${raw}`;
+  const cached = tokenCache.get(cacheKey);
+  if (cached) return cached;
+  let s = foldTr(raw);
+  s = s.replace(
+    /enzyme inhibitors?|beta[\s-]*lactamase inhibitors?|enzim inhibitor\w*|beta[\s-]*laktamaz inhibitor\w*/g,
+    ' clavulanic '
+  );
+  s = s.replace(/\d+(?:[.,]\d+)?\s*(?:mg|mcg|ug|gr|g|ml|iu|%)?/g, ' ');
+  const out = new Set();
+  for (const w of splitSubstanceWords(s)) {
+    if (w.length < 4 || /^\d+$/.test(w)) continue;
+    if (SUBSTANCE_STOP.has(w)) continue;
+    if (SUBSTANCE_CATION.has(w)) {
+      if (!group) continue;
+      out.add(w === 'sodyum' ? 'sodium' : w === 'potasyum' ? 'potassium' : w);
+      continue;
+    }
+    out.add(INN_ALIASES.get(w) || BRAND_TO_INN.get(w) || w);
+  }
+  const arr = [...out];
+  if (tokenCache.size > 6000) tokenCache.clear();
+  tokenCache.set(cacheKey, arr);
+  return arr;
+}
+
+// Marka adındaki bilinen (sözlükte olan) kelimeleri INN'e çevirir; bilinmeyen kelimeler yok sayılır.
+function knownAdTokens(ad) {
+  const out = new Set();
+  for (const w of splitSubstanceWords(foldTr(ad))) {
+    if (w.length < 4 || SUBSTANCE_STOP.has(w)) continue;
+    if (isKnownSubstanceWord(w)) out.add(INN_ALIASES.get(w) || BRAND_TO_INN.get(w));
+  }
+  return [...out];
+}
+
+/** Bir ilaç / alerji kaydındaki ({ ad, etkenMadde }) kanonik etken madde bileşenleri. */
+export function extractSubstanceComponents(rec) {
+  if (!rec) return [];
+  const set = new Set(substanceTokens(rec.etkenMadde || ''));
+  knownAdTokens(rec.ad || '').forEach((t) => set.add(t));
+  return [...set];
+}
+
+/** İki kayıt aynı etken madde kombinasyonunu mu temsil ediyor? */
+export function isSameSubstance(a, b) {
+  const atcA = String(a?.atcKodu || '').trim().toUpperCase();
+  const atcB = String(b?.atcKodu || '').trim().toUpperCase();
+  if (atcA.length >= 7 && atcA === atcB) return true;
+  const ta = extractSubstanceComponents(a);
+  const tb = extractSubstanceComponents(b);
+  if (ta.length > 0 && ta.length === tb.length && ta.every((t) => tb.includes(t))) return true;
+  const adA = foldTr(a?.ad);
+  return Boolean(adA) && adA === foldTr(b?.ad);
+}
+
+const capFirst = (s) => {
+  const t = String(s || '').replace(/\s+/g, ' ').trim();
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) : '';
+};
+
+export function getTurkishSubstanceLabel(etkenMadde) {
+  const raw = String(etkenMadde || '').trim();
+  if (!raw) return '';
+  const tokens = substanceTokens(raw);
+  if (tokens.length > 0 && tokens.every((t) => TR_LABELS[t])) {
+    return tokens.map((t) => TR_LABELS[t]).join(' + ');
+  }
+  return capFirst(raw);
+}
+
+// TİTCK aktif kataloğunda bulunmayabilen ama kliniğe hastaların bildirdiği etken maddeler
+export const EXTRA_SUBSTANCES = [
+  { etkenMadde: 'favipiravir', atcKodu: 'J05AX27', markalar: ['Favicovir', 'Favimol'] },
+  { etkenMadde: 'metamizole sodium', atcKodu: 'N02BB02', markalar: ['Novalgin', 'Andolor'] },
+  { etkenMadde: 'articaine', atcKodu: 'N01BB08', markalar: ['Ultracain', 'Maxicaine'] },
+  { etkenMadde: 'lidocaine', atcKodu: 'N01BB02', markalar: ['Jetokain', 'Aritmal'] },
+  { etkenMadde: 'prilocaine', atcKodu: 'N01BB04', markalar: ['Citanest'] },
+  { etkenMadde: 'mepivacaine', atcKodu: 'N01BB03', markalar: ['Citocartin'] },
+  { etkenMadde: 'penicillin', atcKodu: 'J01CE', markalar: ['Pen-Os', 'Deposilin'] },
+];
+
+const BRAND_CUT = new Set(
+  (
+    'mg mcg ug g gr ml iu tablet tb tab film kapli kapsul kap draje surup suspansiyon solusyon ampul amp flakon ' +
+    'enjeksiyon enjektor damla sprey jel krem merhem pomad gargara granul sase efervesan oral losyon sampuan setli ' +
+    'cozelti toz infuzyon supozituvar ovul sup'
+  ).split(' ')
+);
+const BRAND_TRIM = new Set(['forte', 'fort', 'bid']);
+
+function titleCaseBrand(words) {
+  return words
+    .map((w) => {
+      const l = w.replace(/İ/g, 'i').toLowerCase();
+      return l.charAt(0).toUpperCase() + l.slice(1);
+    })
+    .join(' ');
+}
+
+// "APRANAX FORTE 550 MG 20 FILM KAPLI TABLET" -> "Apranax"
+function extractBrand(ad) {
+  const words = [];
+  for (const w of String(ad || '').trim().split(/\s+/)) {
+    if (!w) continue;
+    if (/\d|^[%(/]/.test(w) || BRAND_CUT.has(foldTr(w))) break;
+    words.push(w);
+    if (words.length >= 3) break;
+  }
+  while (words.length > 0 && BRAND_TRIM.has(foldTr(words[words.length - 1]))) words.pop();
+  const brand = titleCaseBrand(words);
+  return brand.length >= 3 ? brand : '';
+}
+
+const groupKeyOf = (raw) => {
+  const t = substanceTokens(raw, { group: true });
+  return t.length ? [...t].sort().join('|') : foldTr(raw);
+};
+
+function buildSubstances(items) {
+  const groups = new Map();
+  const bump = (m, k, n = 1) => m.set(k, (m.get(k) || 0) + n);
+  const ensure = (key) => {
+    let g = groups.get(key);
+    if (!g) {
+      g = { raws: new Map(), atcs: new Map(), brands: new Map(), count: 0, isExtra: false };
+      groups.set(key, g);
+    }
+    return g;
+  };
+
+  for (const it of items) {
+    const raw = it.etkenMadde.trim();
+    if (!raw) continue;
+    const g = ensure(groupKeyOf(raw));
+    g.count += 1;
+    bump(g.raws, raw);
+    if (it.atcKodu) bump(g.atcs, it.atcKodu);
+    const brand = extractBrand(it.ad);
+    if (brand) {
+      const bf = foldTr(brand);
+      const cur = g.brands.get(bf);
+      if (cur) cur.count += 1;
+      else g.brands.set(bf, { label: brand, count: 1 });
+    }
+  }
+
+  for (const ex of EXTRA_SUBSTANCES) {
+    const key = groupKeyOf(ex.etkenMadde);
+    const existed = groups.has(key);
+    const g = ensure(key);
+    if (!existed) g.isExtra = true;
+    if (!g.raws.size) g.raws.set(ex.etkenMadde, 0);
+    if (ex.atcKodu && !g.atcs.has(ex.atcKodu)) g.atcs.set(ex.atcKodu, 0);
+    for (const m of ex.markalar) {
+      const bf = foldTr(m);
+      if (!g.brands.has(bf)) g.brands.set(bf, { label: m, count: 0 });
+    }
+  }
+
+  const byCount = (a, b) => b[1] - a[1];
+  const out = [];
+  for (const [key, g] of groups) {
+    const etkenMadde = [...g.raws.entries()].sort((a, b) => byCount(a, b) || a[0].length - b[0].length)[0][0];
+    const atcKodlari = [...g.atcs.entries()].sort(byCount).map(([k]) => k);
+    const brandList = [...g.brands.values()].sort(
+      (a, b) => b.count - a.count || a.label.localeCompare(b.label, 'tr-TR')
+    );
+    const trAd = getTurkishSubstanceLabel(etkenMadde);
+    const atcKodu = atcKodlari[0] || '';
+    out.push({
+      etkenMadde,
+      trAd,
+      atcKodu,
+      atcKodlari,
+      markalar: brandList.map((b) => b.label),
+      ilacSayisi: g.count,
+      isExtra: g.isExtra,
+      _key: substanceTokens(etkenMadde).slice().sort().join('|') || key,
+      _nComp: Math.max(1, key.split('|').filter((t) => t !== 'sodium' && t !== 'potassium').length),
+      _search: foldTr(`${etkenMadde} ${trAd} ${atcKodlari.join(' ')}`),
+      _etkenFold: foldTr(etkenMadde),
+      _trFold: foldTr(trAd),
+      _atcFolds: atcKodlari.map((a) => foldTr(a)),
+      _brandFolds: brandList.map((b) => foldTr(b.label)),
+      _brandCounts: brandList.map((b) => b.count),
+    });
+  }
+  out.sort((a, b) => a.trAd.localeCompare(b.trAd, 'tr-TR'));
+  return out;
 }
 
 export function inferFormFromDrugName(ad = '') {
@@ -249,6 +581,7 @@ function hydrateCatalog(raw) {
     count: items.length,
     isCustom: Boolean(raw?.isCustom),
     items,
+    substances: buildSubstances(items),
   };
 }
 
@@ -355,6 +688,72 @@ export function searchTitckCatalog(catalog, query, { limit = 40, grup = 'ALL', k
 
   scored.sort((a, b) => b.score - a.score || a.item.ad.localeCompare(b.item.ad, 'tr-TR'));
   return scored.slice(0, limit).map((s) => s.item);
+}
+
+/**
+ * Etken madde bazlı arama (marka adı, Türkçe/İngilizce etken madde veya ATC kodu).
+ * Marka üzerinden eşleşen sonuçlara `eslesenMarka` eklenir ve `markalar` listesinde başa alınır.
+ */
+export function searchTitckSubstances(catalog, query, { limit = 25 } = {}) {
+  const subs = catalog?.substances;
+  if (!Array.isArray(subs)) return [];
+  const fq = foldTr(query).replace(/\s+/g, ' ');
+  if (!fq) return [];
+  const words = fq.split(' ');
+
+  // Etken madde alanları için Türkçe yazım -> INN çeviri varyantları (marka -> INN çevirisi YAPILMAZ)
+  const innVariants = (w) => {
+    const set = new Set([w]);
+    const exact = INN_ALIASES.get(w);
+    if (exact) set.add(exact);
+    if (w.length >= 4) {
+      for (const [k, inn] of INN_ALIASES) if (k.startsWith(w)) set.add(inn);
+    }
+    return [...set];
+  };
+  const wordVars = words.map(innVariants);
+  const fullVars = innVariants(fq);
+  const looksAtc = /^[a-z]\d/.test(fq);
+
+  const scored = [];
+  for (const g of subs) {
+    const subjHit = wordVars.every((vs) => vs.some((v) => g._search.includes(v)));
+    if (subjHit) {
+      const exact = fullVars.some((v) => g._etkenFold === v || g._trFold === v);
+      const start = fullVars.some((v) => g._etkenFold.startsWith(v) || g._trFold.startsWith(v));
+      const atcStart = looksAtc && g._atcFolds.some((a) => a.startsWith(fq));
+      const base = exact ? 1100 : start ? 1000 : atcStart ? 900 : 500;
+      scored.push({ g, score: base - (g._nComp - 1) * 5, marka: -1 });
+      continue;
+    }
+
+    // Marka yoluyla eşleşme: her kelime ya etken madde alanında ya da aynı markada geçmeli
+    let bestIdx = -1;
+    let bestRank = 0;
+    for (let i = 0; i < g._brandFolds.length; i++) {
+      const b = g._brandFolds[i];
+      if (!words.some((w) => b.includes(w))) continue;
+      if (!words.every((w, wi) => b.includes(w) || wordVars[wi].some((v) => g._search.includes(v)))) continue;
+      const rank = b === fq ? 800 : b.startsWith(fq) ? 700 : 450;
+      if (rank > bestRank) {
+        bestRank = rank;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx === -1) continue;
+    const cnt = g._brandCounts[bestIdx];
+    scored.push({ g, score: bestRank + Math.min(cnt, 40) - (g._nComp - 1) * 30, marka: bestIdx });
+  }
+
+  scored.sort(
+    (a, b) => b.score - a.score || b.g.ilacSayisi - a.g.ilacSayisi || a.g.trAd.localeCompare(b.g.trAd, 'tr-TR')
+  );
+
+  return scored.slice(0, limit).map(({ g, marka }) => {
+    if (marka < 0) return g;
+    const label = g.markalar[marka];
+    return { ...g, eslesenMarka: label, markalar: [label, ...g.markalar.filter((_, i) => i !== marka)] };
+  });
 }
 
 // Kullanıcı arayüzünden TİTCK SKRS Excel (.xlsx) dosyası ile yerelde güncelleme

@@ -3,7 +3,9 @@ import { AlertTriangle, HeartPulse, Pill, ShieldAlert, X } from 'lucide-react';
 import { getHastaSaglik, saveHastaSaglik } from '../lib/api';
 import { ALERJI_ETIKETLERI, SAGLIK_GRUPLARI, getIslemUyarilari } from '../lib/saglikUyari';
 import { normalizeIlacAdi } from '../lib/receteData';
+import { foldTr, isSameSubstance } from '../lib/titckCatalog';
 import TitckIlacArama from './TitckIlacArama';
+import TitckEtkenArama from './TitckEtkenArama';
 
 const EMPTY = { etiketler: [], kullandigiIlaclar: [], alerjikIlaclar: [], not: '', tableMissing: false };
 
@@ -118,7 +120,9 @@ export function AlerjikIlacEtiketleri({ ilaclar = [], onRemove = null, size = 'm
         >
           <ShieldAlert className="w-3.5 h-3.5 text-rose-600 shrink-0" />
           <span>{m.ad}</span>
-          {m.etkenMadde && <span className="font-normal text-rose-700/80 hidden sm:inline">({m.etkenMadde})</span>}
+          {m.etkenMadde && foldTr(m.etkenMadde) !== foldTr(m.ad) && (
+            <span className="font-normal text-rose-700/80 hidden sm:inline">({m.etkenMadde})</span>
+          )}
           {onRemove && (
             <button
               type="button"
@@ -139,15 +143,33 @@ export function toAlerjikIlac(med) {
   return { ad: String(med?.ad || '').trim(), etkenMadde: med?.etkenMadde || '', atcKodu: med?.atcKodu || '' };
 }
 
-// "Alerjisi Olan İlaçlar" alanı: TİTCK araması + serbest metin ekleme, tek tıkla kaldırma
+// Etken madde araması sonucundan alerji kaydı üretir (alerji etken madde üzerinden tutulur)
+export function toAlerjikFromSubstance(item) {
+  if (item?.custom) {
+    const t = String(item.ad || item.trAd || '').trim();
+    return { ad: t, etkenMadde: t, atcKodu: '' };
+  }
+  const trAd = String(item?.trAd || item?.ad || '').trim();
+  let ad = trAd;
+  if (item?.eslesenMarka && !foldTr(trAd).includes(foldTr(item.eslesenMarka))) {
+    ad = `${trAd} (${item.eslesenMarka})`;
+  }
+  return { ad, etkenMadde: item?.etkenMadde || trAd, atcKodu: item?.atcKodu || '' };
+}
+
+// "Alerjisi Olan İlaçlar" alanı: etken madde bazlı TİTCK araması (marka veya etken madde) + serbest ekleme
 export function AlerjikIlacSecici({ value = [], onChange, compact = false }) {
-  const selected = useMemo(() => new Set(value.map((m) => normalizeIlacAdi(m.ad))), [value]);
   const add = (med) => {
-    const item = toAlerjikIlac(med);
+    const item = toAlerjikFromSubstance(med);
     const key = normalizeIlacAdi(item.ad);
     if (!key) return;
-    if (selected.has(key)) onChange(value.filter((x) => normalizeIlacAdi(x.ad) !== key));
+    const existing = value.find((x) => isSameSubstance(x, item));
+    if (existing) onChange(value.filter((x) => x !== existing));
     else onChange([...value, item]);
+  };
+  const isSelected = (med) => {
+    const item = toAlerjikFromSubstance(med);
+    return value.some((x) => isSameSubstance(x, item));
   };
   const remove = (ad) => {
     const key = normalizeIlacAdi(ad);
@@ -161,13 +183,13 @@ export function AlerjikIlacSecici({ value = [], onChange, compact = false }) {
           Alerjisi Olan İlaçlar
         </span>
         <span className="block text-xs sm:text-sm text-rose-800/80">
-          TİTCK kataloğundan aratın veya listede yoksa yazıp ekleyin (örn: Apranax, Favipiravir). Reçete yazarken uyarı verilir.
+          İlaç markası veya etken madde ile arayın; alerji etken madde üzerinden kaydedilir ve aynı etkenli tüm ilaçlarda uyarı verilir.
         </span>
       </div>
-      <TitckIlacArama
+      <TitckEtkenArama
         onSelect={add}
-        selectedNames={selected}
-        placeholder="Alerjisi olan ilacı ara (örn: Apranax, Augmentin, Favipiravir)..."
+        isSelected={isSelected}
+        placeholder="Etken madde veya ilaç markası ara (örn: Apranax, Naproksen, Favipiravir, Augmentin)..."
         allowFreeAdd
         compact
       />
