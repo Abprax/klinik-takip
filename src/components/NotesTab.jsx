@@ -6,12 +6,12 @@ import DoctorSelect, { DoctorBadge } from './DoctorSelect';
 import { ConfirmModal } from './SharedUI';
 
 const NOTE_COLORS = [
-  { id: 'yellow', label: 'Sarı', paperCls: 'bg-[#fef08a] border-[#eab308]/40', swatchCls: 'bg-[#fef08a] border-[#ca8a04]', pinHex: '#dc2626' },
-  { id: 'cream', label: 'Krem', paperCls: 'bg-[#fffbeb] border-[#d97706]/30', swatchCls: 'bg-[#fffbeb] border-[#d97706]', pinHex: '#0d9488' },
-  { id: 'pink', label: 'Pembe', paperCls: 'bg-[#fce7f3] border-[#ec4899]/35', swatchCls: 'bg-[#fce7f3] border-[#db2777]', pinHex: '#e11d48' },
-  { id: 'mint', label: 'Nane', paperCls: 'bg-[#dcfce7] border-[#22c55e]/35', swatchCls: 'bg-[#dcfce7] border-[#16a34a]', pinHex: '#059669' },
-  { id: 'sky', label: 'Mavi', paperCls: 'bg-[#e0f2fe] border-[#0ea5e9]/35', swatchCls: 'bg-[#e0f2fe] border-[#0284c7]', pinHex: '#2563eb' },
-  { id: 'lavender', label: 'Lavanta', paperCls: 'bg-[#f3e8ff] border-[#a855f7]/35', swatchCls: 'bg-[#f3e8ff] border-[#9333ea]', pinHex: '#7c3aed' },
+  { id: 'yellow', label: 'Sarı', paperCls: 'bg-[#fef08a] border-[#eab308]/40 dark:bg-[#3f3514] dark:border-[#a16207]/60', swatchCls: 'bg-[#fef08a] border-[#ca8a04]', pinHex: '#dc2626' },
+  { id: 'cream', label: 'Krem', paperCls: 'bg-[#fffbeb] border-[#d97706]/30 dark:bg-[#2f2920] dark:border-[#b45309]/50', swatchCls: 'bg-[#fffbeb] border-[#d97706]', pinHex: '#0d9488' },
+  { id: 'pink', label: 'Pembe', paperCls: 'bg-[#fce7f3] border-[#ec4899]/35 dark:bg-[#3f1c2e] dark:border-[#be185d]/55', swatchCls: 'bg-[#fce7f3] border-[#db2777]', pinHex: '#e11d48' },
+  { id: 'mint', label: 'Nane', paperCls: 'bg-[#dcfce7] border-[#22c55e]/35 dark:bg-[#163425] dark:border-[#15803d]/55', swatchCls: 'bg-[#dcfce7] border-[#16a34a]', pinHex: '#059669' },
+  { id: 'sky', label: 'Mavi', paperCls: 'bg-[#e0f2fe] border-[#0ea5e9]/35 dark:bg-[#162d42] dark:border-[#0369a1]/55', swatchCls: 'bg-[#e0f2fe] border-[#0284c7]', pinHex: '#2563eb' },
+  { id: 'lavender', label: 'Lavanta', paperCls: 'bg-[#f3e8ff] border-[#a855f7]/35 dark:bg-[#2c1d42] dark:border-[#7e22ce]/55', swatchCls: 'bg-[#f3e8ff] border-[#9333ea]', pinHex: '#7c3aed' },
 ];
 
 const ROTATION_CLASSES = ['-rotate-1', 'rotate-1', '-rotate-[1.5deg]', 'rotate-[1.2deg]', '-rotate-[0.6deg]', 'rotate-[0.7deg]'];
@@ -209,7 +209,7 @@ export default function NotesTab({
               <button
                 type="button"
                 onClick={openCreateModal}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-900 hover:bg-amber-950 text-amber-50 text-sm font-semibold shadow-sm transition"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-900 hover:bg-amber-950 text-white text-sm font-semibold shadow-sm transition"
               >
                 <Plus className="w-4 h-4" />
                 İlk Notu İğnele
@@ -233,7 +233,7 @@ export default function NotesTab({
                   >
                     <div
                       aria-hidden="true"
-                      className="absolute -top-2 left-1/2 -translate-x-1/2 w-5 h-5 rounded-full shadow-md border-2 border-white/80"
+                      className="absolute -top-2 left-1/2 -translate-x-1/2 w-5 h-5 rounded-full shadow-md border-2 border-white/80 dark:border-white/40"
                       style={{ backgroundColor: theme.pinHex }}
                     />
 
@@ -255,7 +255,7 @@ export default function NotesTab({
                                   ? 'bg-rose-600 text-white'
                                   : isToday
                                   ? 'bg-teal-700 text-white'
-                                  : 'bg-black/10 text-slate-800'
+                                  : 'bg-black/10 dark:bg-white/10 text-slate-800'
                               }`}
                             >
                               <Calendar className="w-3.5 h-3.5" />
@@ -270,7 +270,7 @@ export default function NotesTab({
                           type="button"
                           onClick={() => openEditModal(note)}
                           title="Notu Düzenle"
-                          className="p-1.5 rounded-lg bg-white/60 hover:bg-white text-slate-700 transition"
+                          className="p-1.5 rounded-lg bg-[#ffffff]/60 hover:bg-[#ffffff] dark:bg-white/10 dark:hover:bg-white/20 text-slate-700 transition"
                         >
                           <Pencil className="w-4 h-4" />
                         </button>
@@ -278,7 +278,7 @@ export default function NotesTab({
                           type="button"
                           onClick={() => setDeleteTarget(note)}
                           title="Notu Sil"
-                          className="p-1.5 rounded-lg bg-white/60 hover:bg-rose-50 text-rose-700 transition"
+                          className="p-1.5 rounded-lg bg-[#ffffff]/60 hover:bg-rose-50 dark:bg-white/10 dark:hover:bg-rose-500/20 text-rose-700 transition"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -289,7 +289,7 @@ export default function NotesTab({
                       {note.icerik}
                     </p>
 
-                    <div className="mt-4 pt-2.5 border-t border-black/10 flex justify-end">
+                    <div className="mt-4 pt-2.5 border-t border-black/10 dark:border-white/10 flex justify-end">
                       <button
                         type="button"
                         onClick={() => handleCompleteNote(note)}
@@ -382,7 +382,7 @@ export default function NotesTab({
                       key={c.id}
                       type="button"
                       onClick={() => setRenk(c.id)}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs sm:text-sm font-semibold transition ${
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs sm:text-sm font-semibold text-slate-700 transition ${
                         renk === c.id
                           ? 'border-teal-600 ring-2 ring-teal-500/25 bg-teal-50/40'
                           : 'border-slate-200 bg-white hover:bg-slate-50'
