@@ -481,50 +481,18 @@ export default function ScheduleTab({
                                   <StatusBadge durum={appt.durum} />
                                 </span>
                               </div>
-                              {/* Satır 2: işlem + aksiyonlar (dar sütunda alta kayar) */}
-                              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-                                <div
-                                  className="flex-1 min-w-[7rem] text-xs sm:text-sm text-slate-700 truncate"
-                                  title={`${appt.islem || ''}${appt.disNo ? ` (${formatDisNoFdi(appt.disNo)})` : ''}`}
-                                >
+                              {/* Satır 2: işlem + diş (butonlardan bağımsız, tam genişlik) */}
+                              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 min-w-0">
+                                <span className="min-w-0 text-xs sm:text-sm font-medium text-slate-800 leading-snug break-words">
                                   {appt.islem}
-                                  {appt.disNo ? ` (${formatDisNoFdi(appt.disNo)})` : ''}
-                                </div>
-                                <div className="flex flex-wrap gap-1 shrink-0">
-                                  {appt.durum === 'Planlandı' && (
-                                    <>
-                                      <button
-                                        type="button"
-                                        onClick={() => onAppointmentArrived?.(appt)}
-                                        className="px-1.5 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
-                                      >
-                                        Geldi
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => onMarkNoShow?.(appt)}
-                                        className="px-1.5 py-0.5 rounded-md bg-rose-100 hover:bg-rose-200 text-rose-800 text-xs font-semibold"
-                                      >
-                                        Gelmedi
-                                      </button>
-                                    </>
-                                  )}
-                                  <button
-                                    type="button"
-                                    onClick={() => onOpenApptModal({ editingAppt: appt })}
-                                    className="px-1.5 py-0.5 rounded-md bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold"
-                                  >
-                                    Düzenle
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => onDeleteAppt?.(appt)}
-                                    className="px-1.5 py-0.5 rounded-md bg-white border border-rose-200 hover:bg-rose-50 text-rose-700 text-xs font-semibold"
-                                  >
-                                    Sil
-                                  </button>
-                                </div>
+                                </span>
+                                {appt.disNo && (
+                                  <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-white/80 border border-slate-300/80 text-slate-800 text-xs font-bold">
+                                    Diş: {formatDisNoFdi(appt.disNo)}
+                                  </span>
+                                )}
                               </div>
+                              {/* Satır 3: not */}
                               {apptNote(appt) && (
                                 <div
                                   className="text-xs text-amber-900 bg-amber-50 border border-amber-200/80 rounded-md px-1.5 py-0.5 break-words"
@@ -533,6 +501,41 @@ export default function ScheduleTab({
                                   📝 {apptNote(appt)}
                                 </div>
                               )}
+                              {/* Satır 4: aksiyonlar (sağa yaslı) */}
+                              <div className="flex flex-wrap justify-end gap-1">
+                                {appt.durum === 'Planlandı' && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => onAppointmentArrived?.(appt)}
+                                      className="px-1.5 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                                    >
+                                      Geldi
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => onMarkNoShow?.(appt)}
+                                      className="px-1.5 py-0.5 rounded-md bg-rose-100 hover:bg-rose-200 text-rose-800 text-xs font-semibold"
+                                    >
+                                      Gelmedi
+                                    </button>
+                                  </>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenApptModal({ editingAppt: appt })}
+                                  className="px-1.5 py-0.5 rounded-md bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold"
+                                >
+                                  Düzenle
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onDeleteAppt?.(appt)}
+                                  className="px-1.5 py-0.5 rounded-md bg-white border border-rose-200 hover:bg-rose-50 text-rose-700 text-xs font-semibold"
+                                >
+                                  Sil
+                                </button>
+                              </div>
                             </div>
                           ))}
 
@@ -619,8 +622,9 @@ export default function ScheduleTab({
                     key={appt.id}
                     className="px-4 sm:px-5 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 lg:gap-4 hover:bg-slate-50/70"
                   >
-                    <div className="min-w-0 flex-1 space-y-0.5 lg:space-y-0 lg:flex lg:items-center lg:gap-4">
-                      <div className="flex flex-wrap items-center gap-2 lg:shrink-0">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      {/* 1. satır: saat • hasta • hekim • durum / WA */}
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="text-sm font-bold text-teal-700 bg-teal-50 px-2 py-0.5 rounded-md tabular-nums">
                           {appt.baslangicSaati}
                           {appt.bitisSaati ? ` - ${appt.bitisSaati}` : ''}
@@ -636,11 +640,18 @@ export default function ScheduleTab({
                         <StatusBadge durum={appt.durum} />
                         <WaReminderTag status={waReminderStatusByAppt[waStatusKey(appt)]} />
                       </div>
-                      <div className="text-xs sm:text-sm text-slate-600 min-w-0">
-                        {appt.islem}
-                        {appt.disNo ? ` • Diş: ${formatDisNoFdi(appt.disNo)}` : ''}
+                      {/* 2. satır: işlem • diş rozeti • not */}
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+                        <span className="min-w-0 text-sm text-slate-700 font-medium break-words">
+                          {appt.islem}
+                        </span>
+                        {appt.disNo && (
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-slate-100 border border-slate-300/80 text-slate-800 text-xs font-bold">
+                            Diş: {formatDisNoFdi(appt.disNo)}
+                          </span>
+                        )}
                         {apptNote(appt) && (
-                          <span className="ml-1.5 inline-block text-amber-900 bg-amber-50 border border-amber-200/80 rounded-md px-1.5">
+                          <span className="inline-block text-xs text-amber-900 bg-amber-50 border border-amber-200/80 rounded-md px-1.5 py-0.5 break-words">
                             📝 {apptNote(appt)}
                           </span>
                         )}
@@ -750,7 +761,12 @@ export default function ScheduleTab({
                           <div className="font-bold text-slate-800 truncate">
                             {a.baslangicSaati} • {a.hasta}
                           </div>
-                          <div className="text-slate-600 truncate">{a.islem}</div>
+                          <div className="text-slate-600 line-clamp-2 break-words">{a.islem}</div>
+                          {a.disNo && (
+                            <div className="mt-0.5 inline-flex items-center px-1 py-px rounded bg-white/80 border border-slate-300/80 text-slate-800 text-[11px] font-bold">
+                              Diş: {formatDisNoFdi(a.disNo)}
+                            </div>
+                          )}
                           {apptNote(a) && (
                             <div className="text-amber-800 truncate" title={apptNote(a)}>
                               📝 {apptNote(a)}

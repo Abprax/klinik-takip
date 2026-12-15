@@ -925,7 +925,7 @@ export default function LabTab({
 
       <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
         {/* Tüm satırlar tek ızgarayı paylaşır (subgrid) → sütunlar her satırda aynı hizada. */}
-        <div className="divide-y divide-slate-100 lg:grid lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1.8fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,1.3fr)_auto] lg:gap-x-4">
+        <div className="divide-y divide-slate-100 lg:grid lg:grid-cols-[minmax(0,1.1fr)_minmax(19rem,2.4fr)_minmax(0,0.95fr)_minmax(0,1.05fr)_minmax(0,0.85fr)_auto] lg:gap-x-4">
           {loaded && activeList.length > 0 && (
             <div className="hidden lg:grid lg:grid-cols-subgrid lg:col-span-6 px-5 py-1.5 bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-500">
               <span>Hasta / Hekim</span>
@@ -1088,22 +1088,26 @@ export default function LabTab({
                   </div>
 
                   {/* Sütun 2 (lg+): İş & Protez / Diş */}
-                  <div className="hidden lg:flex flex-wrap items-center gap-1.5 min-w-0">
-                    <span className="px-2 py-0.5 rounded-md bg-teal-50 text-teal-800 text-xs font-bold">
-                      {item.isAdi}
-                    </span>
-                    <span className="text-xs sm:text-sm text-slate-600 truncate">
-                      {item.protezTuru}
-                    </span>
+                  <div className="hidden lg:flex flex-col gap-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                      <span className="px-2 py-0.5 rounded-md bg-teal-50 text-teal-800 text-xs font-bold">
+                        {item.isAdi}
+                      </span>
+                      <span className="text-xs sm:text-sm text-slate-600 break-words">
+                        {item.protezTuru}
+                      </span>
+                      {item.renk && (
+                        <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 text-xs font-semibold">
+                          {item.renk}
+                        </span>
+                      )}
+                    </div>
                     {item.disNo && (
-                      <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs font-semibold">
-                        Diş: <DisSemasi disNo={item.disNo} size="xs" />
-                      </span>
-                    )}
-                    {item.renk && (
-                      <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 text-xs font-semibold">
-                        {item.renk}
-                      </span>
+                      <div className="min-w-0">
+                        <span className="inline-flex flex-wrap items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs font-semibold max-w-full">
+                          Diş: <DisSemasi disNo={item.disNo} size="xs" />
+                        </span>
+                      </div>
                     )}
                   </div>
 
@@ -1223,59 +1227,116 @@ export default function LabTab({
                     )}
                   </div>
 
-                  {/* Sütun 5: İşlemler */}
-                  <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
-                    {isGidecek && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const flowItems = getLabType(item.protezTuru)?.flow?.gelenItems || [];
-                          setGittiTarget(item);
-                          setGittiTarih(todayIso);
-                          setGittiExpects(plannedExpects);
-                          setGittiExpectOptions([...new Set([...flowItems, ...plannedExpects])]);
-                          setGittiNot(meta.cleanNote);
-                        }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-semibold transition"
-                      >
-                        <CheckCircle2 className="w-4 h-4" />
-                        Laba Verildi
-                      </button>
+                  {/* Sütun 6: İşlemler — üst sıra ana akış, alt sıra yardımcı işlemler */}
+                  <div className="flex flex-col items-end gap-1 shrink-0">
+                    {(isGidecek || isBeklenen || isGelenActive || isGelenClosed) && (
+                      <div className="flex flex-wrap items-center justify-end gap-1">
+                        {isGidecek && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const flowItems = getLabType(item.protezTuru)?.flow?.gelenItems || [];
+                              setGittiTarget(item);
+                              setGittiTarih(todayIso);
+                              setGittiExpects(plannedExpects);
+                              setGittiExpectOptions([...new Set([...flowItems, ...plannedExpects])]);
+                              setGittiNot(meta.cleanNote);
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold transition"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            Laba Verildi
+                          </button>
+                        )}
+                        {isBeklenen && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setGeldiTarget(item);
+                              setGeldiTarih(todayIso);
+                              setGeldiNot(meta.cleanNote);
+                              setGeldiBelirsiz(false);
+                              setGeldiAsama('');
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            Geldi
+                          </button>
+                        )}
+                        {isGelenActive && (
+                          <>
+                            {nextStepName && (
+                              <button
+                                type="button"
+                                onClick={() => openNextStageModal(item)}
+                                title={`Sonraki aşama: ${nextStepName}`}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold transition"
+                              >
+                                <span>Sonraki Aşama</span>
+                                <ArrowRight className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                let clinicMsg = '';
+                                runAction(
+                                  'Kapatılıyor...',
+                                  async () => {
+                                    await closeLabGelen(item.id, { tarih: todayIso });
+                                    // Teslim hastaya da işlenir (dentin provası yoksa önce dentin provası)
+                                    clinicMsg = await recordClinicSafe(item, {
+                                      delivered: true,
+                                      tarih: todayIso,
+                                    });
+                                  },
+                                  () =>
+                                    `İş teslim edildi / tamamlandı olarak kapatıldı.${clinicMsg ? ` ${clinicMsg}` : ''}`
+                                );
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              Teslim Edildi
+                            </button>
+                            {!isDesimante && (
+                              <button
+                                type="button"
+                                onClick={() => openNextStageModal(item, { forceRevision: true })}
+                                title="Revizyon / Tekrar Gönderim — hangi aşamanın tekrar geleceğini seçersiniz"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-violet-200 bg-violet-50 hover:bg-violet-100 text-violet-800 text-xs font-semibold transition"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                RPT
+                              </button>
+                            )}
+                          </>
+                        )}
+                        {isGelenClosed && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              let removed = 0;
+                              runAction(
+                                'Tekrar açılıyor...',
+                                async () => {
+                                  removed = (await reopenLabGelen(item.id))?.removedCount || 0;
+                                },
+                                () => `Klinikte Hazır listesine geri alındı.${removedMsg(removed)}`
+                              );
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            Tekrar Aç
+                          </button>
+                        )}
+                      </div>
                     )}
-                    {canRevertGitti && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          runAction(
-                            'Geri alınıyor...',
-                            () => revertLabGitti(item.id),
-                            'Gönderim Bekleyenlere geri alındı.'
-                          )
-                        }
-                        title="Gönderim Bekleyen'e Geri Al"
-                        className="p-1.5 text-slate-400 hover:text-amber-700 hover:bg-amber-50 rounded-lg transition"
-                      >
-                        <Undo2 className="w-4 h-4" />
-                      </button>
-                    )}
-                    {isBeklenen && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setGeldiTarget(item);
-                          setGeldiTarih(todayIso);
-                          setGeldiNot(meta.cleanNote);
-                          setGeldiBelirsiz(false);
-                          setGeldiAsama('');
-                        }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold transition"
-                      >
-                        <CheckCircle2 className="w-4 h-4" />
-                        Geldi
-                      </button>
-                    )}
-                    {isGelenActive && (
-                      <>
+
+                    <div className="flex flex-wrap items-center justify-end gap-1">
+                      {isGelenActive && (
                         <button
                           type="button"
                           onClick={() =>
@@ -1287,64 +1348,51 @@ export default function LabTab({
                                 : 'Hastaya haber verildi olarak işaretlendi.'
                             )
                           }
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs sm:text-sm font-semibold transition ${
+                          title={
+                            meta.patientNotified
+                              ? 'Hastaya haber verildi — işareti kaldırmak için tıklayın'
+                              : 'Hastaya haber verildi olarak işaretle'
+                          }
+                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-xs font-semibold transition ${
                             meta.patientNotified
                               ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
                               : 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
                           }`}
                         >
                           {meta.patientNotified ? (
-                            <Check className="w-4 h-4" />
+                            <Check className="w-3.5 h-3.5" />
                           ) : (
-                            <Bell className="w-4 h-4" />
+                            <Bell className="w-3.5 h-3.5" />
                           )}
-                          {meta.patientNotified ? 'Haber Verildi' : 'Hastaya Haber Verildi'}
+                          {meta.patientNotified ? 'Haber Verildi' : 'Haber Ver'}
                         </button>
-                        {nextStepName && (
-                          <button
-                            type="button"
-                            onClick={() => openNextStageModal(item)}
-                            title={nextStepName}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-semibold transition"
-                          >
-                            <span>Sonraki Aşamaya Geç</span>
-                            <ArrowRight className="w-4 h-4" />
-                          </button>
-                        )}
-                        {!isDesimante && (
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setVakaTarget(item)}
+                        title="Vaka: bu işin klinik ve lab adımları (kronolojik)"
+                        className="px-2 py-1 inline-flex items-center gap-1 text-xs font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 rounded-lg transition"
+                      >
+                        <Layers className="w-3.5 h-3.5" />
+                        Vaka
+                      </button>
+                      {canRevertGitti && (
                         <button
                           type="button"
-                          onClick={() => openNextStageModal(item, { forceRevision: true })}
-                          title="Revizyon / Tekrar Gönderim — hangi aşamanın tekrar geleceğini seçersiniz"
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-violet-200 bg-violet-50 hover:bg-violet-100 text-violet-800 text-xs sm:text-sm font-semibold transition"
-                        >
-                          <RotateCcw className="w-4 h-4" />
-                          RPT
-                        </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            let clinicMsg = '';
+                          onClick={() =>
                             runAction(
-                              'Kapatılıyor...',
-                              async () => {
-                                await closeLabGelen(item.id, { tarih: todayIso });
-                                // Teslim hastaya da işlenir (dentin provası yoksa önce dentin provası)
-                                clinicMsg = await recordClinicSafe(item, {
-                                  delivered: true,
-                                  tarih: todayIso,
-                                });
-                              },
-                              () =>
-                                `İş teslim edildi / tamamlandı olarak kapatıldı.${clinicMsg ? ` ${clinicMsg}` : ''}`
-                            );
-                          }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs sm:text-sm font-semibold transition"
+                              'Geri alınıyor...',
+                              () => revertLabGitti(item.id),
+                              'Gönderim Bekleyenlere geri alındı.'
+                            )
+                          }
+                          title="Gönderim Bekleyen'e Geri Al"
+                          className="p-1.5 text-slate-400 hover:text-amber-700 hover:bg-amber-50 rounded-lg transition"
                         >
-                          <CheckCircle2 className="w-4 h-4" />
-                          Teslim Edildi
+                          <Undo2 className="w-4 h-4" />
                         </button>
+                      )}
+                      {isGelenActive && (
                         <button
                           type="button"
                           onClick={() =>
@@ -1359,27 +1407,8 @@ export default function LabTab({
                         >
                           <Undo2 className="w-4 h-4" />
                         </button>
-                      </>
-                    )}
-                    {isGelenClosed && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            let removed = 0;
-                            runAction(
-                              'Tekrar açılıyor...',
-                              async () => {
-                                removed = (await reopenLabGelen(item.id))?.removedCount || 0;
-                              },
-                              () => `Klinikte Hazır listesine geri alındı.${removedMsg(removed)}`
-                            );
-                          }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs sm:text-sm font-semibold transition"
-                        >
-                          <RotateCcw className="w-4 h-4" />
-                          Tekrar Aç
-                        </button>
+                      )}
+                      {isGelenClosed && (
                         <button
                           type="button"
                           onClick={() => {
@@ -1397,33 +1426,24 @@ export default function LabTab({
                         >
                           <Undo2 className="w-4 h-4" />
                         </button>
-                      </>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setVakaTarget(item)}
-                      title="Vaka: bu işin klinik ve lab adımları (kronolojik)"
-                      className="px-2 py-1 inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 rounded-lg transition"
-                    >
-                      <Layers className="w-4 h-4" />
-                      Vaka
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setForm({ open: true, mode: 'edit', initial: item })}
-                      title="Düzenle"
-                      className="p-1.5 text-slate-400 hover:text-teal-600 hover:bg-teal-50 rounded-lg transition"
-                    >
-                      <Pencil className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeleteTarget(item)}
-                      title="Sil"
-                      className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setForm({ open: true, mode: 'edit', initial: item })}
+                        title="Düzenle"
+                        className="p-1.5 text-slate-400 hover:text-teal-600 hover:bg-teal-50 rounded-lg transition"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(item)}
+                        title="Sil"
+                        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
                 </div>
               );

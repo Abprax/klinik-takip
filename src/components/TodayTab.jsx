@@ -197,8 +197,9 @@ export default function TodayTab({
                   key={appt.id}
                   className="px-4 sm:px-5 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 lg:gap-4 hover:bg-slate-50/70"
                 >
-                  <div className="min-w-0 flex-1 space-y-0.5 lg:space-y-0 lg:flex lg:items-center lg:gap-4">
-                    <div className="flex flex-wrap items-center gap-2 lg:shrink-0">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    {/* 1. satır: saat • hasta • hekim • durum */}
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-bold text-teal-700 bg-teal-50 px-2 py-0.5 rounded-md tabular-nums">
                         {appt.baslangicSaati}
                         {appt.bitisSaati ? ` - ${appt.bitisSaati}` : ''}
@@ -215,11 +216,18 @@ export default function TodayTab({
                         {appt.durum}
                       </span>
                     </div>
-                    <div className="text-xs sm:text-sm text-slate-600 min-w-0 lg:truncate">
-                      {appt.islem}
-                      {appt.disNo ? ` • Diş: ${formatDisNoFdi(appt.disNo)}` : ''}
+                    {/* 2. satır: işlem • diş rozeti • not */}
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+                      <span className="min-w-0 text-sm text-slate-700 font-medium break-words">
+                        {appt.islem}
+                      </span>
+                      {appt.disNo && (
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-slate-100 border border-slate-300/80 text-slate-800 text-xs font-bold">
+                          Diş: {formatDisNoFdi(appt.disNo)}
+                        </span>
+                      )}
                       {parseNoteMetadata(appt.not || '').cleanNote && (
-                        <span className="ml-1.5 inline-block text-amber-900 bg-amber-50 border border-amber-200/80 rounded-md px-1.5">
+                        <span className="inline-block text-xs text-amber-900 bg-amber-50 border border-amber-200/80 rounded-md px-1.5 py-0.5 break-words">
                           📝 {parseNoteMetadata(appt.not || '').cleanNote}
                         </span>
                       )}

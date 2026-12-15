@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
 import DisSemasi from './DisSemasi';
-import { CheckCircle2, ClipboardCheck, Paintbrush, Plus, Trash2 } from 'lucide-react';
+import { CheckCircle2, ClipboardCheck, Paintbrush, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { detectProcedureMeta, getDeliveryFollowUpIslem, TOMOGRAFI_REFERRAL_NOTE } from '../lib/procedureCatalog';
 import {
   addTreatmentPlanItem,
   completeTreatmentPlanItem,
   deleteTreatmentPlanItem,
+  updateTreatmentPlanItem,
   updateTreatmentPlanStatus,
 } from '../lib/api';
 import {
@@ -17,7 +18,6 @@ import {
   getSelectedToothCount,
   isKanalUstuDolguProcedure,
   isSessionOnlyProcedure,
-  toIsoDateLocal,
 } from '../lib/utils';
 import DentinDeliveryChoice, {
   getDentinDeliveryError,
@@ -58,10 +58,22 @@ export default function TreatmentPlanPanel({
   const [adet, setAdet] = useState(1);
   const [birimUcret, setBirimUcret] = useState(0);
   const [doktorId, setDoktorId] = useState(defaultDoktorId || '');
+  const [tarih, setTarih] = useState('');
   const [durum, setDurum] = useState('Planlandı');
   const [not, setNot] = useState('');
   // Dentin provası kalemi tamamlanırken teslim / lab soruları
   const [dentinPrompt, setDentinPrompt] = useState(null);
+  // Plan kalemi düzenleme penceresi: { id, islem, tarih, doktorId, disNo, adet, birimUcret, durum, not }
+  const [editDraft, setEditDraft] = useState(null);
+
+  const isEditKanalUstu = useMemo(
+    () => (editDraft ? isKanalUstuDolguProcedure(editDraft.islem) : false),
+    [editDraft]
+  );
+  const editKanalUstuEval = useMemo(
+    () => (isEditKanalUstu ? evaluateKanalUstuDolgu(editDraft.disNo, patientRecords) : null),
+    [isEditKanalUstu, editDraft, patientRecords]
+  );
 
   const isKanalUstu = useMemo(() => isKanalUstuDolguProcedure(islem), [islem]);
   const kanalUstuEval = useMemo(
@@ -109,8 +121,8 @@ export default function TreatmentPlanPanel({
     try {
       const res = await addTreatmentPlanItem({
         hasta: hastaAdi,
-        doktorId: doktorId || defaultDoktorId || '',
-        tarih: toIsoDateLocal(new Date()),
+        doktorId: doktorId || '',
+        tarih: tarih || '',
         disNo,
         islem,
         adet,
@@ -124,6 +136,7 @@ export default function TreatmentPlanPanel({
       setAdet(1);
       setBirimUcret(0);
       setNot('');
+      setTarih('');
       setShowForm(false);
       await onChanged?.();
     } catch (err) {
@@ -178,6 +191,73 @@ export default function TreatmentPlanPanel({
       await onChanged?.();
     } catch (err) {
       showToast(err.message || 'Durum güncellenemedi.', 'error');
+    } finally {
+      hideLoading();
+    }
+  };
+
+  const openEdit = (item) => {
+    setEditDraft({
+      id: item.id,
+      islem: item.islem || '',
+      tarih: item.tarih || '',
+      doktorId: item.doktorId || '',
+      disNo: item.disNo || '',
+      adet: item.adet || 1,
+      birimUcret: item.birimUcret ?? 0,
+      durum: item.durum || 'Planlandı',
+      not: item.not || '',
+    });
+  };
+
+  const patchEdit = (patch) => setEditDraft((s) => (s ? { ...s, ...patch } : s));
+
+  const handleEditIslemChange = (val) => {
+    setEditDraft((s) => {
+      if (!s) return s;
+      if (!val) return { ...s, islem: '' };
+      const cnt = getSelectedToothCount(s.disNo);
+      return {
+        ...s,
+        islem: val,
+        birimUcret: getProcedureDefaultFee(val, tarife),
+        adet: isSessionOnlyProcedure(val, tarife) ? 1 : cnt > 0 ? cnt : s.adet,
+      };
+    });
+  };
+
+  const handleEditSave = async (e) => {
+    e?.preventDefault?.();
+    if (!editDraft) return;
+    if (!editDraft.islem) {
+      showToast('Lütfen planlanacak işlemi seçiniz.', 'error');
+      return;
+    }
+    if (isEditKanalUstu) {
+      const kanalErr = getKanalUstuDolguValidationError(editKanalUstuEval, { allowMixedPrim: true });
+      if (kanalErr) {
+        showToast(kanalErr, 'error');
+        return;
+      }
+    }
+    showLoading('Plan kalemi güncelleniyor...');
+    try {
+      await updateTreatmentPlanItem(editDraft.id, {
+        hasta: hastaAdi,
+        doktorId: editDraft.doktorId || '',
+        tarih: editDraft.tarih || '',
+        disNo: editDraft.disNo,
+        islem: editDraft.islem,
+        adet: editDraft.adet,
+        birimUcret: editDraft.birimUcret,
+        durum: editDraft.durum,
+        not: editDraft.not,
+      });
+      showToast('Plan kalemi güncellendi.', 'success');
+      setEditDraft(null);
+      await onChanged?.();
+    } catch (err) {
+      showToast(err.message || 'Plan kalemi güncellenemedi.', 'error');
     } finally {
       hideLoading();
     }
@@ -257,6 +337,192 @@ export default function TreatmentPlanPanel({
           </div>
         </div>
       )}
+      {editDraft && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 px-4 py-4 overflow-y-auto">
+          <form
+            onSubmit={handleEditSave}
+            className="bg-white rounded-2xl shadow-xl max-w-2xl w-full p-5 border border-slate-100 space-y-4 my-auto"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <Pencil className="w-4 h-4 text-indigo-600" />
+                  Plan Kalemini Düzenle
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Tarih ve hekim boş bırakılabilir (tarihsiz / hekimsiz plan).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditDraft(null)}
+                title="Kapat"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <UnifiedProcedurePicker
+              value={editDraft.islem}
+              onChange={handleEditIslemChange}
+              tarife={tarife}
+              compact
+              label="İşlem *"
+            />
+
+            {isEditKanalUstu && (
+              <KanalUstuDolguBanner
+                hasPatient
+                isLoading={false}
+                evalResult={editKanalUstuEval}
+                isPlanMode
+              />
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="editPlanTarih" className="block text-sm font-semibold text-slate-600 mb-1">
+                  Tarih
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    id="editPlanTarih"
+                    type="date"
+                    value={editDraft.tarih}
+                    onChange={(e) => patchEdit({ tarih: e.target.value })}
+                    className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none"
+                  />
+                  {editDraft.tarih && (
+                    <button
+                      type="button"
+                      onClick={() => patchEdit({ tarih: '' })}
+                      title="Tarihi temizle (tarihsiz plan)"
+                      className="shrink-0 inline-flex items-center gap-1 px-2 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-600 hover:text-rose-600 hover:bg-rose-50"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      Tarihsiz
+                    </button>
+                  )}
+                </div>
+                {!editDraft.tarih && (
+                  <p className="text-[11px] text-slate-400 mt-1">Tarihsiz plan</p>
+                )}
+              </div>
+              <DoctorSelect
+                id="editPlanDoctor"
+                label="Hekim"
+                value={editDraft.doktorId}
+                onChange={(v) => patchEdit({ doktorId: v })}
+                doctors={doctors}
+                emptyLabel="Hekim Yok (Belirsiz)"
+              />
+              <div>
+                <label htmlFor="editPlanDisNo" className="block text-sm font-semibold text-slate-600 mb-1">
+                  Diş No / Bölge
+                </label>
+                <input
+                  id="editPlanDisNo"
+                  type="text"
+                  value={editDraft.disNo}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    const cnt = getSelectedToothCount(v);
+                    const patch = { disNo: v };
+                    if (cnt > 0 && !isSessionOnlyProcedure(editDraft.islem, tarife)) patch.adet = cnt;
+                    patchEdit(patch);
+                  }}
+                  placeholder="Örn: 16, 26"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none"
+                />
+              </div>
+              <div>
+                <label htmlFor="editPlanDurum" className="block text-sm font-semibold text-slate-600 mb-1">
+                  Durum
+                </label>
+                <select
+                  id="editPlanDurum"
+                  value={editDraft.durum}
+                  onChange={(e) => patchEdit({ durum: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none"
+                >
+                  <option value="Planlandı">Planlandı</option>
+                  <option value="Onaylandı">Hasta Onayladı</option>
+                  <option value="Tamamlandı">Tamamlandı</option>
+                  <option value="İptal">İptal</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="editPlanAdet" className="block text-sm font-semibold text-slate-600 mb-1">
+                  Adet
+                </label>
+                <input
+                  id="editPlanAdet"
+                  type="number"
+                  min={1}
+                  value={editDraft.adet}
+                  onChange={(e) => patchEdit({ adet: Math.max(1, parseInt(e.target.value, 10) || 1) })}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold outline-none"
+                />
+              </div>
+              <div>
+                <label htmlFor="editPlanUcret" className="block text-sm font-semibold text-slate-600 mb-1">
+                  Birim Ücret (₺)
+                </label>
+                <input
+                  id="editPlanUcret"
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={editDraft.birimUcret}
+                  onChange={(e) => patchEdit({ birimUcret: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold outline-none"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="editPlanNot" className="block text-sm font-semibold text-slate-600 mb-1">
+                Not
+              </label>
+              <input
+                id="editPlanNot"
+                type="text"
+                value={editDraft.not}
+                onChange={(e) => patchEdit({ not: e.target.value })}
+                placeholder="Plan notu..."
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none"
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm text-slate-500">
+                Toplam:{' '}
+                <strong className="text-indigo-700">
+                  {formatTL(
+                    Math.max(1, Number(editDraft.adet) || 1) * Math.max(0, Number(editDraft.birimUcret) || 0)
+                  )}
+                </strong>
+              </span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditDraft(null)}
+                  className="px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-slate-100 rounded-xl"
+                >
+                  Vazgeç
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl"
+                >
+                  Kaydet
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <div className="flex items-center gap-2">
@@ -313,7 +579,7 @@ export default function TreatmentPlanPanel({
             />
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             <div>
               <label className="block text-sm font-semibold text-slate-600 mb-1">Diş No / Bölge</label>
               <input
@@ -354,10 +620,36 @@ export default function TreatmentPlanPanel({
             <DoctorSelect
               id="planDoctor"
               label="Planlayan Hekim"
-              value={doktorId || defaultDoktorId}
+              value={doktorId}
               onChange={setDoktorId}
               doctors={doctors}
+              emptyLabel="Hekim Yok (Belirsiz)"
             />
+            <div>
+              <label htmlFor="planTarih" className="block text-sm font-semibold text-slate-600 mb-1">
+                Tarih (Opsiyonel)
+              </label>
+              <div className="flex items-center gap-1.5">
+                <input
+                  id="planTarih"
+                  type="date"
+                  value={tarih}
+                  onChange={(e) => setTarih(e.target.value)}
+                  className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none"
+                />
+                {tarih && (
+                  <button
+                    type="button"
+                    onClick={() => setTarih('')}
+                    title="Tarihi temizle (tarihsiz plan)"
+                    className="shrink-0 inline-flex items-center gap-1 px-2 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-600 hover:text-rose-600 hover:bg-rose-50"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    Temizle
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
@@ -415,7 +707,7 @@ export default function TreatmentPlanPanel({
                   {p.tarih && (
                     <span className="text-xs text-slate-500">{formatDateTR(p.tarih)}</span>
                   )}
-                  <DoctorBadge doktorId={p.doktorId} doctors={doctors} size="md" />
+                  {p.doktorId && <DoctorBadge doktorId={p.doktorId} doctors={doctors} size="md" />}
                   {p.disNo && (
                     <span className="px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-100 text-slate-700">
                       Diş: <DisSemasi disNo={p.disNo} size="xs" />
@@ -460,6 +752,14 @@ export default function TreatmentPlanPanel({
                     </button>
                   </>
                 )}
+                <button
+                  type="button"
+                  onClick={() => openEdit(p)}
+                  title="Plan Kalemini Düzenle"
+                  className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg"
+                >
+                  <Pencil className="w-4 h-4" />
+                </button>
                 <button
                   type="button"
                   onClick={() => handleDelete(p)}

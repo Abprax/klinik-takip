@@ -3552,7 +3552,7 @@ export async function deletePayment(id) {
 export async function addTreatmentPlanItem(payload) {
   const hasta = String(payload?.hasta || '').trim();
   const doktorId = String(payload?.doktorId || '').trim() || null;
-  const tarih = String(payload?.tarih || '').trim() || toIsoDateLocal(new Date());
+  const tarih = String(payload?.tarih || '').trim();
   const disNo = String(payload?.disNo || '').trim();
   const islem = String(payload?.islem || '').trim();
   const adet = Math.max(1, Number(payload?.adet) || 1);
@@ -3602,7 +3602,7 @@ export async function addTreatmentPlanItemsBatch(items) {
   const rows = items.map((payload) => {
     const hasta = String(payload?.hasta || '').trim();
     const doktorId = String(payload?.doktorId || '').trim() || null;
-    const tarih = String(payload?.tarih || '').trim() || toIsoDateLocal(new Date());
+    const tarih = String(payload?.tarih || '').trim();
     const disNo = String(payload?.disNo || '').trim();
     const islem = String(payload?.islem || '').trim();
     const adet = Math.max(1, Number(payload?.adet) || 1);
@@ -3650,6 +3650,49 @@ export async function addTreatmentPlanItemsBatch(items) {
     message: `${mapped.length} kalem tedavi planına eklendi.`,
     items: mapped,
   };
+}
+
+export async function updateTreatmentPlanItem(id, payload) {
+  if (!id) throw new Error('Güncellenecek plan kalemi bulunamadı.');
+  const hasta = String(payload?.hasta || '').trim();
+  const doktorId = String(payload?.doktorId || '').trim() || null;
+  const tarih = String(payload?.tarih || '').trim();
+  const disNo = String(payload?.disNo || '').trim();
+  const islem = String(payload?.islem || '').trim();
+  const adet = Math.max(1, Number(payload?.adet) || 1);
+  const birimUcret = Math.max(0, Number(payload?.birimUcret) || 0);
+  const durum = String(payload?.durum || 'Planlandı').trim() || 'Planlandı';
+  const not = String(payload?.not || '').trim();
+
+  if (!islem) throw new Error('Lütfen planlanacak işlemi seçiniz.');
+
+  if (isKanalUstuDolguProcedure(islem)) {
+    await validateKanalUstuDolguContext({
+      hasta,
+      disNo,
+      islem,
+      requirePrimSplitCheck: false,
+    });
+  }
+
+  const { data, error } = await supabase
+    .from('tedavi_planlari')
+    .update({
+      doktor_id: doktorId,
+      tarih,
+      dis_no: disNo,
+      islem,
+      adet,
+      birim_ucret: birimUcret,
+      toplam_ucret: adet * birimUcret,
+      durum,
+      not_text: not,
+    })
+    .eq('id', id)
+    .select('*')
+    .single();
+  if (error) throw error;
+  return mapTreatmentPlanRow(data);
 }
 
 export async function updateTreatmentPlanStatus(id, durum) {

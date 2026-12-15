@@ -78,6 +78,7 @@ export default function TreatmentPlanBrushModal({
   const [showExistingMouth, setShowExistingMouth] = useState(true);
   const [shiftTargetTooth, setShiftTargetTooth] = useState(null);
   const [doktorId, setDoktorId] = useState(defaultDoktorId || '');
+  const [tarih, setTarih] = useState('');
   const [durum, setDurum] = useState('Planlandı');
   const [not, setNot] = useState('');
 
@@ -88,6 +89,7 @@ export default function TreatmentPlanBrushModal({
     setFeeOverrides({});
     setShiftTargetTooth(null);
     setDoktorId(defaultDoktorId || '');
+    setTarih('');
     setDurum('Planlandı');
     setNot('');
   }, [open, defaultDoktorId]);
@@ -297,8 +299,8 @@ export default function TreatmentPlanBrushModal({
       showToast?.('Lütfen diş şemasından en az bir işlem işaretleyin.', 'error');
       return;
     }
-    const today = toIsoDateLocal(new Date());
-    const effectiveDoctorId = doktorId || defaultDoktorId || '';
+    const effectiveDoctorId = doktorId || '';
+    const effectiveTarih = tarih || '';
     const cleanNote = not.trim();
 
     showLoading?.('Tedavi planı kalemleri kaydediliyor...');
@@ -306,7 +308,7 @@ export default function TreatmentPlanBrushModal({
       const payloadItems = resolvedPlanItems.map((it) => ({
         hasta: hastaAdi,
         doktorId: effectiveDoctorId,
-        tarih: today,
+        tarih: effectiveTarih,
         disNo: it.disNo,
         islem: it.islem,
         adet: it.adet,
@@ -552,16 +554,42 @@ export default function TreatmentPlanBrushModal({
 
         {/* Hekim, Durum, Not */}
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-          <div className="sm:col-span-4">
+          <div className="sm:col-span-3">
             <DoctorSelect
               id="brushPlanDoctor"
               label="Planlayan Hekim"
-              value={doktorId || defaultDoktorId}
+              value={doktorId}
               onChange={setDoktorId}
               doctors={doctors}
+              emptyLabel="Hekim Yok (Belirsiz)"
             />
           </div>
           <div className="sm:col-span-3">
+            <label htmlFor="brushPlanTarih" className="block text-sm font-semibold text-slate-600 mb-1">
+              Tarih (Opsiyonel)
+            </label>
+            <div className="flex items-center gap-1.5">
+              <input
+                id="brushPlanTarih"
+                type="date"
+                value={tarih}
+                onChange={(e) => setTarih(e.target.value)}
+                className="w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none"
+              />
+              {tarih && (
+                <button
+                  type="button"
+                  onClick={() => setTarih('')}
+                  title="Tarihi temizle (tarihsiz plan)"
+                  className="shrink-0 inline-flex items-center gap-1 px-2 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-600 hover:text-rose-600 hover:bg-rose-50"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  Temizle
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="sm:col-span-2">
             <label htmlFor="brushPlanDurum" className="block text-sm font-semibold text-slate-600 mb-1">
               Başlangıç Durumu
             </label>
@@ -575,7 +603,7 @@ export default function TreatmentPlanBrushModal({
               <option value="Onaylandı">Hasta Onayladı</option>
             </select>
           </div>
-          <div className="sm:col-span-5">
+          <div className="sm:col-span-4">
             <label htmlFor="brushPlanNot" className="block text-sm font-semibold text-slate-600 mb-1">
               Plan Notu (Opsiyonel)
             </label>
