@@ -1,4 +1,4 @@
-﻿# VERSION: 1.0.2
+﻿# VERSION: 1.0.3
 <#
 .SYNOPSIS
     MacroDental -> Klinik-Takip (Supabase) tek yönlü senkronizasyon.
@@ -171,6 +171,12 @@ function Get-BitisSaati([string]$Baslangic, [int]$Dakka) {
     $toplam = [int]$Baslangic.Substring(0, 2) * 60 + [int]$Baslangic.Substring(3, 2) + $Dakka
     if ($toplam -gt 1439) { $toplam = 1439 }
     return '{0:00}:{1:00}' -f [math]::Floor($toplam / 60), ($toplam % 60)
+}
+
+function Get-Dakika([string]$Saat) {
+    $s = Get-Saat $Saat
+    if ($s -eq '') { return -1 }
+    return ([int]$s.Substring(0, 2) * 60) + [int]$s.Substring(3, 2)
 }
 
 function Test-Silindi([string]$Deger) {
@@ -626,15 +632,24 @@ function New-RandevuPlani($Cfg, $Veri, $Mevcutlar, $HastaPlani, $Durum) {
     $plan = @{
         Ekle = New-Object System.Collections.Generic.List[object]; Guncelle = New-Object System.Collections.Generic.List[object]
         Durum = @{}; Ornek = New-Object System.Collections.Generic.List[object]
-        Say = [ordered]@{ toplam = 0; yeni = 0; elleGirilenleBaglanan = 0; guncellenen = 0; iptalEdilen = 0; degismeyen = 0; korunan = 0; uygulamadaSilinmis = 0; gecersizSaat = 0 }
+        Say = [ordered]@{ toplam = 0; yeni = 0; elleGirilenleBaglanan = 0; elleCakisanAtlanan = 0; guncellenen = 0; iptalEdilen = 0; degismeyen = 0; korunan = 0; uygulamadaSilinmis = 0; gecersizSaat = 0 }
         Doktor = [ordered]@{}; Uyari = New-Object System.Collections.Generic.List[string]
     }
     foreach ($k in $Cfg.Esleme.Keys) { $plan.Doktor[$k] = 0 }
     $planlandiSuzgeci = '&durum=eq.' + [uri]::EscapeDataString('Planlandı')
 
-    $byMid = @{}; $bagsiz = @{}
+    $byMid = @{}; $bagsiz = @{}; $elleGunDoktor = @{}
     foreach ($m in $Mevcutlar) {
         $mid = [string](Get-Prop $m 'macrodental_id')
+        $elleMi = (-not ([string]$m.not_text).Contains($ETIKET)) -and ($m.durum -cne 'İptal')
+        if ($elleMi) {
+            $gd = '{0}|{1}' -f $m.tarih, [string]$m.doktor_id
+            if (-not $elleGunDoktor.ContainsKey($gd)) { $elleGunDoktor[$gd] = New-Object System.Collections.Generic.List[object] }
+            $eBas = Get-Dakika ([string]$m.baslangic_saati)
+            $eBit = Get-Dakika ([string]$m.bitis_saati)
+            if ($eBas -ge 0 -and $eBit -le $eBas) { $eBit = $eBas + 30 }
+            $elleGunDoktor[$gd].Add(@{ Row = $m; NormHasta = (Get-NormAd ([string]$m.hasta)); BasMin = $eBas; BitMin = $eBit })
+        }
         if ($mid) { $byMid[$mid] = $m; continue }
         $a = '{0}|{1}|{2}|{3}' -f $m.tarih, (Get-Saat $m.baslangic_saati), $m.doktor_id, (Get-NormAd $m.hasta)
         if (-not $bagsiz.ContainsKey($a)) { $bagsiz[$a] = $m }
@@ -676,7 +691,45 @@ function New-RandevuPlani($Cfg, $Veri, $Mevcutlar, $HastaPlani, $Durum) {
             if ($null -ne $aday) {
                 $plan.Guncelle.Add(@{ Id = $aday.id; Yama = @{ macrodental_id = $r.Id }; Suzgec = '&macrodental_id=eq.'; Anahtar = $r.Id; Durum = $durumDegeri })
                 $plan.Say.elleGirilenleBaglanan++
-            } elseif ($Durum.Randevular.ContainsKey($r.Id)) {
+                continue
+            }
+
+            # Elle girilen randevular önceliklidir: aynı gün + aynı doktorda aynı hasta (farklı saat olsa bile)
+            # veya saat aralığı çakışan elle girilmiş bir randevu varsa MacroDental kaydı eklenmez.
+            $gd = '{0}|{1}' -f $r.Tarih, $doktorId
+            if ($elleGunDoktor.ContainsKey($gd)) {
+                $normSet = @((Get-NormAd $hasta), (Get-NormAd $r.Ad))
+                $mBas = Get-Dakika $r.Bas
+                $mBit = Get-Dakika $r.Bit
+                if ($mBas -ge 0 -and $mBit -le $mBas) { $mBit = $mBas + 30 }
+                $ayniHastaElle = $null
+                $saatCakisanElle = $false
+                foreach ($e in $elleGunDoktor[$gd]) {
+                    if ($normSet -contains $e.NormHasta) {
+                        $ayniHastaElle = $e.Row
+                        break
+                    }
+                    if ($mBas -ge 0 -and $e.BasMin -ge 0 -and $mBas -lt $e.BitMin -and $e.BasMin -lt $mBit) {
+                        $saatCakisanElle = $true
+                    }
+                }
+                if ($null -ne $ayniHastaElle) {
+                    $eMid = [string](Get-Prop $ayniHastaElle 'macrodental_id')
+                    if (-not $eMid) {
+                        $plan.Guncelle.Add(@{ Id = $ayniHastaElle.id; Yama = @{ macrodental_id = $r.Id }; Suzgec = '&macrodental_id=eq.'; Anahtar = $r.Id; Durum = $durumDegeri })
+                        $plan.Say.elleGirilenleBaglanan++
+                    } else {
+                        $plan.Say.elleCakisanAtlanan++
+                    }
+                    continue
+                }
+                if ($saatCakisanElle) {
+                    $plan.Say.elleCakisanAtlanan++
+                    continue
+                }
+            }
+
+            if ($Durum.Randevular.ContainsKey($r.Id)) {
                 $plan.Say.uygulamadaSilinmis++
             } else {
                 $satir = [ordered]@{
