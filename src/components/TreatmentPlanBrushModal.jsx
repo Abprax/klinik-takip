@@ -198,7 +198,18 @@ export default function TreatmentPlanBrushModal({
     [plans, patientRecords, showExistingMouth]
   );
 
+  // Hastanın mevcut ağız durumu: gömülü (impacted) dişe "Çekim" fırçası gömülü çekime çevrilir
+  const existingOdontogramMap = useMemo(
+    () => computePatientOdontogram(patientRecords || []),
+    [patientRecords]
+  );
+
   if (!open) return null;
+
+  const isImpactedTooth = (num) => Boolean(existingOdontogramMap?.[num]?.impacted);
+  // Diş için gerçekte uygulanacak fırça: düz çekim + gömülü diş → gömülü çekim
+  const resolveBrushForTooth = (brushId, num) =>
+    brushId === 'cekim' && isImpactedTooth(num) ? 'gomulu_cekim' : brushId;
 
   const handleToggleTooth = (num) => {
     if (activeBrush === 'shift') {
@@ -212,24 +223,28 @@ export default function TreatmentPlanBrushModal({
     }
 
     setShiftTargetTooth(null);
+    const brushId = activeBrush === 'eraser' ? activeBrush : resolveBrushForTooth(activeBrush, num);
+    if (brushId !== activeBrush && !(draftMap[num] || []).includes(brushId)) {
+      showToast?.(`Diş ${num} gömülü: "Gömülü Diş Çekimi (Kemik Retansiyonlu)" olarak planlandı.`, 'info');
+    }
     setDraftMap((prev) => {
       const next = { ...prev };
-      if (activeBrush === 'eraser') {
+      if (brushId === 'eraser') {
         delete next[num];
         return next;
       }
       const current = next[num] || [];
-      if (current.includes(activeBrush)) {
-        const filtered = current.filter((b) => b !== activeBrush);
+      if (current.includes(brushId)) {
+        const filtered = current.filter((b) => b !== brushId);
         if (filtered.length === 0) delete next[num];
         else next[num] = filtered;
         return next;
       }
       let updated = [...current];
-      if (PROSTHESIS_BRUSH_IDS.includes(activeBrush)) {
+      if (PROSTHESIS_BRUSH_IDS.includes(brushId)) {
         updated = updated.filter((b) => !PROSTHESIS_BRUSH_IDS.includes(b));
       }
-      updated.push(activeBrush);
+      updated.push(brushId);
       next[num] = updated;
       return next;
     });
@@ -266,6 +281,18 @@ export default function TreatmentPlanBrushModal({
       return;
     }
     setShiftTargetTooth(null);
+    if (activeBrush === 'cekim') {
+      const gomululer = archTeeth.filter(isImpactedTooth);
+      const allHaveNow = archTeeth.every((t) =>
+        (draftMap[t] || []).includes(resolveBrushForTooth(activeBrush, t))
+      );
+      if (gomululer.length > 0 && !allHaveNow) {
+        showToast?.(
+          `Gömülü diş${gomululer.length > 1 ? 'ler' : ''} (${gomululer.join(', ')}) "Gömülü Diş Çekimi (Kemik Retansiyonlu)" olarak planlandı.`,
+          'info'
+        );
+      }
+    }
     setDraftMap((prev) => {
       const next = { ...prev };
       if (activeBrush === 'eraser') {
@@ -274,19 +301,20 @@ export default function TreatmentPlanBrushModal({
         });
         return next;
       }
-      const allHave = archTeeth.every((t) => (next[t] || []).includes(activeBrush));
+      const allHave = archTeeth.every((t) => (next[t] || []).includes(resolveBrushForTooth(activeBrush, t)));
       archTeeth.forEach((t) => {
+        const brushId = resolveBrushForTooth(activeBrush, t);
         const cur = next[t] || [];
         if (allHave) {
-          const filtered = cur.filter((b) => b !== activeBrush);
+          const filtered = cur.filter((b) => b !== brushId);
           if (filtered.length === 0) delete next[t];
           else next[t] = filtered;
         } else {
           let updated = [...cur];
-          if (PROSTHESIS_BRUSH_IDS.includes(activeBrush)) {
+          if (PROSTHESIS_BRUSH_IDS.includes(brushId)) {
             updated = updated.filter((b) => !PROSTHESIS_BRUSH_IDS.includes(b));
           }
-          if (!updated.includes(activeBrush)) updated.push(activeBrush);
+          if (!updated.includes(brushId)) updated.push(brushId);
           next[t] = updated;
         }
       });

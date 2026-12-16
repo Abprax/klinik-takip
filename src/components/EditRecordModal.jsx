@@ -3,10 +3,15 @@ import { RefreshCw, X } from 'lucide-react';
 import {
   ARCH_AND_QUADRANT_LABELS,
   FULL_15MIN_SLOTS,
-  IMPLANT_BRANDS,
   SIMAN_OPTIONS,
 } from '../lib/constants';
-import { detectProcedureMeta, TOMOGRAFI_REFERRAL_NOTE } from '../lib/procedureCatalog';
+import {
+  detectProcedureMeta,
+  getImplantBrandFee,
+  getImplantBrandList,
+  hasImplantBrandFee,
+  TOMOGRAFI_REFERRAL_NOTE,
+} from '../lib/procedureCatalog';
 import { getPatientDetail } from '../lib/api';
 import {
   buildNoteWithTags,
@@ -198,6 +203,7 @@ export default function EditRecordModal({
   const validEnds = useMemo(() => getValidEndSlots(startTime), [startTime]);
   const revValidEnds = useMemo(() => getValidEndSlots(revStartTime), [revStartTime]);
   const procMeta = useMemo(() => detectProcedureMeta(islem, tarife), [islem, tarife]);
+  const implantBrandList = useMemo(() => getImplantBrandList(tarife), [tarife]);
   const isDentinFlow = Boolean(procMeta.deliveryFollowUp) && !noteMeta.isAnamnez;
   // Teslim ayrı kayıtta tutulduğundan dentin kaydında ibare boş olabilir: aynı gün teslim kaydı varsa "Teslim Edildi" sayılır
   const hasDeliveryFollowUp = useMemo(
@@ -887,15 +893,19 @@ export default function EditRecordModal({
               <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3 space-y-1.5">
                 <label className="block text-sm font-bold text-indigo-950">İmplant Markası</label>
                 <div className="flex flex-wrap gap-1.5">
-                  {IMPLANT_BRANDS.map((brand) => {
+                  {implantBrandList.map((brand) => {
                     const active = noteMeta.implantBrand === brand;
                     return (
                       <button
                         key={brand}
                         type="button"
-                        onClick={() =>
-                          setNoteMeta((p) => ({ ...p, implantBrand: active ? '' : brand }))
-                        }
+                        onClick={() => {
+                          setNoteMeta((p) => ({ ...p, implantBrand: active ? '' : brand }));
+                          // Markanın tarifede fiyatı varsa birim ücret o fiyata güncellenir
+                          if (!active && hasImplantBrandFee(brand, tarife)) {
+                            setBirimUcret(getImplantBrandFee(brand, tarife));
+                          }
+                        }}
                         className={`py-1 px-2.5 rounded-lg border text-sm font-semibold transition ${
                           active
                             ? 'border-indigo-600 bg-indigo-600 text-white'

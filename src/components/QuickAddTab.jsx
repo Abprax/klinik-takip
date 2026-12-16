@@ -7,12 +7,19 @@ import {
   FDI_PRIMARY_UPPER,
   FDI_UPPER,
   FULL_15MIN_SLOTS,
-  IMPLANT_BRANDS,
   PAYMENT_METHODS,
   SIMAN_OPTIONS,
 } from '../lib/constants';
 import { isOrtoKategori } from '../lib/orto';
-import { detectProcedureMeta, TOMOGRAFI_REFERRAL_NOTE } from '../lib/procedureCatalog';
+import {
+  detectProcedureMeta,
+  getDefaultImplantBrand,
+  getImplantBrandFee,
+  getImplantBrandList,
+  GOMULU_CEKIM_ISLEM,
+  isPlainCekimProcedure,
+  TOMOGRAFI_REFERRAL_NOTE,
+} from '../lib/procedureCatalog';
 import {
   applyBridgeAndCantileverGroup,
   buildNoteWithTags,
@@ -28,6 +35,8 @@ import {
   isImplantBridgeStage,
   isKanalUstuDolguProcedure,
   isSessionOnlyProcedure,
+  parseExplicitTeeth,
+  parseNoteMetadata,
   DIS_SIMANTASYON_ISLEM,
   KAYITSIZ_DIS_HASTA,
   computePlannedOdontogram,
@@ -163,7 +172,10 @@ export default function QuickAddTab({
       if (hasPrimaryPrefill) setShowPrimaryTeeth(true);
     }
     if (prefill.islem) {
-      handleProcedureChange(prefill.islem);
+      handleProcedureChange(prefill.islem, prefill.disNo ?? disNo, { silentGomulu: true });
+      // Plan notundaki "[Marka: X]" etiketi seçili implant markasına taşınır
+      const planBrand = parseNoteMetadata(prefill.not).implantBrand;
+      if (planBrand && detectProcedureMeta(prefill.islem, tarife).isImplantPlacement) setImplantBrand(planBrand);
     }
     // Plan ücreti varsayılan tarife ücretini ezer (plandaki fiyat korunur)
     if (prefill.birimUcret !== undefined && prefill.birimUcret !== null && prefill.birimUcret !== '') {
@@ -268,6 +280,16 @@ export default function QuickAddTab({
     }
   };
 
+  // Gömülü (impacted) dişe düz "Çekim" girilirse işlem gömülü çekime çevrilir
+  const getImpactedTeeth = (disNoVal) =>
+    parseExplicitTeeth(disNoVal).filter((t) => activeOdontogramMap?.[t]?.impacted);
+  const maybeSwitchToGomulu = (disNoVal, procName = selectedIslem) => {
+    if (!isPlainCekimProcedure(procName)) return false;
+    if (getImpactedTeeth(disNoVal).length === 0) return false;
+    handleProcedureChange(procName, disNoVal);
+    return true;
+  };
+
   const parseManualDisNo = (val) => {
     const trimmed = String(val || '').trim();
     if (ARCH_AND_QUADRANT_LABELS.includes(trimmed)) {
@@ -301,6 +323,7 @@ export default function QuickAddTab({
     setSelectedTeeth(next);
     setDisNo(next.join(', '));
     if (next.length > 0) syncAdetFromCount(next.length);
+    if (!selectedTeeth.includes(num)) maybeSwitchToGomulu(next.join(', '));
   };
 
   const handleSelectArch = (label) => {
@@ -328,7 +351,20 @@ export default function QuickAddTab({
     if (list.length > 0) syncAdetFromCount(list.length, procName);
   };
 
-  const handleProcedureChange = (islemAdi) => {
+  const handleProcedureChange = (rawIslemAdi, disNoVal = disNo, { silentGomulu = false } = {}) => {
+    let islemAdi = rawIslemAdi;
+    if (isPlainCekimProcedure(islemAdi)) {
+      const impacted = getImpactedTeeth(disNoVal);
+      if (impacted.length > 0) {
+        islemAdi = GOMULU_CEKIM_ISLEM;
+        if (!silentGomulu) {
+          showToast?.(
+            `Diş ${impacted.join(', ')} gömülü: işlem "${GOMULU_CEKIM_ISLEM}" olarak değiştirildi.`,
+            'info'
+          );
+        }
+      }
+    }
     setSelectedIslem(islemAdi);
     setLabAction('done');
     if (!islemAdi) {
@@ -364,12 +400,24 @@ export default function QuickAddTab({
     if (meta.isSessionOnly) {
       setAdet(1);
     } else {
-      const cnt = getSelectedToothCount(disNo);
+      const cnt = getSelectedToothCount(disNoVal);
       if (cnt > 0) setAdet(cnt);
     }
 
+    if (meta.isImplantPlacement) {
+      // Marka seçili değilse varsayılan (OMNIcon) seçilir; ücret markanın tarife fiyatından gelir
+      const brand = implantBrand || getDefaultImplantBrand(tarife);
+      setImplantBrand(brand);
+      setBirimUcret(getImplantBrandFee(brand, tarife));
+      return;
+    }
     const defaultFee = getProcedureDefaultFee(islemAdi, tarife);
     setBirimUcret(defaultFee);
+  };
+
+  const handleImplantBrandSelect = (brand) => {
+    setImplantBrand(brand);
+    setBirimUcret(getImplantBrandFee(brand, tarife));
   };
 
   const toggleKayitsiz = (on) => {
@@ -387,6 +435,7 @@ export default function QuickAddTab({
     }
   };
 
+  const implantBrandList = useMemo(() => getImplantBrandList(tarife), [tarife]);
   const isKanalUstu = useMemo(() => isKanalUstuDolguProcedure(selectedIslem), [selectedIslem]);
   const kanalUstuEval = useMemo(
     () => (isKanalUstu ? evaluateKanalUstuDolgu(disNo, activePatientRecords) : null),
@@ -945,6 +994,7 @@ export default function QuickAddTab({
                   onChange={(e) => {
                     setDisNo(e.target.value);
                     parseManualDisNo(e.target.value);
+                    maybeSwitchToGomulu(e.target.value);
                   }}
                   placeholder="Şemadan seçin veya yazın (örn: 16, 26)"
                   className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base text-slate-900 focus:border-teal-500 outline-none"
@@ -997,13 +1047,14 @@ export default function QuickAddTab({
             <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-4 space-y-2.5">
               <label className="block text-sm font-bold text-indigo-950">İmplant Markası</label>
               <div className="flex flex-wrap gap-2">
-                {IMPLANT_BRANDS.map((brand) => {
+                {implantBrandList.map((brand) => {
                   const active = implantBrand === brand;
+                  const fee = brand === 'Diğer' ? 0 : getImplantBrandFee(brand, tarife);
                   return (
                     <button
                       key={brand}
                       type="button"
-                      onClick={() => setImplantBrand(active ? '' : brand)}
+                      onClick={() => handleImplantBrandSelect(brand)}
                       className={`py-2.5 px-3.5 rounded-xl border text-sm font-semibold transition ${
                         active
                           ? 'border-indigo-600 bg-indigo-600 text-white'
@@ -1011,6 +1062,11 @@ export default function QuickAddTab({
                       }`}
                     >
                       {brand}
+                      {fee > 0 && (
+                        <span className={`ml-1 text-xs font-medium ${active ? 'text-indigo-100' : 'text-slate-400'}`}>
+                          · {formatTL(fee)}
+                        </span>
+                      )}
                     </button>
                   );
                 })}

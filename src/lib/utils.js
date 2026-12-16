@@ -926,6 +926,76 @@ export function formatDisNoFdi(disNo) {
   return [...etiketler, teeth.join(', ')].join(', ');
 }
 
+/**
+ * İki (veya daha fazla) diş / bölge metnini birleştirir: diş numaraları tekilleşip FDI sırasıyla,
+ * bölge ifadeleri tekrar etmeden başta. { disNo, teethCount } döner.
+ */
+export function mergeDisNoTexts(...list) {
+  const teeth = new Set();
+  const etiketler = [];
+  const etiketKeys = new Set();
+  list.forEach((d) => {
+    const parsed = parseDisNoDisplay(d);
+    parsed.teeth.forEach((t) => teeth.add(t));
+    parsed.etiketler.forEach((e) => {
+      const k = e.toLocaleLowerCase('tr-TR');
+      if (etiketKeys.has(k)) return;
+      etiketKeys.add(k);
+      etiketler.push(e);
+    });
+  });
+  const sorted = sortTeethFdi([...teeth]);
+  return {
+    disNo: [...etiketler, ...(sorted.length ? [sorted.join(', ')] : [])].join(', '),
+    teethCount: sorted.length,
+    hasEtiket: etiketler.length > 0,
+  };
+}
+
+/** Notları tekrar etmeden " · " ile birleştirir. */
+export function mergePlanNotes(...notes) {
+  const out = [];
+  const seen = new Set();
+  notes.forEach((n) => {
+    const s = String(n || '').trim();
+    if (!s) return;
+    const k = s.toLocaleLowerCase('tr-TR');
+    if (seen.has(k)) return;
+    seen.add(k);
+    out.push(s);
+  });
+  return out.join(' · ');
+}
+
+/** Tedavi planı kaleminin "gün" anahtarı: tarih doluysa tarih, değilse oluşturulduğu yerel gün. */
+export function getPlanDayKey(plan) {
+  const tarih = String(plan?.tarih || '').trim();
+  if (tarih) return `t:${tarih}`;
+  const created = plan?.createdAt || plan?.created_at;
+  const d = created ? new Date(created) : new Date();
+  return `c:${toIsoDateLocal(Number.isNaN(d.getTime()) ? new Date() : d)}`;
+}
+
+/** Aynı gün + aynı işlem + aynı durum + aynı birim ücret (+ uyumlu hekim) ise birleştirilebilir. */
+export function canMergePlanItems(a, b) {
+  if (!a || !b) return false;
+  const lower = (s) => String(s || '').trim().toLocaleLowerCase('tr-TR');
+  if (lower(a.islem) !== lower(b.islem) || !lower(a.islem)) return false;
+  if (String(a.durum || 'Planlandı') !== String(b.durum || 'Planlandı')) return false;
+  if (Math.abs((Number(a.birimUcret) || 0) - (Number(b.birimUcret) || 0)) > 0.001) return false;
+  const da = String(a.doktorId || '').trim();
+  const db = String(b.doktorId || '').trim();
+  if (da && db && da !== db) return false;
+  return getPlanDayKey(a) === getPlanDayKey(b);
+}
+
+/** Birleşik kalemin adetini hesaplar (seans bazlı → 1, diş varsa tekil diş sayısı, yoksa toplam). */
+export function computeMergedPlanAdet({ islem, tarife = [], teethCount = 0, adetler = [] }) {
+  if (isSessionOnlyProcedure(islem, tarife)) return 1;
+  if (teethCount > 0) return teethCount;
+  return Math.max(1, adetler.reduce((s, a) => s + (Number(a) || 0), 0));
+}
+
 export function parseRecordTeeth(disNoStr) {
   if (!disNoStr) return [];
   const raw = String(disNoStr).trim();

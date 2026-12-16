@@ -1,7 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { X } from 'lucide-react';
-import { ARCH_AND_QUADRANT_LABELS, IMPLANT_BRANDS, SCHEDULE_TIME_SLOTS } from '../lib/constants';
-import { detectProcedureMeta, TOMOGRAFI_REFERRAL_NOTE } from '../lib/procedureCatalog';
+import { ARCH_AND_QUADRANT_LABELS, SCHEDULE_TIME_SLOTS } from '../lib/constants';
+import {
+  detectProcedureMeta,
+  getImplantBrandList,
+  GOMULU_CEKIM_ISLEM,
+  isPlainCekimProcedure,
+  TOMOGRAFI_REFERRAL_NOTE,
+} from '../lib/procedureCatalog';
 import { getPatientDetail } from '../lib/api';
 import { findCerrahiItem, isIyilesmeBasligi } from '../lib/cerrahi';
 import {
@@ -13,6 +19,7 @@ import {
   isImplantBridgeStage,
   isImplantPlacementProcedure,
   isKanalUstuDolguProcedure,
+  parseExplicitTeeth,
   parseNoteMetadata,
   parseRecordTeeth,
   resolvePatientOdontogram,
@@ -67,6 +74,8 @@ export default function AppointmentModal({
   const [patientRecords, setPatientRecords] = useState([]);
   const [patientRecordsLoading, setPatientRecordsLoading] = useState(false);
   const [formError, setFormError] = useState('');
+  // Gömülü dişe girilen düz "Çekim" otomatik gömülü çekime çevrilince gösterilen bilgi
+  const [gomuluBilgi, setGomuluBilgi] = useState('');
   const [labAction, setLabAction] = useState('done');
   // Seçili hastanın sağlık bilgisi (bulaşıcı hastalık ve işlem uyarıları için)
   const patientSaglik = useHastaSaglik(hasta, { enabled: open });
@@ -85,6 +94,7 @@ export default function AppointmentModal({
   useEffect(() => {
     if (!open) return;
     setFormError('');
+    setGomuluBilgi('');
     setLabAction('done');
     setAdet(editingAppt ? parseNoteMetadata(editingAppt.not).adet || null : null);
     if (editingAppt) {
@@ -198,7 +208,24 @@ export default function AppointmentModal({
     return cloned;
   }, [patientOdontogramMap, selectedTeeth, islem, durum]);
 
+  const implantBrandList = getImplantBrandList(tarife);
+
   if (!open) return null;
+
+  const getImpactedTeeth = (disNoVal) =>
+    parseExplicitTeeth(disNoVal).filter((t) => patientOdontogramMap?.[t]?.impacted);
+  // Düz "Çekim" + gömülü diş → "Gömülü Diş Çekimi (Kemik Retansiyonlu)"
+  const resolveGomulu = (islemVal, disNoVal) => {
+    if (!isPlainCekimProcedure(islemVal)) return islemVal;
+    const impacted = getImpactedTeeth(disNoVal);
+    if (impacted.length === 0) return islemVal;
+    setGomuluBilgi(`Diş ${impacted.join(', ')} gömülü: işlem "${GOMULU_CEKIM_ISLEM}" olarak değiştirildi.`);
+    return GOMULU_CEKIM_ISLEM;
+  };
+  const applyGomuluForDisNo = (disNoVal) => {
+    const next = resolveGomulu(islem, disNoVal);
+    if (next !== islem) setIslem(next);
+  };
 
   const handleStartChange = (newStart) => {
     setBaslangicSaati(newStart);
@@ -219,6 +246,7 @@ export default function AppointmentModal({
     setSelectedTeeth(next);
     setDisNo(next.join(', '));
     setAdet(null);
+    if (!selectedTeeth.includes(num)) applyGomuluForDisNo(next.join(', '));
   };
 
   const handleSelectArch = (label) => {
@@ -246,8 +274,9 @@ export default function AppointmentModal({
     setAdet(null);
   };
 
-  const handleIslemChange = (val) => {
+  const handleIslemChange = (rawVal) => {
     setFormError('');
+    const val = resolveGomulu(rawVal, disNo);
     setIslem(val);
     setAdet(null);
     if (!val) {
@@ -364,6 +393,19 @@ export default function AppointmentModal({
         {formError && (
           <div className="shrink-0 rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-sm font-semibold text-rose-800">
             {formError}
+          </div>
+        )}
+        {gomuluBilgi && islem === GOMULU_CEKIM_ISLEM && (
+          <div className="shrink-0 rounded-xl bg-purple-50 border border-purple-200 px-3.5 py-2 text-sm font-semibold text-purple-800 flex items-center justify-between gap-2">
+            <span>{gomuluBilgi}</span>
+            <button
+              type="button"
+              onClick={() => setGomuluBilgi('')}
+              className="p-1 rounded-lg text-purple-500 hover:bg-purple-100"
+              title="Kapat"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
         )}
 
@@ -520,7 +562,7 @@ export default function AppointmentModal({
                   İmplant Markası
                 </label>
                 <div className="flex flex-wrap gap-1.5">
-                  {IMPLANT_BRANDS.map((brand) => {
+                  {implantBrandList.map((brand) => {
                     const active = implantBrand === brand;
                     return (
                       <button
@@ -623,6 +665,7 @@ export default function AppointmentModal({
                   setDisNo(e.target.value);
                   syncFromDisNo(e.target.value);
                   setAdet(null);
+                  applyGomuluForDisNo(e.target.value);
                 }}
                 placeholder="Örn: 16, 26 veya Sağ Üst (1. Bölge)"
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-teal-500 outline-none"

@@ -6,6 +6,7 @@ import {
   PROCEDURE_CATEGORIES,
   PROTEZ_3LEVEL,
   TOMOGRAFI_REFERRAL_NOTE,
+  isImplantBrandTariffRow,
 } from '../lib/procedureCatalog';
 import { formatTL, getProcedureDefaultFee, getProcedureUnitPrim } from '../lib/utils';
 
@@ -108,7 +109,8 @@ export default function UnifiedProcedurePicker({
 
   // Katalog (PROCEDURE_TREE sırası) + özel prim/ücret kuralları (kanal, RT, kanal üstü dolgu…)
   const catalogByCategory = useMemo(() => {
-    const raw = buildUnifiedProcedureCatalog(tarife);
+    // İmplant marka fiyat satırları işlem değildir, listede gösterilmez
+    const raw = buildUnifiedProcedureCatalog((tarife || []).filter((t) => !isImplantBrandTariffRow(t)));
     const priced = new Map();
     raw.forEach((items, cat) => {
       priced.set(

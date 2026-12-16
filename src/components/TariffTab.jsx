@@ -3,6 +3,10 @@ import { Info, Plus, RefreshCw, RotateCcw, Search, Trash2, X } from 'lucide-reac
 import {
   buildCurrentTariffList,
   CEKIM_ANTERIOR_TARIFF,
+  getImplantBrandTariffRows,
+  IMPLANT_BRAND_CATEGORY,
+  IMPLANT_BRAND_SUBCATEGORY,
+  isImplantBrandTariffRow,
   PROCEDURE_CATEGORIES,
   TARIFF_CATEGORIES,
 } from '../lib/procedureCatalog';
@@ -24,6 +28,198 @@ const orderOf = (name) => {
   const i = LIST_ORDER.get(String(name || '').trim().toLocaleLowerCase('tr-TR'));
   return i === undefined ? 100000 : i;
 };
+
+const IMPLANT_CARD_CATEGORY = 'Cerrahi & İmplantoloji';
+
+function ImplantBrandPriceCard({ tarife, onTariffUpdated, showLoading, hideLoading, showToast }) {
+  const rows = useMemo(() => getImplantBrandTariffRows(tarife), [tarife]);
+  const [drafts, setDrafts] = useState({});
+  const [newBrand, setNewBrand] = useState('');
+  const [newBrandFee, setNewBrandFee] = useState('');
+
+  useEffect(() => {
+    const map = {};
+    rows.forEach((r) => {
+      map[r.marka] = String(r.hastaUcreti ?? 0);
+    });
+    setDrafts(map);
+  }, [rows]);
+
+  const run = async (label, fn) => {
+    showLoading(label);
+    try {
+      const res = await fn();
+      if (res?.tarife) onTariffUpdated(res.tarife);
+      if (res?.message) showToast(res.message, 'success');
+    } catch (err) {
+      showToast(err.message || 'İşlem başarısız.', 'error');
+    } finally {
+      hideLoading();
+    }
+  };
+
+  const handleSave = (row) => {
+    const fee = Number(drafts[row.marka]);
+    if (Number.isNaN(fee) || fee < 0) {
+      showToast('Geçerli bir hasta ücreti giriniz.', 'error');
+      return;
+    }
+    run('İmplant marka fiyatı kaydediliyor...', async () => {
+      const res = row.id
+        ? await updateTariffItem({ id: row.id, islemAdi: row.marka, birimPrim: 0, hastaUcreti: fee })
+        : await addTariffItem({
+            islemAdi: row.marka,
+            kategori: IMPLANT_BRAND_CATEGORY,
+            altKategori: IMPLANT_BRAND_SUBCATEGORY,
+            birimPrim: 0,
+            hastaUcreti: fee,
+          });
+      return { ...res, message: `${row.marka} implant fiyatı ${fmtTL(fee)} olarak kaydedildi.` };
+    });
+  };
+
+  const handleDelete = (row) => {
+    if (!row.id) return;
+    if (!window.confirm(`"${row.marka}" implant markasını fiyat listesinden silmek istiyor musunuz?`)) return;
+    run('İmplant markası siliniyor...', () => deleteTariffItem(row.id, row.marka));
+  };
+
+  const handleAdd = (e) => {
+    e.preventDefault();
+    const marka = newBrand.trim();
+    const fee = Number(newBrandFee || 0);
+    if (!marka) {
+      showToast('Lütfen marka adı giriniz.', 'error');
+      return;
+    }
+    if (rows.some((r) => r.marka.toLocaleLowerCase('tr-TR') === marka.toLocaleLowerCase('tr-TR'))) {
+      showToast(`"${marka}" markası listede zaten var.`, 'error');
+      return;
+    }
+    if (Number.isNaN(fee) || fee < 0) {
+      showToast('Geçerli bir hasta ücreti giriniz.', 'error');
+      return;
+    }
+    run('İmplant markası ekleniyor...', async () => {
+      const res = await addTariffItem({
+        islemAdi: marka,
+        kategori: IMPLANT_BRAND_CATEGORY,
+        altKategori: IMPLANT_BRAND_SUBCATEGORY,
+        birimPrim: 0,
+        hastaUcreti: fee,
+      });
+      setNewBrand('');
+      setNewBrandFee('');
+      return { ...res, message: `${marka} implant markası ${fmtTL(fee)} fiyatıyla eklendi.` };
+    });
+  };
+
+  return (
+    <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+      <div className="bg-gradient-to-r from-slate-800 to-slate-700 px-4 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="text-sm sm:text-base font-extrabold text-white tracking-wide">🔩 İmplant Marka Fiyatları</h3>
+          <p className="text-xs text-slate-300">
+            İmplant Yerleştirme seçildiğinde markaya göre hasta ücreti otomatik gelir (implant başına).
+          </p>
+        </div>
+        <span className="text-xs font-bold text-slate-200">{rows.length} marka</span>
+      </div>
+
+      <div className="divide-y divide-slate-100">
+        {rows.map((row) => (
+          <div
+            key={row.marka}
+            className="px-4 sm:px-5 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-slate-50/70"
+          >
+            <div className="min-w-0 flex flex-wrap items-center gap-2">
+              <span className="text-sm sm:text-[0.9375rem] font-bold text-slate-900">{row.marka}</span>
+              {row.isDefault && (
+                <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold">
+                  Varsayılan
+                </span>
+              )}
+              {row.aciklama && !row.isDefault && (
+                <span className="px-2 py-0.5 rounded-md bg-slate-100 text-xs text-slate-600 font-medium">
+                  {row.aciklama}
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="text-xs sm:text-sm text-slate-600 flex items-center gap-1.5">
+                <span className="font-medium">Hasta Ücreti (₺):</span>
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={drafts[row.marka] ?? ''}
+                  onChange={(e) => setDrafts((p) => ({ ...p, [row.marka]: e.target.value }))}
+                  className="w-32 lg:w-40 rounded-lg border border-slate-300 bg-slate-50/60 focus:bg-white focus:border-teal-500 px-2.5 py-1 text-xs sm:text-sm font-bold tabular-nums text-sky-800 outline-none"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => handleSave(row)}
+                className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-semibold transition"
+              >
+                Kaydet
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDelete(row)}
+                disabled={row.isBuiltIn || !row.id}
+                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-slate-400 disabled:cursor-not-allowed"
+                title={row.isBuiltIn ? 'Varsayılan marka silinemez; fiyatını değiştirebilirsiniz' : 'Sil'}
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <form
+        onSubmit={handleAdd}
+        className="border-t border-slate-200 bg-slate-50/70 px-4 sm:px-5 py-2.5 grid grid-cols-1 sm:grid-cols-12 gap-2 items-end"
+      >
+        <div className="sm:col-span-12">
+          <span className="text-xs font-bold uppercase tracking-wide text-slate-500">Yeni İmplant Markası Ekle</span>
+        </div>
+        <div className="sm:col-span-6">
+          <label className="block text-sm font-semibold text-slate-600 mb-1">Marka Adı *</label>
+          <input
+            type="text"
+            value={newBrand}
+            onChange={(e) => setNewBrand(e.target.value)}
+            placeholder="Örn: Straumann"
+            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-teal-500"
+          />
+        </div>
+        <div className="sm:col-span-4">
+          <label className="block text-sm font-semibold text-slate-600 mb-1">Hasta Ücreti (₺)</label>
+          <input
+            type="number"
+            min={0}
+            step="any"
+            value={newBrandFee}
+            onChange={(e) => setNewBrandFee(e.target.value)}
+            placeholder="0"
+            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums outline-none focus:border-teal-500"
+          />
+        </div>
+        <div className="sm:col-span-2">
+          <button
+            type="submit"
+            className="w-full py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-sm font-semibold inline-flex items-center justify-center gap-1 transition"
+          >
+            <Plus className="w-4 h-4" />
+            Ekle
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
 
 export default function TariffTab({
   tarife = [],
@@ -57,6 +253,8 @@ export default function TariffTab({
   const filtered = useMemo(() => {
     const q = search.trim().toLocaleLowerCase('tr-TR');
     return (tarife || []).filter((t) => {
+      // İmplant marka fiyatları ayrı kartta gösterilir
+      if (isImplantBrandTariffRow(t)) return false;
       if (catFilter !== 'ALL' && t.kategori !== catFilter) return false;
       if (q && !t.islemAdi.toLocaleLowerCase('tr-TR').includes(q)) return false;
       return true;
@@ -223,7 +421,7 @@ export default function TariffTab({
               onChange={(e) => setCatFilter(e.target.value)}
               className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm focus:bg-white focus:border-teal-500 outline-none"
             >
-              <option value="ALL">Tüm Kategoriler ({tarife.length})</option>
+              <option value="ALL">Tüm Kategoriler ({tarife.filter((t) => !isImplantBrandTariffRow(t)).length})</option>
               {TARIFF_CATEGORIES.map((c) => (
                 <option key={c} value={c}>
                   {c}
@@ -339,6 +537,16 @@ export default function TariffTab({
           Seans bazlı işlem (çoklu diş seçilse bile adet varsayılan olarak 1 kalır)
         </label>
       </form>
+
+      {(catFilter === 'ALL' || catFilter === IMPLANT_CARD_CATEGORY) && (
+        <ImplantBrandPriceCard
+          tarife={tarife}
+          onTariffUpdated={onTariffUpdated}
+          showLoading={showLoading}
+          hideLoading={hideLoading}
+          showToast={showToast}
+        />
+      )}
 
       {/* Kategori Gruplu Tarife Listesi */}
       <div className="space-y-3">

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  CalendarClock,
+  CheckCircle2,
   ChevronRight,
   ClipboardList,
   FileSpreadsheet,
@@ -17,6 +19,7 @@ import {
   Sparkles,
   Trash2,
   UserPlus,
+  UserX,
   X,
 } from 'lucide-react';
 import { FDI_PRIMARY_LOWER, FDI_PRIMARY_UPPER } from '../lib/constants';
@@ -51,6 +54,7 @@ import { protezAsamaSirasi } from '../lib/protezVakalari';
 import AnamnezKlinikSecimModal from './AnamnezKlinikSecimModal';
 import AnamnezModal from './AnamnezModal';
 import BulkEditRecordsModal from './BulkEditRecordsModal';
+import DisSemasi from './DisSemasi';
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
 import ExcelSheetModal from './ExcelSheetModal';
 import FilmUploadForm from './FilmUploadForm';
@@ -247,11 +251,16 @@ export default function PatientsTab({
   onOrtoSeans,
   cerrahiData = null,
   onCerrahiAction,
+  // Kronolojik geçmişteki gelecek randevular: randevu listesindeki aksiyonların aynısı
+  onOpenApptModal,
+  onAppointmentArrived,
+  onMarkNoShow,
+  onDeleteAppt,
   showLoading,
   hideLoading,
   showToast,
 }) {
-  const { isDoctor } = useRole();
+  const { isDoctor, canWrite } = useRole();
   const [searchQuery, setSearchQuery] = useState('');
   const [doctorFilter, setDoctorFilter] = useState('ALL');
   const [onlyDebtors, setOnlyDebtors] = useState(false);
@@ -541,6 +550,32 @@ export default function PatientsTab({
     const filteredRecs = [...baseRecs].sort((a, b) =>
       comparePatientEntries(sortEntryById.get(a.id), sortEntryById.get(b.id), detailSortOrder)
     );
+    // Gelecek (bugün ve sonrası, planlı) randevular — kronolojik geçmişte ayrıca gösterilir
+    const todayIso = toIsoDateLocal(new Date());
+    const upcomingAppts = (d.appointments || [])
+      .filter((a) => a.durum === 'Planlandı' && String(a.tarih || '') >= todayIso)
+      .filter((a) => toothFilter === null || parseRecordTeeth(a.disNo).includes(toothFilter))
+      .sort(
+        (a, b) =>
+          String(a.tarih).localeCompare(String(b.tarih)) ||
+          String(a.baslangicSaati || '').localeCompare(String(b.baslangicSaati || '')) ||
+          String(a.id).localeCompare(String(b.id))
+      );
+    // Yeniden eskiye: en uzak gelecek en üstte; eskiden yeniye: geçmişin altında bugünden geleceğe
+    const upcomingOrdered = detailSortOrder === 'desc' ? [...upcomingAppts].reverse() : upcomingAppts;
+    const upcomingRows = upcomingOrdered.map((a) => (
+      <UpcomingAppointmentRow
+        key={`appt-${a.id}`}
+        appt={a}
+        doctors={doctors}
+        todayIso={todayIso}
+        canAct={canWrite ? canWrite(a.doktorId) || !isDoctor : !isDoctor}
+        onArrived={onAppointmentArrived}
+        onNoShow={onMarkNoShow}
+        onEdit={onOpenApptModal ? (appt) => onOpenApptModal({ editingAppt: appt }) : undefined}
+        onDelete={onDeleteAppt}
+      />
+    ));
     // Toplu düzenleme: yalnız ekranda görünen (filtreye uyan) seçili kayıtlar düzenlenir
     const bulkSelectedRecs = filteredRecs.filter((r) => bulkSelected.has(r.id));
     const allVisibleSelected = filteredRecs.length > 0 && bulkSelectedRecs.length === filteredRecs.length;
@@ -1081,7 +1116,10 @@ export default function PatientsTab({
               <h3 className="text-base font-bold text-slate-800">
                 {toothFilter !== null ? `Diş ${toothFilter} İşlem Geçmişi` : 'Kronolojik İşlem Geçmişi'}
               </h3>
-              <span className="text-sm font-medium text-slate-500">({filteredRecs.length} işlem)</span>
+              <span className="text-sm font-medium text-slate-500">
+                ({filteredRecs.length} işlem
+                {upcomingAppts.length > 0 ? ` · ${upcomingAppts.length} gelecek randevu` : ''})
+              </span>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
               {!isDoctor && filteredRecs.length > 0 && (
@@ -1173,10 +1211,13 @@ export default function PatientsTab({
             </div>
           )}
           <div className="divide-y divide-slate-100">
+            {detailSortOrder === 'desc' && upcomingRows}
             {filteredRecs.length === 0 ? (
-              <div className="p-6 text-center text-sm text-slate-400">
-                Bu hasta için işlem kaydı bulunmuyor.
-              </div>
+              upcomingRows.length > 0 ? null : (
+                <div className="p-6 text-center text-sm text-slate-400">
+                  Bu hasta için işlem kaydı bulunmuyor.
+                </div>
+              )
             ) : bulkMode ? (
               filteredRecs.map((r) => (
                 <div
@@ -1211,6 +1252,7 @@ export default function PatientsTab({
                 />
               ))
             )}
+            {detailSortOrder === 'asc' && upcomingRows}
           </div>
         </div>
 
@@ -1680,5 +1722,82 @@ export default function PatientsTab({
         />
       )}
     </section>
+  );
+}
+
+// Kronolojik işlem geçmişinde gelecek (planlı) randevu satırı — randevu listesindeki 4 aksiyonla
+function UpcomingAppointmentRow({ appt, doctors, todayIso, canAct, onArrived, onNoShow, onEdit, onDelete }) {
+  const meta = parseNoteMetadata(appt.not);
+  const isToday = appt.tarih === todayIso;
+  const saat = [appt.baslangicSaati, appt.bitisSaati].filter(Boolean).join(' – ');
+  const btn = 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition';
+  return (
+    <div className="px-4 sm:px-5 py-2.5 bg-indigo-50/60 border-l-4 border-indigo-400 flex flex-col lg:flex-row lg:items-center justify-between gap-2">
+      <div className="min-w-0 space-y-1">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold bg-indigo-600 text-white">
+            <CalendarClock className="w-3.5 h-3.5" />
+            {isToday ? 'Bugünkü Randevu' : 'Gelecek Randevu'}
+          </span>
+          <span className="text-sm font-semibold text-indigo-900">
+            {formatDateTR(appt.tarih)}
+            {saat ? ` · ${saat}` : ''}
+          </span>
+          {appt.doktorId && <DoctorBadge doktorId={appt.doktorId} doctors={doctors} size="md" />}
+          {appt.disNo && (
+            <span className="px-2 py-0.5 rounded-md text-xs font-semibold bg-white text-slate-700 border border-indigo-100">
+              Diş: <DisSemasi disNo={appt.disNo} size="xs" />
+            </span>
+          )}
+        </div>
+        <div className="text-sm sm:text-[0.9375rem] font-bold text-slate-800">
+          {appt.islem}
+          {meta.implantBrand && (
+            <span className="ml-1.5 text-xs font-semibold text-indigo-700">({meta.implantBrand})</span>
+          )}
+        </div>
+        {meta.cleanNote && <p className="text-xs sm:text-sm text-slate-500">{meta.cleanNote}</p>}
+      </div>
+      {canAct && (
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          {onArrived && (
+            <button type="button" onClick={() => onArrived(appt)} className={`${btn} bg-emerald-600 hover:bg-emerald-700 text-white`}>
+              <CheckCircle2 className="w-4 h-4" />
+              Geldi
+            </button>
+          )}
+          {onNoShow && (
+            <button
+              type="button"
+              onClick={() => onNoShow(appt)}
+              className={`${btn} border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100`}
+            >
+              <UserX className="w-4 h-4" />
+              Gelmedi
+            </button>
+          )}
+          {onEdit && (
+            <button
+              type="button"
+              onClick={() => onEdit(appt)}
+              className={`${btn} border border-indigo-200 bg-white text-indigo-800 hover:bg-indigo-50`}
+            >
+              <Pencil className="w-4 h-4" />
+              Düzenle
+            </button>
+          )}
+          {onDelete && (
+            <button
+              type="button"
+              onClick={() => onDelete(appt)}
+              className={`${btn} border border-rose-200 bg-white text-rose-700 hover:bg-rose-50`}
+            >
+              <Trash2 className="w-4 h-4" />
+              Sil
+            </button>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

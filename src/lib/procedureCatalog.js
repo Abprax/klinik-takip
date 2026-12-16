@@ -5,6 +5,105 @@ export const TOMOGRAFI_REFERRAL_NOTE = 'Hasta tomografiye yönlendirildi.';
 
 export const KANAL_USTU_DOLGU_ISLEM = 'Kanal Üstü Dolgu';
 
+// ---------------------------------------------------------------------------
+// İMPLANT MARKA FİYATLARI — "tarife" tablosunda ayrı kategori olarak tutulur
+// (islem_adi = marka adı, hasta_ucreti = implant başına hasta ücreti).
+// ---------------------------------------------------------------------------
+export const IMPLANT_BRAND_CATEGORY = 'İmplant Markaları';
+export const IMPLANT_BRAND_SUBCATEGORY = 'İmplant Marka Fiyatı';
+export const DEFAULT_IMPLANT_BRAND = 'OMNIcon';
+export const DEFAULT_IMPLANT_BRAND_PRICES = [
+  { marka: 'OMNIcon', hastaUcreti: 10000, aciklama: 'Yerli (Varsayılan)' },
+  { marka: 'Medigma', hastaUcreti: 25000, aciklama: 'Alman' },
+];
+// Sabit liste (constants.IMPLANT_BRANDS ile aynı; constants bu dosyayı import ettiği için burada)
+const BASE_IMPLANT_BRANDS = ['OMNIcon', 'Venüs', 'Medigma', 'Straumann', 'Osstem', 'Nobel', 'Diğer'];
+
+export const isImplantBrandTariffRow = (row) =>
+  String(row?.kategori || '').trim() === IMPLANT_BRAND_CATEGORY;
+
+const brandKey = (s) => String(s || '').trim().toLocaleLowerCase('tr-TR');
+
+/** Tarifedeki implant marka satırları ({ id, marka, hastaUcreti, isDefault, isVirtual }). Yoksa varsayılanlar. */
+export function getImplantBrandTariffRows(tarife = []) {
+  const rows = (tarife || [])
+    .filter(isImplantBrandTariffRow)
+    .map((r) => ({
+      id: r.id,
+      marka: String(r.islemAdi || r.islem_adi || '').trim(),
+      hastaUcreti: Number(r.hastaUcreti ?? r.hasta_ucreti) || 0,
+      isVirtual: false,
+    }))
+    .filter((r) => r.marka);
+  const keys = new Set(rows.map((r) => brandKey(r.marka)));
+  DEFAULT_IMPLANT_BRAND_PRICES.forEach((d) => {
+    if (!keys.has(brandKey(d.marka))) rows.push({ id: null, marka: d.marka, hastaUcreti: d.hastaUcreti, isVirtual: true });
+  });
+  const order = (m) => {
+    const i = DEFAULT_IMPLANT_BRAND_PRICES.findIndex((d) => brandKey(d.marka) === brandKey(m));
+    return i === -1 ? 99 : i;
+  };
+  return rows
+    .map((r) => {
+      const def = DEFAULT_IMPLANT_BRAND_PRICES.find((d) => brandKey(d.marka) === brandKey(r.marka));
+      return {
+        ...r,
+        isDefault: brandKey(r.marka) === brandKey(DEFAULT_IMPLANT_BRAND),
+        isBuiltIn: Boolean(def),
+        aciklama: def?.aciklama || '',
+      };
+    })
+    .sort((a, b) => order(a.marka) - order(b.marka) || a.marka.localeCompare(b.marka, 'tr'));
+}
+
+/** Seçicilerde gösterilecek marka listesi: OMNIcon, Medigma, tarifedekiler, sabit liste, en sonda "Diğer". */
+export function getImplantBrandList(tarife = []) {
+  const out = [];
+  const seen = new Set();
+  const push = (m) => {
+    const s = String(m || '').trim();
+    const k = brandKey(s);
+    if (!s || seen.has(k) || k === 'diğer') return;
+    seen.add(k);
+    out.push(s);
+  };
+  DEFAULT_IMPLANT_BRAND_PRICES.forEach((d) => push(d.marka));
+  getImplantBrandTariffRows(tarife).forEach((r) => push(r.marka));
+  BASE_IMPLANT_BRANDS.forEach(push);
+  return [...out, 'Diğer'];
+}
+
+/** Markanın tarifede özel fiyatı var mı? */
+export function hasImplantBrandFee(brand, tarife = []) {
+  const k = brandKey(brand);
+  return Boolean(k) && getImplantBrandTariffRows(tarife).some((r) => brandKey(r.marka) === k);
+}
+
+/** Markanın tarifedeki hasta ücreti; tarifede yoksa "İmplant Yerleştirme" ücreti. */
+export function getImplantBrandFee(brand, tarife = []) {
+  const k = brandKey(brand);
+  if (k) {
+    const row = getImplantBrandTariffRows(tarife).find((r) => brandKey(r.marka) === k);
+    if (row) return row.hastaUcreti;
+  }
+  const impl = (tarife || []).find(
+    (t) => !isImplantBrandTariffRow(t) && brandKey(t.islemAdi || t.islem_adi) === 'implant yerleştirme'
+  );
+  return Number(impl?.hastaUcreti ?? impl?.hasta_ucreti) || 0;
+}
+
+export function getDefaultImplantBrand(tarife = []) {
+  const list = getImplantBrandList(tarife);
+  return list.includes(DEFAULT_IMPLANT_BRAND) ? DEFAULT_IMPLANT_BRAND : list[0] || DEFAULT_IMPLANT_BRAND;
+}
+
+// ---------------------------------------------------------------------------
+// GÖMÜLÜ DİŞ: düz "Çekim" gömülü dişe girilirse gömülü çekime çevrilir
+// ---------------------------------------------------------------------------
+export const GOMULU_CEKIM_ISLEM = 'Gömülü Diş Çekimi (Kemik Retansiyonlu)';
+export const isPlainCekimProcedure = (islem) =>
+  String(islem || '').trim().toLocaleLowerCase('tr-TR') === 'çekim';
+
 export function isKanalUstuDolguProcedure(islemName) {
   return String(islemName || '').trim().toLocaleLowerCase('tr-TR') === 'kanal üstü dolgu';
 }
@@ -619,6 +718,7 @@ export const SESSION_ONLY_STANDARD = DEFAULT_TARIFE.filter((t) => t.seans_bazli)
 export function normalizeCategoryName(cat) {
   const c = String(cat || '').trim();
   if (!c) return 'Dış Hasta & Diğer';
+  if (c === IMPLANT_BRAND_CATEGORY) return IMPLANT_BRAND_CATEGORY;
   const low = c.toLocaleLowerCase('tr-TR');
   if (low === 'cerrahi' || low.includes('implant')) return 'Cerrahi & İmplantoloji';
   if (low === 'tedavi' || low.includes('restoratif') || low === 'estetik' || low.includes('beyazlatma')) {
@@ -700,6 +800,7 @@ export function buildUnifiedProcedureCatalog(tarife = []) {
 
   // Tarifeden sonradan eklenen işlemler
   (tarife || []).forEach((t) => {
+    if (isImplantBrandTariffRow(t)) return; // marka fiyatları işlem değildir
     const name = String(t.islemAdi || t.islem_adi || '').trim();
     const key = trKey(name);
     if (!key || seen.has(key) || HIDDEN_KEYS.has(key) || endoKeys.has(key) || PROTEZ_MATERIAL_KEYS.has(key) || name.includes(' — ')) return;

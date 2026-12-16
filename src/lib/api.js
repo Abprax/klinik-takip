@@ -7,7 +7,11 @@ import {
   buildCurrentTariffList,
   buildLegacyProtezNameMap,
   cerrahiTarifeEksikleri,
+  DEFAULT_IMPLANT_BRAND_PRICES,
   detectProcedureMeta,
+  IMPLANT_BRAND_CATEGORY,
+  IMPLANT_BRAND_SUBCATEGORY,
+  isImplantBrandTariffRow,
   isPrimsizCerrahi,
   normalizeCategoryName,
 } from './procedureCatalog';
@@ -62,6 +66,8 @@ import {
   addDaysIso,
   addMinutesToTime,
   buildNoteWithTags,
+  canMergePlanItems,
+  computeMergedPlanAdet,
   compressImageToJpeg,
   createThumbnailJpeg,
   doesRecordMatchPlanProcedure,
@@ -95,6 +101,8 @@ import {
   sortTeethFdi,
   isKayitsizDisHasta,
   isUzmanHekim,
+  mergeDisNoTexts,
+  mergePlanNotes,
   KAYITSIZ_DIS_HASTA,
   stripKayitsizKisiFromNote,
   sortRecordsByDateDesc,
@@ -610,8 +618,68 @@ async function cerrahiTarifeYaz({ duzeltmeler, eklenecekler }) {
   return data || [];
 }
 
-/** Cerrahi prim / ücret varsayılanlarını tarifeye işler. Yazılamazsa tarife yine doğru tutarlarla döner. */
+let implantMarkaTarifeYazimi = null;
+
+/**
+ * Varsayılan implant marka fiyatlarını (OMNIcon 10.000 ₺, Medigma 25.000 ₺) tarifeye ekler.
+ * Doktor hesabında yalnızca bellekte eklenir; yazılamazsa da bellekteki satırlarla döner.
+ */
+async function implantMarkaTarifeTamamla(rows) {
+  const key = (s) => String(s || '').trim().toLocaleLowerCase('tr-TR');
+  const mevcut = new Set(rows.filter(isImplantBrandTariffRow).map((r) => key(r.islemAdi)));
+  const eksik = DEFAULT_IMPLANT_BRAND_PRICES.filter((d) => !mevcut.has(key(d.marka)));
+  if (eksik.length === 0) return rows;
+  const toRow = (d) => ({
+    islem_adi: d.marka,
+    kategori: IMPLANT_BRAND_CATEGORY,
+    alt_kategori: IMPLANT_BRAND_SUBCATEGORY,
+    birim_prim: 0,
+    hasta_ucreti: d.hastaUcreti,
+    seans_bazli: false,
+  });
+  const bellekte = () => [...rows, ...eksik.map((d) => ({ ...mapTarifeRow(toRow(d)), id: null }))];
+  if (isDoctorRole()) return bellekte();
+  // Aynı adlı (marka olmayan) satır varsa çakışmasın diye eklenmez
+  const adlar = new Set(rows.map((r) => key(r.islemAdi)));
+  const yazilacak = eksik.filter((d) => !adlar.has(key(d.marka)));
+  if (yazilacak.length === 0) return bellekte();
+  implantMarkaTarifeYazimi ||= (async () => {
+    const { data: varOlan, error: okuErr } = await supabase
+      .from('tarife')
+      .select('*')
+      .eq('kategori', IMPLANT_BRAND_CATEGORY);
+    if (okuErr) throw okuErr;
+    const varKeys = new Set((varOlan || []).map((r) => key(r.islem_adi)));
+    const ekle = yazilacak.filter((d) => !varKeys.has(key(d.marka))).map(toRow);
+    if (ekle.length === 0) return varOlan || [];
+    const { data, error } = await supabase.from('tarife').insert(ekle).select('*');
+    if (error) throw error;
+    return [...(varOlan || []), ...(data || [])];
+  })().finally(() => {
+    implantMarkaTarifeYazimi = null;
+  });
+  try {
+    const yazilan = (await implantMarkaTarifeYazimi).map(mapTarifeRow);
+    const ids = new Set(rows.map((r) => r.id));
+    const sonuc = [...rows, ...yazilan.filter((r) => !ids.has(r.id))];
+    const sonKeys = new Set(sonuc.filter(isImplantBrandTariffRow).map((r) => key(r.islemAdi)));
+    const halaEksik = eksik.filter((d) => !sonKeys.has(key(d.marka)));
+    return halaEksik.length
+      ? [...sonuc, ...halaEksik.map((d) => ({ ...mapTarifeRow(toRow(d)), id: null }))]
+      : sonuc;
+  } catch (err) {
+    console.warn('İmplant marka fiyatları tarifeye yazılamadı:', err?.message || err);
+    return bellekte();
+  }
+}
+
+/** Cerrahi + implant marka varsayılanlarını tarifeye işler. */
 async function cerrahiTarifeTamamla(rows) {
+  return implantMarkaTarifeTamamla(await cerrahiTarifeVarsayilanlari(rows));
+}
+
+/** Cerrahi prim / ücret varsayılanlarını tarifeye işler. Yazılamazsa tarife yine doğru tutarlarla döner. */
+async function cerrahiTarifeVarsayilanlari(rows) {
   const eksik = cerrahiTarifeEksikleri(rows);
   if (eksik.duzeltmeler.length + eksik.eklenecekler.length === 0) return rows;
   const sonuc = rows.map((r) =>
@@ -698,7 +766,9 @@ export async function syncTarifeWithProcedureList({ apply = false } = {}) {
 
   const byKey = new Map();
   const duplicates = [];
-  existing.forEach((row) => {
+  // İmplant marka fiyat satırları işlem listesinde yer almaz; eşitlemede asla silinmez
+  const islemSatirlari = existing.filter((row) => !isImplantBrandTariffRow(row) && row.id);
+  islemSatirlari.forEach((row) => {
     const k = key(row.islemAdi);
     if (byKey.has(k)) duplicates.push(row);
     else byKey.set(k, row);
@@ -734,9 +804,11 @@ export async function syncTarifeWithProcedureList({ apply = false } = {}) {
   });
 
   const toRemove = [
-    ...existing.filter((row) => !listKeys.has(key(row.islemAdi))),
+    ...islemSatirlari.filter((row) => !listKeys.has(key(row.islemAdi))),
     ...duplicates.filter((row) => listKeys.has(key(row.islemAdi))),
-  ].map((row) => ({
+  ]
+    .filter((row) => !isImplantBrandTariffRow(row))
+    .map((row) => ({
     id: row.id,
     islemAdi: row.islemAdi,
     kategori: row.kategori,
@@ -834,10 +906,13 @@ export async function deleteTariffItem(id, islemAdi) {
   if (!id) throw new Error('Silinecek tarife ID eksik.');
   await deleteByIdChecked('tarife', id);
   const tarife = await ensureDefaultTarife();
+  const geriEklenen = tarife.find((t) => t.islemAdi === islemAdi);
   return {
     success: true,
-    message: tarife.some((t) => t.islemAdi === islemAdi)
-      ? `"${islemAdi}" zorunlu cerrahi kalemidir; varsayılan ücretiyle yeniden eklendi.`
+    message: geriEklenen
+      ? isImplantBrandTariffRow(geriEklenen)
+        ? `"${islemAdi}" varsayılan implant markasıdır; varsayılan fiyatıyla yeniden eklendi.`
+        : `"${islemAdi}" zorunlu cerrahi kalemidir; varsayılan ücretiyle yeniden eklendi.`
       : `"${islemAdi}" tarifeden kaldırıldı.`,
     tarife,
   };
@@ -850,11 +925,21 @@ export async function resetAllTariffPrices() {
     .update({ birim_prim: 0, hasta_ucreti: 0 })
     .eq('user_id', user.id);
   if (error) throw error;
+  // Varsayılan implant marka fiyatları (OMNIcon 10.000 ₺, Medigma 25.000 ₺) geri yüklenir
+  for (const d of DEFAULT_IMPLANT_BRAND_PRICES) {
+    const { error: markaErr } = await supabase
+      .from('tarife')
+      .update({ hasta_ucreti: d.hastaUcreti })
+      .eq('user_id', user.id)
+      .eq('kategori', IMPLANT_BRAND_CATEGORY)
+      .eq('islem_adi', d.marka);
+    if (markaErr) console.warn('İmplant marka fiyatı geri yüklenemedi:', markaErr?.message || markaErr);
+  }
   const tarife = await ensureDefaultTarife();
   return {
     success: true,
     count: tarife.length,
-    message: `${tarife.length} işlemin ücret ve prim tutarları 0 ₺ olarak sıfırlandı; implant, açık sinüs, kemik grefti ve membran varsayılanlarına döndü.`,
+    message: `${tarife.length} işlemin ücret ve prim tutarları 0 ₺ olarak sıfırlandı; implant, açık sinüs, kemik grefti, membran ve implant marka (OMNIcon 10.000 ₺, Medigma 25.000 ₺) varsayılanlarına döndü.`,
     tarife,
   };
 }
@@ -1221,12 +1306,23 @@ export async function getPatientDetail(hastaAdi) {
     { data: fRows, error: fErr },
     { data: oRows, error: oErr },
     { data: tpRows, error: tpErr },
+    { data: rRows, error: rErr },
   ] = await Promise.all([
     fetchAllRows(() => supabase.from('hastalar').select('*').ilike('hasta_adi', escapeLikePattern(target)).order('id')),
     fetchAllRows(() => supabase.from(kayitOkumaTablosu()).select('*').ilike('hasta', escapeLikePattern(target)).order('id')),
     fetchAllRows(() => supabase.from('filmler').select('*').ilike('hasta', escapeLikePattern(target)).order('id')),
     fetchAllRows(() => supabase.from('odemeler').select('*').ilike('hasta', escapeLikePattern(target)).order('id')),
     fetchAllRows(() => supabase.from('tedavi_planlari').select('*').ilike('hasta', escapeLikePattern(target)).order('id')),
+    // Hastanın randevuları: kronolojik geçmişte gelecek randevular gösterilir
+    fetchAllRows(() =>
+      supabase
+        .from('randevular')
+        .select('*')
+        .ilike('hasta', escapeLikePattern(target))
+        .order('tarih')
+        .order('baslangic_saati')
+        .order('id')
+    ),
   ]);
 
   if (hErr) throw hErr;
@@ -1266,6 +1362,12 @@ export async function getPatientDetail(hastaAdi) {
     .map(mapTreatmentPlanRow)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
+  // Randevular okunamazsa hasta detayı yine açılır (gelecek randevular gösterilmez)
+  if (rErr) console.warn('Hasta randevuları okunamadı:', rErr?.message || rErr);
+  const appointments = (rErr ? [] : rRows || [])
+    .filter((r) => String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') === targetLower)
+    .map(mapAppointmentRow);
+
   const totalPrim = records.reduce((sum, r) => sum + r.toplamPrim, 0);
   const ownRecordsTotalUcret = sumIslemBorcu(records, ownPayments);
 
@@ -1298,6 +1400,7 @@ export async function getPatientDetail(hastaAdi) {
     records,
     payments: ledger.rows,
     treatmentPlans,
+    appointments,
     films,
     account: account
       ? { key: account.key, members: account.members, otherPlanTotal: account.planTotal }
@@ -3549,6 +3652,153 @@ export async function deletePayment(id) {
 // TEDAVİ PLANLARI
 // ---------------------------------------------------------------------------
 
+const ACTIVE_PLAN_STATUSES = ['Planlandı', 'Onaylandı'];
+
+async function getPlanMergeTarife() {
+  try {
+    return await ensureDefaultTarife();
+  } catch {
+    return [];
+  }
+}
+
+/** Hastanın aktif (Planlandı / Onaylandı) plan kalemleri — birleştirme adayları */
+async function fetchActivePlanRowsForMerge(hasta) {
+  const target = String(hasta || '').trim();
+  if (!target) return [];
+  const targetLower = target.toLocaleLowerCase('tr-TR');
+  const { data, error } = await supabase
+    .from('tedavi_planlari')
+    .select('*')
+    .ilike('hasta', escapeLikePattern(target))
+    .in('durum', ACTIVE_PLAN_STATUSES)
+    .order('created_at', { ascending: true })
+    .order('id');
+  if (error) throw error;
+  return (data || [])
+    .filter((r) => String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') === targetLower)
+    .map(mapTreatmentPlanRow);
+}
+
+/** Plan kalemi (mapTreatmentPlanRow biçiminde) → birleştirme için karşılaştırılabilir taslak */
+function planDraftFromRow(row) {
+  return {
+    id: row.id ?? null,
+    hasta: row.hasta,
+    doktorId: row.doktor_id || '',
+    tarih: row.tarih || '',
+    disNo: row.dis_no || '',
+    islem: row.islem,
+    adet: Number(row.adet) || 1,
+    birimUcret: Number(row.birim_ucret) || 0,
+    durum: row.durum || 'Planlandı',
+    not: row.not_text || '',
+    createdAt: row.created_at || new Date().toISOString(),
+  };
+}
+
+/** İki plan kalemini birleştirir; mevcut kalemin DB güncelleme alanlarını döner. */
+function mergePlanDrafts(existing, incoming, tarife) {
+  const merged = mergeDisNoTexts(existing.disNo, incoming.disNo);
+  const adet = computeMergedPlanAdet({
+    islem: existing.islem,
+    tarife,
+    teethCount: merged.teethCount,
+    adetler: [existing.adet, incoming.adet],
+  });
+  const birimUcret = Number(existing.birimUcret) || 0;
+  return {
+    ...existing,
+    disNo: merged.disNo,
+    adet,
+    doktorId: existing.doktorId || incoming.doktorId || '',
+    not: mergePlanNotes(existing.not, incoming.not),
+    birimUcret,
+    toplamUcret: adet * birimUcret,
+  };
+}
+
+const planDraftToDbPatch = (d) => ({
+  doktor_id: d.doktorId || null,
+  dis_no: d.disNo,
+  adet: d.adet,
+  birim_ucret: d.birimUcret,
+  toplam_ucret: d.adet * d.birimUcret,
+  not_text: d.not,
+});
+
+/**
+ * Yeni plan satırlarını (DB biçimi) önce kendi aralarında, sonra hastanın aynı gün + aynı işlemli
+ * aktif kalemleriyle birleştirir. { updates: [{ id, draft }], inserts: [row] } döner.
+ */
+async function resolvePlanMerges(rows) {
+  const tarife = await getPlanMergeTarife();
+  const nowIso = new Date().toISOString();
+  // 1) Gelen kalemler kendi aralarında
+  const incoming = [];
+  rows.forEach((row) => {
+    const draft = { ...planDraftFromRow(row), createdAt: nowIso };
+    const hit = incoming.find((d) => d.hasta === draft.hasta && canMergePlanItems(d, draft));
+    if (hit) Object.assign(hit, mergePlanDrafts(hit, draft, tarife));
+    else incoming.push(draft);
+  });
+
+  // 2) Veritabanındaki aktif kalemlerle
+  const existingByHasta = new Map();
+  const updates = new Map(); // id → draft
+  const inserts = [];
+  for (const draft of incoming) {
+    const activeDurum = ACTIVE_PLAN_STATUSES.includes(draft.durum);
+    let target = null;
+    if (activeDurum) {
+      if (!existingByHasta.has(draft.hasta)) {
+        existingByHasta.set(draft.hasta, await fetchActivePlanRowsForMerge(draft.hasta));
+      }
+      const list = existingByHasta.get(draft.hasta);
+      target = list.find((p) => canMergePlanItems(updates.get(p.id) || p, draft)) || null;
+    }
+    if (target) {
+      const base = updates.get(target.id) || target;
+      updates.set(target.id, mergePlanDrafts(base, draft, tarife));
+    } else {
+      inserts.push({
+        hasta: draft.hasta,
+        doktor_id: draft.doktorId || null,
+        tarih: draft.tarih,
+        dis_no: draft.disNo,
+        islem: draft.islem,
+        adet: draft.adet,
+        birim_ucret: draft.birimUcret,
+        toplam_ucret: draft.adet * draft.birimUcret,
+        durum: draft.durum,
+        not_text: draft.not,
+      });
+    }
+  }
+  return { updates: [...updates.entries()].map(([id, draft]) => ({ id, draft })), inserts };
+}
+
+async function applyPlanMerges({ updates, inserts }) {
+  const updated = [];
+  for (const u of updates) {
+    const { data, error } = await supabase
+      .from('tedavi_planlari')
+      .update(planDraftToDbPatch(u.draft))
+      .eq('id', u.id)
+      .select('*')
+      .single();
+    if (error) throw error;
+    updated.push(mapTreatmentPlanRow(data));
+  }
+  let inserted = [];
+  if (inserts.length > 0) {
+    const { data, error } = await supabase.from('tedavi_planlari').insert(inserts).select('*');
+    if (error) throw error;
+    inserted = (data || []).map(mapTreatmentPlanRow);
+  }
+  return { updated, inserted };
+}
+
 export async function addTreatmentPlanItem(payload) {
   const hasta = String(payload?.hasta || '').trim();
   const doktorId = String(payload?.doktorId || '').trim() || null;
@@ -3570,9 +3820,9 @@ export async function addTreatmentPlanItem(payload) {
     requirePrimSplitCheck: false,
   });
 
-  const { data, error } = await supabase
-    .from('tedavi_planlari')
-    .insert({
+  // Aynı gün + aynı işlem aktif kalem varsa yeni satır açılmaz, mevcut kalem genişletilir
+  const merges = await resolvePlanMerges([
+    {
       hasta,
       doktor_id: doktorId,
       tarih,
@@ -3580,17 +3830,23 @@ export async function addTreatmentPlanItem(payload) {
       islem,
       adet,
       birim_ucret: birimUcret,
-      toplam_ucret: adet * birimUcret,
       durum,
       not_text: not,
-    })
-    .select('*')
-    .single();
-  if (error) throw error;
+    },
+  ]);
+  const { updated, inserted } = await applyPlanMerges(merges);
+  if (updated.length > 0) {
+    return {
+      success: true,
+      merged: true,
+      message: `"${islem}" aynı günkü plan kalemiyle birleştirildi.`,
+      item: updated[0],
+    };
+  }
   return {
     success: true,
     message: `"${islem}" tedavi planına eklendi.`,
-    item: mapTreatmentPlanRow(data),
+    item: inserted[0],
   };
 }
 
@@ -3638,16 +3894,16 @@ export async function addTreatmentPlanItemsBatch(items) {
     }
   }
 
-  const { data, error } = await supabase
-    .from('tedavi_planlari')
-    .insert(rows)
-    .select('*');
-  if (error) throw error;
-
-  const mapped = (data || []).map(mapTreatmentPlanRow);
+  // Aynı gün + aynı işlem: gelen kalemler kendi aralarında ve mevcut aktif kalemlerle birleştirilir
+  const merges = await resolvePlanMerges(rows);
+  const { updated, inserted } = await applyPlanMerges(merges);
+  const mapped = [...updated, ...inserted];
+  const parts = [];
+  if (inserted.length) parts.push(`${inserted.length} kalem tedavi planına eklendi`);
+  if (updated.length) parts.push(`${updated.length} kalem aynı günkü plan kalemiyle birleştirildi`);
   return {
     success: true,
-    message: `${mapped.length} kalem tedavi planına eklendi.`,
+    message: `${parts.join(', ') || 'Tedavi planı güncellendi'}.`,
     items: mapped,
   };
 }

@@ -1,7 +1,16 @@
 import { useMemo, useState } from 'react';
 import DisSemasi from './DisSemasi';
 import { CheckCircle2, ClipboardCheck, Paintbrush, Pencil, Plus, Trash2, X } from 'lucide-react';
-import { detectProcedureMeta, getDeliveryFollowUpIslem, TOMOGRAFI_REFERRAL_NOTE } from '../lib/procedureCatalog';
+import {
+  detectProcedureMeta,
+  getDefaultImplantBrand,
+  getDeliveryFollowUpIslem,
+  getImplantBrandFee,
+  getImplantBrandList,
+  GOMULU_CEKIM_ISLEM,
+  isPlainCekimProcedure,
+  TOMOGRAFI_REFERRAL_NOTE,
+} from '../lib/procedureCatalog';
 import {
   addTreatmentPlanItem,
   completeTreatmentPlanItem,
@@ -10,14 +19,22 @@ import {
   updateTreatmentPlanStatus,
 } from '../lib/api';
 import {
+  canMergePlanItems,
+  computeMergedPlanAdet,
+  computePatientOdontogram,
   evaluateKanalUstuDolgu,
   formatDateTR,
   formatTL,
   getKanalUstuDolguValidationError,
   getProcedureDefaultFee,
   getSelectedToothCount,
+  isImplantPlacementProcedure,
   isKanalUstuDolguProcedure,
   isSessionOnlyProcedure,
+  mergeDisNoTexts,
+  mergePlanNotes,
+  parseNoteMetadata,
+  parseExplicitTeeth,
 } from '../lib/utils';
 import DentinDeliveryChoice, {
   getDentinDeliveryError,
@@ -29,6 +46,53 @@ import DoctorSelect, { DoctorBadge } from './DoctorSelect';
 import { KanalUstuDolguBanner } from './SharedUI';
 import TreatmentPlanBrushModal from './TreatmentPlanBrushModal';
 import UnifiedProcedurePicker from './UnifiedProcedurePicker';
+
+const BRAND_TAG_RE = /\[Marka:\s*[^\]]+\]\s*/gi;
+const stripBrandTag = (note) => String(note || '').replace(BRAND_TAG_RE, '').trim();
+// buildNoteWithTags ile aynı biçim: "[Marka: OMNIcon] not"
+const withBrandTag = (note, brand) => {
+  const rest = stripBrandTag(note);
+  return brand ? `[Marka: ${brand}] ${rest}`.trim() : rest;
+};
+
+/**
+ * Aynı gün + aynı işlem + aynı durum + aynı birim ücretli kalemleri tek satırda toplar.
+ * Tamamlanan kalemler (her biri ayrı kayda bağlı) birleştirilmez.
+ */
+function buildMergedPlans(plans, tarife) {
+  const groups = [];
+  (plans || []).forEach((p) => {
+    const group =
+      p.durum === 'Tamamlandı'
+        ? null
+        : groups.find((g) => g.items[0].durum !== 'Tamamlandı' && g.items.every((it) => canMergePlanItems(it, p)));
+    if (group) group.items.push(p);
+    else groups.push({ items: [p] });
+  });
+  return groups.map(({ items }) => {
+    const first = items[0];
+    if (items.length === 1) return { ...first, _mergedIds: [first.id], _items: items };
+    const merged = mergeDisNoTexts(...items.map((it) => it.disNo));
+    const adet = computeMergedPlanAdet({
+      islem: first.islem,
+      tarife,
+      teethCount: merged.teethCount,
+      adetler: items.map((it) => it.adet),
+    });
+    const birimUcret = Number(first.birimUcret) || 0;
+    return {
+      ...first,
+      disNo: merged.disNo,
+      adet,
+      birimUcret,
+      toplamUcret: adet * birimUcret,
+      doktorId: items.find((it) => it.doktorId)?.doktorId || '',
+      not: mergePlanNotes(...items.map((it) => it.not)),
+      _mergedIds: items.map((it) => it.id),
+      _items: items,
+    };
+  });
+}
 
 const STATUS_BADGES = {
   Planlandı: 'bg-sky-100 text-sky-800 border-sky-200',
@@ -63,8 +127,28 @@ export default function TreatmentPlanPanel({
   const [not, setNot] = useState('');
   // Dentin provası kalemi tamamlanırken teslim / lab soruları
   const [dentinPrompt, setDentinPrompt] = useState(null);
-  // Plan kalemi düzenleme penceresi: { id, islem, tarih, doktorId, disNo, adet, birimUcret, durum, not }
+  // Plan kalemi düzenleme penceresi: { id, islem, tarih, doktorId, disNo, adet, birimUcret, durum, not, implantBrand, mergedIds }
   const [editDraft, setEditDraft] = useState(null);
+  const [implantBrand, setImplantBrand] = useState('');
+
+  const implantBrands = useMemo(() => getImplantBrandList(tarife), [tarife]);
+  const mergedPlans = useMemo(() => buildMergedPlans(plans, tarife), [plans, tarife]);
+  // Gömülü (impacted) dişler: düz "Çekim" bu dişlere girilirse gömülü çekime çevrilir
+  const patientOdontogram = useMemo(() => computePatientOdontogram(patientRecords || []), [patientRecords]);
+  const getImpactedTeeth = (disNoVal) =>
+    parseExplicitTeeth(disNoVal).filter((t) => patientOdontogram?.[t]?.impacted);
+  const resolveGomuluIslem = (islemVal, disNoVal) => {
+    if (!isPlainCekimProcedure(islemVal)) return null;
+    const impacted = getImpactedTeeth(disNoVal);
+    return impacted.length > 0 ? impacted : null;
+  };
+  const notifyGomulu = (teeth) =>
+    showToast?.(
+      `Diş ${teeth.join(', ')} gömülü: işlem "${GOMULU_CEKIM_ISLEM}" olarak değiştirildi.`,
+      'info'
+    );
+  const isImplantPlace = isImplantPlacementProcedure(islem);
+  const isEditImplantPlace = editDraft ? isImplantPlacementProcedure(editDraft.islem) : false;
 
   const isEditKanalUstu = useMemo(
     () => (editDraft ? isKanalUstuDolguProcedure(editDraft.islem) : false),
@@ -81,9 +165,16 @@ export default function TreatmentPlanPanel({
     [isKanalUstu, disNo, patientRecords]
   );
 
-  const handleIslemChange = (val) => {
+  const handleIslemChange = (rawVal, disNoVal = disNo) => {
+    let val = rawVal;
+    const gomulu = resolveGomuluIslem(val, disNoVal);
+    if (gomulu) {
+      val = GOMULU_CEKIM_ISLEM;
+      notifyGomulu(gomulu);
+    }
     setIslem(val);
     if (!val) {
+      setImplantBrand('');
       setBirimUcret(0);
       if (not.trim() === TOMOGRAFI_REFERRAL_NOTE) setNot('');
       return;
@@ -96,10 +187,29 @@ export default function TreatmentPlanPanel({
     } else if (not.trim() === TOMOGRAFI_REFERRAL_NOTE) {
       setNot('');
     }
-    setBirimUcret(getProcedureDefaultFee(val, tarife));
-    const cnt = getSelectedToothCount(disNo);
+    if (isImplantPlacementProcedure(val)) {
+      const brand = implantBrand || getDefaultImplantBrand(tarife);
+      setImplantBrand(brand);
+      setBirimUcret(getImplantBrandFee(brand, tarife));
+    } else {
+      setImplantBrand('');
+      setBirimUcret(getProcedureDefaultFee(val, tarife));
+    }
+    const cnt = getSelectedToothCount(disNoVal);
     if (isSessionOnlyProcedure(val, tarife)) setAdet(1);
     else if (cnt > 0) setAdet(cnt);
+  };
+
+  const handleImplantBrandChange = (brand) => {
+    setImplantBrand(brand);
+    setBirimUcret(getImplantBrandFee(brand, tarife));
+  };
+
+  const handleDisNoChange = (val) => {
+    setDisNo(val);
+    const cnt = getSelectedToothCount(val);
+    if (cnt > 0 && !isSessionOnlyProcedure(islem, tarife)) setAdet(cnt);
+    if (resolveGomuluIslem(islem, val)) handleIslemChange(islem, val);
   };
 
   const handleAdd = async (e) => {
@@ -128,9 +238,10 @@ export default function TreatmentPlanPanel({
         adet,
         birimUcret,
         durum,
-        not,
+        not: isImplantPlace ? withBrandTag(not, implantBrand) : not,
       });
       showToast(res.message || 'Plan eklendi.', 'success');
+      setImplantBrand('');
       setIslem('');
       setDisNo('');
       setAdet(1);
@@ -184,10 +295,63 @@ export default function TreatmentPlanPanel({
     }
   };
 
+  const getItemIds = (item) => (item?._mergedIds?.length ? item._mergedIds : [item.id]);
+
+  /**
+   * Görünümde birleşik gösterilen kalemi veritabanında tek kaleme indirger:
+   * ana kalem birleşik diş / adet / ücret / notla güncellenir, fazladan kopyalar silinir.
+   */
+  const consolidateMergedItem = async (item, overrides = null) => {
+    const ids = getItemIds(item);
+    const [primaryId, ...extraIds] = ids;
+    if (extraIds.length === 0 && !overrides) return item;
+    const fields = overrides || {
+      doktorId: item.doktorId || '',
+      tarih: item.tarih || '',
+      disNo: item.disNo,
+      islem: item.islem,
+      adet: item.adet,
+      birimUcret: item.birimUcret,
+      durum: item.durum,
+      not: item.not,
+    };
+    const updated = await updateTreatmentPlanItem(primaryId, { hasta: hastaAdi, ...fields });
+    for (const id of extraIds) {
+      await deleteTreatmentPlanItem(id);
+    }
+    return { ...updated, _mergedIds: [primaryId], _items: [updated] };
+  };
+
+  const handleCompleteClick = async (item) => {
+    if (getItemIds(item).length > 1) {
+      showLoading('Birleşik plan kalemi hazırlanıyor...');
+      let single;
+      try {
+        single = await consolidateMergedItem(item);
+      } catch (err) {
+        showToast(err.message || 'Plan kalemi hazırlanamadı.', 'error');
+        hideLoading();
+        return;
+      }
+      hideLoading();
+      if (onCompletePlan) {
+        onCompletePlan(single);
+        onChanged?.();
+      } else {
+        await handleComplete(single);
+      }
+      return;
+    }
+    if (onCompletePlan) onCompletePlan(item);
+    else handleComplete(item);
+  };
+
   const handleStatusChange = async (item, newStatus) => {
     showLoading('Plan durumu güncelleniyor...');
     try {
-      await updateTreatmentPlanStatus(item.id, newStatus);
+      for (const id of getItemIds(item)) {
+        await updateTreatmentPlanStatus(id, newStatus);
+      }
       await onChanged?.();
     } catch (err) {
       showToast(err.message || 'Durum güncellenemedi.', 'error');
@@ -197,8 +361,11 @@ export default function TreatmentPlanPanel({
   };
 
   const openEdit = (item) => {
+    const isImpl = isImplantPlacementProcedure(item.islem);
+    const brandFromNote = parseNoteMetadata(item.not).implantBrand;
     setEditDraft({
       id: item.id,
+      mergedIds: getItemIds(item),
       islem: item.islem || '',
       tarih: item.tarih || '',
       doktorId: item.doktorId || '',
@@ -206,23 +373,51 @@ export default function TreatmentPlanPanel({
       adet: item.adet || 1,
       birimUcret: item.birimUcret ?? 0,
       durum: item.durum || 'Planlandı',
-      not: item.not || '',
+      not: isImpl ? stripBrandTag(item.not) : item.not || '',
+      implantBrand: isImpl ? brandFromNote || getDefaultImplantBrand(tarife) : '',
     });
   };
 
   const patchEdit = (patch) => setEditDraft((s) => (s ? { ...s, ...patch } : s));
 
-  const handleEditIslemChange = (val) => {
+  const handleEditIslemChange = (rawVal) => {
+    if (!editDraft) return;
+    let val = rawVal;
+    const gomulu = resolveGomuluIslem(val, editDraft.disNo);
+    if (gomulu) {
+      val = GOMULU_CEKIM_ISLEM;
+      notifyGomulu(gomulu);
+    }
     setEditDraft((s) => {
       if (!s) return s;
-      if (!val) return { ...s, islem: '' };
+      if (!val) return { ...s, islem: '', implantBrand: '' };
       const cnt = getSelectedToothCount(s.disNo);
+      const isImpl = isImplantPlacementProcedure(val);
+      const brand = isImpl ? s.implantBrand || getDefaultImplantBrand(tarife) : '';
       return {
         ...s,
         islem: val,
-        birimUcret: getProcedureDefaultFee(val, tarife),
+        implantBrand: brand,
+        birimUcret: isImpl ? getImplantBrandFee(brand, tarife) : getProcedureDefaultFee(val, tarife),
         adet: isSessionOnlyProcedure(val, tarife) ? 1 : cnt > 0 ? cnt : s.adet,
       };
+    });
+  };
+
+  const handleEditDisNoChange = (v) => {
+    if (!editDraft) return;
+    const cnt = getSelectedToothCount(v);
+    const gomulu = resolveGomuluIslem(editDraft.islem, v);
+    if (gomulu) notifyGomulu(gomulu);
+    setEditDraft((s) => {
+      if (!s) return s;
+      const patch = { disNo: v };
+      if (cnt > 0 && !isSessionOnlyProcedure(s.islem, tarife)) patch.adet = cnt;
+      if (gomulu) {
+        patch.islem = GOMULU_CEKIM_ISLEM;
+        patch.birimUcret = getProcedureDefaultFee(GOMULU_CEKIM_ISLEM, tarife);
+      }
+      return { ...s, ...patch };
     });
   };
 
@@ -242,8 +437,7 @@ export default function TreatmentPlanPanel({
     }
     showLoading('Plan kalemi güncelleniyor...');
     try {
-      await updateTreatmentPlanItem(editDraft.id, {
-        hasta: hastaAdi,
+      const fields = {
         doktorId: editDraft.doktorId || '',
         tarih: editDraft.tarih || '',
         disNo: editDraft.disNo,
@@ -251,8 +445,10 @@ export default function TreatmentPlanPanel({
         adet: editDraft.adet,
         birimUcret: editDraft.birimUcret,
         durum: editDraft.durum,
-        not: editDraft.not,
-      });
+        not: isEditImplantPlace ? withBrandTag(editDraft.not, editDraft.implantBrand) : editDraft.not,
+      };
+      // Birleşik satırsa ana kalem güncellenir, fazladan kopyalar silinir (tek kaleme indirgenir)
+      await consolidateMergedItem({ id: editDraft.id, _mergedIds: editDraft.mergedIds }, fields);
       showToast('Plan kalemi güncellendi.', 'success');
       setEditDraft(null);
       await onChanged?.();
@@ -264,10 +460,17 @@ export default function TreatmentPlanPanel({
   };
 
   const handleDelete = async (item) => {
-    if (!window.confirm(`"${item.islem}" plan kalemini silmek istiyor musunuz?`)) return;
+    const ids = getItemIds(item);
+    const soru =
+      ids.length > 1
+        ? `"${item.islem}" birleşik plan kalemini (${ids.length} kayıt) silmek istiyor musunuz?`
+        : `"${item.islem}" plan kalemini silmek istiyor musunuz?`;
+    if (!window.confirm(soru)) return;
     showLoading('Plan kalemi siliniyor...');
     try {
-      await deleteTreatmentPlanItem(item.id);
+      for (const id of ids) {
+        await deleteTreatmentPlanItem(id);
+      }
       await onChanged?.();
     } catch (err) {
       showToast(err.message || 'Silinemedi.', 'error');
@@ -276,7 +479,7 @@ export default function TreatmentPlanPanel({
     }
   };
 
-  const activeTotal = (plans || [])
+  const activeTotal = mergedPlans
     .filter((p) => p.durum === 'Planlandı' || p.durum === 'Onaylandı')
     .reduce((s, p) => s + p.toplamUcret, 0);
 
@@ -380,6 +583,17 @@ export default function TreatmentPlanPanel({
               />
             )}
 
+            {isEditImplantPlace && (
+              <ImplantBrandButtons
+                brands={implantBrands}
+                value={editDraft.implantBrand}
+                tarife={tarife}
+                onChange={(brand) =>
+                  patchEdit({ implantBrand: brand, birimUcret: getImplantBrandFee(brand, tarife) })
+                }
+              />
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label htmlFor="editPlanTarih" className="block text-sm font-semibold text-slate-600 mb-1">
@@ -425,13 +639,7 @@ export default function TreatmentPlanPanel({
                   id="editPlanDisNo"
                   type="text"
                   value={editDraft.disNo}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    const cnt = getSelectedToothCount(v);
-                    const patch = { disNo: v };
-                    if (cnt > 0 && !isSessionOnlyProcedure(editDraft.islem, tarife)) patch.adet = cnt;
-                    patchEdit(patch);
-                  }}
+                  onChange={(e) => handleEditDisNoChange(e.target.value)}
                   placeholder="Örn: 16, 26"
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none"
                 />
@@ -528,7 +736,7 @@ export default function TreatmentPlanPanel({
           <div className="flex items-center gap-2">
             <ClipboardCheck className="w-5 h-5 text-indigo-600" />
             <h3 className="text-base sm:text-lg font-bold text-slate-900">
-              Tedavi Planı ({plans.length})
+              Tedavi Planı ({mergedPlans.length})
             </h3>
           </div>
           {activeTotal > 0 && (
@@ -564,7 +772,7 @@ export default function TreatmentPlanPanel({
         >
           <UnifiedProcedurePicker
             value={islem}
-            onChange={handleIslemChange}
+            onChange={(val) => handleIslemChange(val)}
             tarife={tarife}
             compact
             label="Planlanacak İşlem (Detaylı Liste) *"
@@ -579,17 +787,22 @@ export default function TreatmentPlanPanel({
             />
           )}
 
+          {isImplantPlace && (
+            <ImplantBrandButtons
+              brands={implantBrands}
+              value={implantBrand}
+              tarife={tarife}
+              onChange={handleImplantBrandChange}
+            />
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             <div>
               <label className="block text-sm font-semibold text-slate-600 mb-1">Diş No / Bölge</label>
               <input
                 type="text"
                 value={disNo}
-                onChange={(e) => {
-                  setDisNo(e.target.value);
-                  const cnt = getSelectedToothCount(e.target.value);
-                  if (cnt > 0 && !isSessionOnlyProcedure(islem, tarife)) setAdet(cnt);
-                }}
+                onChange={(e) => handleDisNoChange(e.target.value)}
                 placeholder="Örn: 16, 26"
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none"
               />
@@ -688,9 +901,9 @@ export default function TreatmentPlanPanel({
         <p className="text-sm text-slate-400">Henüz tedavi planı oluşturulmamış.</p>
       ) : (
         <div className="divide-y divide-slate-100 border border-slate-100 rounded-xl overflow-hidden">
-          {plans.map((p) => (
+          {mergedPlans.map((p) => (
             <div
-              key={p.id}
+              key={p._mergedIds.join('-')}
               className={`px-4 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 lg:gap-4 bg-white hover:bg-slate-50/70 ${
                 p.durum === 'Tamamlandı' || p.durum === 'İptal' ? 'opacity-70' : ''
               }`}
@@ -704,6 +917,14 @@ export default function TreatmentPlanPanel({
                   >
                     {p.durum}
                   </span>
+                  {p._mergedIds.length > 1 && (
+                    <span
+                      title="Aynı gün girilen aynı işlem kalemleri tek satırda birleştirildi"
+                      className="px-1.5 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200"
+                    >
+                      {p._mergedIds.length} kalem birleşik
+                    </span>
+                  )}
                   {p.tarih && (
                     <span className="text-xs text-slate-500">{formatDateTR(p.tarih)}</span>
                   )}
@@ -728,7 +949,7 @@ export default function TreatmentPlanPanel({
                   <>
                     <button
                       type="button"
-                      onClick={() => (onCompletePlan ? onCompletePlan(p) : handleComplete(p))}
+                      onClick={() => handleCompleteClick(p)}
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold transition"
                     >
                       <CheckCircle2 className="w-4 h-4" />
@@ -788,6 +1009,35 @@ export default function TreatmentPlanPanel({
         hideLoading={hideLoading}
         showToast={showToast}
       />
+    </div>
+  );
+}
+
+function ImplantBrandButtons({ brands, value, tarife, onChange }) {
+  return (
+    <div>
+      <span className="block text-sm font-semibold text-slate-600 mb-1">İmplant Markası</span>
+      <div className="flex flex-wrap gap-1.5">
+        {brands.map((brand) => {
+          const active = value === brand;
+          const fee = brand === 'Diğer' ? null : getImplantBrandFee(brand, tarife);
+          return (
+            <button
+              key={brand}
+              type="button"
+              onClick={() => onChange(brand)}
+              className={`px-2.5 py-1 rounded-lg border text-xs font-semibold transition ${
+                active
+                  ? 'border-slate-800 bg-slate-800 text-white'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              {brand}
+              {fee ? <span className={active ? 'text-slate-200' : 'text-slate-400'}> · {formatTL(fee)}</span> : null}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }

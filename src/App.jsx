@@ -833,6 +833,11 @@ export default function App() {
   useEffect(() => {
     currentPatientNameRef.current = currentPatientDetail?.hastaAdi || '';
   }, [currentPatientDetail]);
+  // Randevu değişince açık hasta kartı da yenilenir (kronolojik geçmişteki gelecek randevular senkron kalır)
+  const refreshOpenPatientDetail = async () => {
+    const name = currentPatientNameRef.current;
+    if (name) await handleOpenPatientDetail(name, { pushUrl: false });
+  };
   useEffect(() => {
     filmsLoadedRef.current = filmsLoaded;
   }, [filmsLoaded]);
@@ -1242,6 +1247,7 @@ export default function App() {
       setPatientsLoaded(false);
       await loadAppData(year, month);
       loadTodayDashboard({ silent: true });
+      await refreshOpenPatientDetail();
       if (viaArrivalPrompt && res?.id) {
         hideLoading();
         await handleAppointmentArrived({ ...savePayload, id: res.id });
@@ -1271,6 +1277,7 @@ export default function App() {
         'success'
       );
       loadTodayDashboard({ silent: true });
+      await refreshOpenPatientDetail();
     } catch (err) {
       showToast(err.message || 'Durum güncellenemedi.', 'error');
     } finally {
@@ -1329,6 +1336,7 @@ export default function App() {
       await loadAppData(year, month);
       loadTodayDashboard({ silent: true });
       showToast(res.message || 'İşlem kaydedildi.', res.lab?.error ? 'error' : 'success');
+      await refreshOpenPatientDetail();
     } catch (err) {
       showToast(err.message || 'İşlem kaydedilemedi.', 'error');
     } finally {
@@ -1563,6 +1571,7 @@ export default function App() {
           setPatientsLoaded(false);
           await loadAppData(year, month);
           loadTodayDashboard({ silent: true });
+          await refreshOpenPatientDetail();
         } catch (err) {
           showToast(err.message || 'Randevu silinemedi.', 'error');
         } finally {
@@ -1963,6 +1972,10 @@ export default function App() {
               loadTodayDashboard({ silent: true });
             }}
             onDeletePatient={handleAskDeletePatient}
+            onOpenApptModal={(opts) => setApptModalState({ open: true, ...opts })}
+            onAppointmentArrived={handleAppointmentArrived}
+            onMarkNoShow={handleMarkNoShow}
+            onDeleteAppt={handleAskDeleteAppt}
             showLoading={showLoading}
             hideLoading={hideLoading}
             showToast={showToast}

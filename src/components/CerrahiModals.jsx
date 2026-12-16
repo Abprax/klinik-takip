@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { Check, Copy, MessageCircle, Printer, X } from 'lucide-react';
 import {
   cancelQueuedWaReminder,
@@ -28,6 +28,7 @@ import {
 } from '../lib/cerrahi';
 import { cerrahiBilgiMetni, printCerrahiBilgi } from '../lib/cerrahiTalimat';
 import { FDI_LOWER, FDI_UPPER, IMPLANT_BRANDS } from '../lib/constants';
+import { getImplantBrandList } from '../lib/procedureCatalog';
 import {
   katalogBirlestir,
   MARKA_OLCULERI,
@@ -111,8 +112,14 @@ function useKaydet({ showToast, onSaved, onClose }) {
   return { saving, error, setError, kaydet };
 }
 
-function MarkaSelect({ value, onChange, ...rest }) {
-  const secenekler = !value || IMPLANT_BRANDS.includes(value) ? IMPLANT_BRANDS : [value, ...IMPLANT_BRANDS];
+// Tarife (implant marka fiyat listesi) pencerelere bağlamla iletilir
+const TarifeContext = createContext(null);
+
+function MarkaSelect({ value, onChange, tarife: tarifeProp, ...rest }) {
+  const ctxTarife = useContext(TarifeContext);
+  const tarife = tarifeProp || ctxTarife;
+  const markalar = useMemo(() => (tarife ? getImplantBrandList(tarife) : IMPLANT_BRANDS), [tarife]);
+  const secenekler = !value || markalar.includes(value) ? markalar : [value, ...markalar];
   return (
     <select value={value} onChange={(e) => onChange(e.target.value)} className={INPUT} {...rest}>
       <option value="">Marka seçin</option>
@@ -1445,6 +1452,7 @@ export default function CerrahiModals({ acik, cerrahiData, ...props }) {
   if (!Pencere) return null;
   const { tur, ...hedef } = acik;
   return (
+    <TarifeContext.Provider value={props.tarife || null}>
     <Pencere
       key={`${tur}${hedef.item?.hasta || ''}`}
       {...hedef}
@@ -1455,5 +1463,6 @@ export default function CerrahiModals({ acik, cerrahiData, ...props }) {
       kopruBagli={Boolean(cerrahiData?.kopruBagli)}
       {...props}
     />
+    </TarifeContext.Provider>
   );
 }
