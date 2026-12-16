@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import DisSemasi from './DisSemasi';
 import {
   ArrowDownToLine,
@@ -16,6 +16,7 @@ import {
   Package,
   Pencil,
   Plus,
+  RefreshCw,
   RotateCcw,
   Search,
   Trash2,
@@ -35,6 +36,7 @@ import {
   reopenLabGelen,
   revertLabGeldi,
   revertLabGitti,
+  syncLabWithClinicRecords,
   toggleLabPatientNotified,
   updateLabIs,
 } from '../lib/api';
@@ -178,6 +180,45 @@ export default function LabTab({
   useEffect(() => {
     load();
   }, [load]);
+
+  // Lab sekmesi ilk açıldığında bir kez: klinikte simante/teslim edilmiş ama açık kalan gelen işleri kapat
+  const autoSyncedRef = useRef(false);
+  const [syncing, setSyncing] = useState(false);
+  useEffect(() => {
+    if (autoSyncedRef.current) return;
+    autoSyncedRef.current = true;
+    (async () => {
+      try {
+        const res = await syncLabWithClinicRecords();
+        if (res?.syncedCount > 0) {
+          await load();
+          await onChanged?.();
+          showToast?.(`${res.syncedCount} lab işi klinik kayıtlarıyla senkronize edildi.`, 'success');
+        }
+      } catch {
+        // Otomatik senkron sessiz geçer; elle buton kullanılabilir
+      }
+    })();
+  }, [load, onChanged, showToast]);
+
+  const handleManualSync = async () => {
+    if (syncing) return;
+    setSyncing(true);
+    try {
+      const res = await syncLabWithClinicRecords();
+      if (res?.syncedCount > 0) {
+        await load();
+        await onChanged?.();
+        showToast?.(`${res.syncedCount} lab işi klinik kayıtlarıyla senkronize edildi.`, 'success');
+      } else {
+        showToast?.('Senkronize edilecek lab işi bulunamadı.', 'success');
+      }
+    } catch (err) {
+      showToast?.(err?.message || 'Senkronizasyon başarısız oldu.', 'error');
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const metaById = useMemo(
@@ -706,6 +747,16 @@ export default function LabTab({
                 Laba WhatsApp
               </button>
             )}
+            <button
+              type="button"
+              onClick={handleManualSync}
+              disabled={syncing}
+              title="Klinikte simante/teslim edilmiş ama lab listesinde açık kalan işleri kapatır"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 disabled:opacity-60 text-sm font-semibold text-sky-800 transition"
+            >
+              <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} />
+              Klinikle Senkronize Et
+            </button>
             <button
               type="button"
               onClick={handleExportExcel}

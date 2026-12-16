@@ -422,7 +422,7 @@ export function resolvePendingExpectsForLabItem(item) {
 // Provası") tamamlandığında laba gidecek bir sonraki iş belirlenir.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const MATERIAL_TO_LAB_TYPE = {
+export const MATERIAL_TO_LAB_TYPE = {
   'Porselen Kron / Köprü': 'Porselen Kron / Köprü',
   'Zirkon Kron / Köprü': 'Zirkon Kron / Köprü',
   'Monolitik Zirkon Kron / Köprü': 'Monolitik Zirkon Kron / Köprü',
@@ -443,7 +443,9 @@ const MATERIAL_TO_LAB_TYPE = {
  * laba gider (abutment ayırma), bu yüzden hastaya girildiğinde gönderim bekleyen iş otomatik eklenir.
  */
 export function getAutoLabAction(islem) {
-  return String(islem || '').trim() === IMPLANT_DESIMANTASYON_ISLEM ? 'done' : '';
+  if (String(islem || '').trim() === IMPLANT_DESIMANTASYON_ISLEM) return 'done';
+  // Geçici simantasyon: laba gidecek iş yok, bekleyen "Geçici Protez" işi otomatik kapanır
+  return Boolean(getLabAutomationForProcedure(islem)?.isGecici) ? 'done' : '';
 }
 
 function findStep(flow, predicate) {
@@ -516,6 +518,20 @@ export function getLabAutomationForProcedure(islem) {
   const s = stage.toLocaleLowerCase('tr-TR');
   // Dentin provasında "Teslim edildi" (teslim kaydı otomatik eklenir) ya da "Glaze'e gönder" seçilir
   const isDentin = s.includes('dentin prova') && !s.includes('teslim');
+  // Sabit protezde geçici aşamalar (ör. "3. Geçici Kron / Köprü Yapımı ve Simantasyonu"): laba iş gitmez,
+  // yalnızca bekleyen "Geçici Protez" işi kapanır
+  if (s.includes('geçici')) {
+    return {
+      protezTuru,
+      lab: flow.lab || LABS[0],
+      nextStep: '',
+      glazeStep: '',
+      isDelivery: true,
+      isGecici: true,
+      material: material.trim(),
+      stage,
+    };
+  }
   const isDelivery = s.includes('teslim') || isDentin;
 
   let nextStep = '';
@@ -555,6 +571,7 @@ export function getLabAutomationForProcedure(islem) {
     nextStep,
     glazeStep,
     isDelivery,
+    isDentin,
     material: material.trim(),
     stage,
   };
