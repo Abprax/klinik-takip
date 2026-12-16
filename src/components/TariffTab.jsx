@@ -4,9 +4,11 @@ import {
   buildCurrentTariffList,
   CEKIM_ANTERIOR_TARIFF,
   getImplantBrandTariffRows,
+  getOrtoPrimOrani,
+  hesaplaOrtoPrim,
   IMPLANT_BRAND_CATEGORY,
   IMPLANT_BRAND_SUBCATEGORY,
-  isImplantBrandTariffRow,
+  isHiddenMetaTariffRow,
   PROCEDURE_CATEGORIES,
   TARIFF_CATEGORIES,
 } from '../lib/procedureCatalog';
@@ -15,6 +17,7 @@ import {
   deleteTariffItem,
   resetAllTariffPrices,
   syncTarifeWithProcedureList,
+  updateOrtoPrimOrani,
   updateTariffItem,
 } from '../lib/api';
 
@@ -221,6 +224,74 @@ function ImplantBrandPriceCard({ tarife, onTariffUpdated, showLoading, hideLoadi
   );
 }
 
+const ORTO_CATEGORY = 'Ortodonti';
+
+const TABS = [
+  { id: 'all', label: 'Tüm İşlemler', sub: null },
+  { id: 'cerrahi', label: 'Cerrahi', sub: 'Kenan Hoca' },
+  { id: 'ortodonti', label: 'Ortodonti', sub: 'Arda Hoca' },
+];
+
+function OrtoPrimOraniCard({ oran, onTariffUpdated, showLoading, hideLoading, showToast }) {
+  const [input, setInput] = useState(String(oran));
+
+  useEffect(() => {
+    setInput(String(oran));
+  }, [oran]);
+
+  const handleSave = async () => {
+    const v = Number(input);
+    if (input.trim() === '' || !Number.isFinite(v) || v < 0 || v > 100) {
+      showToast('Oran 0 ile 100 arasında geçerli bir sayı olmalıdır.', 'error');
+      return;
+    }
+    showLoading('Ortodonti prim oranı kaydediliyor...');
+    try {
+      const res = await updateOrtoPrimOrani(v);
+      onTariffUpdated(res.tarife);
+      showToast(res.message || 'Ortodonti primleri güncellendi.', 'success');
+    } catch (err) {
+      showToast(err.message || 'Oran kaydedilemedi.', 'error');
+    } finally {
+      hideLoading();
+    }
+  };
+
+  return (
+    <div className="bg-white border border-violet-200 rounded-2xl shadow-sm overflow-hidden">
+      <div className="bg-gradient-to-r from-violet-700 to-indigo-600 px-4 sm:px-5 py-2.5">
+        <h3 className="text-sm sm:text-base font-extrabold text-white tracking-wide">Ortodonti Prim Oranı (%)</h3>
+        <p className="text-xs text-violet-100">
+          Yeni Orto kartları da bu oranla açılır. Oranı kaydedince tüm Ortodonti tarife primleri hasta ücretine göre yeniden hesaplanır.
+        </p>
+      </div>
+      <div className="px-4 sm:px-5 py-3 flex flex-col sm:flex-row sm:items-center gap-3">
+        <label className="text-sm text-slate-700 flex items-center gap-2">
+          <span className="font-semibold">Prim oranı (%):</span>
+          <input
+            type="number"
+            min={0}
+            max={100}
+            step="any"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder="55"
+            className="w-28 rounded-lg border border-slate-300 bg-slate-50/60 focus:bg-white focus:border-violet-500 px-2.5 py-1.5 text-sm font-bold tabular-nums text-violet-800 outline-none"
+          />
+        </label>
+        <button
+          type="button"
+          onClick={handleSave}
+          className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold transition"
+        >
+          Oranı Kaydet ve Ortodonti Primlerini Güncelle
+        </button>
+        <span className="text-xs text-slate-500">Geçerli oran: %{oran}</span>
+      </div>
+    </div>
+  );
+}
+
 export default function TariffTab({
   tarife = [],
   onTariffUpdated,
@@ -228,6 +299,7 @@ export default function TariffTab({
   hideLoading,
   showToast,
 }) {
+  const [activeTab, setActiveTab] = useState('all');
   const [newName, setNewName] = useState('');
   const [newCat, setNewCat] = useState(TARIFF_CATEGORIES[0]);
   const [newPrim, setNewPrim] = useState('');
@@ -250,16 +322,58 @@ export default function TariffTab({
     setDrafts(map);
   }, [tarife]);
 
+  const ortoOran = useMemo(() => getOrtoPrimOrani(tarife), [tarife]);
+
+  // Gizli sistem satırları (implant marka fiyatları, ortodonti prim oranı) işlem listesinde gösterilmez
+  const visibleTarife = useMemo(() => (tarife || []).filter((t) => !isHiddenMetaTariffRow(t)), [tarife]);
+  const tabCounts = useMemo(
+    () => ({
+      all: visibleTarife.length,
+      cerrahi: visibleTarife.filter((t) => t.kategori === IMPLANT_CARD_CATEGORY).length,
+      ortodonti: visibleTarife.filter((t) => t.kategori === ORTO_CATEGORY).length,
+    }),
+    [visibleTarife]
+  );
+
+  // Sekme değişince yeni işlem formunun varsayılan kategorisi sekmeye uyar
+  const switchTab = (id) => {
+    setActiveTab(id);
+    if (id === 'cerrahi') setNewCat(IMPLANT_CARD_CATEGORY);
+    else if (id === 'ortodonti') setNewCat(ORTO_CATEGORY);
+  };
+
   const filtered = useMemo(() => {
     const q = search.trim().toLocaleLowerCase('tr-TR');
-    return (tarife || []).filter((t) => {
-      // İmplant marka fiyatları ayrı kartta gösterilir
-      if (isImplantBrandTariffRow(t)) return false;
-      if (catFilter !== 'ALL' && t.kategori !== catFilter) return false;
+    return visibleTarife.filter((t) => {
+      if (activeTab === 'cerrahi' && t.kategori !== IMPLANT_CARD_CATEGORY) return false;
+      if (activeTab === 'ortodonti' && t.kategori !== ORTO_CATEGORY) return false;
+      if (activeTab === 'all' && catFilter !== 'ALL' && t.kategori !== catFilter) return false;
       if (q && !t.islemAdi.toLocaleLowerCase('tr-TR').includes(q)) return false;
       return true;
     });
-  }, [tarife, search, catFilter]);
+  }, [visibleTarife, search, catFilter, activeTab]);
+
+  // Hasta ücreti değişince Ortodonti satırının primi anında ücret × oran / 100 olur (elle de değiştirilebilir)
+  const setRowFee = (item, d, value) => {
+    setDrafts((p) => ({
+      ...p,
+      [item.id]: {
+        ...d,
+        hastaUcreti: value,
+        ...(item.kategori === ORTO_CATEGORY ? { birimPrim: String(hesaplaOrtoPrim(value, ortoOran)) } : {}),
+      },
+    }));
+  };
+
+  const handleNewFeeChange = (value) => {
+    setNewFee(value);
+    if (newCat === ORTO_CATEGORY) setNewPrim(String(hesaplaOrtoPrim(value, ortoOran)));
+  };
+
+  const handleNewCatChange = (value) => {
+    setNewCat(value);
+    if (value === ORTO_CATEGORY && newFee !== '') setNewPrim(String(hesaplaOrtoPrim(newFee, ortoOran)));
+  };
 
   const grouped = useMemo(() => {
     const map = new Map();
@@ -416,18 +530,24 @@ export default function TariffTab({
                 className="w-full rounded-xl border border-slate-300 bg-slate-50 pl-9 pr-3 py-2 text-sm focus:bg-white focus:border-teal-500 outline-none"
               />
             </div>
-            <select
-              value={catFilter}
-              onChange={(e) => setCatFilter(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm focus:bg-white focus:border-teal-500 outline-none"
-            >
-              <option value="ALL">Tüm Kategoriler ({tarife.filter((t) => !isImplantBrandTariffRow(t)).length})</option>
-              {TARIFF_CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
+            {activeTab === 'all' ? (
+              <select
+                value={catFilter}
+                onChange={(e) => setCatFilter(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm focus:bg-white focus:border-teal-500 outline-none"
+              >
+                <option value="ALL">Tüm Kategoriler ({visibleTarife.length})</option>
+                {TARIFF_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <div className="w-full rounded-xl border border-slate-200 bg-slate-100/70 px-3 py-2 text-sm text-slate-600 font-medium truncate">
+                {activeTab === 'cerrahi' ? IMPLANT_CARD_CATEGORY : ORTO_CATEGORY} ({tabCounts[activeTab]})
+              </div>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2 xl:shrink-0">
@@ -460,6 +580,77 @@ export default function TariffTab({
         </div>
       </div>
 
+      {/* Sekmeler: üçü de aynı tarife / taslak / kaydet state'ini kullanır → anlık senkron */}
+      <div
+        role="tablist"
+        className="bg-white border border-slate-200 rounded-2xl p-1.5 shadow-sm grid grid-cols-1 sm:grid-cols-3 gap-1.5"
+      >
+        {TABS.map((tab) => {
+          const active = activeTab === tab.id;
+          const activeCls =
+            tab.id === 'ortodonti'
+              ? 'bg-violet-600 text-white shadow'
+              : tab.id === 'cerrahi'
+                ? 'bg-indigo-600 text-white shadow'
+                : 'bg-teal-600 text-white shadow';
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => switchTab(tab.id)}
+              className={`px-4 py-2.5 rounded-xl text-sm sm:text-base font-bold transition flex items-center justify-center gap-2 ${
+                active ? activeCls : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <span>{tab.label}</span>
+              {tab.sub && (
+                <span className={`text-xs font-semibold ${active ? 'text-white/80' : 'text-slate-500'}`}>
+                  ({tab.sub})
+                </span>
+              )}
+              <span
+                className={`px-2 py-0.5 rounded-full text-xs font-bold ${
+                  active ? 'bg-white/25 text-white' : 'bg-slate-200 text-slate-700'
+                }`}
+              >
+                {tabCounts[tab.id]}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {activeTab === 'cerrahi' && (
+        <div className="rounded-xl bg-indigo-50 border border-indigo-200 px-3.5 py-2.5 flex items-start gap-2.5">
+          <Info className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+          <p className="text-xs sm:text-sm text-indigo-900">
+            <strong>Cerrahi &amp; İmplantoloji Tarifesi — Kenan Hoca:</strong> Buraya girilen primler cerrahi hekimi
+            Kenan Hoca ile ilgilidir. Tüm İşlemler sekmesiyle anlık senkrondur.
+          </p>
+        </div>
+      )}
+
+      {activeTab === 'ortodonti' && (
+        <>
+          <div className="rounded-xl bg-violet-50 border border-violet-200 px-3.5 py-2.5 flex items-start gap-2.5">
+            <Info className="w-4 h-4 text-violet-600 shrink-0 mt-0.5" />
+            <p className="text-xs sm:text-sm text-violet-900">
+              <strong>Ortodonti Tarifesi — Arda Hoca:</strong> Arda Hoca&apos;nın primi yaptığı işlemin hasta ücretinin
+              yüzdesi olarak hesaplanır (varsayılan %55). Tüm İşlemler sekmesiyle anlık senkrondur.
+            </p>
+          </div>
+          <OrtoPrimOraniCard
+            oran={ortoOran}
+            onTariffUpdated={onTariffUpdated}
+            showLoading={showLoading}
+            hideLoading={hideLoading}
+            showToast={showToast}
+          />
+        </>
+      )}
+
       {/* Yeni İşlem Ekleme */}
       <form
         onSubmit={handleAddTariff}
@@ -482,7 +673,7 @@ export default function TariffTab({
             <label className="block text-sm font-semibold text-slate-600 mb-1">Kategori *</label>
             <select
               value={newCat}
-              onChange={(e) => setNewCat(e.target.value)}
+              onChange={(e) => handleNewCatChange(e.target.value)}
               className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm focus:bg-white focus:border-teal-500 outline-none"
             >
               {TARIFF_CATEGORIES.map((c) => (
@@ -511,7 +702,7 @@ export default function TariffTab({
               min={0}
               step="any"
               value={newFee}
-              onChange={(e) => setNewFee(e.target.value)}
+              onChange={(e) => handleNewFeeChange(e.target.value)}
               placeholder="0"
               className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm tabular-nums focus:bg-white focus:border-teal-500 outline-none"
             />
@@ -538,7 +729,8 @@ export default function TariffTab({
         </label>
       </form>
 
-      {(catFilter === 'ALL' || catFilter === IMPLANT_CARD_CATEGORY) && (
+      {((activeTab === 'all' && (catFilter === 'ALL' || catFilter === IMPLANT_CARD_CATEGORY)) ||
+        activeTab === 'cerrahi') && (
         <ImplantBrandPriceCard
           tarife={tarife}
           onTariffUpdated={onTariffUpdated}
@@ -634,12 +826,7 @@ export default function TariffTab({
                             min={0}
                             step="any"
                             value={d.hastaUcreti}
-                            onChange={(e) =>
-                              setDrafts((p) => ({
-                                ...p,
-                                [item.id]: { ...d, hastaUcreti: e.target.value },
-                              }))
-                            }
+                            onChange={(e) => setRowFee(item, d, e.target.value)}
                             className="w-28 lg:w-40 rounded-lg border border-slate-300 bg-slate-50/60 focus:bg-white focus:border-teal-500 px-2.5 py-1 text-xs sm:text-sm font-bold tabular-nums text-sky-800 outline-none"
                           />
                         </label>

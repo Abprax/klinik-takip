@@ -6,7 +6,7 @@ import { APP_VERSION, checkForAppUpdate, isNativeUpdatable } from './lib/updater
 import { DEFAULT_UI_ZOOM, applyUiZoom, readUiZoom, saveUiZoom, stepUiZoom } from './lib/uiZoom';
 import { cerrahiRandevuTaslagi, findCerrahiItem, hesaplaCerrahiDurum, isAmeliyatRandevusu } from './lib/cerrahi';
 import { findOrtoItem, isOrtoKategori, ORTO_CENELER, ortoVarsayilanIslem } from './lib/orto';
-import { detectProcedureMeta, getDeliveryFollowUpIslem } from './lib/procedureCatalog';
+import { detectProcedureMeta, getDeliveryFollowUpIslem, getOrtoPrimOrani } from './lib/procedureCatalog';
 import {
   buildRoleValue,
   canWriteDoctorItem,
@@ -2170,6 +2170,7 @@ export default function App() {
         ortoItems={ortoData?.items || []}
         patients={patients}
         doctors={doctors}
+        defaultPrimYuzde={getOrtoPrimOrani(tarife)}
         onClose={() => {
           setOrtoKart({ open: false, item: null, hasta: '' });
           if (ortoDirtyRef.current) refreshAfterOrto();

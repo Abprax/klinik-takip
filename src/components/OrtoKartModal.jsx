@@ -15,7 +15,7 @@ import DoctorSelect from './DoctorSelect';
 import { ChipGroup, Field, ORTO_INPUT, OrtoModal } from './OrtoShared';
 import PhoneInput from './PhoneInput';
 
-function formFromItem(item, hasta, doctors) {
+function formFromItem(item, hasta, doctors, defaultPrimYuzde = ORTO_VARSAYILAN_PRIM) {
   const ortodontist = doctors.find((d) => d.aktif !== false && isOrtoKategori(d.uzmanlik))?.id || '';
   return {
     id: item?.id || '',
@@ -29,7 +29,7 @@ function formFromItem(item, hasta, doctors) {
     sonKontrol: item ? item.kartSonKontrol ?? '' : '',
     sonrakiKontrol: item?.elleSonraki ? item.sonrakiKontrol : '',
     kontrolAraligi: item?.kontrolAraligi || '1a',
-    primYuzde: item?.primYuzde ?? ORTO_VARSAYILAN_PRIM,
+    primYuzde: item?.primYuzde ?? defaultPrimYuzde,
     anlasilan: item ? String(item.anlasilan || '') : '',
     oncekiOdenen: '',
     not: item?.not || '',
@@ -44,6 +44,7 @@ export default function OrtoKartModal({
   ortoItems = [],
   patients = [],
   doctors = [],
+  defaultPrimYuzde = ORTO_VARSAYILAN_PRIM,
   onClose,
   onSaved,
   showToast,
@@ -55,7 +56,7 @@ export default function OrtoKartModal({
 
   useEffect(() => {
     if (!open) return;
-    setF(formFromItem(item, hasta, doctors));
+    setF(formFromItem(item, hasta, doctors, defaultPrimYuzde));
     setError('');
     setGirilen(0);
     // Yalnızca pencere açılırken doldurulur; arka plan yenilemesi yazılanları silmemeli.
@@ -99,7 +100,7 @@ export default function OrtoKartModal({
       if (siradaki) {
         // Sıradaki dosya: önceki hastanın tedavi bilgisi yanlışlıkla taşınmasın, yalnızca hekim kalır
         setGirilen((n) => n + 1);
-        setF({ ...formFromItem(null, '', doctors), doktorId: f.doktorId });
+        setF({ ...formFromItem(null, '', doctors, defaultPrimYuzde), doktorId: f.doktorId });
         onSaved({ keepOpen: true });
       } else {
         onSaved({ keepOpen: false });

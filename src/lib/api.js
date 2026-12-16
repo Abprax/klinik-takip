@@ -8,12 +8,18 @@ import {
   buildLegacyProtezNameMap,
   cerrahiTarifeEksikleri,
   DEFAULT_IMPLANT_BRAND_PRICES,
+  DEFAULT_ORTO_PRIM_ORANI,
   detectProcedureMeta,
+  hesaplaOrtoPrim,
   IMPLANT_BRAND_CATEGORY,
   IMPLANT_BRAND_SUBCATEGORY,
+  isHiddenMetaTariffRow,
   isImplantBrandTariffRow,
+  isOrtoPrimOraniTariffRow,
   isPrimsizCerrahi,
   normalizeCategoryName,
+  ORTO_PRIM_ORANI_CATEGORY,
+  ORTO_PRIM_ORANI_ISLEM,
 } from './procedureCatalog';
 import { matchPatientName } from './patientNameMatcher';
 import {
@@ -673,9 +679,51 @@ async function implantMarkaTarifeTamamla(rows) {
   }
 }
 
-/** Cerrahi + implant marka varsayılanlarını tarifeye işler. */
+let ortoOraniTarifeYazimi = null;
+
+/**
+ * Ortodonti prim oranı (%) sistem satırını (varsayılan %55) tarifeye ekler.
+ * Doktor hesabında yalnızca bellekte eklenir; yazılamazsa da bellekteki satırla döner.
+ */
+async function ortoPrimOraniTarifeTamamla(rows) {
+  if (rows.some(isOrtoPrimOraniTariffRow)) return rows;
+  const toRow = () => ({
+    islem_adi: ORTO_PRIM_ORANI_ISLEM,
+    kategori: ORTO_PRIM_ORANI_CATEGORY,
+    alt_kategori: 'Sistem Ayarı',
+    birim_prim: DEFAULT_ORTO_PRIM_ORANI,
+    hasta_ucreti: 0,
+    seans_bazli: true,
+  });
+  const bellekte = (liste) => [...liste, { ...mapTarifeRow(toRow()), id: null }];
+  if (isDoctorRole()) return bellekte(rows);
+  ortoOraniTarifeYazimi ||= (async () => {
+    const { data: varOlan, error: okuErr } = await supabase
+      .from('tarife')
+      .select('*')
+      .eq('kategori', ORTO_PRIM_ORANI_CATEGORY);
+    if (okuErr) throw okuErr;
+    if ((varOlan || []).length > 0) return varOlan;
+    const { data, error } = await supabase.from('tarife').insert([toRow()]).select('*');
+    if (error) throw error;
+    return data || [];
+  })().finally(() => {
+    ortoOraniTarifeYazimi = null;
+  });
+  try {
+    const yazilan = (await ortoOraniTarifeYazimi).map(mapTarifeRow);
+    const ids = new Set(rows.map((r) => r.id));
+    const sonuc = [...rows, ...yazilan.filter((r) => !ids.has(r.id))];
+    return sonuc.some(isOrtoPrimOraniTariffRow) ? sonuc : bellekte(sonuc);
+  } catch (err) {
+    console.warn('Ortodonti prim oranı tarifeye yazılamadı:', err?.message || err);
+    return bellekte(rows);
+  }
+}
+
+/** Cerrahi + implant marka + ortodonti prim oranı varsayılanlarını tarifeye işler. */
 async function cerrahiTarifeTamamla(rows) {
-  return implantMarkaTarifeTamamla(await cerrahiTarifeVarsayilanlari(rows));
+  return ortoPrimOraniTarifeTamamla(await implantMarkaTarifeTamamla(await cerrahiTarifeVarsayilanlari(rows)));
 }
 
 /** Cerrahi prim / ücret varsayılanlarını tarifeye işler. Yazılamazsa tarife yine doğru tutarlarla döner. */
@@ -766,8 +814,8 @@ export async function syncTarifeWithProcedureList({ apply = false } = {}) {
 
   const byKey = new Map();
   const duplicates = [];
-  // İmplant marka fiyat satırları işlem listesinde yer almaz; eşitlemede asla silinmez
-  const islemSatirlari = existing.filter((row) => !isImplantBrandTariffRow(row) && row.id);
+  // İmplant marka fiyatı / ortodonti prim oranı satırları işlem listesinde yer almaz; eşitlemede asla silinmez
+  const islemSatirlari = existing.filter((row) => !isHiddenMetaTariffRow(row) && row.id);
   islemSatirlari.forEach((row) => {
     const k = key(row.islemAdi);
     if (byKey.has(k)) duplicates.push(row);
@@ -807,7 +855,7 @@ export async function syncTarifeWithProcedureList({ apply = false } = {}) {
     ...islemSatirlari.filter((row) => !listKeys.has(key(row.islemAdi))),
     ...duplicates.filter((row) => listKeys.has(key(row.islemAdi))),
   ]
-    .filter((row) => !isImplantBrandTariffRow(row))
+    .filter((row) => !isHiddenMetaTariffRow(row))
     .map((row) => ({
     id: row.id,
     islemAdi: row.islemAdi,
@@ -918,8 +966,64 @@ export async function deleteTariffItem(id, islemAdi) {
   };
 }
 
+/**
+ * Ortodonti prim oranını (%) günceller; tüm Ortodonti kategorisi tarife primlerini
+ * hasta ücreti × oran / 100 olarak yeniden hesaplar.
+ */
+export async function updateOrtoPrimOrani(oran) {
+  const v = Number(oran);
+  if (oran === '' || oran === null || oran === undefined || !Number.isFinite(v) || v < 0 || v > 100) {
+    throw new Error('Ortodonti prim oranı 0 ile 100 arasında geçerli bir sayı olmalıdır.');
+  }
+
+  const mevcut = await ensureDefaultTarife();
+  const oranSatiri = mevcut.find(isOrtoPrimOraniTariffRow);
+  if (oranSatiri?.id) {
+    const { error } = await supabase.from('tarife').update({ birim_prim: v }).eq('id', oranSatiri.id);
+    if (error) throw error;
+  } else {
+    const { error } = await supabase.from('tarife').insert({
+      islem_adi: ORTO_PRIM_ORANI_ISLEM,
+      kategori: ORTO_PRIM_ORANI_CATEGORY,
+      alt_kategori: 'Sistem Ayarı',
+      birim_prim: v,
+      hasta_ucreti: 0,
+      seans_bazli: true,
+    });
+    if (error) throw error;
+  }
+
+  const ortoSatirlari = mevcut.filter((r) => r.kategori === 'Ortodonti' && r.id);
+  let updatedCount = 0;
+  for (const r of ortoSatirlari) {
+    const { error } = await supabase
+      .from('tarife')
+      .update({ birim_prim: hesaplaOrtoPrim(r.hastaUcreti, v) })
+      .eq('id', r.id);
+    if (error) throw error;
+    updatedCount += 1;
+  }
+
+  const tarife = await ensureDefaultTarife();
+  return {
+    success: true,
+    oran: v,
+    updatedCount,
+    message: `Ortodonti prim oranı %${v} olarak kaydedildi; ${updatedCount} ortodonti işleminin primi güncellendi.`,
+    tarife,
+  };
+}
+
 export async function resetAllTariffPrices() {
   const user = await getCurrentUser();
+  // Ortodonti prim oranı (%) sıfırlanmaz; korunur (satır yoksa varsayılan %55 yeniden eklenir)
+  const { data: oranSatirlari } = await supabase
+    .from('tarife')
+    .select('birim_prim')
+    .eq('user_id', user.id)
+    .eq('kategori', ORTO_PRIM_ORANI_CATEGORY)
+    .limit(1);
+  const korunanOran = Number(oranSatirlari?.[0]?.birim_prim);
   const { error } = await supabase
     .from('tarife')
     .update({ birim_prim: 0, hasta_ucreti: 0 })
@@ -935,11 +1039,18 @@ export async function resetAllTariffPrices() {
       .eq('islem_adi', d.marka);
     if (markaErr) console.warn('İmplant marka fiyatı geri yüklenemedi:', markaErr?.message || markaErr);
   }
+  const oranGecerli = Number.isFinite(korunanOran) && korunanOran >= 0 && korunanOran <= 100;
+  const { error: oranErr } = await supabase
+    .from('tarife')
+    .update({ birim_prim: oranGecerli ? korunanOran : DEFAULT_ORTO_PRIM_ORANI })
+    .eq('user_id', user.id)
+    .eq('kategori', ORTO_PRIM_ORANI_CATEGORY);
+  if (oranErr) console.warn('Ortodonti prim oranı geri yüklenemedi:', oranErr?.message || oranErr);
   const tarife = await ensureDefaultTarife();
   return {
     success: true,
     count: tarife.length,
-    message: `${tarife.length} işlemin ücret ve prim tutarları 0 ₺ olarak sıfırlandı; implant, açık sinüs, kemik grefti, membran ve implant marka (OMNIcon 10.000 ₺, Medigma 25.000 ₺) varsayılanlarına döndü.`,
+    message: `${tarife.length} işlemin ücret ve prim tutarları 0 ₺ olarak sıfırlandı; implant, açık sinüs, kemik grefti, membran ve implant marka (OMNIcon 10.000 ₺, Medigma 25.000 ₺) varsayılanlarına döndü; ortodonti prim oranı (%) korundu.`,
     tarife,
   };
 }

@@ -3,7 +3,7 @@
 
 export const ORTO_KATEGORI = 'Ortodonti';
 export const ORTO_YAKLASAN_GUN = 3;
-export const ORTO_VARSAYILAN_PRIM = 60;
+export const ORTO_VARSAYILAN_PRIM = 55;
 
 export const ORTO_ASAMALAR = [
   { id: 'ilk_muayene', label: 'İlk Muayene', cls: 'bg-sky-50 text-sky-800 border-sky-200' },

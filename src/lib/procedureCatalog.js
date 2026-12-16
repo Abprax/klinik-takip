@@ -24,6 +24,32 @@ export const isImplantBrandTariffRow = (row) =>
 
 const brandKey = (s) => String(s || '').trim().toLocaleLowerCase('tr-TR');
 
+// ---------------------------------------------------------------------------
+// ORTODONTİ PRİM ORANI (Arda Hoca) — "tarife" tablosunda gizli sistem satırı olarak tutulur
+// (birim_prim = yüzde oran, 0-100). Ortodonti tarife primleri = hasta ücreti × oran / 100.
+// ---------------------------------------------------------------------------
+export const ORTO_PRIM_ORANI_CATEGORY = 'Ortodonti Ayarları';
+export const ORTO_PRIM_ORANI_ISLEM = 'Ortodonti Prim Oranı (%)';
+export const DEFAULT_ORTO_PRIM_ORANI = 55;
+
+export const isOrtoPrimOraniTariffRow = (row) =>
+  String(row?.kategori || '').trim() === ORTO_PRIM_ORANI_CATEGORY ||
+  brandKey(row?.islemAdi || row?.islem_adi) === brandKey(ORTO_PRIM_ORANI_ISLEM);
+
+/** İşlem seçicilerde / işlem listelerinde görünmeyen sistem satırları (implant marka + orto prim oranı). */
+export const isHiddenMetaTariffRow = (row) => isImplantBrandTariffRow(row) || isOrtoPrimOraniTariffRow(row);
+
+/** Tarifedeki Ortodonti prim oranı (%); satır yoksa ya da geçersizse varsayılan 55. */
+export function getOrtoPrimOrani(tarife = []) {
+  const row = (tarife || []).find(isOrtoPrimOraniTariffRow);
+  const v = Number(row?.birimPrim ?? row?.birim_prim);
+  return row && Number.isFinite(v) && v >= 0 && v <= 100 ? v : DEFAULT_ORTO_PRIM_ORANI;
+}
+
+/** Ortodonti satırı için hasta ücretinden prim: ücret × oran / 100 (2 basamak). */
+export const hesaplaOrtoPrim = (ucret, oran) =>
+  Math.round((((Number(ucret) || 0) * (Number(oran) || 0)) / 100) * 100) / 100;
+
 /** Tarifedeki implant marka satırları ({ id, marka, hastaUcreti, isDefault, isVirtual }). Yoksa varsayılanlar. */
 export function getImplantBrandTariffRows(tarife = []) {
   const rows = (tarife || [])
@@ -719,6 +745,7 @@ export function normalizeCategoryName(cat) {
   const c = String(cat || '').trim();
   if (!c) return 'Dış Hasta & Diğer';
   if (c === IMPLANT_BRAND_CATEGORY) return IMPLANT_BRAND_CATEGORY;
+  if (c === ORTO_PRIM_ORANI_CATEGORY) return ORTO_PRIM_ORANI_CATEGORY;
   const low = c.toLocaleLowerCase('tr-TR');
   if (low === 'cerrahi' || low.includes('implant')) return 'Cerrahi & İmplantoloji';
   if (low === 'tedavi' || low.includes('restoratif') || low === 'estetik' || low.includes('beyazlatma')) {
@@ -800,7 +827,7 @@ export function buildUnifiedProcedureCatalog(tarife = []) {
 
   // Tarifeden sonradan eklenen işlemler
   (tarife || []).forEach((t) => {
-    if (isImplantBrandTariffRow(t)) return; // marka fiyatları işlem değildir
+    if (isHiddenMetaTariffRow(t)) return; // marka fiyatları / orto prim oranı işlem değildir
     const name = String(t.islemAdi || t.islem_adi || '').trim();
     const key = trKey(name);
     if (!key || seen.has(key) || HIDDEN_KEYS.has(key) || endoKeys.has(key) || PROTEZ_MATERIAL_KEYS.has(key) || name.includes(' — ')) return;
