@@ -858,9 +858,10 @@ export default function App() {
     setTeklifModal({ mode, patients: list });
   }, []);
   const handleTeklifKarar = useCallback(
-    async ({ hasta, durum, tarih, redNedeni, planlariOnayla }) => {
+    async ({ hasta, durum, tarih, teklifTarihi, redNedeni, planlariOnayla }) => {
       try {
-        const res = await setTeklifKarar({ hasta, durum, tarih, redNedeni, planlariOnayla });
+        // durum null / '' → takibi kaldır (setTeklifKarar mesajı: "Teklif takibi kaldırıldı.")
+        const res = await setTeklifKarar({ hasta, durum, tarih, teklifTarihi, redNedeni, planlariOnayla });
         showToast(`${hasta}: ${res.message}`, 'success');
         await refreshTeklifViews();
       } catch (err) {

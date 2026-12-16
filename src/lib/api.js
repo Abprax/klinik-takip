@@ -1836,21 +1836,34 @@ const TEKLIF_KARAR_MESAJ = {
 };
 
 /** Karar durumunu değiştirir: bekliyor | kabul | red | null (takipten çıkar). */
-export async function setTeklifKarar({ hasta, durum, tarih = '', redNedeni = '', planlariOnayla = false }) {
+export async function setTeklifKarar({
+  hasta,
+  durum,
+  tarih = '',
+  teklifTarihi = '',
+  redNedeni = '',
+  planlariOnayla = false,
+}) {
   const todayIso = toIsoDateLocal(new Date());
   const gun = ISO_DATE_RE.test(String(tarih || '')) ? tarih : todayIso;
-  if (durum === null) {
+  // 'bekliyor' için tarih alanı teklifTarihi (yoksa tarih) olarak okunur; boşsa mevcut / bugün.
+  const acikTeklifTarihi = [teklifTarihi, tarih].find((t) => ISO_DATE_RE.test(String(t || ''))) || '';
+  if (durum === null || durum === '') {
     await updatePatientTeklifTakip(hasta, null);
     return { success: true, message: 'Teklif takibi kaldırıldı.', teklifTakip: null };
   }
   if (!['bekliyor', 'kabul', 'red'].includes(durum)) throw new Error('Geçersiz karar durumu.');
+  let mevcutDurum = null;
   const res = await updatePatientTeklifTakip(hasta, (cur) => {
     const base = cur || { haberSayisi: 0 };
+    mevcutDurum = cur?.durum || null;
     if (durum === 'bekliyor') {
-      if (base.durum === 'bekliyor') return base;
+      if (base.durum === 'bekliyor') {
+        return acikTeklifTarihi ? { ...base, teklifTarihi: acikTeklifTarihi } : base;
+      }
       // Kabul sonrası yeni teklif: sıfırdan başlar. Red → tekrar bekleme: haber geçmişi korunur, gün sayacı yeniden başlar.
       const temel = base.durum === 'kabul' ? { haberSayisi: 0 } : base;
-      return { ...temel, durum, teklifTarihi: gun, kararTarihi: '', redNedeni: '' };
+      return { ...temel, durum, teklifTarihi: acikTeklifTarihi || todayIso, kararTarihi: '', redNedeni: '' };
     }
     return {
       ...base,
@@ -1861,6 +1874,7 @@ export async function setTeklifKarar({ hasta, durum, tarih = '', redNedeni = '',
     };
   });
   let message = TEKLIF_KARAR_MESAJ[durum];
+  if (mevcutDurum === durum) message = 'Teklif bilgileri güncellendi.';
   // İsteğe bağlı: kabulde "Planlandı" kalemleri "Onaylandı" yapılır (hata kararı bozmaz).
   if (durum === 'kabul' && planlariOnayla) {
     try {

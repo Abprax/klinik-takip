@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { MessageCircle, PhoneCall, Send, X } from 'lucide-react';
+import { MessageCircle, Pencil, PhoneCall, Send, X } from 'lucide-react';
 import {
   getWaReminderSettings,
   markTeklifHaberVerildi,
@@ -269,22 +269,74 @@ export default function TeklifHaberVerModal({ open, mode = 'tekil', patients = [
   );
 }
 
+const KARAR_SECENEKLERI = [
+  { value: 'bekliyor', label: 'Karar Bekliyor', tarihEtiketi: 'Teklif tarihi' },
+  { value: 'kabul', label: 'Kabul', tarihEtiketi: 'Kabul tarihi' },
+  { value: 'red', label: 'Red', tarihEtiketi: 'Red tarihi' },
+];
+
+const KARAR_RENK = {
+  bekliyor: {
+    text: 'text-amber-800',
+    btn: 'bg-amber-600 border-amber-600 text-white hover:bg-amber-700',
+  },
+  kabul: {
+    text: 'text-emerald-700',
+    btn: 'bg-emerald-600 border-emerald-600 text-white hover:bg-emerald-700',
+  },
+  red: {
+    text: 'text-rose-700',
+    btn: 'bg-rose-600 border-rose-600 text-white hover:bg-rose-700',
+  },
+};
+
 /**
- * Karar butonları + küçük satır içi tarih / neden formu.
- * bekliyor: Haber Ver · Kabul · Red   |   red: Kabul Et · Tekrar Beklemeye Al
- * onKarar({ durum, tarih, redNedeni, planlariOnayla }) → Promise
+ * Karar butonları + küçük satır içi düzenleme formu.
+ * bekliyor: Haber Ver · Kabul · Red · Düzenle   |   kabul / red: Düzenle
+ * Düzenle: durum seçici (Karar Bekliyor / Kabul / Red), tarih, red nedeni, plan onayı, Kaydet · Vazgeç · Kaldır.
+ * onKarar({ durum, tarih, teklifTarihi?, redNedeni, planlariOnayla }) → Promise; durum null = takibi kaldır.
  */
-export function TeklifKararButonlari({ teklif, onKarar, onHaberVer, planOnaySecenegi = false, align = 'end' }) {
-  const [form, setForm] = useState(null); // 'kabul' | 'red' | null
+export function TeklifKararButonlari({
+  teklif,
+  onKarar,
+  onHaberVer,
+  planOnaySecenegi = false,
+  align = 'end',
+  showEdit = true,
+}) {
+  const [form, setForm] = useState(null); // { edit: boolean } | null
+  const [durumSec, setDurumSec] = useState('kabul');
   const [tarih, setTarih] = useState('');
   const [neden, setNeden] = useState('');
   const [planOnay, setPlanOnay] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const ac = (tip) => {
-    setForm((cur) => (cur === tip ? null : tip));
-    setTarih(toIsoDateLocal(new Date()));
-    setNeden('');
+  const durum = teklif?.durum;
+
+  const varsayilanTarih = (tip, edit) => {
+    const bugun = toIsoDateLocal(new Date());
+    if (!edit) return bugun;
+    if (tip === 'bekliyor') return teklif?.teklifTarihi || bugun;
+    return (durum === tip && teklif?.kararTarihi) || bugun;
+  };
+  const varsayilanNeden = (tip) => (tip === 'red' && durum === 'red' ? teklif?.redNedeni || '' : '');
+
+  const ac = (tip, edit = false) => {
+    if (form && form.edit === edit && (edit || durumSec === tip)) {
+      setForm(null);
+      return;
+    }
+    setForm({ edit });
+    setDurumSec(tip);
+    setTarih(varsayilanTarih(tip, edit));
+    setNeden(varsayilanNeden(tip));
+    setPlanOnay(false);
+  };
+
+  const durumDegistir = (tip) => {
+    setDurumSec(tip);
+    setTarih(varsayilanTarih(tip, true));
+    setNeden(varsayilanNeden(tip));
     setPlanOnay(false);
   };
 
@@ -299,8 +351,24 @@ export function TeklifKararButonlari({ teklif, onKarar, onHaberVer, planOnaySece
     }
   };
 
+  const kaydet = () =>
+    gonder({
+      durum: durumSec,
+      tarih,
+      ...(durumSec === 'bekliyor' ? { teklifTarihi: tarih } : {}),
+      redNedeni: durumSec === 'red' ? neden : '',
+      planlariOnayla: durumSec === 'kabul' && planOnaySecenegi && planOnay,
+    });
+
+  const kaldir = () => {
+    if (!window.confirm('Teklif takibi kaldırılsın mı?')) return;
+    gonder({ durum: null });
+  };
+
   const btn = 'px-2.5 py-1 rounded-lg text-xs font-semibold border transition disabled:opacity-50';
-  const durum = teklif?.durum;
+  const bilinenDurum = durum === 'bekliyor' || durum === 'kabul' || durum === 'red';
+  const secenek = KARAR_SECENEKLERI.find((o) => o.value === durumSec) || KARAR_SECENEKLERI[1];
+  const renk = KARAR_RENK[durumSec] || KARAR_RENK.kabul;
 
   return (
     <div className={`flex flex-col gap-1.5 ${align === 'end' ? 'items-end' : 'items-start'}`}>
@@ -332,70 +400,73 @@ export function TeklifKararButonlari({ teklif, onKarar, onHaberVer, planOnaySece
             </button>
           </>
         )}
-        {durum === 'red' && (
-          <>
-            <button
-              type="button"
-              onClick={() => ac('kabul')}
-              className={`${btn} bg-white hover:bg-emerald-50 border-emerald-300 text-emerald-700`}
-            >
-              Kabul Et
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => gonder({ durum: 'bekliyor' })}
-              className={`${btn} bg-white hover:bg-amber-50 border-amber-300 text-amber-800`}
-            >
-              Tekrar Beklemeye Al
-            </button>
-          </>
+        {showEdit && bilinenDurum && (
+          <button
+            type="button"
+            onClick={() => ac(durum, true)}
+            title="Durum ve tarihi düzenle"
+            className={`${btn} inline-flex items-center gap-1 bg-white hover:bg-slate-50 border-slate-300 text-slate-700`}
+          >
+            <Pencil className="w-3 h-3" />
+            Düzenle
+          </button>
         )}
       </div>
       {form && (
         <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1.5 shadow-sm">
-          <span className={`text-xs font-bold ${form === 'kabul' ? 'text-emerald-700' : 'text-rose-700'}`}>
-            {form === 'kabul' ? 'Kabul tarihi' : 'Red tarihi'}
-          </span>
+          {form.edit && (
+            <select
+              value={durumSec}
+              onChange={(e) => durumDegistir(e.target.value)}
+              className="px-1.5 py-0.5 rounded border border-slate-200 text-xs font-semibold"
+            >
+              {KARAR_SECENEKLERI.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          )}
+          <span className={`text-xs font-bold ${renk.text}`}>{secenek.tarihEtiketi}</span>
           <input
             type="date"
             value={tarih}
             onChange={(e) => setTarih(e.target.value)}
             className="px-1.5 py-0.5 rounded border border-slate-200 text-xs"
           />
-          {form === 'red' && (
+          {durumSec === 'red' && (
             <input
               type="text"
               value={neden}
               onChange={(e) => setNeden(e.target.value)}
-              placeholder="Neden (isteğe bağlı)"
+              placeholder="Red nedeni (isteğe bağlı)"
               maxLength={200}
               className="w-36 px-1.5 py-0.5 rounded border border-slate-200 text-xs"
             />
           )}
-          {form === 'kabul' && planOnaySecenegi && (
+          {durumSec === 'kabul' && planOnaySecenegi && (
             <label className="inline-flex items-center gap-1 text-xs text-slate-600">
               <input type="checkbox" checked={planOnay} onChange={(e) => setPlanOnay(e.target.checked)} />
               Planları onayla
             </label>
           )}
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() =>
-              gonder({ durum: form, tarih, redNedeni: form === 'red' ? neden : '', planlariOnayla: planOnay })
-            }
-            className={`${btn} ${
-              form === 'kabul'
-                ? 'bg-emerald-600 border-emerald-600 text-white hover:bg-emerald-700'
-                : 'bg-rose-600 border-rose-600 text-white hover:bg-rose-700'
-            }`}
-          >
+          <button type="button" disabled={busy} onClick={kaydet} className={`${btn} ${renk.btn}`}>
             Kaydet
           </button>
           <button type="button" onClick={() => setForm(null)} className="text-xs text-slate-400 hover:text-slate-600">
             Vazgeç
           </button>
+          {form.edit && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={kaldir}
+              title="Teklif takibini tamamen kaldır"
+              className="text-xs text-rose-500 hover:text-rose-700 hover:underline disabled:opacity-50"
+            >
+              Kaldır
+            </button>
+          )}
         </div>
       )}
     </div>

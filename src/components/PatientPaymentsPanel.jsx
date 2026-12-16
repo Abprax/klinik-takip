@@ -698,20 +698,13 @@ export default function PatientPaymentsPanel({
           )}
         </div>
       )}
-      {teklif?.durum === 'kabul' && teklif.kararTarihi && (
+      {teklif?.durum === 'kabul' && (
         <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-sm text-emerald-700">
           <span>
-            <span className="font-semibold">Teklif Kabul Tarihi:</span> {isoToTr(teklif.kararTarihi)}
+            <span className="font-semibold">Teklif Kabul Tarihi:</span> {isoToTr(teklif.kararTarihi) || '—'}
           </span>
           {!readOnly && onTeklifKarar && (
-            <button
-              type="button"
-              onClick={() => teklifKarar({ durum: 'bekliyor' })}
-              title="Yeni bir teklif verildiyse hastayı yeniden karar bekleyenlere alır"
-              className="text-xs font-semibold text-slate-500 hover:text-amber-800 hover:underline"
-            >
-              Yeni teklif · Karar Bekliyor
-            </button>
+            <TeklifKararButonlari teklif={teklif} planOnaySecenegi={hasPlanlandi} onKarar={teklifKarar} />
           )}
         </div>
       )}
@@ -721,7 +714,9 @@ export default function PatientPaymentsPanel({
             <span className="font-semibold">Teklif Red Tarihi:</span> {isoToTr(teklif.kararTarihi) || '—'}
             {teklif.redNedeni && <span className="text-rose-700/80"> · {teklif.redNedeni}</span>}
           </div>
-          {!readOnly && <TeklifKararButonlari teklif={teklif} onKarar={teklifKarar} />}
+          {!readOnly && (
+            <TeklifKararButonlari teklif={teklif} planOnaySecenegi={hasPlanlandi} onKarar={teklifKarar} />
+          )}
         </div>
       )}
       {!teklif?.durum && !readOnly && onTeklifKarar && (
