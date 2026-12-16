@@ -36,6 +36,8 @@ import {
 import { formatTL, toIsoDateLocal } from '../lib/utils';
 import { useRole } from '../lib/role';
 import PaymentTotalPanel from './PaymentTotalPanel';
+import { TeklifKararButonlari } from './TeklifHaberVerModal';
+import { isoToTr, sonHaberMetni, teklifGunFarki } from '../lib/teklifTakip';
 import SettlementModal from './SettlementModal';
 
 const INPUT_CLASS =
@@ -66,6 +68,9 @@ export default function PatientPaymentsPanel({
   patientRecords = [],
   tarife = [],
   payments = [],
+  patientProfile = null,
+  onTeklifHaberVer,
+  onTeklifKarar,
   onChanged,
   showLoading,
   hideLoading,
@@ -393,13 +398,18 @@ export default function PatientPaymentsPanel({
   }, [patientNames, accountMembers]);
 
   const handlePrint = () => {
-    const ok = printPaymentCardDocument({ hastaAdi: cardTitle, protokolNo, ledger });
+    const ok = printPaymentCardDocument({ hastaAdi: cardTitle, protokolNo, ledger, teklifTakip: teklif });
     if (!ok) {
       showToast?.('Yazdırma penceresi tarayıcı tarafından engellendi. Lütfen açılır pencerelere izin verin.', 'error');
     }
   };
 
   const hasAnyTotal = ledger.hasCardTotal || ledger.ortoToplam !== 0;
+  // Teklif takibi (karar bekleyen hasta) — hasta notundaki gizli etiketten gelir.
+  const teklif = patientProfile?.teklifTakip || null;
+  const teklifTodayIso = toIsoDateLocal(new Date());
+  const hasPlanlandi = treatmentPlans.some((p) => p.durum === 'Planlandı');
+  const teklifKarar = (payload) => onTeklifKarar?.({ ...payload, hasta: hastaAdi });
   const paidPercent =
     ledger.effectiveTotal > 0 ? Math.min(100, (ledger.totalOdenen / ledger.effectiveTotal) * 100) : 0;
 
@@ -665,6 +675,66 @@ export default function PatientPaymentsPanel({
           </div>
         )}
       </div>
+
+      {/* Teklif / Karar Takibi */}
+      {teklif?.durum === 'bekliyor' && (
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2 text-sm">
+          <div className="min-w-0">
+            <span className="font-bold text-amber-900">
+              Karar Bekliyor · {teklifGunFarki(teklif.teklifTarihi, teklifTodayIso)} gün
+            </span>
+            <span className="text-xs text-amber-800/80">
+              {teklif.teklifTarihi ? ` · Teklif: ${isoToTr(teklif.teklifTarihi)}` : ''}
+              {teklif.sonHaberTarihi ? ` · Son haber: ${sonHaberMetni(teklif)}` : ''}
+            </span>
+          </div>
+          {!readOnly && (
+            <TeklifKararButonlari
+              teklif={teklif}
+              planOnaySecenegi={hasPlanlandi}
+              onHaberVer={onTeklifHaberVer ? () => onTeklifHaberVer() : undefined}
+              onKarar={teklifKarar}
+            />
+          )}
+        </div>
+      )}
+      {teklif?.durum === 'kabul' && teklif.kararTarihi && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-sm text-emerald-700">
+          <span>
+            <span className="font-semibold">Teklif Kabul Tarihi:</span> {isoToTr(teklif.kararTarihi)}
+          </span>
+          {!readOnly && onTeklifKarar && (
+            <button
+              type="button"
+              onClick={() => teklifKarar({ durum: 'bekliyor' })}
+              title="Yeni bir teklif verildiyse hastayı yeniden karar bekleyenlere alır"
+              className="text-xs font-semibold text-slate-500 hover:text-amber-800 hover:underline"
+            >
+              Yeni teklif · Karar Bekliyor
+            </button>
+          )}
+        </div>
+      )}
+      {teklif?.durum === 'red' && (
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-rose-200 bg-rose-50/60 px-3.5 py-2 text-sm">
+          <div className="min-w-0 text-rose-800">
+            <span className="font-semibold">Teklif Red Tarihi:</span> {isoToTr(teklif.kararTarihi) || '—'}
+            {teklif.redNedeni && <span className="text-rose-700/80"> · {teklif.redNedeni}</span>}
+          </div>
+          {!readOnly && <TeklifKararButonlari teklif={teklif} onKarar={teklifKarar} />}
+        </div>
+      )}
+      {!teklif?.durum && !readOnly && onTeklifKarar && (recommendedTotal > 0 || ledger.hasCardTotal) && (
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={() => teklifKarar({ durum: 'bekliyor' })}
+            className="text-xs font-semibold text-amber-800 px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100"
+          >
+            Karar Bekliyor İşaretle
+          </button>
+        </div>
+      )}
 
       {/* Bilgi Şeridi */}
       {notice && (

@@ -353,7 +353,7 @@ function formatRemainingText(amount) {
 /**
  * Fiziksel klinik ödeme kartı düzeninde güvenli DOM API'si ile yazdırma penceresi açar.
  */
-export function printPaymentCardDocument({ hastaAdi = '', protokolNo = '', ledger = null }) {
+export function printPaymentCardDocument({ hastaAdi = '', protokolNo = '', ledger = null, teklifTakip = null }) {
   const w = window.open('', '_blank', 'width=760,height=640');
   if (!w) return false;
 
@@ -479,6 +479,14 @@ export function printPaymentCardDocument({ hastaAdi = '', protokolNo = '', ledge
     makeFieldRow('Adı Soyadı :', hastaAdi),
     makeFieldRow('Protokol No :', protokolNo)
   );
+  // Teklif kabul / red tarihi (varsa) tek satır bilgi olarak basılır.
+  const kararIso = String(teklifTakip?.kararTarihi || '');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(kararIso) && (teklifTakip?.durum === 'kabul' || teklifTakip?.durum === 'red')) {
+    const [ky, km, kd] = kararIso.split('-');
+    head.append(
+      makeFieldRow(teklifTakip.durum === 'kabul' ? 'Kabul Tarihi :' : 'Red Tarihi :', `${kd}.${km}.${ky}`)
+    );
+  }
 
   const table = doc.createElement('table');
   const thead = doc.createElement('thead');

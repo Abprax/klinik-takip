@@ -3,6 +3,7 @@ import {
   CalendarClock,
   Check,
   FlaskConical,
+  Hourglass,
   Plus,
   RefreshCw,
   Stethoscope,
@@ -13,6 +14,8 @@ import {
 import { DAYS_TR, MONTHS_TR } from '../lib/constants';
 import { formatDisNoFdi, formatDateTR, formatDoctorName, formatTL, isHekimGunde, isUzmanHekim, parseIsoDateLocal, parseNoteMetadata } from '../lib/utils';
 import { DoctorBadge } from './DoctorSelect';
+import { TeklifKararButonlari } from './TeklifHaberVerModal';
+import { sonHaberMetni, teklifGunRenk } from '../lib/teklifTakip';
 
 export default function TodayTab({
   dashboardData,
@@ -26,6 +29,8 @@ export default function TodayTab({
   onCompleteNote,
   onMarkLabSent,
   onMarkLabArrived,
+  onTeklifHaberVer,
+  onTeklifKarar,
   takipSlot = null,
 }) {
   const now = new Date();
@@ -42,6 +47,7 @@ export default function TodayTab({
   const pendingLabs = dashboardData?.pendingLabs || [];
   const readyInClinicLabs = dashboardData?.readyInClinicLabs || [];
   const overdueNotes = dashboardData?.overdueNotes || [];
+  const kararBekleyenler = dashboardData?.kararBekleyenHastalar || [];
   const todayNotes = dashboardData?.todayNotes || [];
   const todayStats = dashboardData?.todayStats || { recordsCount: 0, prim: 0, ucret: 0, collected: 0 };
   const monthSummary = dashboardData?.currentMonthSummary || {
@@ -167,6 +173,53 @@ export default function TodayTab({
       </div>
 
       {takipSlot}
+
+      {/* Karar Bekleyen Hastalar: fiyat verilmiş, henüz karar vermemiş hastalar */}
+      {kararBekleyenler.length > 0 && (
+        <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+          <div className="px-4 sm:px-5 py-2.5 border-b border-slate-100 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Hourglass className="w-5 h-5 text-amber-600" />
+              <h3 className="text-base font-bold text-slate-900">Karar Bekleyen Hastalar ({kararBekleyenler.length})</h3>
+            </div>
+            <span className="text-xs sm:text-sm text-slate-500 tabular-nums">
+              Toplam {formatTL(kararBekleyenler.reduce((s, k) => s + (Number(k.bekleyenTutar) || 0), 0))}
+            </span>
+          </div>
+          <div className="divide-y divide-slate-100 max-h-96 overflow-y-auto">
+            {kararBekleyenler.map((k) => (
+              <div
+                key={k.hastaAdi}
+                className="px-4 sm:px-5 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-slate-50/70"
+              >
+                <div className="min-w-0 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                  <button
+                    type="button"
+                    onClick={() => onOpenPatient?.(k.hastaAdi)}
+                    className="text-sm sm:text-[0.9375rem] font-bold text-slate-900 hover:text-teal-700"
+                  >
+                    {k.hastaAdi}
+                  </button>
+                  <span
+                    className={`text-xs font-bold px-2 py-0.5 rounded-md border tabular-nums ${teklifGunRenk(k.gecenGun)}`}
+                  >
+                    {k.gecenGun} gün
+                  </span>
+                  {k.bekleyenTutar > 0 && (
+                    <span className="text-sm font-semibold text-slate-700 tabular-nums">{formatTL(k.bekleyenTutar)}</span>
+                  )}
+                  <span className="text-xs text-slate-500">{sonHaberMetni(k.teklifTakip)}</span>
+                </div>
+                <TeklifKararButonlari
+                  teklif={k.teklifTakip}
+                  onHaberVer={() => onTeklifHaberVer?.(k)}
+                  onKarar={(payload) => onTeklifKarar?.({ ...payload, hasta: k.hastaAdi })}
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Geniş ekran: solda randevular, sağda lab / notlar */}
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] gap-3 items-start">

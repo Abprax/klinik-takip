@@ -56,6 +56,7 @@ import {
   getScheduleData,
   getScheduleReminderMeta,
   getTodayDashboardData,
+  setTeklifKarar,
   markLabGeldi,
   markLabGitti,
   reviseRecord,
@@ -105,6 +106,7 @@ import DentinDeliveryChoice, {
 import TeslimFormuChoice, { getTeslimFormuError } from './components/TeslimFormuChoice';
 import SimanChoice, { EMPTY_SIMAN, buildSimanText, getSimanError } from './components/SimanChoice';
 import WhatsAppRemindersModal from './components/WhatsAppRemindersModal';
+import TeklifHaberVerModal from './components/TeklifHaberVerModal';
 import WhatsAppZipImportModal from './components/WhatsAppZipImportModal';
 
 const FILM_URL_REFRESH_MS = Math.max(60, FILM_URL_TTL_SECONDS - 10 * 60) * 1000;
@@ -834,6 +836,40 @@ export default function App() {
     currentPatientNameRef.current = currentPatientDetail?.hastaAdi || '';
   }, [currentPatientDetail]);
   // Randevu değişince açık hasta kartı da yenilenir (kronolojik geçmişteki gelecek randevular senkron kalır)
+  // Teklif takibi (karar bekleyen hastalar): anasayfa, hasta listesi ve açık hasta kartı birlikte yenilenir.
+  const [teklifModal, setTeklifModal] = useState(null); // { mode: 'tekil' | 'toplu', patients: [] }
+  const refreshTeklifViews = useCallback(async () => {
+    const name = currentPatientNameRef.current;
+    await Promise.all([
+      loadTodayDashboard({ silent: true }),
+      loadPatientsOverview({ silent: true }),
+      name
+        ? getPatientDetail(name)
+            .then((res) => {
+              if (currentPatientNameRef.current === name) setCurrentPatientDetail(res);
+            })
+            .catch(() => {})
+        : Promise.resolve(),
+    ]);
+  }, [loadTodayDashboard, loadPatientsOverview]);
+  const openTeklifHaberVer = useCallback((patientsList, mode = 'tekil') => {
+    const list = (Array.isArray(patientsList) ? patientsList : [patientsList]).filter(Boolean);
+    if (list.length === 0) return;
+    setTeklifModal({ mode, patients: list });
+  }, []);
+  const handleTeklifKarar = useCallback(
+    async ({ hasta, durum, tarih, redNedeni, planlariOnayla }) => {
+      try {
+        const res = await setTeklifKarar({ hasta, durum, tarih, redNedeni, planlariOnayla });
+        showToast(`${hasta}: ${res.message}`, 'success');
+        await refreshTeklifViews();
+      } catch (err) {
+        showToast(err?.message || 'Karar kaydedilemedi.', 'error');
+      }
+    },
+    [showToast, refreshTeklifViews]
+  );
+
   const refreshOpenPatientDetail = async () => {
     const name = currentPatientNameRef.current;
     if (name) await handleOpenPatientDetail(name, { pushUrl: false });
@@ -1785,6 +1821,8 @@ export default function App() {
                 showToast(err?.message || 'İşlem başarısız oldu.', 'error');
               }
             }}
+            onTeklifHaberVer={(item) => openTeklifHaberVer(item, 'tekil')}
+            onTeklifKarar={handleTeklifKarar}
             takipSlot={
               <>
                 <CerrahiTakipKarti
@@ -1936,6 +1974,8 @@ export default function App() {
             cerrahiData={cerrahiData}
             onCerrahiAction={handleCerrahiAction}
             onRefreshOverview={loadPatientsOverview}
+            onTeklifHaberVer={openTeklifHaberVer}
+            onTeklifKarar={handleTeklifKarar}
             onEditRecord={(rec) => setEditingRecord(rec)}
             onDeleteRecord={handleAskDeleteRecord}
             onOpenLightbox={handleOpenLightbox}
@@ -2303,6 +2343,15 @@ export default function App() {
         }}
         showLoading={showLoading}
         hideLoading={hideLoading}
+        showToast={showToast}
+      />
+
+      <TeklifHaberVerModal
+        open={Boolean(teklifModal)}
+        mode={teklifModal?.mode || 'tekil'}
+        patients={teklifModal?.patients || []}
+        onClose={() => setTeklifModal(null)}
+        onDone={refreshTeklifViews}
         showToast={showToast}
       />
 

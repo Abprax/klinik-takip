@@ -66,6 +66,7 @@ import { CerrahiTag } from './CerrahiShared';
 import OrtoPanel from './OrtoPanel';
 import { OrtoTag } from './OrtoShared';
 import PatientPaymentsPanel from './PatientPaymentsPanel';
+import { sonHaberYakinMi, teklifGunFarki, teklifGunRenk } from '../lib/teklifTakip';
 import PatientProfileModal from './PatientProfileModal';
 import ProtezVakalariPanel, { hareketliProtezCizimi, useProtezVakalari, vakaToothMarkers } from './ProtezVakalariPanel';
 import QuickAddTab from './QuickAddTab';
@@ -231,6 +232,8 @@ export default function PatientsTab({
   onOpenPatientDetail,
   onClosePatientDetail,
   onRefreshOverview,
+  onTeklifHaberVer,
+  onTeklifKarar,
   onEditRecord,
   onDeleteRecord,
   onOpenLightbox,
@@ -267,6 +270,9 @@ export default function PatientsTab({
   const [onlyOdemeyen, setOnlyOdemeyen] = useState(false);
   const [onlyOrto, setOnlyOrto] = useState(false);
   const [onlyCerrahi, setOnlyCerrahi] = useState(false);
+  const [onlyKararBekliyor, setOnlyKararBekliyor] = useState(false);
+  // Toplu teklif takibi seçimi: elle değiştirilenler (ad → seçili mi); diğerleri varsayılana göre
+  const [teklifSecimOverride, setTeklifSecimOverride] = useState(() => new Map());
   const [showExcelModal, setShowExcelModal] = useState(false);
   const [sortMode, setSortMode] = useState('date_desc');
   const [detailSortOrder, setDetailSortOrder] = useState('desc');
@@ -382,6 +388,7 @@ export default function PatientsTab({
       if (onlyOdemeyen && !p.odemeTakip?.gecikti) return false;
       if (onlyOrto && !ortoByName.has(p.hastaAdi.trim().toLocaleLowerCase('tr-TR'))) return false;
       if (onlyCerrahi && !cerrahiByName.has(p.hastaAdi.trim().toLocaleLowerCase('tr-TR'))) return false;
+      if (onlyKararBekliyor && p.teklifTakip?.durum !== 'bekliyor') return false;
       if (!q) return true;
       return (
         p.hastaAdi.toLocaleLowerCase('tr-TR').includes(q) ||
@@ -429,7 +436,15 @@ export default function PatientsTab({
       }
       return compareByDate(a, b, sortMode);
     });
-  }, [patientsOverview, searchQuery, doctorFilter, onlyDebtors, onlyOdemeyen, onlyOrto, ortoByName, onlyCerrahi, cerrahiByName, sortMode]);
+  }, [patientsOverview, searchQuery, doctorFilter, onlyDebtors, onlyOdemeyen, onlyOrto, ortoByName, onlyCerrahi, cerrahiByName, onlyKararBekliyor, sortMode]);
+
+  // Toplu teklif takibi: son 3 gün içinde haber verilenler varsayılan işaretsiz gelir (elle işaretlenebilir).
+  const todayIsoList = toIsoDateLocal(new Date());
+  const teklifSecili = (p) =>
+    teklifSecimOverride.has(p.hastaAdi)
+      ? teklifSecimOverride.get(p.hastaAdi)
+      : !sonHaberYakinMi(p.teklifTakip, todayIsoList, 3);
+  const teklifSecililer = onlyKararBekliyor ? sortedPatients.filter(teklifSecili) : [];
 
   // Protez vakaları (hasta sayfası "Protezler" bölümü + diş şeması şeritleri)
   const protezVaka = useProtezVakalari(
@@ -632,6 +647,11 @@ export default function PatientsTab({
                   <DoctorBadge doktorId={profile.doktorId} doctors={doctors} size="md" />
                   <OrtoTag item={ortoItem} />
                   <CerrahiTag item={cerrahiItem} />
+                  {profile.teklifTakip?.durum === 'red' && (
+                    <span className="px-2 py-0.5 rounded-md bg-rose-100 border border-rose-300 text-rose-700 text-sm font-bold">
+                      Teklifi Reddetti
+                    </span>
+                  )}
                 </div>
                 <div className="text-sm text-slate-500 flex flex-wrap gap-x-4 gap-y-1">
                   {profile.telefon && (
@@ -851,6 +871,13 @@ export default function PatientsTab({
           patientRecords={d.records || []}
           tarife={tarife}
           payments={d.payments || []}
+          patientProfile={profile}
+          onTeklifHaberVer={
+            onTeklifHaberVer
+              ? () => onTeklifHaberVer([{ ...profile, hastaAdi: d.hastaAdi }], 'tekil')
+              : undefined
+          }
+          onTeklifKarar={onTeklifKarar}
           onChanged={async () => {
             if (onPatientPaymentsChanged) {
               await onPatientPaymentsChanged();
@@ -1527,6 +1554,18 @@ export default function PatientsTab({
                 <input type="checkbox" checked={onlyCerrahi} onChange={(e) => setOnlyCerrahi(e.target.checked)} className="w-4 h-4 accent-indigo-600" />
                 <span className="text-sm font-semibold text-slate-700 whitespace-nowrap">Cerrahi</span>
               </label>
+              <label title="Fiyat verilmiş, henüz karar vermemiş hastalar" className="inline-flex items-center gap-2 cursor-pointer select-none px-3 py-2 rounded-xl border border-slate-200 bg-slate-50">
+                <input
+                  type="checkbox"
+                  checked={onlyKararBekliyor}
+                  onChange={(e) => {
+                    setOnlyKararBekliyor(e.target.checked);
+                    setTeklifSecimOverride(new Map());
+                  }}
+                  className="w-4 h-4 accent-amber-600"
+                />
+                <span className="text-sm font-semibold text-slate-700 whitespace-nowrap">Karar Bekliyor</span>
+              </label>
             </div>
           </div>
 
@@ -1578,6 +1617,39 @@ export default function PatientsTab({
           </div>
         </div>
 
+        {onlyKararBekliyor && patientsLoaded && (
+          <div className="px-4 sm:px-5 py-2.5 border-b border-amber-100 bg-amber-50/70 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+              <span className="font-bold text-amber-900">
+                {sortedPatients.length} hasta karar bekliyor · Toplam{' '}
+                {formatTL(sortedPatients.reduce((s, p) => s + (Number(p.bekleyenPlanTutari) || 0), 0))}
+              </span>
+              <button
+                type="button"
+                onClick={() => setTeklifSecimOverride(new Map(sortedPatients.map((p) => [p.hastaAdi, true])))}
+                className="text-xs font-semibold text-amber-800 hover:underline"
+              >
+                Tümünü Seç
+              </button>
+              <button
+                type="button"
+                onClick={() => setTeklifSecimOverride(new Map(sortedPatients.map((p) => [p.hastaAdi, false])))}
+                className="text-xs font-semibold text-amber-800 hover:underline"
+              >
+                Temizle
+              </button>
+            </div>
+            <button
+              type="button"
+              disabled={teklifSecililer.length === 0 || !onTeklifHaberVer}
+              onClick={() => onTeklifHaberVer?.(teklifSecililer, 'toplu')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-semibold"
+            >
+              Seçilenlere Toplu WP Gönder ({teklifSecililer.length})
+            </button>
+          </div>
+        )}
+
         {/* Geniş ekran sütun başlıkları (tablo görünümü) */}
         {patientsLoaded && sortedPatients.length > 0 && (
           <div className="hidden lg:grid lg:grid-cols-[minmax(0,2.6fr)_minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,1.3fr)_minmax(15rem,auto)] gap-4 px-5 py-1.5 bg-slate-50 border-b border-slate-100 text-xs font-bold uppercase tracking-wide text-slate-500">
@@ -1608,12 +1680,45 @@ export default function PatientsTab({
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+                      {onlyKararBekliyor && (
+                        <input
+                          type="checkbox"
+                          checked={teklifSecili(p)}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) =>
+                            setTeklifSecimOverride((prev) => new Map(prev).set(p.hastaAdi, e.target.checked))
+                          }
+                          className="w-4 h-4 accent-emerald-600 shrink-0"
+                          aria-label={`${p.hastaAdi} seç`}
+                        />
+                      )}
                       <span className="text-sm sm:text-[0.9375rem] font-bold text-slate-900 truncate max-w-full">
                         {p.hastaAdi}
                       </span>
                       <DoctorBadge doktorId={p.doktorId} doctors={doctors} size="md" />
                       <OrtoTag item={ortoByName.get(p.hastaAdi.trim().toLocaleLowerCase('tr-TR'))} />
                       <CerrahiTag item={cerrahiByName.get(p.hastaAdi.trim().toLocaleLowerCase('tr-TR'))} />
+                      {p.teklifTakip?.durum === 'red' && (
+                        <span className="px-1.5 py-0.5 rounded-md bg-rose-100 border border-rose-300 text-rose-700 text-xs font-bold">
+                          Teklifi Reddetti
+                        </span>
+                      )}
+                      {p.teklifTakip?.durum === 'bekliyor' && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded-md border text-xs font-semibold tabular-nums ${teklifGunRenk(
+                            teklifGunFarki(p.teklifTakip.teklifTarihi, todayIsoList)
+                          )}`}
+                        >
+                          Karar Bekliyor ({teklifGunFarki(p.teklifTakip.teklifTarihi, todayIsoList)} gün)
+                        </span>
+                      )}
+                      {onlyKararBekliyor && sonHaberYakinMi(p.teklifTakip, todayIsoList, 3) && (
+                        <span className="text-xs text-slate-500">
+                          {teklifGunFarki(p.teklifTakip.sonHaberTarihi, todayIsoList) === 0
+                            ? 'Bugün haber verildi'
+                            : `${teklifGunFarki(p.teklifTakip.sonHaberTarihi, todayIsoList)} gün önce haber verildi`}
+                        </span>
+                      )}
                       {p.ortakHesap && p.ortakUyeler?.length > 0 && (
                         <span
                           title={`Ortak ödeme kartı: ${p.ortakUyeler.join(', ')}`}
@@ -1684,6 +1789,18 @@ export default function PatientsTab({
                       </span>
                     )}
                     </div>
+                    {onlyKararBekliyor && onTeklifHaberVer && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onTeklifHaberVer([p], 'tekil');
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap"
+                      >
+                        Haber Ver
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={(e) => {

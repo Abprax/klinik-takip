@@ -23,6 +23,13 @@ import {
 } from './procedureCatalog';
 import { matchPatientName } from './patientNameMatcher';
 import {
+  buildNoteWithTeklifTakip,
+  normalizeTeklif,
+  parseTeklifTakip,
+  teklifGunFarki,
+  TEKLIF_TAKIP_TUR,
+} from './teklifTakip';
+import {
   DEFAULT_ILACLAR,
   DEFAULT_PRESETLER,
   normalizeIlacAdi,
@@ -248,7 +255,11 @@ function mapPatientRow(row) {
     dogumTarihi: row.dogum_tarihi || '',
     doktorId: row.doktor_id || '',
     doktorGecmisi: Array.isArray(row.doktor_gecmisi) ? row.doktor_gecmisi : [],
-    not: row.not_text || '',
+    ...(() => {
+      // Gizli teklif takip etiketi kullanıcı notundan ayrılır.
+      const { cleanNote, teklif } = parseTeklifTakip(row.not_text);
+      return { not: cleanNote, teklifTakip: teklif };
+    })(),
     ortakHesap: row.ortak_hesap || '',
     createdAt: row.created_at || '',
   };
@@ -1170,6 +1181,7 @@ export async function getPatientsOverview() {
     { data: kRows, error: kErr },
     { data: fRows, error: fErr },
     { data: oRows, error: oErr },
+    { data: tpRows },
   ] = await Promise.all([
     fetchAllRows(() => supabase.from('hastalar').select('*').order('id')),
     fetchAllRows(() =>
@@ -1180,12 +1192,23 @@ export async function getPatientsOverview() {
     ),
     fetchAllRows(() => supabase.from('filmler').select('hasta, film_tarihi, film_saati, created_at').order('id')),
     fetchAllRows(() => supabase.from('odemeler').select('*').order('id')),
+    // Karar bekleyen teklif tutarı için aktif plan toplamları (hata listeyi bozmaz)
+    fetchAllRows(() =>
+      supabase.from('tedavi_planlari').select('hasta, toplam_ucret, durum').in('durum', ['Planlandı', 'Onaylandı']).order('id')
+    ).catch(() => ({ data: [] })),
   ]);
 
   if (hErr) throw hErr;
   if (kErr) throw kErr;
   if (fErr) throw fErr;
   if (oErr) throw oErr;
+
+  const planToplamByName = new Map();
+  (tpRows || []).forEach((r) => {
+    const key = String(r.hasta || '').trim().toLocaleLowerCase('tr-TR');
+    if (!key) return;
+    planToplamByName.set(key, (planToplamByName.get(key) || 0) + (Number(r.toplam_ucret) || 0));
+  });
 
   const map = new Map();
   const getOrCreate = (name) => {
@@ -1252,7 +1275,10 @@ export async function getPatientsOverview() {
     entry.tcNo = r.tc_no || '';
     entry.dogumTarihi = r.dogum_tarihi || '';
     entry.doktorId = r.doktor_id || '';
-    entry.not = r.not_text || '';
+    const teklifParsed = parseTeklifTakip(r.not_text);
+    entry.not = teklifParsed.cleanNote;
+    entry.teklifTakip = teklifParsed.teklif;
+    entry.hatirlatmaIletisim = r.hatirlatma_iletisim === true;
     entry.ortakHesap = r.ortak_hesap || '';
     if (!entry.lastCreatedAt && r.created_at) {
       entry.lastCreatedAt = r.created_at;
@@ -1366,8 +1392,11 @@ export async function getPatientsOverview() {
         ? shared.total
         : roundCurrency((item.kartVar ? item.kartToplam : islemBorcu(item)) + item.ortoToplam);
       const totalOdenen = shared ? shared.odenen : roundCurrency(item.toplamOdenen);
+      const planToplam = roundCurrency(planToplamByName.get(item.hastaAdi.toLocaleLowerCase('tr-TR')) || 0);
       return {
         ...item,
+        teklifTakip: item.teklifTakip || null,
+        bekleyenPlanTutari: planToplam > 0 ? planToplam : Math.max(0, effectiveTotal),
         ortakHesap: shared ? item.ortakHesap : '',
         ortakUyeler: shared ? shared.names.filter((n) => n !== item.hastaAdi) : [],
         kartToplam: roundCurrency(item.kartToplam),
@@ -1699,7 +1728,12 @@ export async function savePatientProfile(payload) {
     dogum_tarihi: String(payload?.dogumTarihi || '').trim(),
     doktor_id: newDoktorId,
     doktor_gecmisi: doktorGecmisi,
-    not_text: String(payload?.not || '').trim(),
+    // Gizli teklif takip etiketi, not düzenlenirken korunur.
+    not_text: buildNoteWithTeklifTakip(
+      String(payload?.not || '').trim(),
+      // Mevcut satırda DB'deki etiket esastır (açık formdaki eski kopya üzerine yazmaz).
+      targetRow ? parseTeklifTakip(targetRow.not_text).teklif : payload?.teklifTakip || null
+    ),
   };
   // 2. telefon alanları yalnızca formdan gelince yazılır; diğer çağrılar (hızlı hekim değişimi vb.) silmez.
   if (payload && 'telefon2' in payload) {
@@ -1751,6 +1785,224 @@ export async function savePatientProfile(payload) {
 
 export async function addPatient(hastaAdi, extra = {}) {
   return savePatientProfile({ hastaAdi, ...extra });
+}
+
+// ---------------------------------------------------------------------------
+// TEKLİF TAKİBİ (karar bekleyen hastalar) — hastalar.not_text içindeki gizli etiket
+// ---------------------------------------------------------------------------
+
+/**
+ * Hastanın teklif takip kaydını günceller. patchOrUpdater: nesne (mevcut kayda birleştirilir),
+ * fonksiyon (mevcut → yeni) veya null (kaydı tamamen siler).
+ */
+export async function updatePatientTeklifTakip(hastaAdi, patchOrUpdater) {
+  const name = String(hastaAdi || '').trim();
+  if (!name) throw new Error('Hasta adı belirtilmelidir.');
+  let row = await findPatientRowByName(name);
+  if (!row) {
+    await ensurePatientExists(name).catch(() => {});
+    row = await findPatientRowByName(name);
+  }
+  if (!row?.id) throw new Error(`"${name}" hasta kaydı bulunamadı.`);
+
+  const { cleanNote, teklif: current } = parseTeklifTakip(row.not_text);
+  let next;
+  if (typeof patchOrUpdater === 'function') next = patchOrUpdater(current);
+  else if (patchOrUpdater === null) next = null;
+  else next = { ...(current || {}), ...(patchOrUpdater || {}) };
+  const normalized = normalizeTeklif(next);
+
+  const { data, error } = await supabase
+    .from('hastalar')
+    .update({ not_text: buildNoteWithTeklifTakip(cleanNote, normalized) })
+    .eq('id', row.id)
+    .select('*')
+    .single();
+  if (error) throw error;
+  return { success: true, teklifTakip: normalized, profile: mapPatientRow(data) };
+}
+
+const TEKLIF_KARAR_MESAJ = {
+  bekliyor: 'Hasta "Karar Bekliyor" olarak işaretlendi.',
+  kabul: 'Teklif kabul edildi olarak kaydedildi.',
+  red: 'Teklif reddedildi olarak kaydedildi.',
+};
+
+/** Karar durumunu değiştirir: bekliyor | kabul | red | null (takipten çıkar). */
+export async function setTeklifKarar({ hasta, durum, tarih = '', redNedeni = '', planlariOnayla = false }) {
+  const todayIso = toIsoDateLocal(new Date());
+  const gun = ISO_DATE_RE.test(String(tarih || '')) ? tarih : todayIso;
+  if (durum === null) {
+    await updatePatientTeklifTakip(hasta, null);
+    return { success: true, message: 'Teklif takibi kaldırıldı.', teklifTakip: null };
+  }
+  if (!['bekliyor', 'kabul', 'red'].includes(durum)) throw new Error('Geçersiz karar durumu.');
+  const res = await updatePatientTeklifTakip(hasta, (cur) => {
+    const base = cur || { haberSayisi: 0 };
+    if (durum === 'bekliyor') {
+      if (base.durum === 'bekliyor') return base;
+      // Kabul sonrası yeni teklif: sıfırdan başlar. Red → tekrar bekleme: haber geçmişi korunur, gün sayacı yeniden başlar.
+      const temel = base.durum === 'kabul' ? { haberSayisi: 0 } : base;
+      return { ...temel, durum, teklifTarihi: gun, kararTarihi: '', redNedeni: '' };
+    }
+    return {
+      ...base,
+      durum,
+      teklifTarihi: base.teklifTarihi || gun,
+      kararTarihi: gun,
+      redNedeni: durum === 'red' ? String(redNedeni || '').trim() : '',
+    };
+  });
+  let message = TEKLIF_KARAR_MESAJ[durum];
+  // İsteğe bağlı: kabulde "Planlandı" kalemleri "Onaylandı" yapılır (hata kararı bozmaz).
+  if (durum === 'kabul' && planlariOnayla) {
+    try {
+      const { data, error } = await supabase
+        .from('tedavi_planlari')
+        .update({ durum: 'Onaylandı' })
+        .eq('hasta', String(hasta || '').trim())
+        .eq('durum', 'Planlandı')
+        .select('id');
+      if (error) throw error;
+      if ((data || []).length > 0) message += ` ${data.length} plan kalemi onaylandı.`;
+    } catch (err) {
+      message += ` Planlar onaylanamadı: ${err?.message || err}`;
+    }
+  }
+  return { success: true, message, teklifTakip: res.teklifTakip };
+}
+
+/** Bekleyen teklif varsa otomatik "kabul" sayar; hata ana işlemi bozmaz. */
+async function autoKabulTeklifSafe(hasta, tarih) {
+  try {
+    const name = String(hasta || '').trim();
+    if (!name || isKayitsizDisHasta(name)) return null;
+    const row = await findPatientRowByName(name);
+    if (!row) return null;
+    const { teklif } = parseTeklifTakip(row.not_text);
+    if (teklif?.durum !== 'bekliyor') return null;
+    const gun = ISO_DATE_RE.test(String(tarih || '')) ? tarih : toIsoDateLocal(new Date());
+    // Teklif tarihinden önceye girilen geçmiş kayıtlar kararı kapatmaz.
+    if (teklif.teklifTarihi && gun < teklif.teklifTarihi) return null;
+    await updatePatientTeklifTakip(name, (cur) =>
+      cur?.durum === 'bekliyor' ? { ...cur, durum: 'kabul', kararTarihi: gun, redNedeni: '' } : cur
+    );
+    return { durum: 'kabul', kararTarihi: gun };
+  } catch {
+    return null;
+  }
+}
+
+function teklifHaberPatch(tip, tarih, not = '') {
+  return (cur) => ({
+    ...(cur || { durum: 'bekliyor', teklifTarihi: tarih }),
+    sonHaberTarihi: tarih,
+    sonHaberTipi: tip,
+    sonHaberNotu: String(not || '').trim(),
+    haberSayisi: (Number(cur?.haberSayisi) || 0) + 1,
+  });
+}
+
+/** Teklif takip WhatsApp mesajını köprü kuyruğuna ekler. */
+export async function queueTeklifWpMessage({ hasta, telefon, mesajMetni }) {
+  const name = String(hasta || '').trim();
+  const text = String(mesajMetni || '').trim();
+  if (!name) throw new Error('Hasta adı belirtilmelidir.');
+  if (!text) throw new Error('Gönderilecek mesaj boş.');
+  const phone = waRequireValidPhone(telefon);
+  const todayIso = toIsoDateLocal(new Date());
+  // Köprü (reminderWorker) randevu_id'siz 'bekliyor' + 'baileys' satırları manuel kuyruktan gönderir.
+  const { error } = await supabase.from('wa_hatirlatma_loglari').insert({
+    randevu_id: null,
+    hasta: name,
+    telefon: phone.normalized,
+    randevu_tarihi: todayIso,
+    randevu_saati: '',
+    doktor_adi: '',
+    mesaj_metni: text,
+    kanal: 'baileys',
+    durum: 'bekliyor',
+    tur: TEKLIF_TAKIP_TUR,
+  });
+  waThrowIfFailed(error);
+  await updatePatientTeklifTakip(name, teklifHaberPatch('wp_oto', todayIso));
+  return { success: true, message: `${name}: mesaj WhatsApp sırasına alındı.` };
+}
+
+/** Toplu kuyruklama: geçerli telefonluları sıraya alır, sonuç özetini döner. */
+export async function queueTeklifWpMessagesBulk(items = []) {
+  let ok = 0;
+  const hatalar = [];
+  for (const item of items) {
+    try {
+      await queueTeklifWpMessage(item);
+      ok += 1;
+    } catch (err) {
+      hatalar.push(`${item?.hasta || '?'}: ${err?.message || err}`);
+    }
+  }
+  const ayar = await getWaReminderSettings().catch(() => null);
+  const bagli = Boolean(ayar && isBridgeOnline(ayar.kopruDurumu, ayar.kopruSonGorulme));
+  const parts = [`${ok} hastaya mesaj WhatsApp sırasına alındı.`];
+  if (ok > 0 && !bagli) parts.push('WhatsApp köprüsü şu an çevrimdışı; açılınca gönderilir.');
+  if (hatalar.length) parts.push(`${hatalar.length} hasta atlandı.`);
+  return { success: ok > 0 || hatalar.length === 0, ok, hatalar, message: parts.join(' ') };
+}
+
+/** Arandı / elden haber verildi veya wa.me ile manuel gönderildi kaydı. */
+export async function markTeklifHaberVerildi({ hasta, tip = 'arama', tarih = '', not = '' }) {
+  const gun = ISO_DATE_RE.test(String(tarih || '')) ? tarih : toIsoDateLocal(new Date());
+  const t = tip === 'wp_manuel' ? 'wp_manuel' : tip === 'wp_oto' ? 'wp_oto' : 'arama';
+  const res = await updatePatientTeklifTakip(hasta, teklifHaberPatch(t, gun, not));
+  return {
+    success: true,
+    message: t === 'arama' ? 'Haber verildi olarak kaydedildi.' : 'WhatsApp mesajı kaydedildi.',
+    teklifTakip: res.teklifTakip,
+  };
+}
+
+/** Anasayfa: karar bekleyen hastalar (en uzun bekleyen en üstte). */
+async function getKararBekleyenHastalar(todayIso) {
+  const { data: rows, error } = await supabase
+    .from('hastalar')
+    .select('id, hasta_adi, telefon, telefon2, hatirlatma_iletisim, not_text')
+    .like('not_text', '%[TeklifTakip:%');
+  if (error) return [];
+  const bekleyen = (rows || [])
+    .map((r) => ({ row: r, teklif: parseTeklifTakip(r.not_text).teklif }))
+    .filter((x) => x.teklif?.durum === 'bekliyor');
+  if (bekleyen.length === 0) return [];
+
+  const names = bekleyen.map((x) => String(x.row.hasta_adi || '').trim()).filter(Boolean);
+  const [{ data: plans }, { data: pays }] = await Promise.all([
+    supabase.from('tedavi_planlari').select('hasta, toplam_ucret').in('hasta', names).in('durum', ACTIVE_PLAN_STATUSES),
+    supabase.from('odemeler').select('*').in('hasta', names),
+  ]).catch(() => [{ data: [] }, { data: [] }]);
+  const keyOf = (n) => String(n || '').trim().toLocaleLowerCase('tr-TR');
+  const planTotals = new Map();
+  (plans || []).forEach((p) => planTotals.set(keyOf(p.hasta), (planTotals.get(keyOf(p.hasta)) || 0) + (Number(p.toplam_ucret) || 0)));
+  const kartTotals = new Map();
+  (pays || []).forEach((p) => {
+    if (p.orto_tur) return;
+    const { toplamTutar } = unpackPaymentRowFields(p);
+    kartTotals.set(keyOf(p.hasta), (kartTotals.get(keyOf(p.hasta)) || 0) + toplamTutar);
+  });
+
+  return bekleyen
+    .map(({ row, teklif }) => {
+      const key = keyOf(row.hasta_adi);
+      const plan = roundCurrency(planTotals.get(key) || 0);
+      return {
+        hastaAdi: String(row.hasta_adi || '').trim(),
+        telefon: row.telefon || '',
+        telefon2: row.telefon2 || '',
+        hatirlatmaIletisim: row.hatirlatma_iletisim === true,
+        teklifTakip: teklif,
+        bekleyenTutar: plan > 0 ? plan : Math.max(0, roundCurrency(kartTotals.get(key) || 0)),
+        gecenGun: teklifGunFarki(teklif.teklifTarihi, todayIso),
+      };
+    })
+    .sort((a, b) => b.gecenGun - a.gecenGun || a.hastaAdi.localeCompare(b.hastaAdi, 'tr-TR'));
 }
 
 export async function deletePatient(hastaAdi) {
@@ -2324,10 +2576,24 @@ export async function addRecord(payload) {
       : followUpRecord
       ? `Dentin provası ve teslim kaydı (${followUpRecord.islem.split(' — ')[1] || 'Teslim'}) kaydedildi.`
       : 'İşlem başarıyla kaydedildi.';
-  const msg = [baseMsg, labResult?.message, kanalAdim?.message, planSync?.message].filter(Boolean).join(' ');
+  // Yeni tedavi işlemi: bekleyen teklif otomatik "kabul" sayılır.
+  const teklifKabul =
+    !anamnez && savedRecord?.id && !isUnknownDate && !isMuayeneProcedure(islem)
+      ? await autoKabulTeklifSafe(hasta, tarih)
+      : null;
+  const msg = [
+    baseMsg,
+    labResult?.message,
+    kanalAdim?.message,
+    planSync?.message,
+    teklifKabul ? 'Bekleyen teklif kabul edildi olarak işaretlendi.' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
   return {
     success: true,
     message: msg,
+    teklifKabul,
     record: savedRecord,
     followUpRecord,
     lab: labResult,
@@ -3677,6 +3943,8 @@ export async function addPayment(payload) {
   if (error) throw error;
 
   await ensurePatientExists(hasta).catch(() => {});
+  // Gerçek tahsilat: bekleyen teklif otomatik "kabul" sayılır.
+  const teklifKabul = tutar > 0 && payload?.ortoTur !== 'orto_devir' ? await autoKabulTeklifSafe(hasta, tarih) : null;
 
   let message;
   if (toplamTutar < 0) {
@@ -3689,10 +3957,13 @@ export async function addPayment(payload) {
     message = `${tutar} ₺ ödeme kaydedildi.`;
   }
 
+  if (teklifKabul) message += ' Bekleyen teklif kabul edildi olarak işaretlendi.';
+
   return {
     success: true,
     message,
     payment: mapPaymentRow(data),
+    teklifKabul,
   };
 }
 
@@ -7170,7 +7441,7 @@ export async function getTodayDashboardData({ labWarnDays = 5 } = {}) {
   const curMonth = now.getMonth() + 1;
   const monthPrefix = `${curYear}-${String(curMonth).padStart(2, '0')}`;
 
-  const [doctors, scheduleRes, notesRes, labRes, recordsRes, paymentsRes] = await Promise.all([
+  const [doctors, scheduleRes, notesRes, labRes, recordsRes, paymentsRes, kararBekleyenHastalar] = await Promise.all([
     getDoctors().catch(() => []),
     getScheduleData(todayIso, next7Iso),
     getNotes().catch(() => ({ notes: [] })),
@@ -7184,6 +7455,7 @@ export async function getTodayDashboardData({ labWarnDays = 5 } = {}) {
     fetchAllRows(() =>
       supabase.from('odemeler').select('id, tarih, tutar').like('tarih', `${monthPrefix}%`).order('id')
     ),
+    getKararBekleyenHastalar(todayIso).catch(() => []),
   ]);
 
   if (recordsRes?.error) throw recordsRes.error;
@@ -7283,6 +7555,7 @@ export async function getTodayDashboardData({ labWarnDays = 5 } = {}) {
     arrivedTodayLabs,
     waitingPickupLabs,
     readyInClinicLabs,
+    kararBekleyenHastalar,
     todayStats: {
       recordsCount: todayRecordsCount,
       prim: todayPrim,
