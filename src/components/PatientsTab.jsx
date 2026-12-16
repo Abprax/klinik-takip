@@ -6,6 +6,7 @@ import {
   FileSpreadsheet,
   Eye,
   EyeOff,
+  HeartPulse,
   History,
   ImagePlus,
   ListChecks,
@@ -64,6 +65,7 @@ import PatientPaymentsPanel from './PatientPaymentsPanel';
 import PatientProfileModal from './PatientProfileModal';
 import ProtezVakalariPanel, { hareketliProtezCizimi, useProtezVakalari, vakaToothMarkers } from './ProtezVakalariPanel';
 import QuickAddTab from './QuickAddTab';
+import { BulasiciUyariBanner, SaglikModal, useHastaSaglik } from './SaglikUyari';
 import { ConfirmModal, RecordItemCard } from './SharedUI';
 import TreatmentPlanPanel from './TreatmentPlanPanel';
 
@@ -329,6 +331,14 @@ export default function PatientsTab({
   const [anamnezXrayUrl, setAnamnezXrayUrl] = useState('');
   const [anamnezXrayFilmId, setAnamnezXrayFilmId] = useState(null);
   const [anamnezAiResult, setAnamnezAiResult] = useState(null);
+
+  // Hasta sağlık bilgisi (bulaşıcı hastalık uyarısı için) ve hızlı "Hastalık / Sağlık" düzenleme
+  const [saglikRefreshKey, setSaglikRefreshKey] = useState(0);
+  const [showSaglikModal, setShowSaglikModal] = useState(false);
+  const patientSaglik = useHastaSaglik(currentPatientDetail?.hastaAdi, {
+    enabled: Boolean(currentPatientDetail),
+    refreshKey: saglikRefreshKey,
+  });
 
   // Ortak hesaba bağlanabilecek kayıtlı hasta adları
   const patientNameOptions = useMemo(
@@ -658,6 +668,14 @@ export default function PatientsTab({
                 <ClipboardList className="w-4 h-4" />
                 Anamnez
               </button>
+              <button
+                type="button"
+                onClick={() => setShowSaglikModal(true)}
+                className="px-3.5 py-2 text-sm font-semibold bg-rose-600 hover:bg-rose-700 text-white rounded-xl transition inline-flex items-center gap-1.5"
+              >
+                <HeartPulse className="w-4 h-4" />
+                Hastalık / Sağlık
+              </button>
               {!isDoctor && ortoData && !ortoItem && profile.id && !isKayitsizDisHasta(d.hastaAdi) && (
                 <button
                   type="button"
@@ -734,6 +752,20 @@ export default function PatientsTab({
             </div>
           )}
         </div>
+
+        <BulasiciUyariBanner etiketler={patientSaglik.etiketler} />
+
+        <SaglikModal
+          open={showSaglikModal}
+          hasta={d.hastaAdi}
+          initial={patientSaglik}
+          onClose={() => setShowSaglikModal(false)}
+          onSaved={() => {
+            setShowSaglikModal(false);
+            setSaglikRefreshKey((k) => k + 1);
+          }}
+          showToast={showToast}
+        />
 
         {isKayitsizDisHasta(d.hastaAdi) && (
           <KayitsizHastaPanel
@@ -823,6 +855,8 @@ export default function PatientsTab({
           showLoading={showLoading}
           hideLoading={hideLoading}
           showToast={showToast}
+          externalRefreshKey={saglikRefreshKey}
+          onSaglikChanged={() => setSaglikRefreshKey((k) => k + 1)}
         />
 
         {/* İşlem Ekleme Modalı */}

@@ -1,4 +1,4 @@
-import { ilacSinifi } from './saglikUyari.js';
+import { getBulasiciEtiketler, ilacSinifi } from './saglikUyari.js';
 
 export const KONSULTASYON_BRANSLARI = [
   'Kardiyoloji',
@@ -11,6 +11,7 @@ export const KONSULTASYON_BRANSLARI = [
   'Nöroloji',
   'Onkoloji',
   'Fizik Tedavi / Ortopedi',
+  'Enfeksiyon Hastalıkları',
 ];
 
 // Cevap veren hekimin bölümü ve diploma tescil no'su ayrı kolon açılmadan
@@ -129,6 +130,7 @@ export function suggestBrans({ hastaliklar = [], ilaclar = [] }) {
   if (hasTag('böbrek')) return 'Nefroloji';
   if (hasTag('astım')) return 'Göğüs Hastalıkları';
   if (hasTag('epilepsi')) return 'Nöroloji';
+  if (getBulasiciEtiketler(hastaliklar).length > 0) return 'Enfeksiyon Hastalıkları';
   return 'Dahiliye (İç Hastalıkları)';
 }
 
@@ -290,6 +292,13 @@ export function generateKonsultasyonMetni({
   if (hasTag('kemoterapi') || hasTag('bağışıklık')) {
     sorular.push(
       `İmmünosupresyon / kemoterapi süreci açısından güncel hemogram (nötrofil ve trombosit) değerleri ile dental işleme uygun zamanlamanın belirtilmesi,`
+    );
+  }
+
+  const bulasici = getBulasiciEtiketler(hastaliklar);
+  if (bulasici.length > 0) {
+    sorular.push(
+      `Bulaşıcı hastalık öyküsü (${bulasici.join(', ')}) nedeniyle hastanın güncel enfeksiyon durumunun (viral yük / aktif-kronik evre, bulaştırıcılık durumu) belirtilmesi, kliniğimizde alınacak enfeksiyon kontrol önlemleri hakkında önerilerinizin bildirilmesi, kullanılan antiviral / tedavi ilaçlarının dental işlemlerde kullanılacak lokal anestezik, antibiyotik ve analjeziklerle olası etkileşimlerinin değerlendirilmesi ve planlanan işleme uygunluğunun belirtilmesi,`
     );
   }
 

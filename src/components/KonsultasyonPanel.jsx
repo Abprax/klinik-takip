@@ -8,6 +8,7 @@ import {
   Printer,
   RefreshCw,
   Save,
+  ShieldAlert,
   Stethoscope,
   Trash2,
   X,
@@ -37,7 +38,7 @@ import {
   suggestBrans,
 } from '../lib/konsultasyonData';
 import { normalizeIlacAdi } from '../lib/receteData';
-import { SAGLIK_GRUPLARI, getPatientAgeYears } from '../lib/saglikUyari';
+import { SAGLIK_GRUPLARI, TUM_SAGLIK_ETIKETLERI, getPatientAgeYears, isBulasiciEtiket } from '../lib/saglikUyari';
 import { formatDateTR, formatDoctorName, toIsoDateLocal } from '../lib/utils';
 import AutocompleteInput from './AutocompleteInput';
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
@@ -64,7 +65,12 @@ const HIZLI_KONS_ILACLAR = [
   { ad: 'Glucophage 1000 mg', etkenMadde: 'metformin', atcKodu: 'A10BA02' },
 ];
 
-const SISTEMIK_ETIKETLER = SAGLIK_GRUPLARI.filter((g) => g.baslik !== 'Alerjiler').flatMap((g) => g.etiketler);
+const BULASICI_ETIKETLER = SAGLIK_GRUPLARI.filter((g) => g.baslik === 'Bulaşıcı Hastalıklar').flatMap(
+  (g) => g.etiketler
+);
+const SISTEMIK_ETIKETLER = SAGLIK_GRUPLARI.filter(
+  (g) => g.baslik !== 'Alerjiler' && g.baslik !== 'Bulaşıcı Hastalıklar'
+).flatMap((g) => g.etiketler);
 
 export default function KonsultasyonPanel({
   patients = [],
@@ -87,6 +93,7 @@ export default function KonsultasyonPanel({
   const [ilaclar, setIlaclar] = useState([]);
   const [alerjikIlaclar, setAlerjikIlaclar] = useState([]);
   const [saglikSaving, setSaglikSaving] = useState(false);
+  const [ozelHastalik, setOzelHastalik] = useState('');
   const [islemler, setIslemler] = useState(['Basit diş çekimi']);
   const [customIslem, setCustomIslem] = useState('');
   const [disNo, setDisNo] = useState('');
@@ -259,7 +266,7 @@ export default function KonsultasyonPanel({
         alerjikIlaclar,
         not: ekBilgi,
       });
-      showToast?.('Sağlık bilgileri ve not kaydedildi.', 'success');
+      showToast?.('Sağlık bilgileri kaydedildi (konsültasyon oluşturulmadı).', 'success');
       onSaglikSaved?.(res);
     } catch (err) {
       showToast?.(err?.message || 'Sağlık bilgileri kaydedilemedi.', 'error');
@@ -297,6 +304,17 @@ export default function KonsultasyonPanel({
     if (med.etiketOnerisi) {
       setHastaliklar((prev) => (prev.includes(med.etiketOnerisi) ? prev : [...prev, med.etiketOnerisi]));
     }
+  };
+
+  // Hazır listede olmayan, serbest yazılmış hastalıklar
+  const ozelHastaliklar = hastaliklar.filter((t) => !TUM_SAGLIK_ETIKETLERI.includes(t));
+  const addOzelHastalik = () => {
+    const clean = ozelHastalik.trim();
+    if (!clean) return;
+    setHastaliklar((prev) =>
+      prev.some((x) => x.toLocaleLowerCase('tr-TR') === clean.toLocaleLowerCase('tr-TR')) ? prev : [...prev, clean]
+    );
+    setOzelHastalik('');
   };
 
   const addCustomProcedure = () => {
@@ -452,7 +470,7 @@ export default function KonsultasyonPanel({
             <div>
               <h3 className="text-base font-bold text-slate-900">İlaçlar ve Konsültasyon</h3>
               <p className="text-xs sm:text-sm text-slate-500">
-                Kullandığı ilaçları, alerjilerini ve öyküsünü kaydedin. Konsültasyon gerekirse işlemi seçip &quot;Konsültasyon Oluştur&quot;a basın.
+                Kullandığı ilaçları, alerjilerini, sistemik ve bulaşıcı hastalıklarını kaydedin; &quot;Sağlık Bilgilerini Kaydet&quot; konsültasyon oluşturmadan kaydeder. Konsültasyon gerekirse işlemi seçip &quot;Konsültasyon Oluştur&quot;a basın.
               </p>
             </div>
           </div>
@@ -463,7 +481,7 @@ export default function KonsultasyonPanel({
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <HeartPulse className="w-4 h-4" />
-            {saglikSaving ? 'Kaydediliyor...' : 'Sağlık Bilgilerini & Notu Kaydet'}
+            {saglikSaving ? 'Kaydediliyor...' : 'Sağlık Bilgilerini Kaydet'}
           </button>
         </div>
 
@@ -587,10 +605,38 @@ export default function KonsultasyonPanel({
             {/* Alerjisi Olan İlaçlar */}
             <AlerjikIlacSecici value={alerjikIlaclar} onChange={setAlerjikIlaclar} compact />
 
+            {/* Bulaşıcı Hastalıklar */}
+            <div className="rounded-xl border-2 border-red-300 bg-red-50/60 p-3 space-y-2">
+              <span className="flex items-center gap-1.5 text-sm font-bold text-red-800">
+                <ShieldAlert className="w-4 h-4" />
+                Bulaşıcı Hastalıklar ({hastaliklar.filter((t) => BULASICI_ETIKETLER.includes(t)).length})
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {BULASICI_ETIKETLER.map((t) => {
+                  const active = hastaliklar.includes(t);
+                  return (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => toggleItem(hastaliklar, setHastaliklar, t)}
+                      className={`py-1.5 px-3 rounded-lg border text-xs sm:text-sm font-semibold transition ${
+                        active
+                          ? 'border-red-600 bg-red-600 text-white'
+                          : 'border-red-200 bg-white text-red-800 hover:border-red-400'
+                      }`}
+                    >
+                      {active ? '✓ ' : ''}
+                      {t}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* Sistemik Hastalık / Geçmiş */}
             <div>
               <span className="block text-sm font-semibold text-slate-600 mb-1.5">
-                Sistemik Hastalık / Öykü ({hastaliklar.length})
+                Sistemik Hastalık / Öykü ({hastaliklar.filter((t) => !BULASICI_ETIKETLER.includes(t)).length})
               </span>
               <div className="flex flex-wrap gap-1.5">
                 {SISTEMIK_ETIKETLER.map((t) => {
@@ -612,6 +658,49 @@ export default function KonsultasyonPanel({
                   );
                 })}
               </div>
+              <div className="mt-2 flex gap-1.5">
+                <input
+                  type="text"
+                  value={ozelHastalik}
+                  onChange={(e) => setOzelHastalik(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      addOzelHastalik();
+                    }
+                  }}
+                  placeholder="Listede yoksa özel hastalık yazın (örn: Romatoid artrit, Tiroid hastalığı)..."
+                  className={inputCls}
+                />
+                <button
+                  type="button"
+                  onClick={addOzelHastalik}
+                  disabled={!ozelHastalik.trim()}
+                  className="px-3.5 rounded-xl border border-teal-600 bg-teal-600 hover:bg-teal-700 text-sm font-semibold text-white shrink-0 transition disabled:opacity-50"
+                >
+                  + Hastalık Ekle
+                </button>
+              </div>
+              {ozelHastaliklar.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {ozelHastaliklar.map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => toggleItem(hastaliklar, setHastaliklar, t)}
+                      title="Kaldır"
+                      className={`inline-flex items-center gap-1 py-1 px-2.5 rounded-lg border text-xs sm:text-sm font-semibold text-white transition ${
+                        isBulasiciEtiket(t)
+                          ? 'border-red-600 bg-red-600 hover:bg-red-700'
+                          : 'border-amber-500 bg-amber-500 hover:bg-amber-600'
+                      }`}
+                    >
+                      {t}
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Yapılacak İşlem */}
@@ -704,8 +793,9 @@ export default function KonsultasyonPanel({
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800 text-sm font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Save className="w-4 h-4" />
-                Sağlık Bilgilerini &amp; Notu Kaydet
+                {saglikSaving ? 'Kaydediliyor...' : 'Sağlık Bilgilerini Kaydet'}
               </button>
+              <span className="self-center ml-2 text-xs text-slate-500">Konsültasyon oluşturmadan kaydeder.</span>
             </div>
           </div>
 
@@ -770,7 +860,7 @@ export default function KonsultasyonPanel({
 
             {!olusturuldu && !metin && (
               <p className="text-xs sm:text-sm text-teal-900/80 rounded-xl border border-dashed border-teal-300 bg-white/70 px-3 py-2">
-                Henüz konsültasyon oluşturulmadı. Yapılacak işlemi ve branşı seçip &quot;Konsültasyon Oluştur&quot;a basın; yalnızca sağlık bilgisi girecekseniz &quot;Sağlık Bilgilerini &amp; Notu Kaydet&quot; yeterli.
+                Henüz konsültasyon oluşturulmadı. Yapılacak işlemi ve branşı seçip &quot;Konsültasyon Oluştur&quot;a basın; yalnızca sağlık bilgisi girecekseniz &quot;Sağlık Bilgilerini Kaydet&quot; yeterli.
               </p>
             )}
             <textarea

@@ -22,10 +22,12 @@ import ActiveProtezQuickBar from './ActiveProtezQuickBar';
 import AutocompleteInput from './AutocompleteInput';
 import DoctorSelect from './DoctorSelect';
 import Odontogram from './Odontogram';
+import { BulasiciUyariBanner, SaglikKutusu, useHastaSaglik } from './SaglikUyari';
 import { KanalUstuDolguBanner } from './SharedUI';
 import UnifiedProcedurePicker from './UnifiedProcedurePicker';
 import LabActionChoice, { hasLabAutomation } from './LabActionChoice';
 import { getRptStageError } from '../lib/labFlows';
+import { getIslemUyarilari, isBulasiciEtiket } from '../lib/saglikUyari';
 
 export default function AppointmentModal({
   open,
@@ -66,6 +68,8 @@ export default function AppointmentModal({
   const [patientRecordsLoading, setPatientRecordsLoading] = useState(false);
   const [formError, setFormError] = useState('');
   const [labAction, setLabAction] = useState('done');
+  // Seçili hastanın sağlık bilgisi (bulaşıcı hastalık ve işlem uyarıları için)
+  const patientSaglik = useHastaSaglik(hasta, { enabled: open });
 
   const syncFromDisNo = (val) => {
     const trimmed = String(val || '').trim();
@@ -321,6 +325,24 @@ export default function AppointmentModal({
     });
   };
 
+  // Bulaşıcı hastalık uyarısı ayrı bantta gösterilir; kutuda yalnızca diğer sağlık bilgisi / işlem uyarıları kalır
+  const digerSaglik = {
+    ...patientSaglik,
+    etiketler: (patientSaglik.etiketler || []).filter((t) => !isBulasiciEtiket(t)),
+  };
+  const digerUyarilar = getIslemUyarilari(
+    patientSaglik.etiketler,
+    islem,
+    patientSaglik.kullandigiIlaclar,
+    patientSaglik.alerjikIlaclar
+  ).filter((u) => !u.mesaj.startsWith('BULAŞICI HASTALIK'));
+  const digerSaglikVar =
+    digerSaglik.etiketler.length > 0 ||
+    digerSaglik.kullandigiIlaclar?.length > 0 ||
+    digerSaglik.alerjikIlaclar?.length > 0 ||
+    Boolean(digerSaglik.not) ||
+    digerUyarilar.length > 0;
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-1.5 sm:p-2.5">
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-[98vw] max-w-[2200px] h-[95vh] flex flex-col overflow-hidden">
@@ -446,6 +468,18 @@ export default function AppointmentModal({
               </select>
             </div>
         </div>
+
+        {/* SAĞLIK UYARILARI — bulaşıcı hastalık bandı + diğer sağlık / işlem uyarıları */}
+        {patientSaglik.etiketler?.some(isBulasiciEtiket) && (
+          <div className="shrink-0">
+            <BulasiciUyariBanner etiketler={patientSaglik.etiketler} compact />
+          </div>
+        )}
+        {digerSaglikVar && (
+          <div className="shrink-0 max-h-40 overflow-y-auto rounded-xl">
+            <SaglikKutusu saglik={digerSaglik} uyarilar={digerUyarilar} title="Hasta Sağlık Uyarısı" />
+          </div>
+        )}
 
         {/* ÇALIŞMA ALANI — xl+: SOL tam boy detaylı işlem listesi (5/12) | SAĞ odontogram + diğer alanlar (7/12) */}
         <div className="grid grid-cols-1 xl:grid-cols-12 xl:grid-rows-1 gap-4 2xl:gap-5 xl:flex-1 xl:min-h-0">

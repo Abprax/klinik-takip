@@ -12,6 +12,19 @@ export const SAGLIK_GRUPLARI = [
     ],
   },
   {
+    baslik: 'Bulaşıcı Hastalıklar',
+    etiketler: [
+      'Hepatit A (HAV)',
+      'Hepatit B (HBV)',
+      'Hepatit C (HCV)',
+      'HIV / AIDS',
+      'Tüberküloz (Verem)',
+      'Sifiliz (Frengi)',
+      'Herpes (Aktif HSV / Uçuk)',
+      'COVID-19 / Aktif Solunum Yolu Enfeksiyonu',
+    ],
+  },
+  {
     baslik: 'Riskli İlaç Grupları',
     etiketler: [
       'Kan sulandırıcı (Coumadin, Xarelto, Coraspin vb.)',
@@ -42,6 +55,21 @@ export const SAGLIK_GRUPLARI = [
 
 export const TUM_SAGLIK_ETIKETLERI = SAGLIK_GRUPLARI.flatMap((g) => g.etiketler);
 export const ALERJI_ETIKETLERI = new Set(SAGLIK_GRUPLARI[0].etiketler);
+export const BULASICI_ETIKETLERI = new Set(
+  SAGLIK_GRUPLARI.find((g) => g.baslik === 'Bulaşıcı Hastalıklar').etiketler
+);
+
+const BULASICI_ANAHTAR_RE = /hepatit|\bhiv\b|\baids\b|tüberküloz|tuberkuloz|verem|sifiliz|frengi|herpes|covid/;
+
+// Hazır listedeki veya serbest yazılmış bulaşıcı hastalık etiketi mi?
+export function isBulasiciEtiket(etiket) {
+  if (BULASICI_ETIKETLERI.has(etiket)) return true;
+  return BULASICI_ANAHTAR_RE.test(String(etiket || '').toLocaleLowerCase('tr-TR'));
+}
+
+export function getBulasiciEtiketler(etiketler = []) {
+  return (Array.isArray(etiketler) ? etiketler : []).filter(isBulasiciEtiket);
+}
 
 const T = {
   penisilin: 'Penisilin alerjisi',
@@ -70,6 +98,16 @@ const T = {
 };
 
 const low = (s) => String(s || '').toLocaleLowerCase('tr-TR');
+// Serbest yazılmış etiketleri de yakalamak için anahtar kelimeyle arar
+const hasKw = (etiketler, re) => (Array.isArray(etiketler) ? etiketler : []).some((e) => re.test(low(e)));
+const RE_HEP_A = /hepatit\s*a\b|\bhav\b/;
+const RE_HEP_B = /hepatit\s*b\b|\bhbv\b/;
+const RE_HEP_C = /hepatit\s*c\b|\bhcv\b/;
+const RE_HIV = /\bhiv\b|\baids\b/;
+const RE_SIFILIZ = /sifiliz|frengi/;
+const RE_TBC = /tüberküloz|tuberkuloz|verem/;
+const RE_COVID = /covid/;
+const RE_HERPES = /herpes|\bhsv\b|uçuk/;
 const atcOf = (item) => String(item?.atcKodu || item?.atc || '').trim().toUpperCase();
 const text = (item) => low(`${item?.ad || ''} ${item?.etkenMadde || ''}`);
 
@@ -281,11 +319,18 @@ export function getIlacUyarilari(
     }
   }
 
+  const hasHepatit = hasKw(etiketler, RE_HEP_A) || hasKw(etiketler, RE_HEP_B) || hasKw(etiketler, RE_HEP_C);
+  const karaciger = hasTag(T.karaciger) || hasHepatit;
+
   if (c.metronidazol(item)) {
     if (hasVarfarin || hasAntikoagulan) add('dikkat', 'Metronidazol/Ornidazol varfarinin etkisini artırır; INR yükselebilir.');
     if (hasTag(T.gebelik)) add('dikkat', 'Gebelik: Metronidazolden ilk trimesterde kaçınılması önerilir.');
     if (hasTag(T.emzirme)) add('dikkat', 'Emzirme: Metronidazol süte geçer; emzirmeye ara verilmesi gerekebilir.');
-    if (hasTag(T.karaciger)) add('dikkat', 'Karaciğer hastalığı: Metronidazol dozu azaltılmalıdır.');
+    if (karaciger) {
+      add('dikkat', hasHepatit && !hasTag(T.karaciger)
+        ? 'Hepatit (karaciğer tutulumu): Metronidazol dozu azaltılmalıdır.'
+        : 'Karaciğer hastalığı: Metronidazol dozu azaltılmalıdır.');
+    }
   }
 
   if (c.makrolid(item)) {
@@ -304,8 +349,13 @@ export function getIlacUyarilari(
     }
   }
 
-  if (c.parasetamol(item) && hasTag(T.karaciger)) {
-    add('dikkat', 'Karaciğer hastalığı: Parasetamol günlük dozu düşük tutulmalı (en fazla 2 g).');
+  if (c.parasetamol(item) && karaciger) {
+    add(
+      'dikkat',
+      hasHepatit && !hasTag(T.karaciger)
+        ? 'Hepatit (karaciğer tutulumu): Parasetamol günlük dozu düşük tutulmalı (en fazla 2 g).'
+        : 'Karaciğer hastalığı: Parasetamol günlük dozu düşük tutulmalı (en fazla 2 g).'
+    );
   }
 
   if (c.kortikosteroid(item)) {
@@ -396,6 +446,47 @@ export function getIslemUyarilari(etiketler = [], islem = '', kullandigiIlaclar 
   if (alerjikler.length) add('tehlike', `Alerjisi olan ilaçlar: ${alerjikler.join(', ')}. Reçete ve anestezide dikkat!`);
   if (has(T.lokal)) add('tehlike', 'Lokal anestezik alerjisi! Anestezi öncesi alerji öyküsünü kontrol edin.');
   if (has(T.lateks)) add('tehlike', 'Lateks alerjisi! Lateks içermeyen eldiven ve malzeme kullanın.');
+
+  // Bulaşıcı hastalıklar
+  const kanYoluyla = [
+    [RE_HEP_B, 'Hepatit B'],
+    [RE_HEP_C, 'Hepatit C'],
+    [RE_HIV, 'HIV / AIDS'],
+    [RE_SIFILIZ, 'Sifiliz'],
+  ]
+    .filter(([re]) => hasKw(etiketler, re))
+    .map(([, ad]) => ad);
+  if (kanYoluyla.length) {
+    add(
+      'tehlike',
+      `BULAŞICI HASTALIK (${kanYoluyla.join(', ')}): Kan / tükürük yoluyla bulaşır. Kesici-delici alet yaralanmasına dikkat edin, çift eldiven kullanın, çapraz enfeksiyon kontrolü ve ek sterilizasyon önlemlerini uygulayın.`
+    );
+  }
+  if (hasKw(etiketler, RE_HEP_A)) {
+    add(
+      'tehlike',
+      'BULAŞICI HASTALIK (Hepatit A): Hijyen ve temas önlemlerini uygulayın; karaciğer fonksiyonu nedeniyle ilaç dozlarına dikkat edin.'
+    );
+  }
+  const aerosol = [
+    [RE_TBC, 'Tüberküloz'],
+    [RE_COVID, 'COVID-19 / aktif solunum yolu enfeksiyonu'],
+  ]
+    .filter(([re]) => hasKw(etiketler, re))
+    .map(([, ad]) => ad);
+  if (aerosol.length) {
+    add(
+      'tehlike',
+      `BULAŞICI HASTALIK (${aerosol.join(', ')}): Aerosol üreten işlemlerde (aeratör, kavitron vb.) bulaş riski yüksektir. N95/FFP2 maske ve izolasyon önlemlerini uygulayın; mümkünse elektif işlemi erteleyin.`
+    );
+  }
+  if (hasKw(etiketler, RE_HERPES)) {
+    add(
+      'tehlike',
+      'BULAŞICI HASTALIK (Herpes / aktif HSV): Aktif lezyon varsa elektif dental işlemleri erteleyin; eldiven ve maske kullanın.'
+    );
+  }
+
   if (hasNonSelBeta) {
     add('dikkat', 'Non-selektif beta bloker (propranolol): Adrenalinli lokal anestezikte hipertansif kriz riski.');
   }

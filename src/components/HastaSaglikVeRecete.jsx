@@ -32,9 +32,11 @@ export default function HastaSaglikVeRecete({
   showLoading,
   hideLoading,
   showToast,
+  externalRefreshKey = 0,
+  onSaglikChanged,
 }) {
   const [refreshKey, setRefreshKey] = useState(0);
-  const saglik = useHastaSaglik(hasta, { refreshKey });
+  const saglik = useHastaSaglik(hasta, { refreshKey: refreshKey + externalRefreshKey });
   const [saglikOpen, setSaglikOpen] = useState(false);
   const [konsOpen, setKonsOpen] = useState(false);
 
@@ -180,7 +182,7 @@ export default function HastaSaglikVeRecete({
               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50 transition"
             >
               <Pencil className="w-4 h-4" />
-              Düzenle
+              {hasSaglik ? 'Düzenle' : 'Hastalık / İlaç Ekle'}
             </button>
           </div>
         </div>
@@ -337,6 +339,7 @@ export default function HastaSaglikVeRecete({
         onSaved={() => {
           setSaglikOpen(false);
           setRefreshKey((k) => k + 1);
+          onSaglikChanged?.();
         }}
         showToast={showToast}
       />
@@ -347,7 +350,10 @@ export default function HastaSaglikVeRecete({
           setKonsOpen(false);
           setRefreshKey((k) => k + 1);
         }}
-        onSaglikSaved={() => setRefreshKey((k) => k + 1)}
+        onSaglikSaved={() => {
+          setRefreshKey((k) => k + 1);
+          onSaglikChanged?.();
+        }}
         lockedHasta={hasta}
         defaultDoktorId={defaultDoktorId}
         doctors={doctors}
