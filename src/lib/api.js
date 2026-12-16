@@ -133,9 +133,12 @@ import {
   getDefaultLab,
   getLabAutomationForProcedure,
   getLabKarariStageOptions,
+  getNextOutgoingStepForGelen,
   getRptStage,
   isLabActionNotDelivered,
+  isLabItemConsumedByProcedure,
   isLabKarariItem,
+  isPermanentDeliveryInfo,
   isRptAction,
   LAB_KARARI_ITEM,
   LABS,
@@ -3384,9 +3387,19 @@ export async function updateRecord(payload) {
   }
 
   // Lab yanıtı yalnızca kullanıcı düzenlemede seçimi değiştirdiyse gönderilir
+  // Normal teslim aşaması yeni "Teslim Edildi" yapıldıysa bekleyen/gelen lab işleri kapanır
+  const newlyDeliveredStage =
+    !deliveryFollowUp &&
+    !notMeta.isAnamnez &&
+    tarih !== 'Belirsiz' &&
+    detectProcedureMeta(islem).isDeliveryStage &&
+    teslimDurumu === 'Teslim Edildi' &&
+    String(oldRow?.teslim_durumu || '').trim() !== 'Teslim Edildi';
   const labResult =
     deliveryFollowUp && labAction && labAction !== 'none' && (labAction !== 'done' || createFollowUp)
       ? await applyLabAutomationSafe({ hasta, doktorId, islem, disNo, tarih, action: labAction })
+      : newlyDeliveredStage
+      ? await applyLabAutomationSafe({ hasta, doktorId, islem, disNo, tarih, action: 'done' })
       : null;
 
   // İşlem kanal dolumuna çevrildiyse (ya da dolumun dişi değiştiyse) eksik ön adımlar eklenir
@@ -5676,6 +5689,20 @@ async function undoLabAutomationForAppointment({ hasta, islem, tarih }) {
 
   // Desimante akışı açık işlere dokunmaz; geri alırken de dokunulmaz.
   if (info.isDesimante) return result;
+  // Resimantasyon yalnızca tamir / ayrılmış protez işlerini kapatmıştı; yalnızca onlar tekrar açılır
+  if (info.isResimantasyon) {
+    for (const it of items) {
+      if (it.yon !== 'gelen' || it.durum !== 'geldi') continue;
+      const related =
+        it.protezTuru === SABIT_TAMIR_TURU || (info.isImplantResimantasyon && it.isAdi === AYRILMIS_PROTEZ_ITEM);
+      if (!related) continue;
+      const meta = parseLabNoteMetadata(it.not);
+      if (!(meta.delivered && meta.deliveredDate === tarih && meta.autoRecordIds.length === 0)) continue;
+      await reopenLabGelen(it.id);
+      result.reopenedCount += 1;
+    }
+    return result;
+  }
   for (const it of items) {
     if (it.yon !== 'gelen' || it.durum !== 'geldi' || !protezTurleri.has(it.protezTuru)) continue;
     // Geçici simantasyon yalnızca "Geçici Protez" işini kapatmıştı
@@ -6601,7 +6628,8 @@ export async function applyLabAutomation({ hasta, doktorId = '', islem, disNo = 
   const hastaLower = cleanHasta.toLocaleLowerCase('tr-TR');
   const isoTarih = /^\d{4}-\d{2}-\d{2}$/.test(String(tarih || '')) ? tarih : toIsoDateLocal(new Date());
   // Geçici simantasyonda laba gidecek iş yoktur; yalnızca bekleyen/gelen "Geçici Protez" işi kapanır
-  const step = info.isGecici ? '' : resolveLabStepForAction(info, action);
+  // Resimantasyonda da laba gidecek iş yoktur; yalnızca ilgili tamir / ayrılmış protez işi kapanır
+  const step = info.isGecici || info.isResimantasyon ? '' : resolveLabStepForAction(info, action);
   const tamir = info.isTamir ? TAMIR_LAB_ACTIONS[action] : info.isYukseklikKontrolu ? YUKSEKLIK_LAB_ACTIONS[action] : null;
   // Tamir ve yükseklik kontrolünde geçerli bir laba gönderim yanıtı yoksa ('' / 'none' / 'done') lab kaydı açılmaz
   if ((info.isTamir || info.isYukseklikKontrolu) && !tamir) return null;
@@ -6611,11 +6639,10 @@ export async function applyLabAutomation({ hasta, doktorId = '', islem, disNo = 
     ? tamir.protezTuru
     : info.protezTuru;
 
-  const { data: rows, error } = await supabase
-    .from('lab_isleri')
-    .select('*')
-    .ilike('hasta', escapeLikePattern(cleanHasta))
-    .eq('protez_turu', protezTuru);
+  // Resimantasyon hastanın tamir / ayrılmış protez işlerini protez türünden bağımsız arar
+  let itemsQuery = supabase.from('lab_isleri').select('*').ilike('hasta', escapeLikePattern(cleanHasta));
+  if (!info.isResimantasyon) itemsQuery = itemsQuery.eq('protez_turu', protezTuru);
+  const { data: rows, error } = await itemsQuery;
   if (error) throw error;
   const items = (rows || [])
     .filter((r) => String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') === hastaLower)
@@ -6631,6 +6658,17 @@ export async function applyLabAutomation({ hasta, doktorId = '', islem, disNo = 
   let openArrived;
   if (info.isDesimante || tamir) {
     openArrived = [];
+  } else if (info.isResimantasyon) {
+    // Diş destekli resimantasyon yalnızca sabit protez tamirini; implant resimantasyonu ayrıca ayrılmış protezi kapatır
+    openArrived = items.filter(
+      (it) =>
+        isOpenGelen(it) &&
+        isGeldiOrBekleniyor(it) &&
+        teethOverlap(it.disNo, recTeeth) &&
+        (info.isImplantResimantasyon
+          ? it.isAdi === AYRILMIS_PROTEZ_ITEM || it.protezTuru === SABIT_TAMIR_TURU
+          : it.protezTuru === SABIT_TAMIR_TURU)
+    );
   } else if (info.isGecici) {
     openArrived = items.filter(
       (it) =>
@@ -6641,7 +6679,14 @@ export async function applyLabAutomation({ hasta, doktorId = '', islem, disNo = 
       (it) => isOpenGelen(it) && isGeldiOrBekleniyor(it) && teethOverlap(it.disNo, recTeeth)
     );
   } else {
-    openArrived = items.filter((it) => isOpenGelen(it) && it.durum === 'geldi' && teethOverlap(it.disNo, recTeeth));
+    // Ara aşamada ("Geldi" işaretlenmeden klinikte kullanılan) bekleyen ara kalemler de kapanır;
+    // Geçici Protez ve ileri aşamalar isLabItemConsumedByProcedure ile korunur.
+    openArrived = items.filter(
+      (it) =>
+        isOpenGelen(it) &&
+        teethOverlap(it.disNo, recTeeth) &&
+        (it.durum === 'geldi' || (it.durum === 'bekleniyor' && isLabItemConsumedByProcedure(it, islem)))
+    );
   }
   for (const it of openArrived) {
     await closeLabGelen(it.id, { nextStageName: step, tarih: isoTarih });
@@ -6716,7 +6761,16 @@ export async function syncLabWithClinicRecords() {
   const openItems = (gelenRows || [])
     .map(mapLabRow)
     .filter((it) => it.hasta && !parseLabNoteMetadata(it.not).isClosed);
-  if (openItems.length === 0) return { syncedCount: 0 };
+
+  // "Laba Gidecekler": klinikte kalıcı teslimi yapılmış ama hâlâ gönderim bekleyen giden işler
+  const { data: gidenRows, error: gidenErr } = await fetchAllRows(() =>
+    supabase.from('lab_isleri').select('*').eq('yon', 'giden').eq('durum', 'bekleniyor').order('id')
+  );
+  if (gidenErr) throw gidenErr;
+  const waitingGiden = (gidenRows || [])
+    .map(mapLabRow)
+    .filter((it) => it.hasta && it.protezTuru && isoOk(it.tarih));
+  if (openItems.length === 0 && waitingGiden.length === 0) return { syncedCount: 0 };
 
   // Kaynak (giden) işin tarihi: referans tarih için
   const sourceIds = [...new Set(openItems.map((it) => it.kaynakId).filter(Boolean))];
@@ -6732,7 +6786,7 @@ export async function syncLabWithClinicRecords() {
 
   // Yalnızca açık işi olan hastaların klinik kayıtları
   const patientNames = new Map();
-  openItems.forEach((it) => {
+  [...openItems, ...waitingGiden].forEach((it) => {
     if (!patientNames.has(lower(it.hasta))) patientNames.set(lower(it.hasta), it.hasta.trim());
   });
   const recsByPatient = new Map();
@@ -6757,6 +6811,19 @@ export async function syncLabWithClinicRecords() {
     );
   }
 
+  // Aynı protez türünde kalıcı teslim / simantasyon kaydı mı (Monolitik Zirkon Provası dahil:
+  // teslim === 'Teslim Edildi' ise siman alanı boş olsa bile kalıcı teslim sayılır)
+  const isPermanentDeliveryRec = (rec, protezTuru) => {
+    const info = getLabAutomationForProcedure(String(rec.islem || '').trim());
+    if (!info || info.protezTuru !== protezTuru || info.isGecici) return false;
+    const teslim = String(rec.teslim_durumu || '').trim();
+    if (teslim.startsWith('Teslim Edilmedi')) return false;
+    if (teslim === 'Teslim Edildi') return true;
+    const siman = String(rec.simantasyon_durumu || '').trim();
+    if (info.isDelivery && (!info.isDentin || siman.startsWith('Evet'))) return true;
+    return siman.startsWith('Evet');
+  };
+
   let syncedCount = 0;
   for (const it of openItems) {
     const recs = recsByPatient.get(lower(it.hasta)) || [];
@@ -6778,17 +6845,54 @@ export async function syncLabWithClinicRecords() {
       if (it.protezTuru === SABIT_TAMIR_TURU) {
         return islem === SABIT_PROTEZ_RESIMANTASYON_ISLEM || islem === IMPLANT_RESIMANTASYON_ISLEM;
       }
-      if (!info || info.protezTuru !== it.protezTuru) return false;
-      const teslim = String(rec.teslim_durumu || '').trim();
-      if (teslim.startsWith('Teslim Edilmedi')) return false;
-      const siman = String(rec.simantasyon_durumu || '').trim();
-      if (info.isDelivery && !info.isGecici && (!info.isDentin || teslim === 'Teslim Edildi' || siman.startsWith('Evet'))) {
-        return true;
-      }
-      return siman.startsWith('Evet') && !info.isGecici;
+      return isPermanentDeliveryRec(rec, it.protezTuru);
     });
-    if (!matched) continue;
-    await closeLabGelen(it.id, { nextStageName: '', tarih: matched.tarih });
+    if (matched) {
+      await closeLabGelen(it.id, { nextStageName: '', tarih: matched.tarih });
+      syncedCount += 1;
+      continue;
+    }
+
+    // Kalıcı teslim yoksa: ara aşama kalemi kendi klinik aşamasında (ya da sonrasında) kullanılmış olabilir.
+    // Geçici Protez, final kalemler, tamir ve ayrılmış protez yalnızca yukarıdaki kurallarla kapanır.
+    if (it.isAdi === 'Geçici Protez' || it.isAdi === AYRILMIS_PROTEZ_ITEM || it.protezTuru === SABIT_TAMIR_TURU) continue;
+    const stageMatched = recs.find((rec) => {
+      if (refOk && rec.tarih < refDate) return false;
+      if (!teethOverlap(it.disNo, parseRecordTeeth(rec.dis_no))) return false;
+      const islem = String(rec.islem || '').trim();
+      const info = getLabAutomationForProcedure(islem);
+      if (!info || info.protezTuru !== it.protezTuru) return false;
+      // Teslim edilmemiş kalıcı teslim kaydı ara kalemi kapatmaz
+      if (isPermanentDeliveryInfo(info) && String(rec.teslim_durumu || '').trim().startsWith('Teslim Edilmedi')) {
+        return false;
+      }
+      return isLabItemConsumedByProcedure(it, islem);
+    });
+    if (!stageMatched) continue;
+    const stageInfo = getLabAutomationForProcedure(String(stageMatched.islem || '').trim());
+    const nextStageName =
+      getNextOutgoingStepForGelen(it.protezTuru, it.isAdi) || (stageInfo?.stage || 'Klinik Aşama');
+    await closeLabGelen(it.id, { nextStageName, tarih: stageMatched.tarih });
+    syncedCount += 1;
+  }
+
+  for (const it of waitingGiden) {
+    const recs = recsByPatient.get(lower(it.hasta)) || [];
+    // Teslimden sonra aynı gün RPT / Glaze olarak açılan iş teslimle kapanmaz
+    const sameDayCloses = it.isAdi !== REVIZYON_STEP_NAME && it.isAdi !== "Glaze'e Gönderim";
+    const delivered = recs.some(
+      (rec) =>
+        (rec.tarih > it.tarih || (rec.tarih === it.tarih && sameDayCloses)) &&
+        teethOverlap(it.disNo, parseRecordTeeth(rec.dis_no)) &&
+        isPermanentDeliveryRec(rec, it.protezTuru)
+    );
+    if (!delivered) continue;
+    const { error: closeErr } = await supabase
+      .from('lab_isleri')
+      .update({ durum: 'gitti' })
+      .eq('id', it.id)
+      .eq('yon', 'giden');
+    if (closeErr) throw closeErr;
     syncedCount += 1;
   }
   return { syncedCount };

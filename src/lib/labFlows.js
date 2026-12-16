@@ -444,8 +444,10 @@ export const MATERIAL_TO_LAB_TYPE = {
  */
 export function getAutoLabAction(islem) {
   if (String(islem || '').trim() === IMPLANT_DESIMANTASYON_ISLEM) return 'done';
-  // Geçici simantasyon: laba gidecek iş yok, bekleyen "Geçici Protez" işi otomatik kapanır
-  return Boolean(getLabAutomationForProcedure(islem)?.isGecici) ? 'done' : '';
+  // Geçici simantasyon: laba gidecek iş yok, bekleyen "Geçici Protez" işi otomatik kapanır.
+  // Resimantasyon: laba gidecek iş yok, bekleyen tamir / ayrılmış protez işi otomatik kapanır.
+  const info = getLabAutomationForProcedure(islem);
+  return info?.isGecici || info?.isResimantasyon ? 'done' : '';
 }
 
 function findStep(flow, predicate) {
@@ -498,6 +500,22 @@ export function getLabAutomationForProcedure(islem) {
     stage,
   });
   if (clean === PROTEZ_YUKSEKLIK_ISLEM) return yukseklikInfo();
+  // Resimantasyon / vidalama: tamir ya da abutment ayırma için laba giden protez geri takılır;
+  // laba iş gitmez, yalnızca ilgili gelen tamir / ayrılmış protez işi kapanır
+  if (clean === SABIT_PROTEZ_RESIMANTASYON_ISLEM || clean === IMPLANT_RESIMANTASYON_ISLEM) {
+    return {
+      protezTuru: '',
+      isResimantasyon: true,
+      isImplantResimantasyon: clean === IMPLANT_RESIMANTASYON_ISLEM,
+      lab: '',
+      nextStep: '',
+      glazeStep: '',
+      isDelivery: true,
+      isDentin: false,
+      material: '',
+      stage: '',
+    };
+  }
   if (!clean.includes(' — ')) return null;
   const [material, stageRaw = ''] = clean.split(' — ');
   const protezTuru = MATERIAL_TO_LAB_TYPE[material.trim()];
@@ -603,6 +621,55 @@ function resolveClinicMaterial(protezTuru, patientIslemler = []) {
 }
 
 const FINAL_GELEN_ITEMS = new Set([GLAZELI_PROTEZ, 'Bitmiş Protez', 'Gece Plağı']);
+
+/** Klinik aşama kalıcı teslim / simantasyon mu (geçici, dentin provası ve resimantasyon hariç) */
+export function isPermanentDeliveryInfo(info) {
+  return Boolean(info?.isDelivery) && !info.isGecici && !info.isDentin && !info.isResimantasyon;
+}
+
+/**
+ * Labdan gelen (açık) bir iş, bu klinik işlemle kullanılmış / tüketilmiş sayılır mı?
+ * - Geçici Protez: yalnızca geçici simantasyonla kapanır (ara aşama kapatmaz).
+ * - Final kalemler (Glaze'li Protez, Dentin Prova (Glaze'li), Bitmiş Protez, Gece Plağı):
+ *   yalnızca kalıcı teslim / simantasyonla kapanır (ara aşama kapatmaz).
+ * - Ara kalemler: aynı protez türündeki kendi klinik aşamasıyla, sonraki aşamalarla ya da teslimle kapanır.
+ */
+export function isLabItemConsumedByProcedure(item, islem) {
+  const info = getLabAutomationForProcedure(islem);
+  if (!item || !info?.protezTuru || info.protezTuru !== item.protezTuru) return false;
+  const isAdi = String(item.isAdi || '').trim();
+  const permanent = isPermanentDeliveryInfo(info);
+  if (isAdi === 'Geçici Protez') return Boolean(info.isGecici);
+  if (FINAL_GELEN_ITEMS.has(isAdi) || isAdi === DENTIN_GLAZELI) return permanent;
+
+  const s = trLower(info.stage);
+  const abutment = s.includes('abutment');
+  const altyapi = s.includes('altyapı provası');
+  const dentin = Boolean(info.isDentin);
+  const monolitik = s.includes('monolitik zirkon provası');
+  const kasik = s.includes('kişisel kaşık');
+  const iskelet = s.includes('iskelet');
+  const kapanis = s.includes('kapanış');
+  const disli = s.includes('dişli prova');
+
+  switch (isAdi) {
+    case 'Abutment':
+      return abutment || altyapi || dentin || monolitik || permanent;
+    case 'Metal Altyapı':
+    case 'Zirkonya Altyapı':
+      return altyapi || dentin || permanent;
+    case DENTIN_GLAZESIZ:
+      return dentin || monolitik || permanent;
+    case 'Kişisel Kaşık':
+      return kasik || iskelet || kapanis || disli || permanent;
+    case 'İskelet (Metal)':
+      return iskelet || kapanis || disli || permanent;
+    case 'Mum Duvar / Dişli Prova':
+      return kapanis || disli || permanent;
+    default:
+      return false;
+  }
+}
 
 /**
  * Lab işinin kapanışında hastaya işlenecek klinik kayıtları planlar.
