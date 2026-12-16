@@ -724,7 +724,7 @@ export default function PatientPaymentsPanel({
           {!readOnly && <TeklifKararButonlari teklif={teklif} onKarar={teklifKarar} />}
         </div>
       )}
-      {!teklif?.durum && !readOnly && onTeklifKarar && (recommendedTotal > 0 || ledger.hasCardTotal) && (
+      {!teklif?.durum && !readOnly && onTeklifKarar && (
         <div className="flex justify-end">
           <button
             type="button"
