@@ -117,12 +117,13 @@ export function sortPaymentsChronologicalAsc(payments = []) {
 
 /**
  * Ödeme kartı satırlarından kümülatif kalan bakiye ve özet değerleri hesaplar.
- * Kartta en az bir toplam satırı (artı veya eksi) varsa kart toplamı esas alınır; aksi halde eski
- * hastalar için işlem kayıtlarının toplam ücreti (`recordsTotalUcret`) başlangıç toplamı olur.
+ * Hasta borcu yalnızca karta yazılan Anlaşılan Toplam (orto dışı satırların `toplamTutar`'ı) ve
+ * Orto Toplam (`ortoTur` satırları) üzerinden hesaplanır. İşlem kayıtlarının tarifeden dolan
+ * ücreti (`recordsTotalUcret`) yalnızca tahmini / tavsiye edilen tutardır: borca eklenmez,
+ * sadece öneri göstermek için dönüş objesinde taşınır.
  * Eksi toplam satırları (vazgeçilen tedavi / indirim) kart toplamını ve kalanı düşürür.
- * Orto satırları (`ortoTur`) ayrı toplanır ve üstüne eklenir: orto ücretinin karta yazılması
- * diğer tedavilerin işlem kayıtlarından gelen borcunu gizlemez. `cardTotal` / `hasCardTotal`
- * yalnızca genel (orto dışı) satırları anlatır.
+ * `cardTotal` / `hasCardTotal` yalnızca genel (orto dışı) satırları anlatır. Ödeme alınmış ama
+ * anlaşılan toplam yazılmamışsa `missingTotalWarning` true olur.
  */
 export function computePaymentCardLedger({ payments = [], recordsTotalUcret = 0 } = {}) {
   const sorted = sortPaymentsChronologicalAsc(payments);
@@ -138,17 +139,16 @@ export function computePaymentCardLedger({ payments = [], recordsTotalUcret = 0 
     sorted.reduce((sum, p) => sum + Math.min(0, Number(p?.toplamTutar) || 0), 0)
   );
   const recTotal = roundCurrency(Math.max(0, Number(recordsTotalUcret) || 0));
-  const usesRecordsFallback = !hasCardTotal && recTotal > 0;
-  const genelToplam = hasCardTotal ? cardTotal : recTotal;
+  const genelToplam = cardTotal;
   const effectiveTotal = roundCurrency(genelToplam + ortoToplam);
   const totalOdenen = sumOdenen(sorted);
   const bakiye = roundCurrency(effectiveTotal - totalOdenen);
-  const missingTotalWarning = !hasCardTotal && recTotal === 0 && sumOdenen(ortoToplam ? genel : sorted) > 0;
+  const missingTotalWarning = !hasCardTotal && sumOdenen(ortoToplam ? genel : sorted) > 0;
   const paidRowCount = sorted.filter((p) => (Number(p?.tutar) || 0) > 0).length;
   const unassignedPaidCount = sorted.filter((p) => (Number(p?.tutar) || 0) > 0 && !p?.doktorId).length;
 
-  let running = usesRecordsFallback ? recTotal : 0;
-  let runningToplam = running;
+  let running = 0;
+  let runningToplam = 0;
   let seenToplam = false;
 
   const rows = sorted.map((p) => {
@@ -180,7 +180,6 @@ export function computePaymentCardLedger({ payments = [], recordsTotalUcret = 0 
     effectiveTotal,
     totalOdenen,
     bakiye,
-    usesRecordsFallback,
     missingTotalWarning,
     paidRowCount,
     unassignedPaidCount,
@@ -513,19 +512,6 @@ export function printPaymentCardDocument({ hastaAdi = '', protokolNo = '', ledge
   };
 
   let renderedRows = 0;
-
-  if (safeLedger.usesRecordsFallback && safeLedger.recordsTotalUcret > 0) {
-    appendTableRow(
-      [
-        'İşlemler Toplamı',
-        formatTL(safeLedger.recordsTotalUcret),
-        '',
-        formatTL(safeLedger.recordsTotalUcret),
-      ],
-      'info-row'
-    );
-    renderedRows += 1;
-  }
 
   (safeLedger.rows || []).forEach((row) => {
     appendTableRow([

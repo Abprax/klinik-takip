@@ -313,14 +313,6 @@ export function RecordItemCard({ rec, doctors = [], onEdit, onDelete, onOpenPati
           <span>
             {rec.adet} × {formatTL(rec.birimPrim)} prim
           </span>
-          {(Number(rec.toplamUcret) || 0) > 0 && (
-            <>
-              <span className="text-slate-400">•</span>
-              <span className="font-semibold text-slate-700">
-                Ücret: {formatTL(rec.toplamUcret)}
-              </span>
-            </>
-          )}
         </div>
         {meta.cleanNote && <p className="text-xs text-slate-500 mt-1">{meta.cleanNote}</p>}
         {onKlinikSec && meta.isAnamnez && !isRevised && (
@@ -349,7 +341,7 @@ export function RecordItemCard({ rec, doctors = [], onEdit, onDelete, onOpenPati
           </div>
           {(Number(rec.toplamUcret) || 0) > 0 && (
             <div className={`text-[11px] font-semibold ${isRevised ? 'line-through text-slate-400' : 'text-sky-700'}`}>
-              Hasta: {formatTL(rec.toplamUcret)}
+              Tahmini: {formatTL(rec.toplamUcret)}
             </div>
           )}
         </div>

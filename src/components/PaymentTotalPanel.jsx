@@ -257,7 +257,7 @@ export default function PaymentTotalPanel({
                   onClick={() => setAmountInput(String(recordsTotalUcret))}
                   className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-sm font-semibold text-slate-700 transition"
                 >
-                  Yapılan işlemleri kullan: {formatTL(recordsTotalUcret)}
+                  Yapılan işlemlerin tavsiye edilen tutarını kullan: {formatTL(recordsTotalUcret)}
                 </button>
               )}
             </div>

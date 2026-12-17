@@ -434,7 +434,7 @@ export default function DoctorsTab({
       'Muayene Sayısı': r.muayeneSayisi,
       'Toplam İşlem Adedi': r.toplamAdet,
       'Toplam Prim (₺)': r.toplamPrim,
-      'Üretilen Hasta Ücreti (₺)': r.toplamUcret,
+      'Tahmini Liste Tutarı (₺)': r.toplamUcret,
     }));
 
     const sheets = [{ name: 'Doktor Özeti', rows: summaryRows }];
@@ -451,7 +451,7 @@ export default function DoctorsTab({
         İşlem: rec.islem,
         Adet: rec.adet,
         'Toplam Prim (₺)': rec.toplamPrim,
-        'Toplam Ücret (₺)': rec.toplamUcret,
+        'Tahmini Liste Tutarı (₺)': rec.toplamUcret,
       };
     });
     if (allRecRows.length > 0) {
@@ -563,7 +563,7 @@ export default function DoctorsTab({
               </div>
             </div>
             <div className="rounded-xl bg-indigo-50 border border-indigo-200 px-3.5 py-2.5 col-span-2 lg:col-span-1">
-              <div className="text-xs font-semibold text-indigo-700">Üretilen Ciro</div>
+              <div className="text-xs font-semibold text-indigo-700">Tahmini Liste Tutarı</div>
               <div className="text-2xl sm:text-3xl font-extrabold text-indigo-900 tabular-nums mt-0.5">
                 {formatTL(selectedDetail.toplamUcret)}
               </div>
@@ -641,7 +641,7 @@ export default function DoctorsTab({
                     <th className="py-1.5 px-3">Kategori</th>
                     <th className="py-1.5 px-3 text-right">Adet</th>
                     <th className="py-1.5 px-3 text-right">Toplam Prim</th>
-                    <th className="py-1.5 px-4 sm:px-5 text-right">Hasta Ücreti</th>
+                    <th className="py-1.5 px-4 sm:px-5 text-right">Tahmini Liste Tutarı</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -872,7 +872,7 @@ export default function DoctorsTab({
                               isRevised ? 'line-through text-slate-400' : 'text-sky-700'
                             }`}
                           >
-                            Hasta: {formatTL(rec.toplamUcret)}
+                            Tahmini: {formatTL(rec.toplamUcret)}
                           </div>
                         )}
                       </div>
@@ -1056,7 +1056,7 @@ export default function DoctorsTab({
           </div>
           <div className="rounded-xl bg-indigo-50 border border-indigo-200 px-3.5 py-2.5 col-span-2 lg:col-span-1">
             <div className="text-xs font-semibold text-indigo-700">
-              {role.isDoctor ? 'Hasta Ücreti' : 'Hasta Ücreti / Tahsilat'}
+              {role.isDoctor ? 'Tahmini Liste Tutarı' : 'Tahmini Liste Tutarı / Tahsilat'}
             </div>
             <div className="text-2xl sm:text-3xl font-extrabold text-indigo-900 tabular-nums mt-0.5">
               {formatTL(kpiTotals.ucret)}
@@ -1106,7 +1106,7 @@ export default function DoctorsTab({
             <span className="text-right">Muayene</span>
             <span className="text-right">İşlem</span>
             <span className="text-right">Hakediş Primi</span>
-            <span className="text-right">Hasta Ücreti</span>
+            <span className="text-right">Tahmini Liste Tutarı</span>
             <span className="text-right">İşlemler</span>
           </div>
 
@@ -1169,7 +1169,7 @@ export default function DoctorsTab({
                         <strong className="text-emerald-700">{formatTL(row.toplamPrim)}</strong>
                       </span>
                       <span>
-                        Ücret:{' '}
+                        Tahmini:{' '}
                         <strong className="text-indigo-900">{formatTL(row.toplamUcret)}</strong>
                       </span>
                     </div>

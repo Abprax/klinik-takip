@@ -418,13 +418,19 @@ export default function PatientPaymentsPanel({
   if (!totalPanel && !isFormOpen) {
     if (!ledger.hasCardTotal && recommendedTotal > 0) {
       notice = {
-        text: `Tedavi planı hazır (${formatTL(recommendedTotal)}); anlaşılan tutar henüz karta yazılmadı.`,
+        text: `Tedavi planı hazır (tahmini ${formatTL(recommendedTotal)}); anlaşılan tutar henüz karta yazılmadı.`,
         action: 'Anlaşılan Tutarı Belirle',
         onAction: () => openTotalPanel({ scope: '' }),
       };
     } else if (ledger.missingTotalWarning) {
       notice = {
         text: 'Kartta anlaşılan tutar yok; kalan borç hesaplanamıyor.',
+        action: 'Anlaşılan Tutarı Belirle',
+        onAction: () => openTotalPanel({ scope: '' }),
+      };
+    } else if (!ledger.hasCardTotal && ledger.recordsTotalUcret > 0) {
+      notice = {
+        text: `Yapılan işlemlerin tavsiye edilen toplamı ${formatTL(ledger.recordsTotalUcret)}; anlaşılan tutar henüz karta yazılmadı.`,
         action: 'Anlaşılan Tutarı Belirle',
         onAction: () => openTotalPanel({ scope: '' }),
       };
@@ -621,8 +627,7 @@ export default function PatientPaymentsPanel({
               {ledger.totalReduction < 0 && (
                 <div>Vazgeçilen / düşülen: −{formatTL(Math.abs(ledger.totalReduction))}</div>
               )}
-              {ledger.usesRecordsFallback && <div>İşlem kayıtlarından (otomatik)</div>}
-              {!hasAnyTotal && !ledger.usesRecordsFallback && <div>Henüz belirlenmedi</div>}
+              {!hasAnyTotal && <div>Henüz belirlenmedi</div>}
             </div>
           </div>
 
@@ -1038,17 +1043,7 @@ export default function PatientPaymentsPanel({
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 text-sm sm:text-[0.9375rem] tabular-nums">
-            {ledger.usesRecordsFallback && (
-              <tr className="text-slate-600">
-                <td className="px-3 py-2.5">İşlem Kayıtları Toplamı</td>
-                <td className="px-3 py-2.5 text-right font-semibold">{formatTL(ledger.recordsTotalUcret)}</td>
-                <td className="px-3 py-2.5" />
-                <td className="px-3 py-2.5 text-right font-semibold">{formatTL(ledger.recordsTotalUcret)}</td>
-                {!readOnly && <td />}
-              </tr>
-            )}
-
-            {ledger.rows.length === 0 && !ledger.usesRecordsFallback && (
+            {ledger.rows.length === 0 && (
               <tr>
                 <td colSpan={readOnly ? 4 : 5} className="px-3 py-8 text-center text-sm text-slate-500">
                   Ödeme kartında henüz kayıt bulunmuyor.
@@ -1139,7 +1134,7 @@ export default function PatientPaymentsPanel({
             })}
           </tbody>
 
-          {(ledger.rows.length > 0 || ledger.usesRecordsFallback) && (
+          {ledger.rows.length > 0 && (
             <tfoot>
               <tr className="border-t border-slate-300 text-sm sm:text-[0.9375rem] font-bold text-slate-900 tabular-nums">
                 <td className="px-3 py-2.5">Genel Toplam</td>

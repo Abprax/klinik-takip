@@ -1233,12 +1233,11 @@ export async function getPatientsOverview() {
         islemSayisi: 0,
         toplamPrim: 0,
         islemToplam: 0,
-        ortoIslemToplam: 0,
         kartToplam: 0,
         ortoToplam: 0,
         sonOdeme: '',
         // Ödeme takibi için tarihli hareketler (listeye dönmeden önce çıkarılır)
-        hareket: { kart: [], orto: [], islem: [], ortoIslem: [], odeme: [] },
+        hareket: { kart: [], orto: [], odeme: [] },
         toplamTutar: 0,
         toplamUcret: 0,
         toplamOdenen: 0,
@@ -1308,11 +1307,6 @@ export async function getPatientsOverview() {
     entry.islemSayisi += 1;
     entry.toplamPrim += Number(r.toplam_prim) || 0;
     entry.islemToplam += Number(r.toplam_ucret) || 0;
-    if (isOrtoKategori(r.kategori)) entry.ortoIslemToplam += Number(r.toplam_ucret) || 0;
-    entry.hareket[isOrtoKategori(r.kategori) ? 'ortoIslem' : 'islem'].push({
-      tarih: candidate.tarih,
-      tutar: Number(r.toplam_ucret) || 0,
-    });
     considerActivityDate(entry, candidate, isBel);
   });
 
@@ -1358,9 +1352,6 @@ export async function getPatientsOverview() {
     }
   });
 
-  // Anlaşılan orto ücreti karta yazıldıysa orto işlem ücretleri ayrıca borca eklenmez.
-  const islemBorcu = (m) => m.islemToplam - (roundCurrency(m.ortoToplam) !== 0 ? m.ortoIslemToplam : 0);
-
   // Ortak hesaplar (eşler / aile): üyelerin kartı tek kart gibi hesaplanır.
   const accounts = new Map();
   map.forEach((item) => {
@@ -1369,25 +1360,23 @@ export async function getPatientsOverview() {
     accounts.get(item.ortakHesap).push(item);
   });
   const todayIso = toIsoDateLocal(new Date());
-  const odemeDurumu = (members, kartVar) =>
+  // Borç yalnızca karta yazılan anlaşılan / orto toplamlarından doğar; işlem kayıtlarının
+  // tarifeden gelen ücreti tahmini tutardır ve borç sayılmaz.
+  const odemeDurumu = (members) =>
     hesaplaOdemeDurumu({
       todayIso,
-      borclar: members.flatMap(({ hareket: h, ortoToplam }) => [
-        ...(kartVar ? h.kart : [...h.islem, ...(roundCurrency(ortoToplam) !== 0 ? [] : h.ortoIslem)]),
-        ...h.orto,
-      ]),
+      borclar: members.flatMap(({ hareket: h }) => [...h.kart, ...h.orto]),
       odemeler: members.flatMap((m) => m.hareket.odeme),
     });
   const accountTotals = new Map();
   accounts.forEach((members, key) => {
     if (members.length < 2) return;
-    const kartVar = members.some((m) => m.kartVar);
-    const total = members.reduce((s, m) => s + (kartVar ? m.kartToplam : islemBorcu(m)) + m.ortoToplam, 0);
+    const total = members.reduce((s, m) => s + m.kartToplam + m.ortoToplam, 0);
     const odenen = members.reduce((s, m) => s + m.toplamOdenen, 0);
     accountTotals.set(key, {
       total: roundCurrency(total),
       odenen: roundCurrency(odenen),
-      odemeTakip: odemeDurumu(members, kartVar),
+      odemeTakip: odemeDurumu(members),
       names: members.map((m) => m.hastaAdi).sort((a, b) => a.localeCompare(b, 'tr-TR')),
     });
   });
@@ -1397,7 +1386,7 @@ export async function getPatientsOverview() {
       const shared = item.ortakHesap ? accountTotals.get(item.ortakHesap) : null;
       const effectiveTotal = shared
         ? shared.total
-        : roundCurrency((item.kartVar ? item.kartToplam : islemBorcu(item)) + item.ortoToplam);
+        : roundCurrency(item.kartToplam + item.ortoToplam);
       const totalOdenen = shared ? shared.odenen : roundCurrency(item.toplamOdenen);
       const planToplam = roundCurrency(planToplamByName.get(item.hastaAdi.toLocaleLowerCase('tr-TR')) || 0);
       return {
@@ -1412,7 +1401,7 @@ export async function getPatientsOverview() {
         toplamUcret: effectiveTotal,
         toplamOdenen: totalOdenen,
         bakiye: roundCurrency(effectiveTotal - totalOdenen),
-        odemeTakip: shared ? shared.odemeTakip : odemeDurumu([{ ...item, hareket }], item.kartVar),
+        odemeTakip: shared ? shared.odemeTakip : odemeDurumu([{ ...item, hareket }]),
       };
     })
     .sort((a, b) => {

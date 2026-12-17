@@ -123,7 +123,7 @@ function ImplantBrandPriceCard({ tarife, onTariffUpdated, showLoading, hideLoadi
         <div>
           <h3 className="text-sm sm:text-base font-extrabold text-white tracking-wide">🔩 İmplant Marka Fiyatları</h3>
           <p className="text-xs text-slate-300">
-            İmplant Yerleştirme seçildiğinde markaya göre hasta ücreti otomatik gelir (implant başına).
+            İmplant Yerleştirme seçildiğinde markaya göre tavsiye edilen fiyat otomatik gelir (implant başına).
           </p>
         </div>
         <span className="text-xs font-bold text-slate-200">{rows.length} marka</span>
@@ -150,7 +150,7 @@ function ImplantBrandPriceCard({ tarife, onTariffUpdated, showLoading, hideLoadi
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <label className="text-xs sm:text-sm text-slate-600 flex items-center gap-1.5">
-                <span className="font-medium">Hasta Ücreti (₺):</span>
+                <span className="font-medium">Tavsiye Edilen Fiyat (₺):</span>
                 <input
                   type="number"
                   min={0}
@@ -199,7 +199,7 @@ function ImplantBrandPriceCard({ tarife, onTariffUpdated, showLoading, hideLoadi
           />
         </div>
         <div className="sm:col-span-4">
-          <label className="block text-sm font-semibold text-slate-600 mb-1">Hasta Ücreti (₺)</label>
+          <label className="block text-sm font-semibold text-slate-600 mb-1">Tavsiye Edilen Fiyat (₺)</label>
           <input
             type="number"
             min={0}
@@ -515,7 +515,7 @@ export default function TariffTab({
           <div className="min-w-0 xl:shrink-0">
             <h2 className="text-lg sm:text-xl font-bold text-slate-900">Tarife &amp; Prim Ayarları</h2>
             <p className="text-sm text-slate-500">
-              İşlem kataloğu, sabit birim prim ve hasta ücreti yönetimi.
+              İşlem kataloğu, sabit birim prim ve tavsiye edilen fiyat yönetimi.
             </p>
           </div>
 
@@ -622,6 +622,14 @@ export default function TariffTab({
         })}
       </div>
 
+      <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 flex items-start gap-2.5">
+        <Info className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+        <p className="text-xs sm:text-sm text-amber-900">
+          Tavsiye edilen fiyatlar tahmini referanstır; ödeme kartına anlaşılan tutar yazılmadıkça hastaya borç
+          oluşturmaz.
+        </p>
+      </div>
+
       {activeTab === 'cerrahi' && (
         <div className="rounded-xl bg-indigo-50 border border-indigo-200 px-3.5 py-2.5 flex items-start gap-2.5">
           <Info className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
@@ -696,7 +704,7 @@ export default function TariffTab({
             />
           </div>
           <div className="sm:col-span-2">
-            <label className="block text-sm font-semibold text-slate-600 mb-1">Hasta Ücreti (₺)</label>
+            <label className="block text-sm font-semibold text-slate-600 mb-1">Tavsiye Edilen Fiyat (₺)</label>
             <input
               type="number"
               min={0}
@@ -760,7 +768,7 @@ export default function TariffTab({
               <div className="hidden lg:grid lg:grid-cols-[minmax(0,2.5fr)_minmax(0,1fr)_minmax(0,1fr)_auto] gap-4 px-5 py-1.5 bg-slate-50 border-b border-slate-100 text-xs font-bold uppercase tracking-wide text-slate-500">
                 <span>İşlem Adı</span>
                 <span>Birim Prim (₺)</span>
-                <span>Hasta Ücreti (₺)</span>
+                <span>Tavsiye Edilen Fiyat (₺)</span>
                 <span className="text-right">İşlem</span>
               </div>
 
@@ -820,7 +828,7 @@ export default function TariffTab({
                             isAnteriorRow ? 'invisible' : ''
                           }`}
                         >
-                          <span className="lg:hidden font-medium">Ücret:</span>
+                          <span className="lg:hidden font-medium">Tavsiye Edilen:</span>
                           <input
                             type="number"
                             min={0}

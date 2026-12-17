@@ -120,7 +120,7 @@ export default function ReportTab({
       Adet: r.adet,
       'Birim Prim (₺)': r.birimPrim,
       'Toplam Prim (₺)': r.toplamPrim,
-      'Hasta Ücreti (₺)': r.toplamUcret,
+      'Tahmini Liste Tutarı (₺)': r.toplamUcret,
       Not: r.not || '',
     }));
 
@@ -249,7 +249,7 @@ export default function ReportTab({
             </div>
           </div>
           <div className="rounded-xl bg-sky-50 border border-sky-200 px-3.5 py-2.5">
-            <div className="text-xs font-semibold text-sky-700">Üretilen Hasta Ücreti</div>
+            <div className="text-xs font-semibold text-sky-700">Tahmini Liste Tutarı</div>
             <div className="text-2xl sm:text-3xl font-extrabold text-sky-900 tabular-nums mt-0.5">
               {formatTL(filteredTotals.ucret)}
             </div>
@@ -502,7 +502,7 @@ export default function ReportTab({
                           isRevised ? 'line-through text-slate-400' : 'text-sky-700'
                         }`}
                       >
-                        Hasta: {formatTL(rec.toplamUcret)}
+                        Tahmini: {formatTL(rec.toplamUcret)}
                       </div>
                     )}
                   </div>
