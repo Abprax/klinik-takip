@@ -454,8 +454,8 @@ export function getProcedureUnitPrim(islemName, tarife = []) {
     return 0;
   }
 
-  if (lower === 'kanal dolumu (obturasyon)') {
-    const own = findTariffItem(tarife, clean);
+  if (lower === 'kanal dolumu' || lower === 'kanal dolumu (obturasyon)') {
+    const own = findTariffItem(tarife, 'Kanal Dolumu') || findTariffItem(tarife, 'Kanal Dolumu (Obturasyon)');
     if (own) return Number(own.birimPrim) || 0;
     const kanalPrice = findTariffPrice(tarife, 'Kanal');
     return kanalPrice !== null ? kanalPrice : 0;
@@ -536,8 +536,8 @@ export function getProcedureDefaultFee(islemName, tarife = []) {
   ) {
     return 0;
   }
-  if (lower === 'kanal dolumu (obturasyon)') {
-    const own = findTariffItem(tarife, clean);
+  if (lower === 'kanal dolumu' || lower === 'kanal dolumu (obturasyon)') {
+    const own = findTariffItem(tarife, 'Kanal Dolumu') || findTariffItem(tarife, 'Kanal Dolumu (Obturasyon)');
     if (own) return Number(own.hastaUcreti) || 0;
     const kanalFee = findTariffFee(tarife, 'Kanal');
     return kanalFee !== null ? kanalFee : 0;

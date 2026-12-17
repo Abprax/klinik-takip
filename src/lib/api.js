@@ -2435,6 +2435,8 @@ export async function addRecord(payload) {
   if (!islem) throw new Error('Lütfen bir işlem seçiniz.');
   if (!adet || adet < 1 || !Number.isFinite(adet)) throw new Error('Adet en az 1 olmalıdır.');
 
+  await assertKanalAraSeansAyniGun({ hasta, tarih, disNo, islem, anamnez });
+
   const kanalUstuEval = await validateKanalUstuDolguContext({
     hasta,
     disNo,
@@ -2729,13 +2731,14 @@ async function syncTreatmentPlansOnRecordAddedSafe(args) {
 }
 
 // ---------------------------------------------------------------------------
-// Kanal adım takibi: dolum girilince eksik ön adımlar (başlangıç + şekillendirme)
-// tarihi belirsiz, hekimsiz, 0 ₺ kayıt olarak eklenir. Normal ve RT ayrı sayılır.
-// Diş başına: dolum sayısı kadar başlangıç / ara seans bulunmalı; eksik olan eklenir.
+// Kanal adım takibi: dolum girilince eksik kanal başlangıcı tarihi belirsiz, hekimsiz, 0 ₺ kayıt
+// olarak eklenir. Normal ve RT ayrı sayılır. Kanal tedavisinin tamamlanması için başlangıç + dolum
+// yeterlidir; ara seans zorunlu değildir ve asla otomatik eklenmez.
+// Diş başına: dolum sayısı kadar başlangıç bulunmalı; eksik olan eklenir.
 // ---------------------------------------------------------------------------
 const KANAL_ON_ADIMLAR = {
-  normal: ['Kanal Başlangıcı (Ekstirpasyon & Pulpa Açımı)', 'Kanal Ara Seansı (Biyomekanik Preparasyon)'],
-  rt: ['Kanal Başlangıcı (RT)', 'Kanal Ara Seansı (RT)'],
+  normal: ['Kanal Başlangıcı'],
+  rt: ['Kanal Başlangıcı (RT)'],
 };
 
 function kanalAdimTuru(islem) {
@@ -2761,7 +2764,7 @@ export async function ensureKanalOnAdimlari({ hasta, disNo, islem }) {
     const m = parseNoteMetadata(r.not);
     return !m.isAnamnez && !m.revisedTo && kanalAdimTuru(r.islem)?.tur === dolum.tur;
   });
-  const [baslangicIslem, sekillendirmeIslem] = KANAL_ON_ADIMLAR[dolum.tur];
+  const [baslangicIslem] = KANAL_ON_ADIMLAR[dolum.tur];
   const rows = [];
   for (const tooth of teeth) {
     const say = { dolum: 0, baslangic: 0, sekillendirme: 0 };
@@ -2770,7 +2773,6 @@ export async function ensureKanalOnAdimlari({ hasta, disNo, islem }) {
     });
     const eksik = [];
     if (say.baslangic < say.dolum) eksik.push(baslangicIslem);
-    if (say.sekillendirme < say.dolum) eksik.push(sekillendirmeIslem);
     eksik.forEach((adimIslem) =>
       rows.push({
         tarih: 'Belirsiz',
@@ -2797,6 +2799,49 @@ export async function ensureKanalOnAdimlari({ hasta, disNo, islem }) {
   return rows.length;
 }
 
+/**
+ * Aynı gün kuralı (normal ve RT ayrı): aynı hasta + aynı diş + aynı gün için Kanal Ara Seansı,
+ * kendi türündeki Kanal Başlangıcı veya Kanal Dolumu ile birlikte bulunamaz. İki yönlü kontrol edilir
+ * (ara seans eklenirken başlangıç/dolum varsa, başlangıç/dolum eklenirken ara seans varsa hata).
+ * Kayıtsız / dış hasta kartı, tarihi belirsiz, anamnez ve revize edilmiş kayıtlar kurala girmez.
+ */
+async function assertKanalAraSeansAyniGun({
+  hasta,
+  tarih,
+  disNo,
+  islem,
+  excludeRecordIds = [],
+  anamnez = false,
+  revised = false,
+}) {
+  if (anamnez || revised) return;
+  const yeni = kanalAdimTuru(islem);
+  if (!yeni) return;
+  const gun = String(tarih || '').trim();
+  const ad = String(hasta || '').trim();
+  if (!gun || gun === 'Belirsiz' || !ad || isKayitsizDisHasta(ad)) return;
+  const teeth = parseRecordTeeth(disNo);
+  if (teeth.length === 0) return;
+  const haric = new Set((excludeRecordIds || []).filter(Boolean).map(String));
+  const cakisan = new Set();
+  for (const r of await fetchPatientRecordsByName(ad)) {
+    if (haric.has(String(r.id)) || String(r.tarih || '').trim() !== gun) continue;
+    const m = parseNoteMetadata(r.not);
+    if (m.isAnamnez || m.revisedTo || m.isTarihBelirsiz) continue;
+    const mevcut = kanalAdimTuru(r.islem);
+    if (!mevcut || mevcut.tur !== yeni.tur || mevcut.adim === yeni.adim) continue;
+    if (mevcut.adim !== 'sekillendirme' && yeni.adim !== 'sekillendirme') continue;
+    parseRecordTeeth(r.disNo)
+      .filter((t) => teeth.includes(t))
+      .forEach((t) => cakisan.add(t));
+  }
+  if (cakisan.size === 0) return;
+  const rt = yeni.tur === 'rt' ? ' (RT)' : '';
+  throw new Error(
+    `Aynı gün aynı dişe (${sortTeethFdi([...cakisan]).join(', ')}) Kanal Ara Seansı${rt} ile Kanal Başlangıcı${rt}/Dolumu${rt} birlikte girilemez. Önce ara seansı silin veya başka bir güne alın.`
+  );
+}
+
 // Kanal ve protez ön adımları; hata kaydı engellemez, mesaj olarak döner
 async function ensureKanalOnAdimlariSafe(args) {
   const mesajlar = [];
@@ -2804,7 +2849,7 @@ async function ensureKanalOnAdimlariSafe(args) {
   let hata = false;
   try {
     const n = await ensureKanalOnAdimlari(args);
-    if (n) mesajlar.push(`${n} kanal adımı (başlangıç / şekillendirme) tarihi belirsiz ve hekimsiz eklendi.`);
+    if (n) mesajlar.push(`${n} kanal adımı (başlangıç) tarihi belirsiz ve hekimsiz eklendi.`);
     count += n;
   } catch (err) {
     hata = true;
@@ -3292,6 +3337,15 @@ export async function updateRecord(payload) {
   if (Number.isNaN(birimPrim) || birimPrim < 0) throw new Error('Geçerli bir birim prim tutarı giriniz.');
 
   const notMeta = parseNoteMetadata(not);
+  await assertKanalAraSeansAyniGun({
+    hasta,
+    tarih,
+    disNo,
+    islem,
+    excludeRecordIds: [id],
+    anamnez: notMeta.isAnamnez,
+    revised: Boolean(notMeta.revisedTo),
+  });
   const kanalUstuEval = await validateKanalUstuDolguContext({
     hasta,
     disNo,
@@ -3569,6 +3623,15 @@ export async function reviseRecord(payload) {
   if (!newIslem) throw new Error('Lütfen yeni işlemi seçiniz.');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(newTarih)) throw new Error('Lütfen geçerli bir yeni tarih seçiniz.');
   if (Number.isNaN(newBirimPrim) || newBirimPrim < 0) throw new Error('Geçerli bir yeni prim tutarı giriniz.');
+
+  // Revize edilen eski kayıt kurala girmez; yeni kayıt yeni tarihte kontrol edilir
+  await assertKanalAraSeansAyniGun({
+    hasta: oldRecord.hasta,
+    tarih: newTarih,
+    disNo: oldRecord.disNo,
+    islem: newIslem,
+    excludeRecordIds: [oldRecord.id],
+  });
 
   const kanalUstuEval = await validateKanalUstuDolguContext({
     hasta: oldRecord.hasta,
@@ -5196,6 +5259,21 @@ export async function saveShift(tarih, vardiyaTipi, doktorId = '', not = '') {
   };
 }
 
+/** Tamamlanmış randevunun bağlı kayıtları (aynı gün, aynı hasta, aynı başlangıç saati) — yalnızca id'ler */
+async function randevuBagliKayitIdleri(appt) {
+  if (!appt?.tarih) return [];
+  const hastaLower = String(appt.hasta || '').trim().toLocaleLowerCase('tr-TR');
+  const start = String(appt.baslangic_saati || '').trim();
+  const { data } = await supabase.from('kayitlar').select('id, hasta, saat').eq('tarih', appt.tarih);
+  return (data || [])
+    .filter(
+      (r) =>
+        String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') === hastaLower &&
+        parseTimeRange(r.saat || '').start === start
+    )
+    .map((r) => r.id);
+}
+
 export async function saveAppointment(payload) {
   const id = String(payload?.id || '').trim();
   const tarih = String(payload?.tarih || '').trim();
@@ -5239,6 +5317,16 @@ export async function saveAppointment(payload) {
     // Tamamlanmış randevu "Gelmedi" / "İptal" yapılırsa tamamlanınca oluşan hasta kaydı
     // ve otomatik lab işi geri alınır.
     wasCompleted = oldAppt?.durum === 'Tamamlandı';
+    // Tamamlanan randevu kayda dönüşür / bağlı kaydı güncellenir: kanal aynı gün kuralı kayıt yazılmadan denetlenir
+    if (durum === 'Tamamlandı') {
+      await assertKanalAraSeansAyniGun({
+        hasta,
+        tarih,
+        disNo,
+        islem,
+        excludeRecordIds: wasCompleted ? await randevuBagliKayitIdleri(oldAppt) : [],
+      });
+    }
     if (oldAppt && oldAppt.durum === 'Tamamlandı' && (durum === 'Gelmedi' || durum === 'İptal')) {
       undoneRecCount = await deleteAppointmentLinkedRecords(oldAppt, id);
       labUndo = await undoLabAutomationForAppointment(oldAppt);
@@ -5341,6 +5429,7 @@ export async function saveAppointment(payload) {
       }
     }
   } else {
+    if (durum === 'Tamamlandı') await assertKanalAraSeansAyniGun({ hasta, tarih, disNo, islem });
     const { data: insRow, error } = await supabase
       .from('randevular')
       .insert({
@@ -5462,6 +5551,9 @@ export async function completeAppointmentWithPrim(
   const simText = String(simantasyonDurumu || '').trim();
   if (!appt || !appt.id) throw new Error('Randevu bilgisi eksik.');
   const isRpt = isLabActionNotDelivered(labAction);
+
+  // Randevu "Tamamlandı" yapılmadan önce (kayda dönüşeceği için) kanal aynı gün kuralı denetlenir
+  await assertKanalAraSeansAyniGun({ hasta: appt.hasta, tarih: appt.tarih, disNo: appt.disNo, islem: appt.islem });
 
   const kanalUstuEval = await validateKanalUstuDolguContext({
     hasta: appt.hasta,

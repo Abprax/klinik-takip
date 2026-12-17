@@ -169,12 +169,12 @@ export const IMPLANT_PLACEMENT_PROCEDURES = [
 ];
 
 export const ENDO_STEPS = [
-  { name: 'Kanal Başlangıcı (Ekstirpasyon & Pulpa Açımı)', label: '1. Kanal Başlangıcı (Ekstirpasyon & Pulpa Açımı)', paid: false, seansBazli: false },
-  { name: 'Kanal Ara Seansı (Biyomekanik Preparasyon)', label: '2. Kanal Ara Seansı (Biyomekanik Preparasyon)', paid: false, seansBazli: false },
-  { name: 'Kanal İçi Pansuman / İlaç Değişimi', label: '3. Kanal İçi Pansuman / İlaç Değişimi', paid: false, seansBazli: false },
-  { name: 'Kanal Dolumu (Obturasyon)', label: '4. Kanal Dolumu (Obturasyon)', paid: true, seansBazli: false },
-  { name: 'Kanal Dolumu — Tek Kanallı (Obturasyon)', label: '4a. Kanal Dolumu — Tek Kanallı (Obturasyon)', paid: true, seansBazli: false },
-  { name: 'Kanal Dolumu — Çok Kanallı (Obturasyon)', label: '4b. Kanal Dolumu — Çok Kanallı (Obturasyon)', paid: true, seansBazli: false },
+  { name: 'Kanal Başlangıcı', label: '1. Kanal Başlangıcı', paid: false, seansBazli: false },
+  { name: 'Kanal Ara Seansı', label: '2. Kanal Ara Seansı', paid: false, seansBazli: false },
+  { name: 'Kanal Dolumu', label: '3. Kanal Dolumu', paid: true, seansBazli: false },
+  { name: 'Kanal Dolumu — Tek Kanallı (Obturasyon)', label: '3a. Kanal Dolumu — Tek Kanallı (Obturasyon)', paid: true, seansBazli: false },
+  { name: 'Kanal Dolumu — Çok Kanallı (Obturasyon)', label: '3b. Kanal Dolumu — Çok Kanallı (Obturasyon)', paid: true, seansBazli: false },
+  { name: 'Kanal İçi Pansuman / İlaç Değişimi', label: '4. Kanal İçi Pansuman / İlaç Değişimi', paid: false, seansBazli: false },
   { name: 'Kanal Tedavisi Yenileme (Retreatment)', label: '5. Kanal Tedavisi Yenileme (Retreatment)', paid: true, seansBazli: false },
   { name: 'Apeksifikasyon / MTA Tıkaç', label: '6. Apeksifikasyon / MTA Tıkaç', paid: true, seansBazli: false },
   { name: 'Kırık Alet Çıkarımı', label: '7. Kırık Alet Çıkarımı', paid: true, seansBazli: false },
@@ -188,6 +188,14 @@ export const ENDO_STEPS = [
 ];
 
 export const KANAL_DOLUMU_RT_ISLEM = 'Kanal Dolumu (RT)';
+
+// Eski (parantezli) kanal adımı adları → güncel ad. DB'de eski adla kalmış kayıtlar da aynı adım sayılır.
+export const LEGACY_ENDO_RENAMES = {
+  'Kanal Başlangıcı (Ekstirpasyon & Pulpa Açımı)': 'Kanal Başlangıcı',
+  'Kanal Başlangıcı (Ekstirpasyon)': 'Kanal Başlangıcı',
+  'Kanal Ara Seansı (Biyomekanik Preparasyon)': 'Kanal Ara Seansı',
+  'Kanal Dolumu (Obturasyon)': 'Kanal Dolumu',
+};
 export const RETREATMENT_TARIFF_ISLEM = 'Kanal Tedavisi Yenileme (Retreatment)';
 
 export const PROTEZ_TYPES = {
@@ -496,9 +504,9 @@ export const PROCEDURE_TREE = [
   {
     category: 'Endodonti',
     subs: [
-      { name: 'Kanal Tedavisi', items: ['Kanal Başlangıcı (Ekstirpasyon & Pulpa Açımı)', 'Kanal Ara Seansı (Biyomekanik Preparasyon)', 'Kanal İçi Pansuman / İlaç Değişimi', 'Kanal Dolumu (Obturasyon)'] },
+      { name: 'Kanal Tedavisi', items: ['Kanal Başlangıcı', 'Kanal Ara Seansı', 'Kanal Dolumu'] },
       { name: 'Retreatment Tedavisi', items: ['Kanal Başlangıcı (RT)', 'Kanal Ara Seansı (RT)', 'Kanal İçi Pansuman / İlaç Değişimi (RT)', 'Kanal Dolumu (RT)'] },
-      { name: 'Diğer', items: ['Fiber Post / Vidalı Post Uygulaması', 'Apeksifikasyon / MTA Tıkaç', 'Kırık Alet Çıkarımı', 'İnternal Beyazlatma (Devital)'] },
+      { name: 'Diğer', items: ['Kanal İçi Pansuman / İlaç Değişimi', 'Fiber Post / Vidalı Post Uygulaması', 'Apeksifikasyon / MTA Tıkaç', 'Kırık Alet Çıkarımı', 'İnternal Beyazlatma (Devital)'] },
     ],
   },
   {
@@ -555,9 +563,11 @@ export const PROCEDURE_TREE = [
 
 // Listeden çıkarılan ama tarife/prim hesabı ve eski kayıtlar için sistemde kalan işlemler.
 // (Ör. protez aşama primleri "Porselen", "Zirkon" vb. tarife satırlarından okunur;
-// "Kanal Dolumu (Obturasyon)" primi "Kanal", "Kanal Dolumu (RT)" primi Retreatment satırından gelir.)
+// "Kanal Dolumu" primi kendi satırından (yoksa eski "Kanal Dolumu (Obturasyon)" / "Kanal"),
+// "Kanal Dolumu (RT)" primi Retreatment satırından gelir.)
 export const HIDDEN_FROM_PICKER = [
   'Kanal',
+  ...Object.keys(LEGACY_ENDO_RENAMES),
   'Kanal Dolumu — Tek Kanallı (Obturasyon)',
   'Kanal Dolumu — Çok Kanallı (Obturasyon)',
   'Kanal Tedavisi Yenileme (Retreatment)',
@@ -781,7 +791,7 @@ export function buildUnifiedProcedureCatalog(tarife = []) {
   const tariffByKey = new Map(
     (tarife || []).map((t) => [trKey(t.islemAdi || t.islem_adi), t]).filter(([k]) => k)
   );
-  const endoKeys = new Set(ENDO_STEPS.map((s) => trKey(s.name)));
+  const endoKeys = new Set([...ENDO_STEPS.map((s) => trKey(s.name)), ...Object.keys(LEGACY_ENDO_RENAMES).map(trKey)]);
   const protezGroupBySub = new Map();
   PROTEZ_3LEVEL.forEach((g) => (g.flatSubs || []).forEach((s) => protezGroupBySub.set(s, g.sub)));
 
@@ -892,7 +902,10 @@ export function detectProcedureMeta(islemName, tarife = []) {
   }
 
   const isKanalUstuDolgu = isKanalUstuDolguProcedure(clean);
-  const endoStep = ENDO_STEPS.find((s) => s.name.toLocaleLowerCase('tr-TR') === lower);
+  // Eski parantezli adla kalmış kayıtlar güncel adımın kurallarını (ör. ücretsiz başlangıç) kullanır
+  const endoLegacy = Object.entries(LEGACY_ENDO_RENAMES).find(([old]) => trKey(old) === lower)?.[1];
+  const endoLower = endoLegacy ? trKey(endoLegacy) : lower;
+  const endoStep = ENDO_STEPS.find((s) => s.name.toLocaleLowerCase('tr-TR') === endoLower);
   const isEndo =
     !isKanalUstuDolgu &&
     (Boolean(endoStep) || lower === 'kanal' || lower.includes('kanal') || lower.includes('retreatment'));
@@ -1145,7 +1158,7 @@ const PROTEZ_MATERIAL_LEGACY_KEY = {
 };
 
 const TARIFF_LEGACY_SOURCES = {
-  'Kanal Dolumu (Obturasyon)': ['Kanal', 'Kanal Dolumu — Tek Kanallı (Obturasyon)'],
+  'Kanal Dolumu': ['Kanal Dolumu (Obturasyon)', 'Kanal', 'Kanal Dolumu — Tek Kanallı (Obturasyon)'],
   'Kanal Dolumu (RT)': ['Kanal Tedavisi Yenileme (Retreatment)', 'Kanal'],
   'Alveolit Pansumanı / Sütür Alımı': ['Alveolit Pansumanı / Dikiş Alımı'],
   // HBP satırı eklenirken prim / ücret eski HBP ya da parsiyel satırından kopyalanır
@@ -1160,7 +1173,7 @@ export const LEGACY_TARIFF_REPLACEMENTS = (() => {
       if (!map[trKey(o)]) map[trKey(o)] = name;
     })
   );
-  map[trKey('Kanal Dolumu — Çok Kanallı (Obturasyon)')] = 'Kanal Dolumu (Obturasyon)';
+  map[trKey('Kanal Dolumu — Çok Kanallı (Obturasyon)')] = 'Kanal Dolumu';
   return map;
 })();
 
