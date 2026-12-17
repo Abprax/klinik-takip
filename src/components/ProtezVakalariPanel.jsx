@@ -801,6 +801,7 @@ function GecmisAdimModal({ mode = 'gecmis', title, aciklama = '', rows, doctors 
                         onChange={(doktorId) => set(r.key, { doktorId })}
                         doctors={doctors}
                         emptyLabel="Hekimi değiştirme"
+                        onlyActive={false}
                       />
                     </div>
                   )}

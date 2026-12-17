@@ -183,6 +183,7 @@ export default function AnamnezKlinikSecimModal({
                   onChange={setDoktorId}
                   doctors={doctors}
                   emptyLabel="Hekim belirtilmedi"
+                  onlyActive={false}
                 />
               </div>
               {!dissiz && (
