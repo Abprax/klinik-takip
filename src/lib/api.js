@@ -123,6 +123,7 @@ import {
   sortRecordsByDateDesc,
   stripPrimsizTag,
   toIsoDateLocal,
+  formatClinicalNote,
 } from './utils';
 import {
   AYRILMIS_PROTEZ_ITEM,
@@ -1726,7 +1727,7 @@ export async function savePatientProfile(payload) {
     doktor_gecmisi: doktorGecmisi,
     // Gizli teklif takip etiketi, not düzenlenirken korunur.
     not_text: buildNoteWithTeklifTakip(
-      String(payload?.not || '').trim(),
+      formatClinicalNote(parseTeklifTakip(payload?.not).cleanNote),
       // Mevcut satırda DB'deki etiket esastır (açık formdaki eski kopya üzerine yazmaz).
       targetRow ? parseTeklifTakip(targetRow.not_text).teklif : payload?.teklifTakip || null
     ),
@@ -2392,7 +2393,10 @@ export async function addRecord(payload) {
   const tarih = isUnknownDate ? 'Belirsiz' : String(payload?.tarih || '').trim();
   const hasta = String(payload?.hasta || '').trim();
   const anamnez = Boolean(payload?.anamnez);
-  let not = String(payload?.not || '').trim();
+  // Otomatik oluşturulan notlar (skipNoteFormat) olduğu gibi yazılır; kullanıcı notu imla düzeltmesinden geçer
+  let not = payload?.skipNoteFormat
+    ? String(payload?.not || '').trim()
+    : formatClinicalNote(payload?.not);
   // Geçmiş arşiv kaydı: primsiz, saatsiz; lab, randevu, tedavi planı ve teklif otomasyonlarına girmez
   const arsiv = !anamnez && Boolean(payload?.arsiv || parseNoteMetadata(not).isArsiv);
   const primsiz = arsiv || Boolean(payload?.primsiz);
@@ -3321,7 +3325,10 @@ export async function updateRecord(payload) {
   const tarihRaw = String(payload?.tarih || '').trim();
   const tarih = tarihRaw === 'Belirsiz' ? 'Belirsiz' : tarihRaw;
   const hasta = String(payload?.hasta || '').trim();
-  const not = String(payload?.not || '').trim();
+  // Toplu düzenleme gibi iç çağrılar mevcut notu olduğu gibi yeniden yazar (skipNoteFormat)
+  const not = payload?.skipNoteFormat
+    ? String(payload?.not || '').trim()
+    : formatClinicalNote(payload?.not);
   // Anamnez kayıtları hekime bağlanmaz (doktor hesabı RLS gereği kendi kaydını hekimsiz yapamaz; onda hekim korunur)
   const doktorId =
     parseNoteMetadata(not).isAnamnez && !isDoctorRole() ? null : String(payload?.doktorId || '').trim() || null;
@@ -3586,6 +3593,7 @@ export async function bulkUpdateRecords(records = [], changes = {}) {
         birimPrim,
         birimUcret,
         not,
+        skipNoteFormat: true,
         teslimDurumu,
         simantasyonDurumu,
         labAction: '',
@@ -4298,7 +4306,7 @@ export async function addTreatmentPlanItem(payload) {
   const adet = Math.max(1, Number(payload?.adet) || 1);
   const birimUcret = Math.max(0, Number(payload?.birimUcret) || 0);
   const durum = String(payload?.durum || 'Planlandı').trim();
-  const not = String(payload?.not || '').trim();
+  const not = formatClinicalNote(payload?.not);
 
   if (!hasta) throw new Error('Hasta adı boş bırakılamaz.');
   if (!islem) throw new Error('Lütfen planlanacak işlemi seçiniz.');
@@ -4354,7 +4362,7 @@ export async function addTreatmentPlanItemsBatch(items) {
     const adet = Math.max(1, Number(payload?.adet) || 1);
     const birimUcret = Math.max(0, Number(payload?.birimUcret) || 0);
     const durum = String(payload?.durum || 'Planlandı').trim() || 'Planlandı';
-    const not = String(payload?.not || '').trim();
+    const not = formatClinicalNote(payload?.not);
 
     if (!hasta) throw new Error('Hasta adı boş bırakılamaz.');
     if (!islem) throw new Error('Lütfen planlanacak işlemi seçiniz.');
@@ -4408,7 +4416,7 @@ export async function updateTreatmentPlanItem(id, payload) {
   const adet = Math.max(1, Number(payload?.adet) || 1);
   const birimUcret = Math.max(0, Number(payload?.birimUcret) || 0);
   const durum = String(payload?.durum || 'Planlandı').trim() || 'Planlandı';
-  const not = String(payload?.not || '').trim();
+  const not = formatClinicalNote(payload?.not);
 
   if (!islem) throw new Error('Lütfen planlanacak işlemi seçiniz.');
 
@@ -5298,7 +5306,7 @@ export async function saveAppointment(payload) {
   const disNo = String(payload?.disNo || '').trim();
   const islem = String(payload?.islem || '').trim();
   const durum = String(payload?.durum || 'Planlandı').trim();
-  const not = String(payload?.not || '').trim();
+  const not = formatClinicalNote(payload?.not);
   const labAction = durum === 'Tamamlandı' ? String(payload?.labAction || '').trim() : '';
 
   if (!/^\d{4}-\d{2}-\d{2}$/.test(tarih)) throw new Error('Geçerli bir randevu tarihi seçiniz.');
@@ -5885,13 +5893,13 @@ export async function getNotes() {
 }
 
 export async function addNote({ doktorId = '', baslik = '', icerik = '', tarih = '', renk = 'yellow' }) {
-  const cleanIcerik = String(icerik || '').trim();
+  const cleanIcerik = formatClinicalNote(icerik);
   if (!cleanIcerik) throw new Error('Not içeriği boş bırakılamaz.');
   const { data, error } = await supabase
     .from('notlar')
     .insert({
       doktor_id: String(doktorId || '').trim() || null,
-      baslik: String(baslik || '').trim(),
+      baslik: formatClinicalNote(baslik, { ensurePeriod: false }),
       icerik: cleanIcerik,
       tarih: String(tarih || '').trim(),
       renk: String(renk || 'yellow').trim() || 'yellow',
@@ -5904,14 +5912,14 @@ export async function addNote({ doktorId = '', baslik = '', icerik = '', tarih =
 
 export async function updateNote({ id, doktorId = '', baslik = '', icerik = '', tarih = '', renk = 'yellow' }) {
   const cleanId = String(id || '').trim();
-  const cleanIcerik = String(icerik || '').trim();
+  const cleanIcerik = formatClinicalNote(icerik);
   if (!cleanId) throw new Error('Güncellenecek not ID eksik.');
   if (!cleanIcerik) throw new Error('Not içeriği boş bırakılamaz.');
   const { data, error } = await supabase
     .from('notlar')
     .update({
       doktor_id: String(doktorId || '').trim() || null,
-      baslik: String(baslik || '').trim(),
+      baslik: formatClinicalNote(baslik, { ensurePeriod: false }),
       icerik: cleanIcerik,
       tarih: String(tarih || '').trim(),
       renk: String(renk || 'yellow').trim() || 'yellow',
@@ -5943,7 +5951,11 @@ function cleanLabFields(fields = {}) {
   if (fields.isAdi !== undefined) out.is_adi = String(fields.isAdi || '').trim();
   if (fields.disNo !== undefined) out.dis_no = String(fields.disNo || '').trim();
   if (fields.renk !== undefined) out.renk = String(fields.renk || '').trim();
-  if (fields.not !== undefined) out.not_text = String(fields.not || '').trim();
+  if (fields.not !== undefined) {
+    const rawNot = String(fields.not || '').trim();
+    // Otomatik lab notları ("Otomatik: <işlem>") eşleştirmede kullanıldığı için olduğu gibi kalır
+    out.not_text = /^(?:\[[^\]]*\]\s*)*Otomatik:/i.test(rawNot) ? rawNot : formatClinicalNote(rawNot);
+  }
   if (fields.tarih !== undefined) out.tarih = String(fields.tarih || '').trim();
   return out;
 }
@@ -6535,6 +6547,7 @@ export async function recordClinicStageForLabClose(item, { delivered = false, ne
       islem: step.islem,
       adet,
       not: 'Lab sayfasından otomatik işlendi',
+      skipNoteFormat: true,
       primsiz: Boolean(step.primsiz),
       teslimDurumu: step.teslimEdildi
         ? 'Teslim Edildi'

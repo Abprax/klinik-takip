@@ -685,6 +685,175 @@ export function buildNoteWithTags({
   return [...tags, cleanNote].filter(Boolean).join(' ').trim();
 }
 
+// ---------------------------------------------------------------------------
+// Serbest not imla / noktalama düzeltme (kural bazlı, anlık)
+// ---------------------------------------------------------------------------
+
+// Yapısal etiketler ([...], <!--...-->) U+E000.., satır içi korunan parçalar (URL, e-posta, K.T. gibi kısaltmalar) U+F000.. aralığına taşınır.
+const TAG_SLOT_BASE = 0xe000;
+const INLINE_SLOT_BASE = 0xf000;
+const TAG_SLOT_LIMIT = 0x1000;
+const INLINE_SLOT_LIMIT = 0x900;
+const TAG_SLOT_RE = /[-]/g;
+const ANY_SLOT_RE = /[-]/g;
+
+// Önünde nokta olsa da cümle sonu sayılmayan kısaltmalar (sonrası büyük harfe çevrilmez)
+const NOT_SENTENCE_END_ABBR = new Set([
+  'vb', 'vs', 'örn', 'bkz', 'dr', 'dt', 'prof', 'doç', 'yrd', 'uzm', 'sn', 'dk', 'gr', 'mg', 'ml', 'cm', 'mm', 'kg', 'no', 'ort', 'yak',
+]);
+
+// [kök deseni, doğru yazım, sabit büyük/küçük harf?]. Kökten sonraki ekler olduğu gibi kalır.
+const CLINICAL_TYPO_RULES = [
+  [/(^|[^\p{L}\p{N}])(interokluzal)/giu, 'interoklüzal'],
+  [/(^|[^\p{L}\p{N}])(okluzal)/giu, 'oklüzal'],
+  [/(^|[^\p{L}\p{N}])(laboratuar)/giu, 'laboratuvar'],
+  [/(^|[^\p{L}\p{N}])(sütur)/giu, 'sütür'],
+  [/(^|[^\p{L}\p{N}])(ther[ae]cal)/giu, 'TheraCal', true],
+  [/(^|[^\p{L}\p{N}])(re-treatment)/giu, 'retreatment'],
+  [/(^|[^\p{L}\p{N}])(gingivaformer)/giu, 'gingiva former'],
+  [/(^|[^\p{L}\p{N}])(abatment)/giu, 'abutment'],
+  [/(^|[^\p{L}\p{N}])(simantasyom)/giu, 'simantasyon'],
+  [/(^|[^\p{L}\p{N}])(komposit)/giu, 'kompozit'],
+  // Uygulamadaki işlem adı "Detartraj"; yanlış "detertraj" yazımı düzeltilir
+  [/(^|[^\p{L}\p{N}])(detertraj)/giu, 'detartraj'],
+  [/(^|[^\p{L}\p{N}])(kuretaj)/giu, 'küretaj'],
+  [/(^|[^\p{L}\p{N}])(perkusyon)/giu, 'perküsyon'],
+];
+
+function matchTypoCase(original, replacement) {
+  const lower = original.toLocaleLowerCase('tr-TR');
+  const upper = original.toLocaleUpperCase('tr-TR');
+  if (original.length > 1 && original === upper && original !== lower) {
+    return replacement.toLocaleUpperCase('tr-TR');
+  }
+  if (original.charAt(0) !== lower.charAt(0)) {
+    return replacement.charAt(0).toLocaleUpperCase('tr-TR') + replacement.slice(1);
+  }
+  return replacement;
+}
+
+function protectNoteTags(text, tagSlots) {
+  let out = '';
+  let i = 0;
+  while (i < text.length) {
+    let stop = -1;
+    if (text.startsWith('<!--', i)) {
+      const end = text.indexOf('-->', i + 4);
+      stop = end === -1 ? text.length : end + 3;
+    } else if (text[i] === '[') {
+      let depth = 0;
+      let j = i;
+      for (; j < text.length; j += 1) {
+        if (text[j] === '[') depth += 1;
+        else if (text[j] === ']') {
+          depth -= 1;
+          if (depth === 0) break;
+        }
+      }
+      // Kapanmayan "[" : kalan metin etiket sayılıp olduğu gibi korunur
+      stop = j < text.length ? j + 1 : text.length;
+    }
+    if (stop === -1) {
+      out += text[i];
+      i += 1;
+    } else {
+      tagSlots.push(text.slice(i, stop));
+      out += String.fromCharCode(TAG_SLOT_BASE + tagSlots.length - 1);
+      i = stop;
+    }
+  }
+  return out;
+}
+
+const INLINE_PROTECT_RES = [
+  /(?:https?:\/\/|www\.)[^\s]*[^\s.,;:!?)]/giu,
+  /[^\s-]+@[^\s-]+\.[^\s-]*[\p{L}\p{N}]/giu,
+  /[^\s-]+\.(?:com|net|org|edu|gov|tr|jpe?g|png|pdf|docx?|xlsx?|txt|csv|zip|rar|stl|dcm|heic|webp|mp4)(?![\p{L}\p{N}])/giu,
+];
+
+/**
+ * Serbest kullanıcı notunu imla / noktalama açısından düzeltir.
+ * Sistem etiketleri ([Primsiz], [TeklifTakip:{...}], <!--...--> vb.) olduğu gibi korunur.
+ * Kayıt giriş noktalarında kullanılır; buildNoteWithTags içinde çağrılmaz.
+ */
+export function formatClinicalNote(text, { ensurePeriod = true } = {}) {
+  const raw = String(text ?? '');
+  if (!raw.trim()) return '';
+  // Özel kullanım karakterleri içeren metne dokunma (yer tutucularla çakışır)
+  if (/[-]/.test(raw)) return raw.trim();
+
+  const tagSlots = [];
+  const inlineSlots = [];
+  let s = protectNoteTags(raw, tagSlots);
+  if (tagSlots.length > TAG_SLOT_LIMIT) return raw.trim();
+
+  const protectInline = (_, pre, body) => {
+    inlineSlots.push(body);
+    return `${pre}${String.fromCharCode(INLINE_SLOT_BASE + inlineSlots.length - 1)}`;
+  };
+  for (const re of INLINE_PROTECT_RES) {
+    s = s.replace(re, (m) => protectInline(m, '', m));
+  }
+  // K.T. / M.I. / v.s. gibi tek harfli noktalı kısaltmalar
+  s = s.replace(/(^|[^\p{L}\p{N}])((?:\p{L}\.)+\p{L}\.?(?![\p{L}\p{N}]))/gu, protectInline);
+  if (inlineSlots.length > INLINE_SLOT_LIMIT) return raw.trim();
+
+  const hasFreeText = s.replace(TAG_SLOT_RE, '').trim() !== '';
+  if (!hasFreeText) return tagSlots.join(' ');
+
+  // 1. Satır başı/sonu boşluk, çoklu boşluk
+  s = s
+    .split(/\r?\n/)
+    .map((line) => line.replace(/[ \t ]+/g, ' ').trim())
+    .join('\n')
+    .trim();
+  // 2. Noktalama öncesi boşluk
+  s = s.replace(/ +([,.;:!?])/g, '$1');
+  // 4. Tekrarlanan ! / ?
+  s = s.replace(/!{2,}/g, '!').replace(/\?{2,}/g, '?');
+  // 3. Noktalama sonrası boşluk (rakam.rakam / rakam,rakam / 10:30 bozulmaz)
+  s = s.replace(/([\p{L}\p{N})])([,;:])([\p{L}\p{N}])/gu, (m, a, p, b) =>
+    /\p{N}/u.test(a) && /\p{N}/u.test(b) ? m : `${a}${p} ${b}`
+  );
+  s = s.replace(/([\p{L})])\.(?=\p{L})/gu, '$1. ');
+  s = s.replace(/([!?])(?=\p{L})/gu, '$1 ');
+  // 5. Parantez içi boşluk, açılan parantez öncesi boşluk
+  s = s.replace(/\([ \t]+/g, '(').replace(/[ \t]+\)/g, ')').replace(/([\p{L}\p{N}])\(/gu, '$1 (');
+  // 6. Sık klinik yazım hataları
+  for (const [re, replacement, fixedCase] of CLINICAL_TYPO_RULES) {
+    s = s.replace(re, (m, pre, stem) => pre + (fixedCase ? replacement : matchTypoCase(stem, replacement)));
+  }
+  // 7. Cümle / satır başı büyük harf (Türkçe i → İ, ı → I)
+  s = s.replace(/(^|\n|[.!?][ \t]+)([-"'“‘\-–•* ]*)(\p{Ll})/gu, (m, lead, skip, ch, offset) => {
+    if (/^[.!?]/.test(lead)) {
+      const prev = s.slice(0, offset).match(/([\p{L}\p{N}]+)$/u)?.[1] || '';
+      if (/^\p{N}+$/u.test(prev)) return m;
+      if (lead[0] === '.' && prev && (prev.length === 1 || NOT_SENTENCE_END_ABBR.has(prev.toLocaleLowerCase('tr-TR')))) {
+        return m;
+      }
+    }
+    return lead + skip + ch.toLocaleUpperCase('tr-TR');
+  });
+  // 8. Son noktalama: etiketlerden önceki serbest metnin sonuna eklenir
+  if (ensurePeriod) {
+    const tailIdx = s.search(/(?:\s|[-])+$/);
+    const body = tailIdx === -1 ? s : s.slice(0, tailIdx);
+    const tail = tailIdx === -1 ? '' : s.slice(tailIdx);
+    const last = body.slice(-1);
+    let needs = false;
+    if (/\p{L}/u.test(last)) needs = true;
+    else if (last === ')') needs = /\p{L}/u.test(body.replace(/\([^()]*\)$/, ''));
+    if (needs) s = `${body}.${tail}`;
+  }
+
+  return s
+    .replace(ANY_SLOT_RE, (ch) => {
+      const code = ch.charCodeAt(0);
+      return code >= INLINE_SLOT_BASE ? inlineSlots[code - INLINE_SLOT_BASE] : tagSlots[code - TAG_SLOT_BASE];
+    })
+    .trim();
+}
+
 // Hareketli protezin destek dişleri (HBP / çıtçıt / kroşe): notta "[Destek: 14, 24]" etiketi.
 // Etiket notun metninde kalır (buildNoteWithTags korur), ayrıca okunur.
 const DESTEK_RE = /\[Destek:\s*([^\]]*)\]\s*/i;
