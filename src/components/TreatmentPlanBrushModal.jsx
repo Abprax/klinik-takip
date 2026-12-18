@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { FDI_LOWER, FDI_PRIMARY_LOWER, FDI_PRIMARY_UPPER, FDI_UPPER } from '../lib/constants';
 import { addTreatmentPlanItemsBatch } from '../lib/api';
+import { buildProtezVakalari } from '../lib/protezVakalari';
 import {
   formatDisNoFdi,
   computePatientOdontogram,
@@ -18,11 +19,15 @@ import {
   formatTL,
   getProcedureDefaultFee,
   groupContiguousBridgeTeeth,
+  setDestekTag,
+  sortTeethFdi,
   toIsoDateLocal,
 } from '../lib/utils';
 import { IMPLANT_SOKUMU_ISLEM, KRON_KOPRU_SOKUMU_ISLEM } from '../lib/procedureCatalog';
+import { ANAMNEZ_PROTEZ_GRUPLARI } from './AnamnezModal';
 import DoctorSelect from './DoctorSelect';
 import Odontogram from './Odontogram';
+import { hareketliProtezCizimi } from './ProtezVakalariPanel';
 
 // Sıra = plan kalemlerinin sırası: önce eski protez / implant sökülür, sonra çekim ve yeni tedaviler.
 export const TREATMENT_PLAN_BRUSHES = [
@@ -37,14 +42,50 @@ export const TREATMENT_PLAN_BRUSHES = [
   { id: 'retreatment', label: 'Kanal Yenileme', islem: 'Kanal Dolumu (RT)', badge: 'Ret', colorCls: 'border-orange-300 bg-orange-50 text-orange-800', activeCls: 'border-orange-600 bg-orange-600 text-white ring-2 ring-orange-500/30' },
   { id: 'post', label: 'Fiber Post', islem: 'Fiber Post / Vidalı Post Uygulaması', badge: 'Pst', colorCls: 'border-violet-300 bg-violet-50 text-violet-800', activeCls: 'border-violet-700 bg-violet-700 text-white ring-2 ring-violet-500/30' },
   { id: 'implant', label: 'İmplant', islem: 'İmplant Yerleştirme', badge: '🔩', colorCls: 'border-slate-300 bg-slate-50 text-slate-800', activeCls: 'border-slate-700 bg-slate-700 text-white ring-2 ring-slate-500/30' },
-  { id: 'porselen', label: 'Porselen Kron', islem: 'Porselen Kron / Köprü', isProsthesis: true, badge: 'Prs', colorCls: 'border-blue-300 bg-blue-50 text-blue-800', activeCls: 'border-blue-600 bg-blue-600 text-white ring-2 ring-blue-500/30' },
-  { id: 'zirkon', label: 'Zirkon Kron', islem: 'Zirkon Kron / Köprü', isProsthesis: true, badge: 'Zrk', colorCls: 'border-indigo-300 bg-indigo-50 text-indigo-800', activeCls: 'border-indigo-600 bg-indigo-600 text-white ring-2 ring-indigo-500/30' },
-  { id: 'emax', label: 'E-max / Lamine', islem: 'E-max / Tam Seramik Kron', isProsthesis: true, badge: 'Emx', colorCls: 'border-fuchsia-300 bg-fuchsia-50 text-fuchsia-800', activeCls: 'border-fuchsia-600 bg-fuchsia-600 text-white ring-2 ring-fuchsia-500/30' },
-  { id: 'implant_porselen', label: 'İmplant Üstü Porselen', islem: 'İmplant Üstü Porselen', isProsthesis: true, badge: 'İÜP', colorCls: 'border-teal-300 bg-teal-50 text-teal-800', activeCls: 'border-teal-600 bg-teal-600 text-white ring-2 ring-teal-500/30' },
-  { id: 'implant_zirkon', label: 'İmplant Üstü Zirkon', islem: 'İmplant Üstü Zirkon', isProsthesis: true, badge: 'İÜZ', colorCls: 'border-emerald-300 bg-emerald-50 text-emerald-800', activeCls: 'border-emerald-600 bg-emerald-600 text-white ring-2 ring-emerald-500/30' },
 ];
 
-const PROSTHESIS_BRUSH_IDS = ['porselen', 'zirkon', 'emax', 'implant_porselen', 'implant_zirkon'];
+// Protez başlığı: türler AnamnezModal ile aynıdır (PROTEZ_3LEVEL malzeme adları), 4. grup "d) Diğer Protez İşlemleri"
+const PROTEZ_BADGES = {
+  porselen: 'Prs', zirkon: 'Zrk', monolitik: 'MZk', emax: 'Emx', lamine: 'Lam',
+  implant_porselen: 'İÜP', implant_zirkon: 'İÜZ', implant_monolitik: 'İMZ', implant_hibrit: 'Hib',
+  total: 'Tot', vakumlu_total: 'VTt', hbp: 'HBP', hassas: 'Has',
+  gece_plagi: 'GPl', gecici_protez: 'GçP',
+};
+
+const DIGER_PROTEZ_GRUBU = {
+  id: 'diger',
+  title: '4. Diğer Protez',
+  colorCls: 'border-amber-300 bg-amber-50 text-amber-900',
+  activeCls: 'border-amber-600 bg-amber-600 text-white ring-2 ring-amber-500/30',
+  items: [
+    { id: 'gece_plagi', label: 'Gece Plağı', ozet: 'Gece Plağı / Bruksizm Splinti', islem: 'Gece Plağı / Bruksizm Splinti', digerCene: true },
+    { id: 'gecici_protez', label: 'Geçici / İmmediat', ozet: 'Geçici / İmmediat Protez', islem: 'Geçici / İmmediat Protez', digerCene: true },
+  ],
+};
+
+export const PLAN_PROTEZ_GRUPLARI = [...ANAMNEZ_PROTEZ_GRUPLARI, DIGER_PROTEZ_GRUBU].map((g) => ({
+  ...g,
+  items: g.items.map((it) => ({ ...it, badge: PROTEZ_BADGES[it.id] || 'Prt' })),
+}));
+
+// Sabit protezler dişe işaretlenir (bitişik dişler tek köprü kaydı olur); hareketliler ve diğerleri çeneye
+const SABIT_PROTEZ_BRUSHES = PLAN_PROTEZ_GRUPLARI.filter((g) => g.id === 'sabit' || g.id === 'implant').flatMap((g) =>
+  g.items.map((it) => ({ ...it, label: it.ozet, isProsthesis: true, colorCls: g.colorCls, activeCls: g.activeCls }))
+);
+const HAREKETLI_TURLERI = PLAN_PROTEZ_GRUPLARI.find((g) => g.id === 'hareketli').items;
+const DIGER_TURLERI = PLAN_PROTEZ_GRUPLARI.find((g) => g.id === 'diger').items;
+// Plan kalemi sırası: protez dışı işlemler, sonra sabit protezler
+const DIS_BRUSHES = [...TREATMENT_PLAN_BRUSHES, ...SABIT_PROTEZ_BRUSHES];
+const PROSTHESIS_BRUSH_IDS = SABIT_PROTEZ_BRUSHES.map((b) => b.id);
+const hareketliTuru = (id) => HAREKETLI_TURLERI.find((t) => t.id === id) || null;
+const digerTuru = (id) => DIGER_TURLERI.find((t) => t.id === id) || null;
+
+const CENELER = [
+  { id: 'ust', label: 'Üst Çene', teeth: FDI_UPPER },
+  { id: 'alt', label: 'Alt Çene', teeth: FDI_LOWER },
+];
+const BOS_HAREKETLI = { ust: null, alt: null };
+const ceneOf = (num) => CENELER.find((c) => c.teeth.includes(num))?.id || '';
 
 function getAdjacentTooth(toothNum, delta) {
   for (const jaw of [FDI_UPPER, FDI_LOWER, FDI_PRIMARY_UPPER, FDI_PRIMARY_LOWER]) {
@@ -71,8 +112,13 @@ export default function TreatmentPlanBrushModal({
   hideLoading,
   showToast,
 }) {
-  const [activeBrush, setActiveBrush] = useState('zirkon');
+  const [activeBrush, setActiveBrush] = useState('dolgu');
   const [draftMap, setDraftMap] = useState({});
+  // Çene başına tek hareketli protez: { turId, teeth, destek }. teeth boşsa protez çene olarak yazılır.
+  const [hareketli, setHareketli] = useState(BOS_HAREKETLI);
+  // Çene bazlı "diğer protez" (gece plağı, geçici): 'ust:gece_plagi' biçiminde anahtarlar
+  const [digerProtez, setDigerProtez] = useState([]);
+  const [destekModu, setDestekModu] = useState(false);
   const [feeOverrides, setFeeOverrides] = useState({});
   const [showPrimaryTeeth, setShowPrimaryTeeth] = useState(false);
   const [showExistingMouth, setShowExistingMouth] = useState(true);
@@ -84,8 +130,11 @@ export default function TreatmentPlanBrushModal({
 
   useEffect(() => {
     if (!open) return;
-    setActiveBrush('zirkon');
+    setActiveBrush('dolgu');
     setDraftMap({});
+    setHareketli(BOS_HAREKETLI);
+    setDigerProtez([]);
+    setDestekModu(false);
     setFeeOverrides({});
     setShiftTargetTooth(null);
     setDoktorId(defaultDoktorId || '');
@@ -105,7 +154,7 @@ export default function TreatmentPlanBrushModal({
     });
 
     const items = [];
-    TREATMENT_PLAN_BRUSHES.forEach((brush) => {
+    DIS_BRUSHES.forEach((brush) => {
       const teeth = (byBrush[brush.id] || []).sort((a, b) => a - b);
       if (teeth.length === 0) return;
 
@@ -141,8 +190,50 @@ export default function TreatmentPlanBrushModal({
         });
       }
     });
+
+    // Hareketli protezler çeneye (HBP / hassas tutuculuda dişlere + destek dişlere) yazılır
+    CENELER.forEach((cene) => {
+      const h = hareketli[cene.id];
+      const tur = hareketliTuru(h?.turId);
+      if (!tur) return;
+      const teeth = sortTeethFdi(h.teeth);
+      items.push({
+        itemKey: `hareketli-${cene.id}`,
+        brushId: tur.id,
+        badge: tur.badge,
+        label: tur.ozet,
+        islem: tur.islem,
+        disNo: teeth.length ? teeth.join(', ') : cene.label,
+        teeth,
+        adet: 1,
+        destek: sortTeethFdi(h.destek),
+        defaultFee: getProcedureDefaultFee(tur.islem, tarife),
+        removal: { type: 'hareketli', ceneId: cene.id },
+      });
+    });
+
+    // Diğer protezler (gece plağı, geçici / immediat) çene bazlıdır; hareketli ya da sabit protezle birlikte olabilir
+    DIGER_TURLERI.forEach((tur) => {
+      CENELER.forEach((cene) => {
+        const key = `${cene.id}:${tur.id}`;
+        if (!digerProtez.includes(key)) return;
+        items.push({
+          itemKey: `diger-${cene.id}-${tur.id}`,
+          brushId: tur.id,
+          badge: tur.badge,
+          label: tur.ozet,
+          islem: tur.islem,
+          disNo: cene.label,
+          teeth: [],
+          adet: 1,
+          destek: [],
+          defaultFee: getProcedureDefaultFee(tur.islem, tarife),
+          removal: { type: 'diger', key },
+        });
+      });
+    });
     return items;
-  }, [draftMap, tarife]);
+  }, [draftMap, hareketli, digerProtez, tarife]);
 
   const resolvedPlanItems = useMemo(
     () =>
@@ -164,10 +255,11 @@ export default function TreatmentPlanBrushModal({
     [resolvedPlanItems]
   );
 
-  const previewOdontogramMap = useMemo(() => {
+  const { previewOdontogramMap, hareketliCizim } = useMemo(() => {
     const today = toIsoDateLocal(new Date());
 
-    const syntheticDraftRecords = resolvedPlanItems.map((it, idx) => ({
+    // Diğer protezler (gece plağı, geçici) şemada bir şey boyamaz; önizlemeye girmez
+    const syntheticDraftRecords = resolvedPlanItems.filter((it) => it.removal?.type !== 'diger').map((it, idx) => ({
       // Sıfır dolgulu sıra: önizlemede söküm, aynı günkü yeni protezden önce işlensin
       id: `draft-plan-${String(idx).padStart(3, '0')}-${it.itemKey}`,
       tarih: today,
@@ -178,7 +270,7 @@ export default function TreatmentPlanBrushModal({
       adet: it.adet,
       birimPrim: 0,
       toplamPrim: 0,
-      not: '[Plan]',
+      not: it.destek?.length ? setDestekTag('[Plan]', it.destek) : '[Plan]',
       teslimDurumu: '',
     }));
 
@@ -186,7 +278,11 @@ export default function TreatmentPlanBrushModal({
       ? [...(patientRecords || []), ...syntheticDraftRecords]
       : syntheticDraftRecords;
 
-    return computePatientOdontogram(combined);
+    const map = computePatientOdontogram(combined);
+    return {
+      previewOdontogramMap: map,
+      hareketliCizim: hareketliProtezCizimi(buildProtezVakalari({ records: combined }), map),
+    };
   }, [patientRecords, resolvedPlanItems, showExistingMouth, hastaAdi]);
 
   // Kayıtlı aktif planlar ana şemadaki gibi kesikli "plan" katmanıyla gösterilir
@@ -211,7 +307,106 @@ export default function TreatmentPlanBrushModal({
   const resolveBrushForTooth = (brushId, num) =>
     brushId === 'cekim' && isImpactedTooth(num) ? 'gomulu_cekim' : brushId;
 
+  const aktifHareketli = hareketliTuru(activeBrush);
+  const aktifDiger = digerTuru(activeBrush);
+  const protezAcik =
+    activeBrush === 'protez' || PROSTHESIS_BRUSH_IDS.includes(activeBrush) || Boolean(aktifHareketli) || Boolean(aktifDiger);
+
+  const selectBrush = (id) => {
+    setActiveBrush(id);
+    setShiftTargetTooth(null);
+    setDestekModu(false);
+  };
+
+  const clearDraft = () => {
+    setDraftMap({});
+    setHareketli(BOS_HAREKETLI);
+    setDigerProtez([]);
+    setFeeOverrides({});
+    setShiftTargetTooth(null);
+    setDestekModu(false);
+  };
+
+  // Seçili hareketli protezi çene(ler)e koyar; hepsinde zaten varsa kaldırır
+  const toggleHareketliCene = (ceneIds) => {
+    setHareketli((prev) => {
+      const next = { ...prev };
+      const hepsiVar = ceneIds.every((c) => prev[c]?.turId === activeBrush && prev[c].teeth.length === 0);
+      ceneIds.forEach((c) => {
+        if (hepsiVar) next[c] = null;
+        else next[c] = { turId: activeBrush, teeth: [], destek: prev[c]?.turId === activeBrush ? prev[c].destek : [] };
+      });
+      return next;
+    });
+  };
+
+  // HBP / hassas tutuculu: dişe dokununca protezdeki diş ya da destek dişi işaretlenir
+  const toggleHareketliDis = (num) => {
+    const cene = ceneOf(num);
+    if (!cene) return;
+    if (!aktifHareketli.kismi) {
+      toggleHareketliCene([cene]);
+      return;
+    }
+    setHareketli((prev) => {
+      const h = prev[cene]?.turId === activeBrush ? prev[cene] : { turId: activeBrush, teeth: [], destek: [] };
+      const toggle = (list) => (list.includes(num) ? list.filter((n) => n !== num) : [...list, num]);
+      const teeth = destekModu ? h.teeth.filter((n) => n !== num) : toggle(h.teeth);
+      const destek = destekModu ? toggle(h.destek) : h.destek.filter((n) => n !== num);
+      // Destek işareti kaldırılınca çene olarak girilmiş protez silinmez
+      const kalsin = teeth.length || destek.length || (destekModu && prev[cene]?.turId === activeBrush);
+      return { ...prev, [cene]: kalsin ? { turId: activeBrush, teeth, destek } : null };
+    });
+  };
+
+  // Silgi: dişteki işareti, dişte işaret yoksa o çenedeki hareketli protezi kaldırır
+  const eraseHareketli = (num) => {
+    const cene = ceneOf(num);
+    setHareketli((prev) => {
+      const h = prev[cene];
+      if (!h) return prev;
+      if (h.teeth.includes(num) || h.destek.includes(num)) {
+        const teeth = h.teeth.filter((n) => n !== num);
+        const destek = h.destek.filter((n) => n !== num);
+        const bos = h.teeth.length > 0 ? teeth.length === 0 : false;
+        return { ...prev, [cene]: bos ? null : { ...h, teeth, destek } };
+      }
+      return h.teeth.length === 0 ? { ...prev, [cene]: null } : prev;
+    });
+  };
+
+  // Gece plağı / geçici protez: çene(ler)e koyar; hepsinde zaten varsa kaldırır
+  const toggleDigerCene = (ceneIds) => {
+    const keys = ceneIds.map((c) => `${c}:${activeBrush}`);
+    setDigerProtez((prev) =>
+      keys.every((k) => prev.includes(k)) ? prev.filter((k) => !keys.includes(k)) : [...prev, ...keys.filter((k) => !prev.includes(k))]
+    );
+  };
+
+  const removePlanItem = (removal) => {
+    if (!removal) return;
+    if (removal.type === 'hareketli') setHareketli((prev) => ({ ...prev, [removal.ceneId]: null }));
+    else if (removal.type === 'diger') setDigerProtez((prev) => prev.filter((k) => k !== removal.key));
+  };
+
   const handleToggleTooth = (num) => {
+    if (activeBrush === 'protez') {
+      showToast?.('Önce protez türünü seçin.', 'error');
+      return;
+    }
+    if (aktifHareketli) {
+      toggleHareketliDis(num);
+      return;
+    }
+    if (aktifDiger) {
+      const cene = ceneOf(num);
+      if (cene) toggleDigerCene([cene]);
+      return;
+    }
+    if (activeBrush === 'eraser' && !(draftMap[num] || []).length) {
+      eraseHareketli(num);
+      return;
+    }
     if (activeBrush === 'shift') {
       if ((draftMap[num] || []).length === 0) {
         showToast?.(`Diş ${num} üzerinde kaydırılacak taslak işlem yok.`, 'error');
@@ -322,6 +517,20 @@ export default function TreatmentPlanBrushModal({
     });
   };
 
+  const handleSelectArch = (lbl) => {
+    const ceneler = lbl === 'Tüm Çene (Alt + Üst)' ? CENELER : CENELER.filter((c) => c.label === lbl);
+    if (ceneler.length === 0) return;
+    if (activeBrush === 'protez') {
+      showToast?.('Önce protez türünü seçin.', 'error');
+    } else if (aktifHareketli) {
+      toggleHareketliCene(ceneler.map((c) => c.id));
+    } else if (aktifDiger) {
+      toggleDigerCene(ceneler.map((c) => c.id));
+    } else {
+      handleArchToggle(ceneler.flatMap((c) => c.teeth));
+    }
+  };
+
   const handleSave = async () => {
     if (resolvedPlanItems.length === 0) {
       showToast?.('Lütfen diş şemasından en az bir işlem işaretleyin.', 'error');
@@ -342,7 +551,7 @@ export default function TreatmentPlanBrushModal({
         adet: it.adet,
         birimUcret: it.birimUcret,
         durum,
-        not: cleanNote,
+        not: it.destek?.length ? setDestekTag(cleanNote, it.destek) : cleanNote,
       }));
       const res = await addTreatmentPlanItemsBatch(payloadItems);
       hideLoading?.();
@@ -355,7 +564,17 @@ export default function TreatmentPlanBrushModal({
     }
   };
 
-  const draftToothNumbers = Object.keys(draftMap).map(Number);
+  const draftToothNumbers = [
+    ...new Set([
+      ...Object.keys(draftMap).map(Number),
+      ...CENELER.flatMap((c) => [...(hareketli[c.id]?.teeth || []), ...(hareketli[c.id]?.destek || [])]),
+    ]),
+  ];
+  const hasDraft = draftToothNumbers.length > 0 || resolvedPlanItems.length > 0;
+
+  // Plan kalem listesinde yer gösterimi: çene etiketi olduğu gibi, dişler FDI sırasıyla (+ destek dişler)
+  const formatItemYer = (it) =>
+    `${formatDisNoFdi(it.disNo)}${it.destek?.length ? ` · Destek: ${it.destek.join(', ')}` : ''}`;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-1.5 sm:p-2.5 overflow-y-auto">
@@ -399,14 +618,10 @@ export default function TreatmentPlanBrushModal({
             <span className="text-sm font-bold uppercase tracking-wider text-slate-500">
               Planlama Fırça Paleti
             </span>
-            {draftToothNumbers.length > 0 && (
+            {hasDraft && (
               <button
                 type="button"
-                onClick={() => {
-                  setDraftMap({});
-                  setFeeOverrides({});
-                  setShiftTargetTooth(null);
-                }}
+                onClick={clearDraft}
                 className="inline-flex items-center gap-1 text-sm font-semibold text-slate-600 hover:text-rose-600"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
@@ -422,10 +637,7 @@ export default function TreatmentPlanBrushModal({
                 <button
                   key={b.id}
                   type="button"
-                  onClick={() => {
-                    setActiveBrush(b.id);
-                    setShiftTargetTooth(null);
-                  }}
+                  onClick={() => selectBrush(b.id)}
                   className={`px-2.5 py-2 rounded-xl border text-sm font-semibold transition flex items-center gap-2 text-left ${
                     isActive ? b.activeCls : `${b.colorCls} hover:opacity-90`
                   }`}
@@ -445,9 +657,24 @@ export default function TreatmentPlanBrushModal({
             <button
               type="button"
               onClick={() => {
-                setActiveBrush('eraser');
-                setShiftTargetTooth(null);
+                if (!protezAcik) selectBrush('protez');
               }}
+              aria-expanded={protezAcik}
+              className={`px-2.5 py-2 rounded-xl border text-sm font-semibold transition flex items-center gap-2 text-left ${
+                protezAcik
+                  ? 'border-pink-600 bg-pink-600 text-white ring-2 ring-pink-500/30'
+                  : 'border-pink-300 bg-pink-50 text-pink-800 hover:opacity-90'
+              }`}
+            >
+              <span className={`w-6 h-6 rounded-lg flex items-center justify-center text-xs font-extrabold shrink-0 ${protezAcik ? 'bg-white/20 text-white' : 'bg-white/90 text-slate-800'}`}>
+                Prt
+              </span>
+              <span className="truncate">Protez</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => selectBrush('eraser')}
               className={`px-2.5 py-2 rounded-xl border text-sm font-semibold transition flex items-center gap-2 ${
                 activeBrush === 'eraser'
                   ? 'border-slate-900 bg-slate-900 text-white'
@@ -460,7 +687,7 @@ export default function TreatmentPlanBrushModal({
 
             <button
               type="button"
-              onClick={() => setActiveBrush('shift')}
+              onClick={() => selectBrush('shift')}
               className={`px-2.5 py-2 rounded-xl border text-sm font-semibold transition flex items-center gap-2 ${
                 activeBrush === 'shift'
                   ? 'border-violet-700 bg-violet-700 text-white'
@@ -471,6 +698,63 @@ export default function TreatmentPlanBrushModal({
               <span>Kaydır</span>
             </button>
           </div>
+
+          {protezAcik && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2.5">
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+                {PLAN_PROTEZ_GRUPLARI.map((g) => (
+                  <div key={g.id} className="rounded-xl border border-slate-200 bg-white p-2.5 space-y-2">
+                    <div className="text-sm font-bold text-slate-800">{g.title}</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {g.items.map((it) => (
+                        <button
+                          key={it.id}
+                          type="button"
+                          onClick={() => selectBrush(it.id)}
+                          className={`px-3 py-1.5 rounded-lg border text-sm font-semibold transition ${
+                            activeBrush === it.id ? g.activeCls : `${g.colorCls} hover:opacity-90`
+                          }`}
+                        >
+                          {it.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
+                {aktifHareketli?.kismi && (
+                  <div className="inline-flex rounded-lg border border-slate-300 bg-white overflow-hidden">
+                    {[[false, 'Protezdeki dişler'], [true, 'Destek dişler']].map(([v, lbl]) => (
+                      <button
+                        key={lbl}
+                        type="button"
+                        onClick={() => setDestekModu(v)}
+                        className={`px-3 py-1.5 text-sm font-semibold ${
+                          destekModu === v ? 'bg-slate-800 text-white' : 'text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <span>
+                  {activeBrush === 'protez'
+                    ? 'Protez türünü seçin.'
+                    : aktifDiger
+                    ? 'Çenedeki bir dişe ya da Üst Çene / Alt Çene / Tüm Çene düğmesine basın (diğer protezlerle birlikte olabilir).'
+                    : !aktifHareketli
+                    ? 'Protezli dişlere dokunun ya da çene düğmesini kullanın.'
+                    : aktifHareketli.kismi
+                    ? destekModu
+                      ? 'Protezin tutunduğu destek dişlere dokunun.'
+                      : 'Protezin tamamladığı dişlere dokunun ya da çeneyi seçin (çekilmiş dişleri kaplar).'
+                    : 'Üst Çene, Alt Çene ya da Tüm Çene düğmesine basın.'}
+                </span>
+              </div>
+            </div>
+          )}
 
           {activeBrush === 'shift' && (
             <div className="rounded-xl border border-violet-200 bg-violet-50 px-3 py-2 flex items-center justify-between gap-2">
@@ -516,16 +800,10 @@ export default function TreatmentPlanBrushModal({
             showPrimaryTeeth={showPrimaryTeeth}
             onTogglePrimary={() => setShowPrimaryTeeth((v) => !v)}
             onToggleTooth={handleToggleTooth}
-            onSelectArch={(lbl) => {
-              if (lbl === 'Tüm Çene (Alt + Üst)') handleArchToggle([...FDI_UPPER, ...FDI_LOWER]);
-              else if (lbl === 'Üst Çene') handleArchToggle(FDI_UPPER);
-              else if (lbl === 'Alt Çene') handleArchToggle(FDI_LOWER);
-            }}
-            onClearTeeth={() => {
-              setDraftMap({});
-              setFeeOverrides({});
-              setShiftTargetTooth(null);
-            }}
+            protezBantlari={hareketliCizim.bantlar}
+            destekIsaretleri={hareketliCizim.destek}
+            onSelectArch={handleSelectArch}
+            onClearTeeth={clearDraft}
           />
         </div>
 
@@ -553,7 +831,7 @@ export default function TreatmentPlanBrushModal({
                     <div className="min-w-0">
                       <div className="font-bold text-slate-900 truncate">{it.islem}</div>
                       <div className="text-xs text-slate-500">
-                        Dişler: <strong className="text-slate-700">{formatDisNoFdi(it.disNo)}</strong> ({it.adet} adet)
+                        {it.removal ? 'Yer' : 'Dişler'}: <strong className="text-slate-700">{formatItemYer(it)}</strong> ({it.adet} adet)
                       </div>
                     </div>
                   </div>
@@ -573,6 +851,18 @@ export default function TreatmentPlanBrushModal({
                     <span className="w-28 text-right font-extrabold text-indigo-700 tabular-nums">
                       {formatTL(it.toplamUcret)}
                     </span>
+                    {it.removal ? (
+                      <button
+                        type="button"
+                        onClick={() => removePlanItem(it.removal)}
+                        title="Kalemi kaldır"
+                        className="shrink-0 p-1 rounded-lg border border-slate-200 bg-white text-slate-500 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    ) : (
+                      <span className="w-6 shrink-0" aria-hidden="true" />
+                    )}
                   </div>
                 </div>
               ))}
@@ -656,7 +946,7 @@ export default function TreatmentPlanBrushModal({
               </div>
             ) : (
               <div className="font-medium text-indigo-900">
-                {resolvedPlanItems.map((it) => `${it.label}: ${formatDisNoFdi(it.disNo)}`).join(' | ')}
+                {resolvedPlanItems.map((it) => `${it.label}: ${formatItemYer(it)}`).join(' | ')}
               </div>
             )}
           </div>
