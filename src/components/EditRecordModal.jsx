@@ -99,6 +99,7 @@ export default function EditRecordModal({
   const [noteMeta, setNoteMeta] = useState({
     isPrimsiz: false,
     isAnamnez: false,
+    isArsiv: false,
     implantBrand: '',
     revisedTo: '',
   });
@@ -159,6 +160,7 @@ export default function EditRecordModal({
     setNoteMeta({
       isPrimsiz: meta.isPrimsiz,
       isAnamnez: meta.isAnamnez,
+      isArsiv: meta.isArsiv,
       implantBrand: meta.implantBrand,
       revisedTo: meta.revisedTo,
     });
@@ -304,6 +306,7 @@ export default function EditRecordModal({
           not: not.trim(),
           isPrimsiz: noteMeta.isPrimsiz,
           isAnamnez: noteMeta.isAnamnez,
+          isArsiv: noteMeta.isArsiv,
           implantBrand: noteMeta.implantBrand,
           isTarihBelirsiz: tarihBelirsiz,
           revisedTo: noteMeta.revisedTo,
@@ -321,8 +324,15 @@ export default function EditRecordModal({
   const revPreviewTotal =
     Math.max(1, Number(record.adet || adet) || 1) * Math.max(0, Number(revBirimPrim) || 0);
 
-  const computeUnitFor = (islemVal, teslimVal, primsizVal = noteMeta.isPrimsiz, disVal = disNo) => {
-    if (primsizVal || noteMeta.isAnamnez) return 0;
+  const computeUnitFor = (
+    islemVal,
+    teslimVal,
+    primsizVal = noteMeta.isPrimsiz,
+    disVal = disNo,
+    doktorVal = doktorId
+  ) => {
+    // Hekimsiz kayda prim yazılmaz
+    if (primsizVal || noteMeta.isAnamnez || !doktorVal) return 0;
     const m = detectProcedureMeta(islemVal, tarife);
     if (m.isDeliveryStage && teslimVal !== 'Teslim Edildi') return 0;
     if (isKanalUstuDolguProcedure(islemVal) && patientRecordsLoaded) {
@@ -331,6 +341,13 @@ export default function EditRecordModal({
     }
     const unit = getToothBasedUnitPrim(islemVal, disVal, getSelectedToothCount(disVal) || 1, tarife);
     return unit !== null ? unit : 0;
+  };
+
+  // Hekim boşaltılınca prim 0; hekimsiz kayda hekim atanınca tarifeden yeniden hesaplanır
+  const handleDoktorChange = (val) => {
+    setDoktorId(val);
+    if (!val) setBirimPrim(0);
+    else if (!doktorId) setBirimPrim(computeUnitFor(islem, teslimDurumu, noteMeta.isPrimsiz, disNo, val));
   };
 
   // Çekim: diş seçimi değişince ön/arka diş primine göre birim prim yeniden hesaplanır
@@ -508,6 +525,7 @@ export default function EditRecordModal({
       not,
       isPrimsiz: noteMeta.isPrimsiz,
       isAnamnez: noteMeta.isAnamnez,
+      isArsiv: noteMeta.isArsiv,
       implantBrand: procMeta.isImplantPlacement ? noteMeta.implantBrand : '',
       isTarihBelirsiz: tarihBelirsiz,
       revisedTo: noteMeta.revisedTo,
@@ -818,7 +836,7 @@ export default function EditRecordModal({
                   id="editDoctor"
                   label={noteMeta.isAnamnez ? 'Hekim (anamnez kaydına yazılmaz)' : 'Hekim'}
                   value={doktorId}
-                  onChange={setDoktorId}
+                  onChange={handleDoktorChange}
                   doctors={doctors}
                   onlyActive={!(tarihBelirsiz || (tarih && tarih < toIsoDateLocal(new Date())))}
                 />

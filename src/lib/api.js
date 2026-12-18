@@ -2158,7 +2158,8 @@ async function syncRecordToAppointment(rec, durationMinutes = 30) {
   const appts = dayAppts || [];
 
   if (!rec.saat) {
-    if (rec.isUpdate) {
+    // Saatsiz kayıt randevu oluşturmaz; yalnızca önceden saati olan kaydın randevusu silinir
+    if (rec.isUpdate && rec.oldSaat) {
       const oldRange = parseTimeRange(rec.oldSaat || '');
       const toDelete = [...appts].reverse().find((a) => {
         const dh = String(a.hasta || '').trim().toLocaleLowerCase('tr-TR');
@@ -2212,7 +2213,8 @@ async function syncRecordToAppointment(rec, durationMinutes = 30) {
         ...(etiketli ? { not_text: setAdetTag(match.not_text, adet) } : {}),
         baslangic_saati: start,
         bitis_saati: end,
-        doktor_id: rec.doktorId || match.doktor_id || null,
+        // Güncellemede hekim kaldırıldıysa randevudaki eski hekim korunmaz
+        doktor_id: rec.isUpdate ? rec.doktorId || null : rec.doktorId || match.doktor_id || null,
         dis_no: rec.disNo || '',
         islem: rec.islem || '',
         durum: 'Tamamlandı',
@@ -2389,32 +2391,38 @@ export async function addRecord(payload) {
   const isUnknownDate = String(payload?.tarih || '').trim() === 'Belirsiz';
   const tarih = isUnknownDate ? 'Belirsiz' : String(payload?.tarih || '').trim();
   const hasta = String(payload?.hasta || '').trim();
-  const primsiz = Boolean(payload?.primsiz);
   const anamnez = Boolean(payload?.anamnez);
+  let not = String(payload?.not || '').trim();
+  // Geçmiş arşiv kaydı: primsiz, saatsiz; lab, randevu, tedavi planı ve teklif otomasyonlarına girmez
+  const arsiv = !anamnez && Boolean(payload?.arsiv || parseNoteMetadata(not).isArsiv);
+  const primsiz = arsiv || Boolean(payload?.primsiz);
   // Anamnez (mevcut ağız durumu) kayıtları hekime bağlanmaz
   const doktorId = anamnez ? null : String(payload?.doktorId || '').trim() || null;
   const disNo = String(payload?.disNo || '').trim();
   const islem = String(payload?.islem || '').trim();
   const adet = Number(payload?.adet);
-  let not = String(payload?.not || '').trim();
-  // Saat girilmemiş (tarihi belli) işlemler de randevu listesine düşsün diye o anki slota yerleştirilir
-  let saat = tarih === 'Belirsiz' ? '' : String(payload?.saat || '').trim();
-  if (!saat && !anamnez && /^\d{4}-\d{2}-\d{2}$/.test(tarih)) {
+  // Saat girilmemiş bugünkü işlemler randevu listesine düşsün diye o anki slota yerleştirilir;
+  // geçmiş bir tarihte saat boş kalır (eski günlere sahte randevu düşmez)
+  let saat = tarih === 'Belirsiz' || arsiv ? '' : String(payload?.saat || '').trim();
+  if (!saat && !anamnez && !arsiv && tarih === toIsoDateLocal(new Date())) {
     const start = getNearest15MinSlot(new Date());
     saat = `${start} - ${addMinutesToTime(start, 30)}`;
   }
   let teslimDurumu = String(payload?.teslimDurumu || '').trim();
   const simantasyonDurumu = String(payload?.simantasyonDurumu || '').trim();
   // Teslim formu: 'Verildi' | 'Verilmedi' | '' (sorulmadıysa etiket yazılmaz)
-  const teslimFormu = String(payload?.teslimFormu || '').trim();
-  // Desimante protez gibi otomatik laba giden işlemler (geçmiş / anamnez kaydı hariç)
+  const teslimFormu = arsiv ? '' : String(payload?.teslimFormu || '').trim();
+  // Desimante protez gibi otomatik laba giden işlemler (geçmiş / anamnez / arşiv kaydı hariç)
   const labAction =
-    anamnez
+    anamnez || arsiv
       ? ''
       : String(payload?.labAction || '').trim() || (isUnknownDate ? '' : getAutoLabAction(islem));
 
   if (anamnez) {
     not = not ? `[Anamnez] ${not}` : '[Anamnez]';
+  } else if (arsiv) {
+    const m = parseNoteMetadata(not);
+    not = buildNoteWithTags({ ...m, not, isPrimsiz: true, isArsiv: true });
   }
 
   if (!isUnknownDate && !/^\d{4}-\d{2}-\d{2}$/.test(tarih)) {
@@ -2529,7 +2537,9 @@ export async function addRecord(payload) {
   }
 
   await ensurePatientExists(hasta, { doktorId: doktorId || '' });
-  if (!birlesen) await syncRecordToAppointment({ ...savedRecord, randevuAdet: payload?.randevuAdet }, 30);
+  if (arsiv) {
+    // Arşiv kaydı randevu listesine işlenmez
+  } else if (!birlesen) await syncRecordToAppointment({ ...savedRecord, randevuAdet: payload?.randevuAdet }, 30);
   else if (!anamnez) await randevuDislerineEkle(savedRecord);
   let followUpRecord = null;
   if (followUpIslem) {
@@ -2541,10 +2551,12 @@ export async function addRecord(payload) {
       doktorId,
       disNo,
       adet,
+      // Hekimsiz teslimde prim insertDeliveryFollowUpRecord içinde engellenir
       withPrim: !primsiz && !kanalUstuEval?.primBlocked,
-      birimUcret: hasPayloadFee ? Math.max(0, Number(payload.birimUcret)) : null,
+      birimUcret: hasPayloadFee ? Math.max(0, Number(payload.birimUcret)) : arsiv ? 0 : null,
       simantasyonDurumu: followUpSiman,
       teslimFormu,
+      arsiv,
       tarifeList,
     });
   }
@@ -2560,7 +2572,7 @@ export async function addRecord(payload) {
 
   // Girilen işlem tedavi planındaki kalemleri (diş bazlı, kısmi / tam) otomatik tamamlar; hata kaydı bozmaz
   let planSync = null;
-  if (!anamnez && payload?.skipPlanSync !== true && savedRecord?.id) {
+  if (!anamnez && !arsiv && payload?.skipPlanSync !== true && savedRecord?.id) {
     planSync = await syncTreatmentPlansOnRecordAddedSafe({
       hasta,
       islem,
@@ -2590,7 +2602,7 @@ export async function addRecord(payload) {
       : 'İşlem başarıyla kaydedildi.';
   // Yeni tedavi işlemi: bekleyen teklif otomatik "kabul" sayılır.
   const teklifKabul =
-    !anamnez && savedRecord?.id && !isUnknownDate && !isMuayeneProcedure(islem)
+    !anamnez && !arsiv && savedRecord?.id && !isUnknownDate && !isMuayeneProcedure(islem)
       ? await autoKabulTeklifSafe(hasta, tarih)
       : null;
   const msg = [
@@ -2910,10 +2922,13 @@ async function insertDeliveryFollowUpRecord({
   birimUcret = null,
   simantasyonDurumu = '',
   teslimFormu = '',
+  arsiv = false,
   tarifeList,
 }) {
   const qty = Math.max(1, Number(adet) || 1);
-  const rawUnit = withPrim ? getProcedureUnitPrim(islem, tarifeList) : 0;
+  // Hekimsiz veya arşiv teslim kaydına asla prim yazılmaz
+  const effectiveWithPrim = Boolean(withPrim && doktorId && !arsiv);
+  const rawUnit = effectiveWithPrim ? getProcedureUnitPrim(islem, tarifeList) : 0;
   const unitPrim = Math.max(0, Number(rawUnit) || 0);
   const unitFee =
     birimUcret !== null && birimUcret !== undefined
@@ -2923,7 +2938,7 @@ async function insertDeliveryFollowUpRecord({
     .from('kayitlar')
     .insert({
       tarih,
-      saat,
+      saat: arsiv ? '' : saat,
       hasta,
       doktor_id: doktorId || null,
       dis_no: disNo || '',
@@ -2936,8 +2951,10 @@ async function insertDeliveryFollowUpRecord({
       toplam_ucret: qty * unitFee,
       not_text: buildNoteWithTags({
         not: 'Dentin provası sonrası teslim edildi',
-        isPrimsiz: !withPrim,
-        teslimFormu,
+        // Yalnızca hekimsiz olduğu için primsiz kalan kayıt etiketlenmez (hekim atanınca prim alabilsin)
+        isPrimsiz: !withPrim || arsiv,
+        isArsiv: arsiv,
+        teslimFormu: arsiv ? '' : teslimFormu,
       }),
       teslim_durumu: 'Teslim Edildi',
       simantasyon_durumu: simantasyonDurumu || '',
@@ -2946,7 +2963,7 @@ async function insertDeliveryFollowUpRecord({
     .single();
   if (error) throw error;
   const rec = mapRecordRow(data);
-  await syncRecordToAppointment(rec, 30);
+  if (!arsiv) await syncRecordToAppointment(rec, 30);
   return rec;
 }
 
@@ -3343,7 +3360,9 @@ export async function updateRecord(payload) {
     primsiz: notMeta.isPrimsiz || birimPrim === 0,
     anamnez: notMeta.isAnamnez,
   });
-  let effectiveBirimPrim = kanalUstuEval?.primBlocked ? 0 : birimPrim;
+  // Hekimsiz, primsiz veya anamnez kayda prim yazılmaz
+  let effectiveBirimPrim =
+    kanalUstuEval?.primBlocked || !doktorId || notMeta.isPrimsiz || notMeta.isAnamnez ? 0 : birimPrim;
 
   const { data: oldRow } = await supabase
     .from('kayitlar')
@@ -3430,9 +3449,12 @@ export async function updateRecord(payload) {
       doktorId,
       disNo,
       adet,
-      withPrim: !notMeta.isPrimsiz,
+      // Hekimsiz teslimde prim insertDeliveryFollowUpRecord içinde engellenir
+      withPrim: !notMeta.isPrimsiz && !notMeta.isArsiv,
       simantasyonDurumu,
-      teslimFormu: String(payload?.teslimFormu || '').trim(),
+      teslimFormu: notMeta.isArsiv ? '' : String(payload?.teslimFormu || '').trim(),
+      arsiv: notMeta.isArsiv,
+      ...(notMeta.isArsiv ? { birimUcret: 0 } : {}),
       tarifeList,
     });
   } else if (existingFollowUp && teslimDurumu === 'Teslim Edildi' && String(payload?.teslimFormu || '').trim()) {
@@ -3448,6 +3470,7 @@ export async function updateRecord(payload) {
   const newlyDeliveredStage =
     !deliveryFollowUp &&
     !notMeta.isAnamnez &&
+    !notMeta.isArsiv &&
     tarih !== 'Belirsiz' &&
     detectProcedureMeta(islem).isDeliveryStage &&
     teslimDurumu === 'Teslim Edildi' &&
@@ -3522,6 +3545,7 @@ export async function bulkUpdateRecords(records = [], changes = {}) {
         not: meta.cleanNote,
         isPrimsiz: meta.isPrimsiz,
         isAnamnez: meta.isAnamnez,
+        isArsiv: meta.isArsiv,
         implantBrand: meta.implantBrand,
         isTarihBelirsiz: belirsiz,
         revisedTo: meta.revisedTo,
@@ -3636,6 +3660,7 @@ export async function reviseRecord(payload) {
   const oldUpdatedNot = buildNoteWithTags({
     not: oldMeta.cleanNote,
     isPrimsiz: oldMeta.isPrimsiz,
+    isArsiv: oldMeta.isArsiv,
     implantBrand: oldMeta.implantBrand,
     isTarihBelirsiz: oldMeta.isTarihBelirsiz,
     teslimFormu: oldMeta.teslimFormu,

@@ -16,7 +16,8 @@ export const TESLIM_EDILMEDI = 'Teslim Edilmedi (Beklemede)';
  * value: { teslim: '' | TESLIM_EDILDI | TESLIM_EDILMEDI, labAction: '' | 'done' | 'lab' | 'glaze' | 'rpt' | 'none' }
  * ('lab' = laba gidecek dendi, glaze/RPT henüz seçilmedi)
  */
-export default function DentinDeliveryChoice({ value, onChange, followUpIslem = '', compact = false }) {
+// hideLab: geçmiş arşiv kaydında lab sorusu sorulmaz, labAction her zaman 'none' gider
+export default function DentinDeliveryChoice({ value, onChange, followUpIslem = '', compact = false, hideLab = false }) {
   const teslim = value?.teslim || '';
   const labAction = value?.labAction || '';
   const followUpLabel = String(followUpIslem || '').split(' — ')[1] || 'Teslim';
@@ -46,7 +47,7 @@ export default function DentinDeliveryChoice({ value, onChange, followUpIslem = 
       <div className="grid grid-cols-2 gap-2">
         <button
           type="button"
-          onClick={() => set({ teslim: TESLIM_EDILDI, labAction: 'done' })}
+          onClick={() => set({ teslim: TESLIM_EDILDI, labAction: hideLab ? 'none' : 'done' })}
           className={optBtn(teslim === TESLIM_EDILDI)}
         >
           Teslim Edildi
@@ -54,7 +55,10 @@ export default function DentinDeliveryChoice({ value, onChange, followUpIslem = 
         <button
           type="button"
           onClick={() =>
-            set({ teslim: TESLIM_EDILMEDI, labAction: teslim === TESLIM_EDILMEDI ? labAction : '' })
+            set({
+              teslim: TESLIM_EDILMEDI,
+              labAction: hideLab ? 'none' : teslim === TESLIM_EDILMEDI ? labAction : '',
+            })
           }
           className={optBtn(teslim === TESLIM_EDILMEDI)}
         >
@@ -62,14 +66,21 @@ export default function DentinDeliveryChoice({ value, onChange, followUpIslem = 
         </button>
       </div>
 
-      {teslim === TESLIM_EDILDI && (
+      {teslim && hideLab && (
+        <p className="text-xs text-amber-800 leading-snug">
+          Geçmiş arşiv kaydı: lab listesine işlenmez
+          {teslim === TESLIM_EDILDI ? `, "${followUpLabel}" kaydı primsiz ve saatsiz eklenir.` : '.'}
+        </p>
+      )}
+
+      {teslim === TESLIM_EDILDI && !hideLab && (
         <p className="text-xs text-teal-800 leading-snug">
           Dentin provasından hemen sonra <b>"{followUpLabel}"</b> kaydı otomatik eklenir; teslim primi ve
           ücret o kayıtta görünür. Laba gelen iş teslim edildi olarak kapanır.
         </p>
       )}
 
-      {teslim === TESLIM_EDILMEDI && (
+      {teslim === TESLIM_EDILMEDI && !hideLab && (
         <div className="space-y-2 rounded-lg border border-violet-200 bg-violet-50/70 p-2.5">
           <div className="flex items-center gap-2 text-sm font-bold text-violet-900">
             <FlaskConical className="w-4 h-4 shrink-0" />

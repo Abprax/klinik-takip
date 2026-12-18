@@ -59,6 +59,13 @@ export function toIsoDateLocal(d = new Date()) {
   return `${yyyy}-${mm}-${dd}`;
 }
 
+// Geçmiş arşiv kaydı eşiği: önceki ay veya daha eski tarihler (tek yerde, kolay değiştirilsin diye)
+export function isPreviousMonthOrEarlier(isoDate, refDate = new Date()) {
+  const s = String(isoDate || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  return s.slice(0, 7) < toIsoDateLocal(refDate).slice(0, 7);
+}
+
 export function parseIsoDateLocal(iso) {
   const p = String(iso || '').split('-');
   return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
@@ -619,6 +626,7 @@ export function parseNoteMetadata(notText) {
   const isPrimsiz = /\[Primsiz\]/i.test(raw);
   const isTarihBelirsiz = /\[Tarih Belirsiz\]/i.test(raw);
   const isAnamnez = /\[Anamnez\]/i.test(raw);
+  const isArsiv = /\[Arşiv\]/i.test(raw);
   const brandMatch = raw.match(/\[Marka:\s*([^\]]+)\]/i);
   const implantBrand = brandMatch ? brandMatch[1].trim() : '';
   const revMatch = raw.match(/\[Revize Edildi\s*→\s*([^\]]+)\]/i);
@@ -633,6 +641,7 @@ export function parseNoteMetadata(notText) {
     .replace(/\[Primsiz\]\s*/gi, '')
     .replace(/\[Tarih Belirsiz\]\s*/gi, '')
     .replace(/\[Anamnez\]\s*/gi, '')
+    .replace(/\[Arşiv\]\s*/gi, '')
     .replace(/\[Marka:\s*[^\]]+\]\s*/gi, '')
     .replace(/\[Revize Edildi\s*→\s*[^\]]+\]\s*/gi, '')
     .replace(/\[Teslim Formu (?:Verildi|Verilmedi)\]\s*/gi, '')
@@ -643,6 +652,7 @@ export function parseNoteMetadata(notText) {
     isPrimsiz,
     isTarihBelirsiz,
     isAnamnez,
+    isArsiv,
     implantBrand,
     revisedTo,
     teslimFormu,
@@ -655,6 +665,7 @@ export function buildNoteWithTags({
   not = '',
   isPrimsiz = false,
   isAnamnez = false,
+  isArsiv = false,
   implantBrand = '',
   isTarihBelirsiz = false,
   revisedTo = '',
@@ -666,6 +677,7 @@ export function buildNoteWithTags({
   if (revisedTo) tags.push(`[Revize Edildi → ${revisedTo}]`);
   if (isAnamnez) tags.push('[Anamnez]');
   if (isPrimsiz) tags.push('[Primsiz]');
+  if (isArsiv) tags.push('[Arşiv]');
   if (implantBrand) tags.push(`[Marka: ${implantBrand}]`);
   if (isTarihBelirsiz) tags.push('[Tarih Belirsiz]');
   if (teslimFormu === 'Verildi' || teslimFormu === 'Verilmedi') tags.push(`[Teslim Formu ${teslimFormu}]`);
@@ -763,6 +775,7 @@ export function addPrimsizTag(notText) {
   return buildNoteWithTags({
     not: meta.cleanNote,
     isPrimsiz: true,
+    isArsiv: meta.isArsiv,
     implantBrand: meta.implantBrand,
     isTarihBelirsiz: meta.isTarihBelirsiz,
     revisedTo: meta.revisedTo,

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Banknote, Plus } from 'lucide-react';
+import { Archive, Banknote, Plus } from 'lucide-react';
 import {
   ARCH_AND_QUADRANT_LABELS,
   FDI_LOWER,
@@ -34,6 +34,7 @@ import {
   getValidEndSlots,
   isImplantBridgeStage,
   isKanalUstuDolguProcedure,
+  isPreviousMonthOrEarlier,
   isSessionOnlyProcedure,
   parseExplicitTeeth,
   parseNoteMetadata,
@@ -113,6 +114,8 @@ export default function QuickAddTab({
   const [not, setNot] = useState('');
   const [anamnez, setAnamnez] = useState(false);
   const [tarihBelirsiz, setTarihBelirsiz] = useState(false);
+  // Geçmiş arşiv kaydı (önceki ay ve öncesi): primsiz, saatsiz; lab, randevu, plan ve teklife işlenmez
+  const [arsiv, setArsiv] = useState(() => isPreviousMonthOrEarlier(toIsoDateLocal(new Date())));
 
   // Hızlı ödeme al kutusu
   const [takePayment, setTakePayment] = useState(false);
@@ -183,6 +186,8 @@ export default function QuickAddTab({
     }
     if (prefill.not) setNot(String(prefill.not));
     setPlanItemId(prefill.planItemId ?? null);
+    // En sonda: arşiv modu açılırsa saat / lab / ücret sıfırlanır (işlem ücreti yukarıda zaten ayarlandı)
+    if (prefill.tarih) syncArsivForDate({ nextTarih: prefill.tarih, restoreFee: false });
     onClearPrefill?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefill]);
@@ -366,7 +371,7 @@ export default function QuickAddTab({
       }
     }
     setSelectedIslem(islemAdi);
-    setLabAction('done');
+    setLabAction(arsiv ? 'none' : 'done');
     if (!islemAdi) {
       setBirimUcret(0);
       setTeslimAnswer('');
@@ -408,16 +413,62 @@ export default function QuickAddTab({
       // Marka seçili değilse varsayılan (OMNIcon) seçilir; ücret markanın tarife fiyatından gelir
       const brand = implantBrand || getDefaultImplantBrand(tarife);
       setImplantBrand(brand);
-      setBirimUcret(getImplantBrandFee(brand, tarife));
+      setBirimUcret(arsiv ? 0 : getImplantBrandFee(brand, tarife));
       return;
     }
-    const defaultFee = getProcedureDefaultFee(islemAdi, tarife);
-    setBirimUcret(defaultFee);
+    // Arşiv kaydında ücret 0 başlar (kullanıcı elle girebilir)
+    setBirimUcret(arsiv ? 0 : getProcedureDefaultFee(islemAdi, tarife));
   };
 
   const handleImplantBrandSelect = (brand) => {
     setImplantBrand(brand);
-    setBirimUcret(getImplantBrandFee(brand, tarife));
+    if (!arsiv) setBirimUcret(getImplantBrandFee(brand, tarife));
+  };
+
+  // Seçili işlemin varsayılan hasta ücreti (arşiv kapatılınca geri yüklenir)
+  const getDefaultFeeForSelection = () => {
+    if (!selectedIslem) return 0;
+    if (procMeta.isImplantPlacement) return getImplantBrandFee(implantBrand || getDefaultImplantBrand(tarife), tarife);
+    if (procMeta.deliveryFollowUp && teslimAnswer === 'Teslim Edildi') {
+      return getProcedureDefaultFee(procMeta.deliveryFollowUp, tarife);
+    }
+    return getProcedureDefaultFee(selectedIslem, tarife);
+  };
+
+  const applyArsiv = (on, { restoreFee = true } = {}) => {
+    setArsiv(on);
+    if (on) {
+      setPrimsiz(true);
+      setLabAction('none');
+      setStartTime('');
+      setEndTime('');
+      setBirimUcret(0);
+      setTeslimFormu('');
+    } else {
+      // Unutulmuş primli işlem: normal kayıt gibi prim, lab ve ücret geri gelir
+      setPrimsiz(false);
+      setLabAction('done');
+      if (restoreFee) setBirimUcret(getDefaultFeeForSelection());
+    }
+  };
+
+  // Tarih / Tarih Belirsiz / Anamnez değişince "önceki ay" eşiği aşıldıysa arşiv modu otomatik açılır / kapanır
+  const syncArsivForDate = ({
+    nextTarih = tarih,
+    belirsiz = tarihBelirsiz,
+    anamnezVal = anamnez,
+    restoreFee = true,
+  } = {}) => {
+    const wasOld = !tarihBelirsiz && !anamnez && isPreviousMonthOrEarlier(tarih);
+    const isOld = !belirsiz && !anamnezVal && isPreviousMonthOrEarlier(nextTarih);
+    if (wasOld === isOld) return;
+    if (isOld) applyArsiv(true);
+    else if (arsiv) applyArsiv(false, { restoreFee });
+  };
+
+  const handleTarihChange = (val) => {
+    setTarih(val);
+    syncArsivForDate({ nextTarih: val });
   };
 
   const toggleKayitsiz = (on) => {
@@ -450,7 +501,7 @@ export default function QuickAddTab({
 
   const isDentinFlow = Boolean(procMeta.deliveryFollowUp) && !anamnez;
   // Dentin provasında lab sorusu teslim sorusunun içinde (DentinDeliveryChoice) sorulur
-  const showLabQuestion = !anamnez && !isDentinFlow && hasLabAutomation(selectedIslem);
+  const showLabQuestion = !anamnez && !arsiv && !isDentinFlow && hasLabAutomation(selectedIslem);
   // Dentin provası teslim edilmediyse siman sorusu sorulmaz (teslim kaydı eklenmez)
   const showSimanQuestion =
     procMeta.needsSimanQuestion &&
@@ -461,6 +512,7 @@ export default function QuickAddTab({
   const showTeslimFormu =
     (procMeta.isDeliveryStage || Boolean(procMeta.deliveryFollowUp)) &&
     !anamnez &&
+    !arsiv &&
     teslimAnswer === 'Teslim Edildi';
 
   // Dentin provasında teslim yanıtı, ücreti otomatik eklenecek teslim kaydının ücretine çevirir
@@ -473,7 +525,7 @@ export default function QuickAddTab({
       setSimMaterial('');
       setCustomSiman('');
     }
-    if (procMeta.deliveryFollowUp) {
+    if (procMeta.deliveryFollowUp && !arsiv) {
       setBirimUcret(
         ans === 'Teslim Edildi'
           ? getProcedureDefaultFee(procMeta.deliveryFollowUp, tarife)
@@ -578,7 +630,7 @@ export default function QuickAddTab({
     }
     if (isDentinFlow) {
       const dentinErr = getDentinDeliveryError(
-        { teslim: teslimAnswer, labAction },
+        { teslim: teslimAnswer, labAction: arsiv ? 'none' : labAction },
         procMeta.deliveryFollowUp
       );
       if (dentinErr) {
@@ -619,8 +671,9 @@ export default function QuickAddTab({
     }
 
     const effectiveTarih = tarihBelirsiz ? 'Belirsiz' : tarih;
+    const isArsivKayit = arsiv && !anamnez;
     const effectiveSaat =
-      !tarihBelirsiz && startTime ? (endTime ? `${startTime} - ${endTime}` : startTime) : '';
+      !tarihBelirsiz && !isArsivKayit && startTime ? (endTime ? `${startTime} - ${endTime}` : startTime) : '';
 
     const kisiBilgisi = isKayitsiz
       ? [kayitsizAd.trim() && `Kişi: ${kayitsizAd.trim()}`, kayitsizTel.trim() && `Tel: ${kayitsizTel.trim()}`]
@@ -629,8 +682,9 @@ export default function QuickAddTab({
       : '';
     const finalNot = buildNoteWithTags({
       not: [kisiBilgisi, not.trim()].filter(Boolean).join(' — '),
-      isPrimsiz: primsiz,
+      isPrimsiz: primsiz || isArsivKayit,
       isAnamnez: anamnez,
+      isArsiv: isArsivKayit,
       implantBrand: procMeta.isImplantPlacement ? implantBrand : '',
       isTarihBelirsiz: tarihBelirsiz,
     });
@@ -647,12 +701,15 @@ export default function QuickAddTab({
         adet: Number(adet) || 1,
         birimUcret: anamnez ? 0 : Math.max(0, Number(birimUcret) || 0),
         not: finalNot,
-        primsiz,
+        primsiz: primsiz || isArsivKayit,
         anamnez,
+        arsiv: isArsivKayit,
         teslimDurumu: procMeta.asksDelivery ? teslimAnswer : '',
         teslimFormu: showTeslimFormu ? teslimFormu : '',
         simantasyonDurumu: simText,
-        labAction: isDentinFlow
+        labAction: isArsivKayit
+          ? ''
+          : isDentinFlow
           ? resolveDentinLabAction({ teslim: teslimAnswer, labAction })
           : showLabQuestion
           ? labAction
@@ -688,13 +745,17 @@ export default function QuickAddTab({
       setAdet(1);
       setBirimUcret(0);
       setNot('');
-      setPrimsiz(false);
+      // Tarih ve hekim korunduğu gibi arşiv seçimi de korunur: eski tarihe art arda girilen kayıtlarda
+      // prim / lab yanlışlıkla açılmasın
+      const keepArsiv = isArsivKayit;
+      setArsiv(keepArsiv);
+      setPrimsiz(keepArsiv);
       setAnamnez(false);
       setTarihBelirsiz(false);
       setImplantBrand('');
       setTeslimAnswer('');
       setTeslimFormu('');
-      setLabAction('done');
+      setLabAction(keepArsiv ? 'none' : 'done');
       setSimantasyonAnswer('');
       setSimScope('');
       setSimMaterial('');
@@ -712,6 +773,9 @@ export default function QuickAddTab({
       hideLoading();
     }
   };
+
+  const isArsivAktif = arsiv && !anamnez;
+  const showArsivStrip = !anamnez && !tarihBelirsiz && (arsiv || isPreviousMonthOrEarlier(tarih));
 
   const innerForm = (
     <>
@@ -749,7 +813,7 @@ export default function QuickAddTab({
               required={!tarihBelirsiz}
               disabled={tarihBelirsiz}
               value={tarih}
-              onChange={(e) => setTarih(e.target.value)}
+              onChange={(e) => handleTarihChange(e.target.value)}
               className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base text-slate-900 focus:border-teal-500 outline-none disabled:opacity-50"
             />
           </div>
@@ -760,7 +824,8 @@ export default function QuickAddTab({
             </label>
             <select
               id="saatBaslangic"
-              disabled={tarihBelirsiz}
+              disabled={tarihBelirsiz || isArsivAktif}
+              title={isArsivAktif ? 'Geçmiş arşiv kaydına saat ve randevu eklenmez' : undefined}
               value={startTime}
               onChange={(e) => handleStartTimeChange(e.target.value)}
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-base text-slate-900 focus:border-teal-500 outline-none disabled:opacity-50"
@@ -780,7 +845,7 @@ export default function QuickAddTab({
             </label>
             <select
               id="saatBitis"
-              disabled={!startTime || tarihBelirsiz}
+              disabled={!startTime || tarihBelirsiz || isArsivAktif}
               value={endTime}
               onChange={(e) => setEndTime(e.target.value)}
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-base text-slate-900 focus:border-teal-500 outline-none disabled:opacity-50"
@@ -880,7 +945,10 @@ export default function QuickAddTab({
               <input
                 type="checkbox"
                 checked={tarihBelirsiz}
-                onChange={(e) => setTarihBelirsiz(e.target.checked)}
+                onChange={(e) => {
+                  setTarihBelirsiz(e.target.checked);
+                  syncArsivForDate({ belirsiz: e.target.checked });
+                }}
                 className="w-5 h-5 rounded text-amber-600 focus:ring-amber-500 border-slate-300"
               />
               <span className="text-sm font-semibold text-slate-800">Tarih Belirsiz</span>
@@ -890,17 +958,22 @@ export default function QuickAddTab({
                 type="checkbox"
                 checked={anamnez}
                 disabled={kayitsiz}
-                onChange={(e) => setAnamnez(e.target.checked)}
+                onChange={(e) => {
+                  setAnamnez(e.target.checked);
+                  syncArsivForDate({ anamnezVal: e.target.checked });
+                }}
                 className="w-5 h-5 rounded text-teal-600 focus:ring-teal-500 border-slate-300"
               />
               <span className="text-sm font-semibold text-slate-800">
-                Anamnez (Eski İşlem, 0 ₺)
+                Anamnez (Dış / Mevcut Durum)
               </span>
             </label>
             <label className="inline-flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white hover:border-teal-300 hover:bg-teal-50/40 cursor-pointer select-none transition">
               <input
                 type="checkbox"
-                checked={primsiz}
+                checked={primsiz || isArsivAktif}
+                disabled={isArsivAktif}
+                title={isArsivAktif ? 'Geçmiş arşiv kaydı primsiz işlenir' : undefined}
                 onChange={(e) => setPrimsiz(e.target.checked)}
                 className="w-5 h-5 rounded text-teal-600 focus:ring-teal-500 border-slate-300"
               />
@@ -908,6 +981,38 @@ export default function QuickAddTab({
             </label>
           </div>
         </div>
+
+        {showArsivStrip && (
+          <label
+            className={`shrink-0 flex items-start gap-3 rounded-xl border px-3.5 py-2.5 cursor-pointer select-none transition ${
+              isArsivAktif
+                ? 'border-amber-300 bg-amber-50'
+                : 'border-slate-200 bg-white hover:border-amber-300 hover:bg-amber-50/40'
+            }`}
+          >
+            <input
+              type="checkbox"
+              checked={isArsivAktif}
+              onChange={(e) => applyArsiv(e.target.checked)}
+              className="mt-0.5 w-5 h-5 rounded text-amber-600 focus:ring-amber-500 border-slate-300"
+            />
+            <Archive className={`mt-0.5 w-4 h-4 shrink-0 ${isArsivAktif ? 'text-amber-700' : 'text-slate-400'}`} />
+            <span className="min-w-0">
+              <span className={`block text-sm font-bold ${isArsivAktif ? 'text-amber-950' : 'text-slate-700'}`}>
+                Geçmiş Arşiv Kaydı
+                <span className={`font-medium ${isArsivAktif ? 'text-amber-800' : 'text-slate-500'}`}>
+                  {' '}
+                  · Primsiz, saatsiz, lab ve randevuya işlenmez
+                </span>
+              </span>
+              <span className={`block text-xs mt-0.5 ${isArsivAktif ? 'text-amber-800' : 'text-slate-500'}`}>
+                {isArsivAktif
+                  ? 'Geçmiş arşiv kaydına saat ve randevu eklenmez. Unutulan primli işlemse kapatın.'
+                  : 'Kapalı: kayıt normal işlem gibi (primli, lab ve randevuya) işlenir.'}
+              </span>
+            </span>
+          </label>
+        )}
 
         <div className="shrink-0 empty:hidden">
           <IslemSaglikUyarisi hasta={kayitsiz ? '' : hasta} islem={selectedIslem} />
@@ -1093,6 +1198,7 @@ export default function QuickAddTab({
             <DentinDeliveryChoice
               value={{ teslim: teslimAnswer, labAction }}
               followUpIslem={procMeta.deliveryFollowUp}
+              hideLab={isArsivAktif}
               onChange={(v) => {
                 applyTeslimAnswer(v.teslim);
                 setLabAction(v.labAction);
