@@ -2,7 +2,7 @@ import { Pencil, Trash2 } from 'lucide-react';
 import { ortoAralikLabel, ortoTedaviLabel } from '../lib/orto';
 import { useRole } from '../lib/role';
 import { formatDateTR, formatTL } from '../lib/utils';
-import { AsamaBadge, OrtoActions, TakipBadge } from './OrtoShared';
+import { AsamaBadge, OrtoActions, PekistirmeBadges, PlakBekliyorBadge, TakipBadge } from './OrtoShared';
 
 function Bilgi({ label, children, alt = '' }) {
   return (
@@ -25,6 +25,7 @@ export default function OrtoPanel({ item, klinikAdi, onEdit, onRemove, onRandevu
           <h3 className="text-base sm:text-lg font-bold text-slate-900">Ortodonti</h3>
           <AsamaBadge asama={item.asama} />
           <TakipBadge item={item} />
+          <PlakBekliyorBadge item={item} />
         </div>
         {!isDoctor && (
           <div className="flex flex-wrap items-center gap-1.5">
@@ -56,7 +57,14 @@ export default function OrtoPanel({ item, klinikAdi, onEdit, onRemove, onRandevu
       )}
 
       <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-x-4 gap-y-3">
-        <Bilgi label="Tedavi">{tedavi || 'Belirlenmedi'}</Bilgi>
+        <Bilgi label="Tedavi">
+          {tedavi || 'Belirlenmedi'}
+          {(item.pekistirmeUst || item.pekistirmeAlt) && (
+            <div className="mt-1">
+              <PekistirmeBadges item={item} />
+            </div>
+          )}
+        </Bilgi>
         <Bilgi label="Başlangıç" alt={item.kacinciAy ? `${item.kacinciAy}. ay` : ''}>
           {item.baslangic ? formatDateTR(item.baslangic) : '—'}
         </Bilgi>

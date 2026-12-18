@@ -1,7 +1,16 @@
 import { useEffect, useState } from 'react';
 import { saveOrtoSeans } from '../lib/api';
 import { PAYMENT_METHODS } from '../lib/constants';
-import { aralikEkle, ORTO_ARALIKLAR, ORTO_CENELER, ORTO_ISLEM, ortoVarsayilanIslem } from '../lib/orto';
+import {
+  aralikEkle,
+  ORTO_ARALIKLAR,
+  ORTO_CENELER,
+  ORTO_ISLEM,
+  ORTO_PEKISTIRME_ISLEMDEN,
+  ortoCeneLabel,
+  ortoPekistirmeLabel,
+  ortoVarsayilanIslem,
+} from '../lib/orto';
 import { formatDateTR, formatTL, toIsoDateLocal } from '../lib/utils';
 import { ChipGroup, Field, ORTO_INPUT, OrtoModal } from './OrtoShared';
 
@@ -13,6 +22,9 @@ const ISLEMLER = [
   { id: ORTO_ISLEM.tamir, label: 'Braket / Tel Tamiri' },
   { id: ORTO_ISLEM.sokum, label: 'Tel Söküldü' },
   { id: ORTO_ISLEM.pekistirme, label: 'Pekiştirme Apareyi' },
+  { id: ORTO_ISLEM.essixOlcu, label: 'Essix Plak — Ölçü' },
+  { id: ORTO_ISLEM.essixTeslim, label: 'Essix Plak — Teslim' },
+  { id: ORTO_ISLEM.sabitTel, label: 'Lingual Retainer (Tel)' },
   { id: ORTO_ISLEM.muayene, label: 'Muayene' },
 ];
 
@@ -56,8 +68,17 @@ export default function OrtoSeansModal({ item, randevu = null, onClose, onSaved,
   const kontrolSayilir = f.islem !== ORTO_ISLEM.muayene && f.islem !== ORTO_ISLEM.tamir;
   const sokum = f.islem === ORTO_ISLEM.sokum;
   const pekistirmeyeGec = sokum && f.pekistirmeyeAl;
-  const aralik = pekistirmeyeGec ? '3a' : item.kontrolAraligi;
+  const pekistirmeDurumu = ORTO_PEKISTIRME_ISLEMDEN[f.islem] || '';
+  // Essix ölçüsünden sonra plak teslimi için 2 hafta; teslimde pekiştirmedeki hasta 3 aya geçer.
+  // Lingual retainer kartın aralığını korur (ör. diğer çenede aktif tel varken 1 ay).
+  let aralik = item.kontrolAraligi;
+  if (pekistirmeyeGec) aralik = '3a';
+  else if (f.islem === ORTO_ISLEM.essixOlcu) aralik = '2h';
+  else if (f.islem === ORTO_ISLEM.essixTeslim && item.asama === 'pekistirme') aralik = '3a';
   const sonraki = f.sonraki ?? aralikEkle(f.tarih, aralik);
+  // Kartın aralığından farklı otomatik tarih açıkça gönderilir; aksi halde kart aralığına göre hesaplanırdı
+  const gonderilecekSonraki =
+    f.sonraki || (!pekistirmeyeGec && aralik !== item.kontrolAraligi ? sonraki : '');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -72,7 +93,7 @@ export default function OrtoSeansModal({ item, randevu = null, onClose, onSaved,
         cene: f.cene,
         not: f.not.trim(),
         kontrolSayilir,
-        sonrakiKontrol: f.sonraki || '',
+        sonrakiKontrol: gonderilecekSonraki,
         pekistirmeyeAl: pekistirmeyeGec,
         odeme: f.odeme,
         odemeYontemi: f.odemeYontemi,
@@ -132,6 +153,18 @@ export default function OrtoSeansModal({ item, randevu = null, onClose, onSaved,
         </Field>
         <ChipGroup label="Çene" options={ORTO_CENELER} value={f.cene} allowEmpty onChange={(cene) => set({ cene })} />
       </div>
+
+      {pekistirmeDurumu &&
+        (f.cene ? (
+          <p className="rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-900">
+            Kaydedince kartta {f.cene === 'cift' ? 'üst ve alt çenenin' : `${ortoCeneLabel(f.cene).toLocaleLowerCase('tr-TR')}nin`}{' '}
+            pekiştirme durumu &quot;{ortoPekistirmeLabel(pekistirmeDurumu)}&quot; olarak güncellenir.
+          </p>
+        ) : (
+          <p className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-900">
+            Karttaki pekiştirme durumunun güncellenmesi için çene seçin.
+          </p>
+        ))}
 
       {sokum && (
         <label className="flex items-center gap-2 text-sm font-semibold text-slate-700 cursor-pointer">

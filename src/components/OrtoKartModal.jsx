@@ -5,6 +5,7 @@ import {
   ORTO_ARALIKLAR,
   ORTO_ASAMALAR,
   ORTO_CENELER,
+  ORTO_PEKISTIRME_TURLERI,
   ORTO_TURLER,
   ORTO_VARSAYILAN_PRIM,
   varsayilanAralik,
@@ -25,6 +26,8 @@ function formFromItem(item, hasta, doctors, defaultPrimYuzde = ORTO_VARSAYILAN_P
     asama: item?.asama || 'aktif',
     tedaviTuru: item?.tedaviTuru || '',
     cene: item?.cene || '',
+    pekistirmeUst: item?.pekistirmeUst || '',
+    pekistirmeAlt: item?.pekistirmeAlt || '',
     baslangicTarihi: item?.baslangicTarihi || '',
     sonKontrol: item ? item.kartSonKontrol ?? '' : '',
     sonrakiKontrol: item?.elleSonraki ? item.sonrakiKontrol : '',
@@ -208,6 +211,25 @@ export default function OrtoKartModal({
           onChange={(tedaviTuru) => set({ tedaviTuru, kontrolAraligi: varsayilanAralik(tedaviTuru, f.asama) })}
         />
         <ChipGroup label="Çene" options={ORTO_CENELER} value={f.cene} allowEmpty onChange={(cene) => set({ cene })} />
+      </div>
+
+      {/* Her aşamada açık: bir çene aktif tedavideyken diğeri pekiştirmede olabilir */}
+      <div className="rounded-xl border border-slate-200 p-3 space-y-2.5">
+        <span className="block text-xs font-bold text-slate-700">Pekiştirme (Üst / Alt — isteğe bağlı)</span>
+        <ChipGroup
+          label="Üst Çene"
+          options={ORTO_PEKISTIRME_TURLERI}
+          value={f.pekistirmeUst}
+          allowEmpty
+          onChange={(pekistirmeUst) => set({ pekistirmeUst })}
+        />
+        <ChipGroup
+          label="Alt Çene"
+          options={ORTO_PEKISTIRME_TURLERI}
+          value={f.pekistirmeAlt}
+          allowEmpty
+          onChange={(pekistirmeAlt) => set({ pekistirmeAlt })}
+        />
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 items-start">

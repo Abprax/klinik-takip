@@ -1,5 +1,5 @@
 import { CalendarPlus, ClipboardCheck, MessageCircle, X } from 'lucide-react';
-import { ortoAsama, ortoKontrolMesaji } from '../lib/orto';
+import { ortoAsama, ortoKontrolMesaji, ortoPekistirmeLabel } from '../lib/orto';
 import { formatDateTR } from '../lib/utils';
 import { buildWaMeUrl, normalizeTurkishPhoneToE164 } from '../lib/whatsappReminderUtils';
 
@@ -25,6 +25,42 @@ export function OrtoTag({ item }) {
       Orto · {ortoAsama(item.asama).label}
     </span>
   );
+}
+
+const PEKISTIRME_CLS = {
+  essix_olcu: 'bg-amber-100 text-amber-900 border-amber-300',
+  tel_plan: 'bg-sky-50 text-sky-800 border-sky-200',
+  tel: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+  essix: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+};
+const ROZET = 'inline-flex px-2 py-0.5 rounded-md border text-xs font-bold whitespace-nowrap';
+
+/** Çene bazlı pekiştirme rozetleri; iki çene aynıysa tek "Üst + Alt" rozeti */
+export function PekistirmeBadges({ item }) {
+  const ust = item?.pekistirmeUst || '';
+  const alt = item?.pekistirmeAlt || '';
+  const rozetler =
+    ust && ust === alt
+      ? [['Üst + Alt', ust]]
+      : [
+          ['Üst', ust],
+          ['Alt', alt],
+        ].filter(([, id]) => id);
+  if (rozetler.length === 0) return null;
+  return (
+    <span className="inline-flex flex-wrap gap-1">
+      {rozetler.map(([cene, id]) => (
+        <span key={cene} className={`${ROZET} ${PEKISTIRME_CLS[id] || PEKISTIRME_CLS.tel}`}>
+          {cene}: {ortoPekistirmeLabel(id)}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+export function PlakBekliyorBadge({ item }) {
+  if (!item?.plakBekliyor) return null;
+  return <span className={`${ROZET} ${PEKISTIRME_CLS.essix_olcu}`}>Plak Bekleniyor</span>;
 }
 
 /** "5 gün geçti" / "2 gün kaldı" / "Randevu 15.12.2026" → [metin, renk sınıfı] */

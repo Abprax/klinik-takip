@@ -548,7 +548,16 @@ export const PROCEDURE_TREE = [
       { name: 'Teşhis ve Kontrol', items: ['Ortodontik Muayene & Analiz', 'Ortodontik Aylık Kontrol / Aktivasyon'] },
       { name: 'Sabit Ortodonti', items: ['Sabit Ortodontik Tedavi (Metal Braket)', 'Sabit Ortodontik Tedavi (Estetik Braket)'] },
       { name: 'Şeffaf Plak', items: ['Şeffaf Plak (Aligner) Tedavisi'] },
-      { name: 'Pekiştirme', items: ['Braket Sökümü (Debonding)', 'Pekiştirme Apareyi (Retainer)'] },
+      {
+        name: 'Pekiştirme',
+        items: [
+          'Braket Sökümü (Debonding)',
+          'Pekiştirme Apareyi (Retainer)',
+          'Pekiştirme Plağı (Essix) — Ölçü',
+          'Pekiştirme Plağı (Essix) — Teslim',
+          'Sabit Pekiştirme Teli (Lingual Retainer)',
+        ],
+      },
       { name: 'Acil', items: ['Braket Kopması / Tel Tamiri'] },
     ],
   },
@@ -688,6 +697,9 @@ const RAW_DEFAULT_TARIFE = [
   { islem_adi: 'Ortodontik Aylık Kontrol / Aktivasyon', kategori: 'Ortodonti', alt_kategori: 'Kontrol', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
   { islem_adi: 'Braket Sökümü (Debonding)', kategori: 'Ortodonti', alt_kategori: 'Pekiştirme', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
   { islem_adi: 'Pekiştirme Apareyi (Retainer)', kategori: 'Ortodonti', alt_kategori: 'Pekiştirme', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
+  { islem_adi: 'Pekiştirme Plağı (Essix) — Ölçü', kategori: 'Ortodonti', alt_kategori: 'Pekiştirme', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
+  { islem_adi: 'Pekiştirme Plağı (Essix) — Teslim', kategori: 'Ortodonti', alt_kategori: 'Pekiştirme', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
+  { islem_adi: 'Sabit Pekiştirme Teli (Lingual Retainer)', kategori: 'Ortodonti', alt_kategori: 'Pekiştirme', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
   { islem_adi: 'Braket Kopması / Tel Tamiri', kategori: 'Ortodonti', alt_kategori: 'Acil', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
 
   // 9. Dış Hasta & Diğer (3)
@@ -911,7 +923,9 @@ export function detectProcedureMeta(islemName, tarife = []) {
     (Boolean(endoStep) || lower === 'kanal' || lower.includes('kanal') || lower.includes('retreatment'));
   const isEndoPaid = isEndo ? (endoStep ? endoStep.paid : true) : false;
 
-  const isProtezStage = clean.includes(' — ');
+  // Orto Essix plak aşamaları da " — " içerir ama protez değildir: teslim / siman sorusu sormaz
+  // (Arda Hoca ölçüyü kendi alıp kendi labıyla çalışır; lab otomasyonu yoktur).
+  const isProtezStage = clean.includes(' — ') && !clean.startsWith('Pekiştirme Plağı (Essix)');
   const stagePart = isProtezStage ? clean.split(' — ')[1] || '' : '';
   const stageLower = stagePart.toLocaleLowerCase('tr-TR');
   // Teslim primi yalnızca teslim / simantasyon aşamasında işlenir (dentin provası teslim sayılmaz)
@@ -971,6 +985,8 @@ export function detectProcedureMeta(islemName, tarife = []) {
       lower.includes('ortodonti') ||
       lower.includes('braket') ||
       lower.includes('plak') ||
+      lower.includes('pekiştirme plağı') ||
+      lower.includes('essix') ||
       lower.includes('retainer')
     ) {
       kategori = 'Ortodonti';

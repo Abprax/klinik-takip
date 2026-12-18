@@ -20,6 +20,11 @@ create table if not exists public.orto_hastalar (
     check (asama in ('ilk_muayene', 'on_tedavi', 'hazir', 'aktif', 'pekistirme', 'bitti', 'birakti')),
   tedavi_turu text not null default '' check (tedavi_turu in ('', 'metal', 'estetik', 'plak')),
   cene text not null default '' check (cene in ('', 'ust', 'alt', 'cift')),
+  -- Çene bazlı pekiştirme: bir çene aktif tedavideyken diğeri pekiştirmede olabilir; çene başına tek seçim
+  pekistirme_ust text not null default ''
+    check (pekistirme_ust in ('', 'tel_plan', 'tel', 'essix_olcu', 'essix')),
+  pekistirme_alt text not null default ''
+    check (pekistirme_alt in ('', 'tel_plan', 'tel', 'essix_olcu', 'essix')),
   baslangic_tarihi text not null default '',
   son_kontrol text not null default '',
   sonraki_kontrol text not null default '',
@@ -33,6 +38,29 @@ create table if not exists public.orto_hastalar (
   updated_at timestamptz not null default now()
 );
 create index if not exists idx_orto_hastalar_user on public.orto_hastalar (user_id, asama);
+
+-- Mevcut kurulumlar: çene bazlı pekiştirme sütunları
+alter table public.orto_hastalar add column if not exists pekistirme_ust text not null default '';
+alter table public.orto_hastalar add column if not exists pekistirme_alt text not null default '';
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid = 'public.orto_hastalar'::regclass and contype = 'c'
+      and pg_get_constraintdef(oid) ilike '%pekistirme_ust%'
+  ) then
+    alter table public.orto_hastalar add constraint orto_hastalar_pekistirme_ust_check
+      check (pekistirme_ust in ('', 'tel_plan', 'tel', 'essix_olcu', 'essix'));
+  end if;
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid = 'public.orto_hastalar'::regclass and contype = 'c'
+      and pg_get_constraintdef(oid) ilike '%pekistirme_alt%'
+  ) then
+    alter table public.orto_hastalar add constraint orto_hastalar_pekistirme_alt_check
+      check (pekistirme_alt in ('', 'tel_plan', 'tel', 'essix_olcu', 'essix'));
+  end if;
+end $$;
 
 alter table public.orto_hastalar enable row level security;
 drop policy if exists orto_hastalar_sec on public.orto_hastalar;
@@ -68,6 +96,7 @@ drop view if exists public.orto_gorunum;
 create view public.orto_gorunum with (security_barrier = true) as
 select
   o.id, o.hasta_id, h.hasta_adi, h.telefon, o.doktor_id, o.asama, o.tedavi_turu, o.cene,
+  o.pekistirme_ust, o.pekistirme_alt,
   o.baslangic_tarihi, o.son_kontrol, o.sonraki_kontrol, o.sonraki_kontrol_baz, o.kontrol_araligi,
   case when (select public.is_yonetici()) or o.doktor_id = (select public.current_doktor_id())
     then o.prim_yuzde end as prim_yuzde,

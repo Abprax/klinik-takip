@@ -76,7 +76,15 @@ import {
   protezOnAdimEksikleri,
   tekTekDisler,
 } from './protezVakalari';
-import { buildOrtoListe, isOrtoKategori, ORTO_CENELER, ORTO_KATEGORI, varsayilanAralik } from './orto';
+import {
+  buildOrtoListe,
+  isOrtoKategori,
+  ORTO_CENELER,
+  ORTO_KATEGORI,
+  ORTO_PEKISTIRME_ISLEMDEN,
+  ORTO_PEKISTIRME_TURLERI,
+  varsayilanAralik,
+} from './orto';
 import {
   addDaysIso,
   addMinutesToTime,
@@ -7942,6 +7950,8 @@ function mapOrtoRow(row) {
     asama: row.asama || 'ilk_muayene',
     tedaviTuru: row.tedavi_turu || '',
     cene: row.cene || '',
+    pekistirmeUst: row.pekistirme_ust || '',
+    pekistirmeAlt: row.pekistirme_alt || '',
     baslangicTarihi: row.baslangic_tarihi || '',
     sonKontrol: row.son_kontrol || '',
     sonrakiKontrol: row.sonraki_kontrol || '',
@@ -7997,6 +8007,9 @@ export async function getOrtoData() {
   return { todayIso, klinikAdi: waAyar?.klinikAdi || 'Kliniğimiz', ...liste };
 }
 
+const ORTO_PEKISTIRME_IDLERI = new Set(ORTO_PEKISTIRME_TURLERI.map((t) => t.id));
+const ortoPekistirmeDegeri = (v) => (ORTO_PEKISTIRME_IDLERI.has(v) ? v : '');
+
 function buildOrtoRow(p) {
   const tarihAlani = (v, ad) => {
     const t = String(v || '').trim();
@@ -8017,6 +8030,8 @@ function buildOrtoRow(p) {
     asama: p.asama,
     tedavi_turu: p.tedaviTuru || '',
     cene: p.cene || '',
+    pekistirme_ust: ortoPekistirmeDegeri(p.pekistirmeUst),
+    pekistirme_alt: ortoPekistirmeDegeri(p.pekistirmeAlt),
     baslangic_tarihi: baslangic,
     son_kontrol: sonKontrol,
     sonraki_kontrol: tarihAlani(p.sonrakiKontrol, 'sonraki kontrol tarihi'),
@@ -8186,6 +8201,13 @@ export async function saveOrtoSeans({
       : {}),
     ...(pekistirmeyeAl ? { asama: 'pekistirme', kontrol_araligi: '3a' } : {}),
   };
+  // Essix ölçü / teslim ve lingual retainer, seçilen çenenin pekiştirme durumunu günceller.
+  // Çene seçilmediyse karttaki pekiştirme bilgisine dokunulmaz.
+  const pekistirmeDurumu = ORTO_PEKISTIRME_ISLEMDEN[islem];
+  if (pekistirmeDurumu) {
+    if (cene === 'ust' || cene === 'cift') patch.pekistirme_ust = pekistirmeDurumu;
+    if (cene === 'alt' || cene === 'cift') patch.pekistirme_alt = pekistirmeDurumu;
+  }
   if (Object.keys(patch).length > 0) {
     const { data, error } = await supabase
       .from('orto_hastalar')

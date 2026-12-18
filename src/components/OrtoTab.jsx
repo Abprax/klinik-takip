@@ -4,6 +4,7 @@ import { exportWorkbookToExcel } from '../lib/excelExport';
 import {
   ORTO_RANDEVU_ISLEM_GRUPLARI,
   ortoAsama,
+  ortoPekistirmeOzet,
   ortoRandevuIslemGrubu,
   ortoTedaviLabel,
   randevuIslemFiltrele,
@@ -13,7 +14,7 @@ import { formatDateTR, formatDoctorName, formatTL, toIsoDateLocal } from '../lib
 import ExcelSheetModal from './ExcelSheetModal';
 import { BorcFiltreleri, GenelBorcBilgisi, hastaBul, hastaHaritasi, odemeDurumuMetni } from './OdemeTakipKarti';
 import { hekimAdi, IslemFiltresi, RandevuSatirlari } from './RandevuSatirlari';
-import { AsamaBadge, OrtoActions, TakipBadge, takipDurumu } from './OrtoShared';
+import { AsamaBadge, OrtoActions, PekistirmeBadges, TakipBadge, takipDurumu } from './OrtoShared';
 
 const RANDEVU_BEKLEYEN = (i) =>
   ['gecmis', 'yaklasan', 'belirsiz'].includes(i.takip) || (i.asama === 'hazir' && !i.randevu);
@@ -25,6 +26,7 @@ const FILTRELER = [
   { id: 'aktif', label: 'Aktif', test: (i) => i.asama === 'aktif' },
   { id: 'baslamamis', label: 'Henüz Başlamamış', test: (i) => ['ilk_muayene', 'on_tedavi', 'hazir'].includes(i.asama) },
   { id: 'pekistirme', label: 'Pekiştirme', test: (i) => i.asama === 'pekistirme' },
+  { id: 'plak_bekleyen', label: 'Plak Bekleyen', test: (i) => Boolean(i.plakBekliyor) },
   { id: 'borclu', label: 'Orto Borcu Olan', test: (i) => i.kalan > 0 },
   { id: 'biten', label: 'Biten / Bırakan', test: (i) => i.asama === 'bitti' || i.asama === 'birakti' },
   { id: 'tumu', label: 'Tümü', test: () => true },
@@ -124,6 +126,7 @@ export default function OrtoTab({
       Telefon: i.telefon || '',
       Aşama: ortoAsama(i.asama).label,
       Tedavi: ortoTedaviLabel(i) || '',
+      Pekiştirme: ortoPekistirmeOzet(i),
       Ay: i.kacinciAy || '',
       'Takip Durumu': takipDurumu(i)[0],
       'Son Kontrol': formatDateTR(i.sonKontrol),
@@ -146,7 +149,7 @@ export default function OrtoTab({
         sheets: secilenler.map((s) => ({
           name: s.label,
           rows: s.liste.map(s.satir || excelSatiri),
-          emptyHeaders: s.basliklar || ['Hasta', 'Telefon', 'Aşama', 'Tedavi', 'Ay', 'Takip Durumu', 'Son Kontrol', 'Sonraki Kontrol', 'Randevu', 'Orto Anlaşılan (₺)', 'Orto Ödenen (₺)', 'Orto Kalan (₺)', 'Genel Bakiye (₺)', 'Ödeme Durumu', 'Son Ödeme'],
+          emptyHeaders: s.basliklar || ['Hasta', 'Telefon', 'Aşama', 'Tedavi', 'Pekiştirme', 'Ay', 'Takip Durumu', 'Son Kontrol', 'Sonraki Kontrol', 'Randevu', 'Orto Anlaşılan (₺)', 'Orto Ödenen (₺)', 'Orto Kalan (₺)', 'Genel Bakiye (₺)', 'Ödeme Durumu', 'Son Ödeme'],
         })),
       });
       setExcelAcik(false);
@@ -349,6 +352,11 @@ export default function OrtoTab({
                   <div className="text-sm text-slate-700 min-w-0">
                     {ortoTedaviLabel(i) || <span className="text-slate-400">{i.kartsiz ? '—' : 'Tedavi belirlenmedi'}</span>}
                     {i.kacinciAy && <span className="text-slate-500"> · {i.kacinciAy}. ay</span>}
+                    {(i.pekistirmeUst || i.pekistirmeAlt) && (
+                      <div className="mt-1">
+                        <PekistirmeBadges item={i} />
+                      </div>
+                    )}
                   </div>
                   <div className="min-w-0 space-y-0.5">
                     {filtre === 'randevulu' ? (

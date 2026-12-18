@@ -24,6 +24,13 @@ export const ORTO_CENELER = [
   { id: 'ust', label: 'Üst Çene', bolge: 'Üst Çene' },
   { id: 'alt', label: 'Alt Çene', bolge: 'Alt Çene' },
 ];
+/** Çene bazlı pekiştirme durumu (üst / alt ayrı; aynı çenede tek seçim) */
+export const ORTO_PEKISTIRME_TURLERI = [
+  { id: 'tel_plan', label: 'Sabit Tel (Planlandı)', short: 'Tel (Planlandı)' },
+  { id: 'tel', label: 'Sabit Tel (Retainer)', short: 'Sabit Tel' },
+  { id: 'essix_olcu', label: 'Essix (Ölçüde)', short: 'Essix (Ölçüde)' },
+  { id: 'essix', label: 'Essix (Teslim)', short: 'Essix (Teslim)' },
+];
 export const ORTO_ARALIKLAR = [
   { id: '1h', label: '1 hafta' },
   { id: '2h', label: '2 hafta' },
@@ -45,8 +52,24 @@ export const ORTO_ISLEM = {
   plak: 'Şeffaf Plak (Aligner) Tedavisi',
   sokum: 'Braket Sökümü (Debonding)',
   pekistirme: 'Pekiştirme Apareyi (Retainer)',
+  essixOlcu: 'Pekiştirme Plağı (Essix) — Ölçü',
+  essixTeslim: 'Pekiştirme Plağı (Essix) — Teslim',
+  sabitTel: 'Sabit Pekiştirme Teli (Lingual Retainer)',
   tamir: 'Braket Kopması / Tel Tamiri',
 };
+/** Seansta işlenince karttaki çene pekiştirme durumunu güncelleyen işlemler */
+export const ORTO_PEKISTIRME_ISLEMDEN = {
+  [ORTO_ISLEM.essixOlcu]: 'essix_olcu',
+  [ORTO_ISLEM.essixTeslim]: 'essix',
+  [ORTO_ISLEM.sabitTel]: 'tel',
+};
+const SOKUM_PEKISTIRME_ISLEMLERI = new Set([
+  ORTO_ISLEM.sokum,
+  ORTO_ISLEM.pekistirme,
+  ORTO_ISLEM.essixOlcu,
+  ORTO_ISLEM.essixTeslim,
+  ORTO_ISLEM.sabitTel,
+]);
 const BASLANGIC_ISLEMLERI = new Set([ORTO_ISLEM.metal, ORTO_ISLEM.estetik, ORTO_ISLEM.plak]);
 // Muayene ve kopan braket tamiri aylık kontrol yerine geçmez, sonraki kontrolü ötelemez.
 const KONTROL_SAYILMAYAN = new Set([ORTO_ISLEM.muayene, ORTO_ISLEM.tamir]);
@@ -75,7 +98,7 @@ export function ortoRandevuIslemGrubu(islem) {
   if (islem === ORTO_ISLEM.kontrol) return 'kontrol';
   if (BASLANGIC_ISLEMLERI.has(islem)) return 'baslangic';
   if (islem === ORTO_ISLEM.muayene) return 'muayene';
-  if (islem === ORTO_ISLEM.sokum || islem === ORTO_ISLEM.pekistirme) return 'sokum_pekistirme';
+  if (SOKUM_PEKISTIRME_ISLEMLERI.has(islem)) return 'sokum_pekistirme';
   if (islem === ORTO_ISLEM.tamir) return 'tamir';
   return 'diger';
 }
@@ -106,6 +129,19 @@ export const ortoTurLabel = (id) => labelOf(ORTO_TURLER, id);
 export const ortoCeneLabel = (id) => labelOf(ORTO_CENELER, id);
 export const ortoTedaviLabel = (k) =>
   [ortoTurLabel(k?.tedaviTuru), ortoCeneLabel(k?.cene)].filter(Boolean).join(' · ');
+export const ortoPekistirmeLabel = (id) => {
+  const t = ORTO_PEKISTIRME_TURLERI.find((x) => x.id === id);
+  return t ? t.short || t.label : '';
+};
+/** "Üst + Alt: Sabit Tel" / "Üst: Essix (Ölçüde) · Alt: Sabit Tel" / "" */
+export function ortoPekistirmeOzet(k) {
+  const ust = ortoPekistirmeLabel(k?.pekistirmeUst);
+  const alt = ortoPekistirmeLabel(k?.pekistirmeAlt);
+  if (ust && alt && k.pekistirmeUst === k.pekistirmeAlt) return `Üst + Alt: ${ust}`;
+  return [ust && `Üst: ${ust}`, alt && `Alt: ${alt}`].filter(Boolean).join(' · ');
+}
+/** Essix ölçüsü alınmış, plak henüz teslim edilmemiş */
+export const ortoPlakBekliyor = (k) => k?.pekistirmeUst === 'essix_olcu' || k?.pekistirmeAlt === 'essix_olcu';
 /** Tel 1 ay, plak 2 hafta, pekiştirme 3 ay. */
 export function varsayilanAralik(tur, asama = '') {
   if (asama === 'pekistirme') return '3a';
@@ -228,6 +264,7 @@ export function hesaplaOrtoDurum({ kart, records = [], appointments = [], paymen
     kalan: round2(anlasilan - odenen),
     sonOdeme,
     bugunOdenen,
+    plakBekliyor: ortoPlakBekliyor(kart),
     hekimToplam: pay(anlasilan),
     hekimOdenen: pay(odenen),
     hekimBugun: pay(bugunOdenen),
