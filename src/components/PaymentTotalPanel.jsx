@@ -373,29 +373,29 @@ export default function PaymentTotalPanel({
                 className={`${INPUT_CLASS} font-bold tabular-nums`}
               />
             </label>
+            {!firstRow && (
+              <label className="w-full sm:w-44">
+                <span className={LABEL_CLASS}>Tarih</span>
+                <input
+                  type="date"
+                  required
+                  value={tarih}
+                  onChange={(e) => setTarih(e.target.value)}
+                  className={INPUT_CLASS}
+                />
+              </label>
+            )}
             {mode !== 'set' && (
-              <>
-                <label className="w-full sm:w-44">
-                  <span className={LABEL_CLASS}>Tarih</span>
-                  <input
-                    type="date"
-                    required
-                    value={tarih}
-                    onChange={(e) => setTarih(e.target.value)}
-                    className={INPUT_CLASS}
-                  />
-                </label>
-                <label className="w-full sm:flex-1 sm:min-w-52">
-                  <span className={LABEL_CLASS}>Açıklama</span>
-                  <input
-                    type="text"
-                    value={aciklama}
-                    onChange={(e) => setAciklamaInput(e.target.value)}
-                    placeholder={mode === 'add' ? 'Örn: Ek tedavi: 1 Dolgu' : 'Örn: Vazgeçilen: 1 Dolgu'}
-                    className={INPUT_CLASS}
-                  />
-                </label>
-              </>
+              <label className="w-full sm:flex-1 sm:min-w-52">
+                <span className={LABEL_CLASS}>Açıklama</span>
+                <input
+                  type="text"
+                  value={aciklama}
+                  onChange={(e) => setAciklamaInput(e.target.value)}
+                  placeholder={mode === 'add' ? 'Örn: Ek tedavi: 1 Dolgu' : 'Örn: Vazgeçilen: 1 Dolgu'}
+                  className={INPUT_CLASS}
+                />
+              </label>
             )}
           </div>
 
