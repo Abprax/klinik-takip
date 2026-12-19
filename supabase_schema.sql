@@ -444,21 +444,30 @@ create policy "ai_kullanim_insert_own" on public.ai_kullanim
 -- 14c. HESAPLAR ARASI REFERANS KORUMASI
 -- doktor_id vb. alanların yalnızca aynı hesaba ait kayıtları göstermesini zorunlu kılar.
 -- (Fonksiyon SECURITY INVOKER çalışır; doktorlar tablosunun RLS'i de ayrıca uygulanır.)
-create or replace function public.is_own_doktor(p_id uuid)
-returns boolean
-language sql
-stable
-security invoker
-set search_path = public
-as $$
-  select p_id is null
-    or exists (select 1 from public.doktorlar d where d.id = p_id and d.user_id = auth.uid());
-$$;
-
-do $$
+-- Rol sistemi (supabase_rol_sistemi.sql) kuruluysa bu tek-hesap tanımları ATLANIR; aksi halde
+-- dosyanın yeniden çalıştırılması is_own_doktor'u ve eski *_own_all politikalarını geri getirirdi.
+do $guard$
 declare
   t text;
 begin
+  if to_regclass('public.klinik_uyeleri') is not null then
+    raise notice 'Rol sistemi kurulu: eski tek-hesap politikaları ve is_own_doktor atlandı.';
+    return;
+  end if;
+
+  execute $f$
+    create or replace function public.is_own_doktor(p_id uuid)
+    returns boolean
+    language sql
+    stable
+    security invoker
+    set search_path = public
+    as $b$
+      select p_id is null
+        or exists (select 1 from public.doktorlar d where d.id = p_id and d.user_id = auth.uid());
+    $b$
+  $f$;
+
   foreach t in array array[
     'hastalar', 'kayitlar', 'odemeler', 'tedavi_planlari', 'vardiyalar',
     'randevular', 'filmler', 'notlar', 'lab_isleri', 'receteler', 'konsultasyonlar'
@@ -470,19 +479,19 @@ begin
       t || '_own_all', t
     );
   end loop;
-end $$;
 
-drop policy if exists "tedavi_planlari_own_all" on public.tedavi_planlari;
-create policy "tedavi_planlari_own_all" on public.tedavi_planlari
-  for all using (auth.uid() = user_id)
-  with check (
-    auth.uid() = user_id
-    and public.is_own_doktor(doktor_id)
-    and (
-      tamamlanan_kayit_id is null
-      or exists (select 1 from public.kayitlar k where k.id = tamamlanan_kayit_id and k.user_id = auth.uid())
-    )
-  );
+  drop policy if exists "tedavi_planlari_own_all" on public.tedavi_planlari;
+  create policy "tedavi_planlari_own_all" on public.tedavi_planlari
+    for all using (auth.uid() = user_id)
+    with check (
+      auth.uid() = user_id
+      and public.is_own_doktor(doktor_id)
+      and (
+        tamamlanan_kayit_id is null
+        or exists (select 1 from public.kayitlar k where k.id = tamamlanan_kayit_id and k.user_id = auth.uid())
+      )
+    );
+end $guard$;
 
 -- 15. TABLO YETKİLERİ (Postgres 17 / Supabase uyumluluğu)
 grant usage on schema public to authenticated, service_role;
@@ -492,6 +501,12 @@ alter default privileges in schema public
   grant select, insert, update, delete on tables to authenticated, service_role;
 alter default privileges in schema public
   grant usage, select on sequences to authenticated, service_role;
+-- Klinik üyeliği yalnızca sunucu tarafında (doktor-hesap Edge Function, service role) yazılır
+do $$ begin
+  if to_regclass('public.klinik_uyeleri') is not null then
+    revoke insert, update, delete on public.klinik_uyeleri from anon, authenticated;
+  end if;
+end $$;
 
 -- 16. WHATSAPP FİLM GELEN KUTUSU (Otomatik Eşleşmeyen / Yeni Hastalar & Realtime Onay)
 create table if not exists public.film_gelen_kutusu (

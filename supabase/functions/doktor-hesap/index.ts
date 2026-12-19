@@ -42,30 +42,6 @@ async function findUserByEmail(admin: SupabaseClient, email: string) {
   return null;
 }
 
-// Var olan bir hesabın doktor olarak bağlanmasına yalnızca hesabın kendi verisi yoksa izin verilir
-// (başka bir kliniğin yöneticisini ele geçirmeyi önler).
-async function assertLinkableExistingUser(admin: SupabaseClient, userId: string) {
-  const { data: m, error } = await admin
-    .from('klinik_uyeleri')
-    .select('rol, klinik_id')
-    .eq('auth_user_id', userId)
-    .maybeSingle();
-  if (error) throw error;
-  if (m && !(m.rol === 'yonetici' && m.klinik_id === userId)) {
-    throw new HttpError(409, 'Bu e-posta adresi zaten başka bir kliniğe/doktora bağlı.');
-  }
-  for (const table of ['doktorlar', 'hastalar', 'kayitlar', 'randevular']) {
-    const { count, error: cErr } = await admin
-      .from(table)
-      .select('id', { count: 'exact', head: true })
-      .eq('user_id', userId);
-    if (cErr) throw cErr;
-    if ((count || 0) > 0) {
-      throw new HttpError(409, 'Bu e-posta ile kayıtlı, kendi verisi olan bir hesap var; doktor hesabı yapılamaz.');
-    }
-  }
-}
-
 async function getClinicDoctorMember(admin: SupabaseClient, klinikId: string, authUserId: string) {
   const { data, error } = await admin
     .from('klinik_uyeleri')
@@ -94,16 +70,16 @@ Deno.serve(async (req) => {
     if (userErr || !userData?.user) throw new HttpError(401, 'Oturum geçersiz. Lütfen tekrar giriş yapın.');
     const caller = userData.user;
 
-    // Çağıran yönetici mi? Üyelik kaydı yoksa kendi kliniğinin yöneticisidir.
+    // Çağıran, aktif üyeliği olan bir yönetici olmalıdır (üyeliksiz hesap yetkisizdir).
     const { data: callerMember, error: mErr } = await admin
       .from('klinik_uyeleri')
       .select('rol, klinik_id, aktif')
       .eq('auth_user_id', caller.id)
       .maybeSingle();
     if (mErr) throw mErr;
-    const isAdmin = !callerMember || (callerMember.rol === 'yonetici' && callerMember.aktif);
-    if (!isAdmin) throw new HttpError(403, 'Bu işlem için yönetici yetkisi gerekir.');
-    const klinikId: string = callerMember?.klinik_id || caller.id;
+    const isAdmin = callerMember?.rol === 'yonetici' && callerMember.aktif === true;
+    if (!isAdmin || !callerMember?.klinik_id) throw new HttpError(403, 'Bu işlem için yönetici yetkisi gerekir.');
+    const klinikId: string = callerMember.klinik_id;
 
     const body = await req.json().catch(() => ({}));
     const action = String(body?.action || '');
@@ -151,34 +127,28 @@ Deno.serve(async (req) => {
         .maybeSingle();
       if (existingLink) throw new HttpError(409, 'Bu doktorun zaten bir giriş hesabı var.');
 
-      let userId = '';
-      let created = false;
+      // Var olan bir hesap asla bağlanmaz ve şifresi değiştirilmez (hesap ele geçirmeyi önler).
       const existing = await findUserByEmail(admin, email);
       if (existing) {
-        if (existing.id === caller.id) throw new HttpError(400, 'Kendi yönetici hesabınızı doktor yapamazsınız.');
-        await assertLinkableExistingUser(admin, existing.id);
-        userId = existing.id;
-        if (body?.password) {
-          const { error: pErr } = await admin.auth.admin.updateUserById(userId, { password: validatePassword(body.password) });
-          if (pErr) throw pErr;
-        }
-      } else {
-        const password = validatePassword(body?.password);
-        const { data: cu, error: cErr } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
-        if (cErr || !cu?.user) throw new HttpError(400, cErr?.message || 'Hesap oluşturulamadı.');
-        userId = cu.user.id;
-        created = true;
+        throw new HttpError(409, 'Bu e-posta adresiyle kayıtlı bir hesap zaten var. Farklı bir e-posta kullanın.');
       }
+      const password = validatePassword(body?.password);
+      const { data: cu, error: cErr } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
+      if (cErr || !cu?.user) {
+        console.error('doktor-hesap createUser:', cErr);
+        throw new HttpError(400, 'Hesap oluşturulamadı.');
+      }
+      const userId = cu.user.id;
 
       const { error: upErr } = await admin.from('klinik_uyeleri').upsert(
         { auth_user_id: userId, klinik_id: klinikId, rol: 'doktor', doktor_id: doktorId, aktif: true },
         { onConflict: 'auth_user_id' }
       );
       if (upErr) {
-        if (created) await admin.auth.admin.deleteUser(userId).catch(() => {});
+        await admin.auth.admin.deleteUser(userId).catch(() => {});
         throw upErr;
       }
-      return json({ ok: true, authUserId: userId, linkedExisting: !created });
+      return json({ ok: true, authUserId: userId, linkedExisting: false });
     }
 
     if (action === 'set_password') {
@@ -211,8 +181,9 @@ Deno.serve(async (req) => {
 
     throw new HttpError(400, 'Bilinmeyen işlem.');
   } catch (err) {
-    const status = err instanceof HttpError ? err.status : 500;
-    const message = err instanceof Error ? err.message : String(err);
-    return json({ error: message }, status);
+    if (err instanceof HttpError) return json({ error: err.message }, err.status);
+    // Beklenmeyen hatanın ayrıntısı istemciye gösterilmez; yalnızca sunucu günlüğüne yazılır.
+    console.error('doktor-hesap:', err);
+    return json({ error: 'İşlem tamamlanamadı. Lütfen tekrar deneyiniz.' }, 500);
   }
 });

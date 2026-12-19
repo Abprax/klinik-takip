@@ -26,7 +26,8 @@ export async function loadCurrentRole() {
         doktorId: data.doktor_id || '',
         userId: user.id,
       }
-    : { rol: 'yonetici', klinikId: user.id, doktorId: '', userId: user.id };
+    : // Klinik üyeliği olmayan hesap hiçbir veriye erişemez (veritabanı da yetki vermez)
+      { rol: 'pasif', klinikId: '', doktorId: '', userId: user.id };
   return current;
 }
 
@@ -34,16 +35,8 @@ export function clearCurrentRole() {
   current = null;
 }
 
-export function getCurrentRole() {
-  return current;
-}
-
 export function isDoctorRole() {
   return current?.rol === 'doktor';
-}
-
-export function getOwnDoctorId() {
-  return isDoctorRole() ? current.doktorId : '';
 }
 
 // Storage dosya yollarının öneki = klinik kimliği

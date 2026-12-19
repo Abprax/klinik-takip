@@ -17,5 +17,6 @@
     "DOK-2026-09-10-14-13-35-0581": "<doktor_uuid>",
     "DOK-2023-08-29-14-30-44-0375": "<doktor_uuid>"
   },
-  "autoUpdateUrl": "https://raw.githubusercontent.com/Abprax/klinik-takip/main/scripts/macrodental-sync/macrodental-sync.ps1"
+  "autoUpdateUrl": "https://raw.githubusercontent.com/Abprax/klinik-takip/main/scripts/macrodental-sync/macrodental-sync.ps1",
+  "autoUpdateSha256": ""
 }

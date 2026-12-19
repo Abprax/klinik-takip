@@ -95,28 +95,21 @@ async function consumeAiQuota({ supabaseUrl, supabaseAnonKey, token }) {
     global: { headers: { Authorization: `Bearer ${token}` } },
   });
 
-  const countSince = async (ms) => {
-    const { count, error } = await userClient
-      .from('ai_kullanim')
-      .select('id', { count: 'exact', head: true })
-      .gte('created_at', new Date(Date.now() - ms).toISOString());
-    if (error) throw error;
-    return count || 0;
-  };
-
+  // Sayım ve kayıt tek bir veritabanı işleminde, kullanıcı başına kilitle yapılır (eşzamanlı
+  // isteklerin sınırı aşmasını önler). Aktif klinik üyeliği olmayan hesap false alır.
   try {
-    const [lastMinute, lastDay] = await Promise.all([
-      countSince(60 * 1000),
-      countSince(24 * 60 * 60 * 1000),
-    ]);
-    if (lastMinute >= perMinuteLimit) {
-      return { ok: false, status: 429, error: 'Çok sık analiz isteği gönderildi. Lütfen bir dakika sonra tekrar deneyiniz.' };
+    const { data, error } = await userClient.rpc('ai_kota_tuket', {
+      p_dakika: perMinuteLimit,
+      p_gun: dailyLimit,
+    });
+    if (error) throw error;
+    if (data !== true) {
+      return {
+        ok: false,
+        status: 429,
+        error: `Yapay zekâ analiz sınırına ulaşıldı (dakikada ${perMinuteLimit}, günde ${dailyLimit}). Lütfen daha sonra tekrar deneyiniz.`,
+      };
     }
-    if (lastDay >= dailyLimit) {
-      return { ok: false, status: 429, error: `Günlük yapay zekâ analiz sınırına (${dailyLimit}) ulaşıldı.` };
-    }
-    const { error: insErr } = await userClient.from('ai_kullanim').insert({ islem: 'analyze-xray' });
-    if (insErr) throw insErr;
     return { ok: true };
   } catch (err) {
     console.error('AI kota kontrolü başarısız:', err);
@@ -124,7 +117,7 @@ async function consumeAiQuota({ supabaseUrl, supabaseAnonKey, token }) {
       ok: false,
       status: 503,
       error:
-        'Yapay zekâ kullanım kotası doğrulanamadı. Yönetici supabase_schema.sql dosyasını (ai_kullanim tablosu) çalıştırmalıdır.',
+        'Yapay zekâ kullanım kotası doğrulanamadı. Yönetici supabase_denetim_duzeltmeleri.sql dosyasını (ai_kota_tuket) çalıştırmalıdır.',
     };
   }
 }

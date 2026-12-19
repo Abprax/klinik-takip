@@ -10,7 +10,6 @@ import {
   Lock,
   LogIn,
   Mail,
-  UserPlus,
 } from 'lucide-react';
 import { isSupabaseConfigured, MIN_PASSWORD_LENGTH, supabase } from '../lib/supabase';
 import { ThemeToggle } from './HeaderNav';
@@ -296,34 +295,7 @@ export default function LoginScreen({
           </div>
         </div>
 
-        {(mode === 'login' || mode === 'signup') && (
-          <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl">
-            <button
-              type="button"
-              onClick={() => switchMode('login')}
-              className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition ${
-                mode === 'login'
-                  ? 'bg-white text-teal-700 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <LogIn className="w-4 h-4" />
-              Giriş Yap
-            </button>
-            <button
-              type="button"
-              onClick={() => switchMode('signup')}
-              className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition ${
-                mode === 'signup'
-                  ? 'bg-white text-teal-700 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <UserPlus className="w-4 h-4" />
-              Kayıt Ol
-            </button>
-          </div>
-        )}
+        {/* Açık kayıt kapalı: hesaplar yalnızca yönetici tarafından (doktor-hesap) açılır. */}
 
         {!isSupabaseConfigured && (
           <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 flex items-start gap-2.5 text-xs text-amber-900">

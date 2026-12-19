@@ -1,4 +1,4 @@
-﻿# VERSION: 1.0.3
+﻿# VERSION: 1.0.4
 <#
 .SYNOPSIS
     MacroDental -> Klinik-Takip (Supabase) tek yönlü senkronizasyon.
@@ -234,6 +234,7 @@ function Read-Config {
         Baslangic  = Get-Ayar $c 'baslangicTarihi' '2026-09-01'
         Esleme     = $esleme
         UpdateUrl  = Get-Ayar $c 'autoUpdateUrl'
+        UpdateSha  = (Get-Ayar $c 'autoUpdateSha256').ToUpperInvariant()
     }
     if ($cfg.Url -and $cfg.Url -notmatch '^(https://|http://(localhost|127\.0\.0\.1)(:|$))') { throw 'supabaseUrl https ile başlamalıdır.' }
     $cfg.SupabaseVar = [bool]($cfg.Url -and ($cfg.ServiceKey -or ($cfg.AnonKey -and $cfg.Email -and $cfg.Password)))
@@ -263,6 +264,13 @@ function Update-Script($Cfg) {
         if ($metin -notmatch '^\uFEFF?# VERSION: (\d+\.\d+\.\d+)[ \t]*\r?\n') { throw 'uzak dosyanın ilk satırında sürüm yok' }
         $yeni = $Matches[1]
         if ([version]$yeni -le [version]$SURUM) { return }
+
+        # Güncelleme yalnızca yapılandırmada sabitlenmiş SHA-256 ile eşleşirse uygulanır
+        # (depoya yazabilen biri klinik bilgisayarında kod çalıştıramasın).
+        if (-not $Cfg.UpdateSha) { throw "yeni sürüm ($yeni) var; uygulamak için sync-config.json içine autoUpdateSha256 yazın" }
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        try { $gercek = [BitConverter]::ToString($sha.ComputeHash($bayt)).Replace('-', '') } finally { $sha.Dispose() }
+        if ($gercek -ne $Cfg.UpdateSha) { throw "uzak dosyanın SHA-256 değeri sabitlenen değerle eşleşmiyor ($gercek)" }
 
         if ($bayt[0] -ne 0xEF -or $bayt[1] -ne 0xBB -or $bayt[2] -ne 0xBF) { throw 'uzak dosya UTF-8 BOM içermiyor' }
         $hatalar = $null; $simge = $null
@@ -999,6 +1007,9 @@ function Write-UzakDurum($Cfg, [bool]$SatirVar, $Ozet) {
 function Invoke-Sync {
     $cfg = Read-Config
     Update-Script $cfg
+    if ($cfg.ServiceKey) {
+        Write-SyncLog 'supabaseServiceRoleKey kullanılıyor: bu anahtar tüm veritabanına erişir. Yerine senkron için ayrı bir hesabın e-posta/şifresini kullanın.' 'UYARI'
+    }
     $uyarilar = New-Object System.Collections.Generic.List[string]
 
     # 1) Supabase bağlantısı ve uzaktan kurallar
