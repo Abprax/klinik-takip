@@ -26,7 +26,8 @@ import {
 export { isKanalUstuDolguProcedure };
 
 export function formatTL(num) {
-  return `${Number(num || 0).toLocaleString('tr-TR', { maximumFractionDigits: 2 })} ₺`;
+  const n = Number(num);
+  return `${(Number.isFinite(n) ? n : 0).toLocaleString('tr-TR', { maximumFractionDigits: 2 })} ₺`;
 }
 
 export function formatDateTR(isoStr, notText = '') {
@@ -96,15 +97,19 @@ export function timeToMinutes(hhmm) {
 }
 
 export function minutesToTime(totalMins) {
-  const h = Math.floor(totalMins / 60) % 24;
-  const m = totalMins % 60;
+  const day = 24 * 60;
+  const t = ((Math.round(Number(totalMins) || 0) % day) + day) % day;
+  const h = Math.floor(t / 60);
+  const m = t % 60;
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
 export function addMinutesToTime(timeStr, addMins = 30) {
   if (!timeStr || !/^\d{2}:\d{2}$/.test(timeStr)) return '';
   const p = timeStr.split(':');
-  const total = Number(p[0]) * 60 + Number(p[1]) + (Number(addMins) || 30);
+  const n = Number(addMins);
+  const mins = addMins === null || addMins === '' || !Number.isFinite(n) ? 30 : n;
+  const total = Number(p[0]) * 60 + Number(p[1]) + mins;
   return minutesToTime(total);
 }
 
@@ -951,51 +956,6 @@ export function addPrimsizTag(notText) {
     teslimFormu: meta.teslimFormu,
     adet: meta.adet,
   });
-}
-
-export function getProtezStages(sub, pType) {
-  if (sub === 'implant') {
-    const stages = [
-      'İyileşme Başlığı Açma',
-      'İmplant Üstü 1. Ölçü (Ölçü postu ile)',
-      'İmplant Üstü 2. Ölçü (Abutment ölçüsü)',
-    ];
-    if (pType === 'İmplant Üstü Porselen') stages.push('İmplant Üstü Metal Prova');
-    else if (pType === 'İmplant Üstü Zirkon') stages.push('İmplant Üstü Zirkonya Prova');
-    else if (pType === 'İmplant Üstü Hibrit / All-on-4') stages.push('İmplant Üstü Dişli Prova');
-    stages.push('İmplant Üstü Dentin Prova');
-    return stages;
-  }
-  if (sub === 'sabit') {
-    if (pType === 'Porselen Lamine Veneer') {
-      return ['Mock-up / Tasarım', 'Preparasyon', 'Ölçü', 'Geçici Veneer', 'Dentin Prova'];
-    }
-    const stages = ['Preparasyon', 'Ölçü', 'Geçici Protez Simantasyonu'];
-    if (pType === 'Porselen Kron / Köprü') stages.push('Metal Prova');
-    else if (pType === 'Zirkon Kron / Köprü') stages.push('Altyapı Prova');
-    stages.push('Dentin Prova');
-    return stages;
-  }
-  if (sub === 'hareketli') {
-    if (pType === 'Gece Plağı / Bruksizm Splinti') {
-      return ['Ölçü', 'Protez Uyumlama ve Teslim', 'Kontrol / Uyumlama'];
-    }
-    if (pType === 'Geçici / İmmediat Protez') {
-      return ['Ölçü', 'Protez Uyumlama ve Teslim', 'Vuruk'];
-    }
-    const stages = ['1. Ölçü (Metal kaşıkla)', '2. Ölçü (Kişisel kaşıkla)'];
-    if (
-      pType === 'Hareketli Bölümlü Protez (HBP)' ||
-      pType === 'Parsiyel Protez' ||
-      pType === 'Hassas Tutuculu Protez' ||
-      pType === 'Hassas Bağlantılı Protez (HBP)'
-    ) {
-      stages.push('İskelet Prova');
-    }
-    stages.push('Dişli Prova', 'Protez Uyumlama ve Teslim', 'Vuruk');
-    return stages;
-  }
-  return [];
 }
 
 export function isValidFdiTooth(n) {
@@ -1983,17 +1943,6 @@ export function computePlannedOdontogram(plans, odontogramMap = {}) {
   });
 
   return map;
-}
-
-export function isSlotOffHours(slotTime, vardiyaTipi) {
-  if (!vardiyaTipi) return false;
-  if (vardiyaTipi === 'İzinli') return true;
-  if (vardiyaTipi === 'Tam Gün') return false;
-  const m = timeToMinutes(slotTime);
-  if (Number.isNaN(m)) return false;
-  if (vardiyaTipi === 'Sabahçı') return m < 570 || m >= 1110;
-  if (vardiyaTipi === 'Akşamcı') return m < 720 || m >= 1260;
-  return false;
 }
 
 export function isHourOffHours(hourNum, vardiyaTipi) {

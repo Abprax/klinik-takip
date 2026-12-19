@@ -1,7 +1,7 @@
 import { CalendarHeart } from 'lucide-react';
 import { useRole } from '../lib/role';
 import { formatDateTR } from '../lib/utils';
-import { OrtoActions, TakipBadge } from './OrtoShared';
+import { OrtoActions, PlakBekliyorBadge, TakipBadge } from './OrtoShared';
 
 const MAX = 8;
 
@@ -15,7 +15,12 @@ export default function OrtoTakipKarti({ ortoData, onOpenPatient, onOpenTab, onR
   const yaklasan = items.filter((i) => i.takip === 'yaklasan');
   const belirsiz = items.filter((i) => i.takip === 'belirsiz');
   const baslayacak = items.filter((i) => i.asama === 'hazir' && !i.randevu);
-  const liste = [...gecen, ...yaklasan, ...belirsiz, ...baslayacak];
+  const listede = new Set([...gecen, ...yaklasan, ...belirsiz, ...baslayacak].map((i) => i.id));
+  // Essix ölçüsü alınmış, plak teslim edilmemiş / teli sökülmüş ama hâlâ aktif görünen hastalar
+  const plakBekleyen = items.filter((i) => i.plakBekliyor && !listede.has(i.id));
+  plakBekleyen.forEach((i) => listede.add(i.id));
+  const sokumBekleyen = items.filter((i) => i.sokumVar && !listede.has(i.id));
+  const liste = [...gecen, ...yaklasan, ...belirsiz, ...baslayacak, ...plakBekleyen, ...sokumBekleyen];
   const acil = gecen.length > 0;
 
   return (
@@ -43,6 +48,8 @@ export default function OrtoTakipKarti({ ortoData, onOpenPatient, onOpenTab, onR
                 yaklasan.length && `${yaklasan.length} yaklaşan`,
                 belirsiz.length && `${belirsiz.length} tarihi belirsiz`,
                 baslayacak.length && `${baslayacak.length} başlayacak`,
+                plakBekleyen.length && `${plakBekleyen.length} plak bekleyen`,
+                sokumBekleyen.length && `${sokumBekleyen.length} aşaması güncellenecek`,
               ]
                 .filter(Boolean)
                 .join(' · ')}
@@ -66,6 +73,12 @@ export default function OrtoTakipKarti({ ortoData, onOpenPatient, onOpenTab, onR
                   {i.hasta}
                 </button>
                 <TakipBadge item={i} />
+                <PlakBekliyorBadge item={i} />
+                {i.sokumVar && (
+                  <span className="inline-flex px-2 py-0.5 rounded-md border text-xs font-bold whitespace-nowrap bg-indigo-50 text-indigo-800 border-indigo-200">
+                    Tel söküldü · aşama Aktif
+                  </span>
+                )}
                 {i.sonrakiKontrol && (
                   <span className="text-xs sm:text-sm text-slate-600 tabular-nums">
                     Kontrol: {formatDateTR(i.sonrakiKontrol)}

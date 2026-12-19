@@ -1,8 +1,11 @@
 // Ortodonti takibi: aşamalar, kontrol tarihi hesabı ve takip listesi.
 // Saf modüldür (veritabanı / React bağımlılığı yoktur).
+import { roundMoney } from './money.js';
 
 export const ORTO_KATEGORI = 'Ortodonti';
 export const ORTO_YAKLASAN_GUN = 3;
+/** Randevu, kontrol gününden (gecikmişte bugünden) en çok bu kadar gün sonraysa kontrol randevusu sayılır */
+export const ORTO_RANDEVU_TOLERANS_GUN = 14;
 export const ORTO_VARSAYILAN_PRIM = 55;
 
 export const ORTO_ASAMALAR = [
@@ -120,7 +123,7 @@ export function randevuIslemFiltrele(liste, grupBul, grup) {
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const trLower = (s) => String(s || '').trim().toLocaleLowerCase('tr-TR');
-const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const round2 = roundMoney;
 const labelOf = (list, id) => list.find((x) => x.id === id)?.label || '';
 
 export const ortoAsama = (id) => ORTO_ASAMALAR.find((a) => a.id === id) || ORTO_ASAMALAR[0];
@@ -140,8 +143,73 @@ export function ortoPekistirmeOzet(k) {
   if (ust && alt && k.pekistirmeUst === k.pekistirmeAlt) return `Üst + Alt: ${ust}`;
   return [ust && `Üst: ${ust}`, alt && `Alt: ${alt}`].filter(Boolean).join(' · ');
 }
-/** Essix ölçüsü alınmış, plak henüz teslim edilmemiş */
-export const ortoPlakBekliyor = (k) => k?.pekistirmeUst === 'essix_olcu' || k?.pekistirmeAlt === 'essix_olcu';
+/** Essix ölçüsü alınmış, plak henüz teslim edilmemiş (tedaviyi bırakan hasta beklemez) */
+export const ortoPlakBekliyor = (k) =>
+  k?.asama !== 'birakti' && (k?.pekistirmeUst === 'essix_olcu' || k?.pekistirmeAlt === 'essix_olcu');
+
+/**
+ * İşlem kaydının bölge / diş alanından çene(ler)i: ['ust'], ['alt'], ['ust', 'alt'] ya da [].
+ * Bölge yazılmamışsa tek çeneli tedavide kartın çenesi kullanılır; çift çenede tahmin edilmez.
+ */
+export function ortoKayitCeneleri(disNo, kartCene = '') {
+  const t = trLower(disNo);
+  if (t) {
+    const ust = t.includes('üst');
+    const alt = t.includes('alt');
+    if (t.includes('tüm') || (ust && alt)) return ['ust', 'alt'];
+    if (ust) return ['ust'];
+    if (alt) return ['alt'];
+    // FDI diş numarası: 1x/2x/5x/6x üst, 3x/4x/7x/8x alt
+    const set = new Set();
+    for (const m of t.matchAll(/(?:^|\D)([1-8])[1-8](?!\d)/g)) set.add('1256'.includes(m[1]) ? 'ust' : 'alt');
+    if (set.size) return ['ust', 'alt'].filter((c) => set.has(c));
+  }
+  return kartCene === 'ust' || kartCene === 'alt' ? [kartCene] : [];
+}
+
+/** Tedavi çeneleri: tek çeneli tedavide o çene, çift / belirsizde ikisi */
+export const ortoTedaviCeneleri = (cene) => (cene === 'ust' || cene === 'alt' ? [cene] : ['ust', 'alt']);
+
+/** Verilen tarihten sonra tedavi edilen bütün çenelerin söküldüğü işlenmiş mi? Bölgesiz söküm tümü sayılır. */
+function sokumTamam(records, kartCene, sonrasi) {
+  const sokulen = new Set();
+  records
+    .filter((r) => r.islem === ORTO_ISLEM.sokum && r.tarih >= (sonrasi || ''))
+    .forEach((r) => {
+      const c = ortoKayitCeneleri(r.disNo, kartCene);
+      (c.length ? c : ['ust', 'alt']).forEach((x) => sokulen.add(x));
+    });
+  return ortoTedaviCeneleri(kartCene).every((c) => sokulen.has(c));
+}
+
+// Aynı gün hem ölçü hem teslim işlendiyse teslim sonradır.
+const PEKISTIRME_SIRA = { essix_olcu: 1, essix: 2, tel: 2 };
+
+/** Kayıtlardan çene başına son pekiştirme durumu: { ust: { durum, tarih } | null, alt: ... } */
+function pekistirmeKayitlardan(records, kartCene) {
+  const sonuc = { ust: null, alt: null };
+  records.forEach((r) => {
+    const durum = ORTO_PEKISTIRME_ISLEMDEN[r.islem];
+    if (!durum) return;
+    ortoKayitCeneleri(r.disNo, kartCene).forEach((c) => {
+      const o = sonuc[c];
+      if (!o || r.tarih > o.tarih || (r.tarih === o.tarih && PEKISTIRME_SIRA[durum] >= PEKISTIRME_SIRA[o.durum])) {
+        sonuc[c] = { durum, tarih: r.tarih };
+      }
+    });
+  });
+  return sonuc;
+}
+
+/**
+ * Kart ile kayıtlardan çenenin geçerli pekiştirme durumu. Kayıt varsa o esastır (kayıt silinirse durum da
+ * düzelir); kartta kayıttan daha yeni tarihli elle düzeltme varsa kart geçerlidir.
+ */
+function pekistirmeEtkin(kartDurum, kartTarih, kayit) {
+  if (!kayit) return kartDurum || '';
+  if (ISO.test(kartTarih || '') && kartTarih > kayit.tarih) return kartDurum || '';
+  return kayit.durum;
+}
 /** Tel 1 ay, plak 2 hafta, pekiştirme 3 ay. */
 export function varsayilanAralik(tur, asama = '') {
   if (asama === 'pekistirme') return '3a';
@@ -196,9 +264,25 @@ export function hesaplaOrtoDurum({ kart, records = [], appointments = [], paymen
   const sonBaslangic = baslangiclar[baslangiclar.length - 1];
   const tedaviTuru = kart.tedaviTuru || ISLEMDEN_TUR[sonBaslangic?.islem] || '';
   const takipte = asama === 'aktif' || asama === 'pekistirme';
+  const pekistirmede = asama === 'pekistirme';
+  // Pekiştirme başlangıcı: kartta yazılı, yoksa son söküm tarihi
+  const sonSokum = gecerli
+    .filter((r) => r.islem === ORTO_ISLEM.sokum)
+    .map((r) => r.tarih)
+    .sort()
+    .pop() || '';
+  const pekistirmeBaslangic = pekistirmede
+    ? (ISO.test(kart.pekistirmeBaslangic || '') ? kart.pekistirmeBaslangic : '') || sonSokum
+    : '';
+  // Takip başlangıcı: pekiştirmede pekiştirmenin başladığı gün, aksi halde tedavi başlangıcı
+  const takipBaslangic = pekistirmede && pekistirmeBaslangic ? pekistirmeBaslangic : baslangic;
+
+  const kayitPekistirme = pekistirmeKayitlardan(gecerli, kart.cene);
+  const pekistirmeUst = pekistirmeEtkin(kart.pekistirmeUst, kart.pekistirmeUstTarih, kayitPekistirme.ust);
+  const pekistirmeAlt = pekistirmeEtkin(kart.pekistirmeAlt, kart.pekistirmeAltTarih, kayitPekistirme.alt);
 
   const kontroller = gecerli.filter((r) => !KONTROL_SAYILMAYAN.has(r.islem)).map((r) => r.tarih);
-  const sonKontrol = [kart.sonKontrol, takipte ? baslangic : '', ...kontroller]
+  const sonKontrol = [kart.sonKontrol, takipte ? takipBaslangic : '', ...kontroller]
     .filter((t) => ISO.test(t || '') && t <= todayIso)
     .sort()
     .pop() || '';
@@ -213,24 +297,40 @@ export function hesaplaOrtoDurum({ kart, records = [], appointments = [], paymen
   const randevu = planli[0] || null;
 
   const kalanGun = gunFarki(todayIso, sonrakiKontrol);
+  // Randevu, kontrol penceresine düşüyorsa (gecikmişte bugünden, değilse kontrol gününden en çok
+  // ORTO_RANDEVU_TOLERANS_GUN sonra) ve kontrol yerine geçen bir işlemse hastayı "randevulu" yapar.
+  // Aylar sonraki ya da tamir / muayene randevusu gecikmiş kontrolü gizlemez.
+  const kontrolRandevusu = planli.find((a) => {
+    if (KONTROL_SAYILMAYAN.has(a.islem)) return false;
+    if (!sonrakiKontrol) return true;
+    const pencereSonu = [todayIso, sonrakiKontrol].sort().pop();
+    const fark = gunFarki(pencereSonu, a.tarih);
+    return fark !== null && fark <= ORTO_RANDEVU_TOLERANS_GUN;
+  });
   let takip = '';
   if (takipte) {
-    if (randevu) takip = 'randevulu';
+    if (kontrolRandevusu) takip = 'randevulu';
     else if (!sonrakiKontrol) takip = 'belirsiz';
     else if (kalanGun < 0) takip = 'gecmis';
     else if (kalanGun <= ORTO_YAKLASAN_GUN) takip = 'yaklasan';
     else takip = 'normal';
   }
 
+  // Ödeme kartıyla tutarlı: eksi tutarlı satır ödenen toplamını düşürmez.
+  const tutarOf = (p) => Math.max(0, Number(p.tutar) || 0);
   const ortoOdemeler = payments.filter((p) => p.ortoTur);
   const anlasilan = round2(ortoOdemeler.reduce((s, p) => s + (Number(p.toplamTutar) || 0), 0));
-  const odenen = round2(ortoOdemeler.reduce((s, p) => s + (Number(p.tutar) || 0), 0));
+  const odenen = round2(ortoOdemeler.reduce((s, p) => s + tutarOf(p), 0));
+  // Sistemden önce ödenen (orto_devir) borçtan düşer ama hekim payı yazmaz.
+  const odenenPayli = round2(
+    ortoOdemeler.filter((p) => p.ortoTur === 'orto').reduce((s, p) => s + tutarOf(p), 0)
+  );
   const yuzde = kart.primYuzde;
   const pay = (tutar) => (yuzde === null || yuzde === undefined ? null : round2((tutar * yuzde) / 100));
   const bugunOdenen = round2(
     ortoOdemeler
       .filter((p) => p.ortoTur === 'orto' && p.tarih === todayIso)
-      .reduce((s, p) => s + (Number(p.tutar) || 0), 0)
+      .reduce((s, p) => s + tutarOf(p), 0)
   );
   const sonOdeme =
     ortoOdemeler
@@ -239,11 +339,23 @@ export function hesaplaOrtoDurum({ kart, records = [], appointments = [], paymen
       .sort()
       .pop() || '';
 
-  const gecenGun = takipte ? gunFarki(baslangic, todayIso) : null;
+  const gecenGun = takipte ? gunFarki(takipBaslangic, todayIso) : null;
+  const sayilanKontroller = kontroller.filter((t) => !takipBaslangic || t >= takipBaslangic).sort();
+  // Essix ölçüsü alınmış çenelerin en eski ölçü tarihi (plak kaç gündür bekliyor)
+  const olcuTarihleri = [
+    pekistirmeUst === 'essix_olcu' ? kayitPekistirme.ust?.tarih || kart.pekistirmeUstTarih : '',
+    pekistirmeAlt === 'essix_olcu' ? kayitPekistirme.alt?.tarih || kart.pekistirmeAltTarih : '',
+  ].filter((t) => ISO.test(t || '')).sort();
+  const etkinKart = { ...kart, asama, pekistirmeUst, pekistirmeAlt };
   return {
     ...kart,
     kartAsama: kart.asama,
     kartSonKontrol: kart.sonKontrol || '',
+    kartPekistirmeUst: kart.pekistirmeUst || '',
+    kartPekistirmeAlt: kart.pekistirmeAlt || '',
+    pekistirmeUst,
+    pekistirmeAlt,
+    pekistirmeBaslangic,
     asama,
     tedaviTuru,
     baslangic,
@@ -254,19 +366,23 @@ export function hesaplaOrtoDurum({ kart, records = [], appointments = [], paymen
     elleSonraki: takipte && elleSonraki,
     kalanGun,
     randevu,
+    randevuKontrolDisi: Boolean(takipte && randevu && !kontrolRandevusu),
     randevular: planli,
     kacinciAy: gecenGun === null || gecenGun < 0 ? null : Math.floor(gecenGun / 30.4375) + 1,
-    sokumVar: asama === 'aktif' && gecerli.some(
-      (r) => r.islem === ORTO_ISLEM.sokum && r.tarih >= (sonBaslangic?.tarih || baslangic)
-    ),
+    kontrolSayisi: sayilanKontroller.length,
+    ilkKontrol: sayilanKontroller[0] || '',
+    // Tedavi edilen bütün çenelerin teli söküldüğü halde hasta hâlâ aktifse uyarılır.
+    sokumVar: asama === 'aktif' && sokumTamam(gecerli, kart.cene, sonBaslangic?.tarih || baslangic),
     anlasilan,
     odenen,
     kalan: round2(anlasilan - odenen),
     sonOdeme,
     bugunOdenen,
-    plakBekliyor: ortoPlakBekliyor(kart),
-    hekimToplam: pay(anlasilan),
-    hekimOdenen: pay(odenen),
+    plakBekliyor: ortoPlakBekliyor(etkinKart),
+    plakOlcuTarihi: olcuTarihleri[0] || '',
+    plakBeklemeGun: olcuTarihleri[0] ? gunFarki(olcuTarihleri[0], todayIso) : null,
+    hekimToplam: pay(Math.max(0, round2(anlasilan - (odenen - odenenPayli)))),
+    hekimOdenen: pay(odenenPayli),
     hekimBugun: pay(bugunOdenen),
   };
 }

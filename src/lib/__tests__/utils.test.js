@@ -50,7 +50,7 @@ describe('formatTL', () => {
   });
 
   // HATA: Number('abc' || 0) -> NaN, "NaN ₺" döndürüyor.
-  it.fails('sayısal olmayan string girdide NaN ₺ üretmez', () => {
+  it('sayısal olmayan string girdide NaN ₺ üretmez', () => {
     expect(formatTL('abc')).toBe('0 ₺');
   });
 });
@@ -118,7 +118,7 @@ describe('tarih ve saat fonksiyonları', () => {
   });
 
   // HATA: minutesToTime negatif dakikada "-1:-15" üretiyor.
-  it.fails('minutesToTime negatif dakikada geçerli HH:MM üretir', () => {
+  it('minutesToTime negatif dakikada geçerli HH:MM üretir', () => {
     expect(minutesToTime(-15)).toBe('23:45');
   });
 
@@ -130,7 +130,7 @@ describe('tarih ve saat fonksiyonları', () => {
   });
 
   // HATA: (Number(addMins) || 30) yüzünden addMins=0 verildiğinde 30 dakika ekleniyor.
-  it.fails('addMinutesToTime 0 dakika eklediğinde saati değiştirmez', () => {
+  it('addMinutesToTime 0 dakika eklediğinde saati değiştirmez', () => {
     expect(addMinutesToTime('10:00', 0)).toBe('10:00');
   });
 

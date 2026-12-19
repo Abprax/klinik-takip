@@ -641,7 +641,7 @@ export function ekIslemAdedi(e, implantSayisi = 0) {
 export function malzemeBedeli(e, birimUcret) {
   if (e.islem !== CERRAHI_ISLEM.greft && e.islem !== CERRAHI_ISLEM.tekMembran) return null;
   if (String(e.ucret ?? '').trim() !== '') return Math.max(0, Number(e.ucret) || 0);
-  const birim = birimUcret(e.islem);
+  const birim = Number(birimUcret(e.islem)) || 0;
   return e.islem === CERRAHI_ISLEM.greft ? kemikTozuBedeli(e.cc, birim) : ekIslemAdedi(e) * birim;
 }
 

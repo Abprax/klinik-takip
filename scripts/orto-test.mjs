@@ -1,7 +1,6 @@
 // Orto takip ve ödeme kartı hesaplarının testi.  Kullanım: node scripts/orto-test.mjs
 import assert from 'node:assert/strict';
 import { aralikEkle, buildOrtoListe, hesaplaOrtoDurum, ORTO_ISLEM } from '../src/lib/orto.js';
-import { createServer } from 'vite';
 
 const today = '2026-12-11';
 const kart = (x = {}) => ({
@@ -51,8 +50,59 @@ assert.equal(d({ kart: kart({ asama: 'bitti' }) }).takip, '');
 const odeme = (tutar, toplamTutar = 0, ortoTur = 'orto', tarih = today) => ({ hasta: 'Ayşe Işık', tutar, toplamTutar, ortoTur, tarih });
 const p = d({ kart: kart(), payments: [odeme(0, 100000), odeme(30000, 0, 'orto_devir'), odeme(10000), odeme(5000, 0, '')] });
 assert.deepEqual([p.anlasilan, p.odenen, p.kalan, p.bugunOdenen], [100000, 40000, 60000, 10000]);
-assert.deepEqual([p.hekimToplam, p.hekimOdenen, p.hekimBugun], [60000, 24000, 6000]);
+// Sistemden önce ödenen 30.000 (orto_devir) borçtan düşer ama hekim payı yazmaz
+assert.deepEqual([p.hekimToplam, p.hekimOdenen, p.hekimBugun], [42000, 6000, 6000]);
 assert.equal(d({ kart: kart({ primYuzde: null }), payments: [odeme(10000)] }).hekimBugun, null);
+// Eksi tutarlı satır ödeneni düşürmez (ödeme kartıyla aynı)
+assert.equal(d({ kart: kart(), payments: [odeme(0, 1000), odeme(-500)] }).odenen, 0);
+
+// Uzak randevu gecikmiş kontrolü gizlemez; kontrol penceresindeki randevu gizler
+assert.equal(d({ kart: gec, appointments: [randevu('2027-03-11')] }).takip, 'gecmis');
+assert.equal(d({ kart: gec, appointments: [randevu('2027-03-11')] }).randevuKontrolDisi, true);
+assert.equal(d({ kart: gec, appointments: [randevu('2026-12-20')] }).takip, 'randevulu');
+const tamirRandevu = { ...randevu('2026-12-15'), islem: ORTO_ISLEM.tamir };
+assert.equal(d({ kart: gec, appointments: [tamirRandevu] }).takip, 'gecmis');
+
+// Çene bazlı pekiştirme kayıtlardan türetilir
+const ust = 'Üst Çene';
+const alt = 'Alt Çene';
+const essix = (tarih, islem, disNo) => rec(tarih, islem, { disNo });
+const pek = kart({ asama: 'pekistirme', pekistirmeBaslangic: '2026-11-01' });
+const olcu = d({ kart: pek, records: [essix('2026-12-01', ORTO_ISLEM.essixOlcu, ust)] });
+assert.deepEqual([olcu.pekistirmeUst, olcu.pekistirmeAlt, olcu.plakBekliyor], ['essix_olcu', '', true]);
+assert.equal(olcu.plakBeklemeGun, 10);
+// Teslim işlenince bekleme biter; alt çene etkilenmez
+const teslim = d({
+  kart: pek,
+  records: [essix('2026-12-01', ORTO_ISLEM.essixOlcu, ust), essix('2026-12-08', ORTO_ISLEM.essixTeslim, ust), essix('2026-12-01', ORTO_ISLEM.essixOlcu, alt)],
+});
+assert.deepEqual([teslim.pekistirmeUst, teslim.pekistirmeAlt, teslim.plakBekliyor], ['essix', 'essix_olcu', true]);
+// Geriye dönük girilen eski ölçü, yeni teslimi ezmez
+const geriye = d({ kart: pek, records: [essix('2026-12-08', ORTO_ISLEM.essixTeslim, ust), essix('2026-12-01', ORTO_ISLEM.essixOlcu, ust)] });
+assert.equal(geriye.pekistirmeUst, 'essix');
+// Kayıt yoksa kart değeri geçerli
+assert.equal(d({ kart: kart({ pekistirmeUst: 'essix_olcu' }) }).pekistirmeUst, 'essix_olcu');
+// Karttaki elle düzeltme kayıttan yeniyse geçerli
+assert.equal(
+  d({ kart: { ...pek, pekistirmeUst: 'tel', pekistirmeUstTarih: '2026-12-10' }, records: [essix('2026-12-01', ORTO_ISLEM.essixOlcu, ust)] }).pekistirmeUst,
+  'tel'
+);
+// "Tüm Çene" iki çeneyi birden günceller; bıraktı hastası plak beklemez
+const tum = d({ kart: kart({ asama: 'birakti' }), records: [essix('2026-12-01', ORTO_ISLEM.essixOlcu, 'Tüm Çene (Alt + Üst)')] });
+assert.deepEqual([tum.pekistirmeUst, tum.pekistirmeAlt, tum.plakBekliyor], ['essix_olcu', 'essix_olcu', false]);
+// Bitti hastasında da Essix ölçüsü bekleyen görünür
+assert.equal(d({ kart: kart({ asama: 'bitti' }), records: [essix('2026-12-01', ORTO_ISLEM.essixOlcu, alt)] }).plakBekliyor, true);
+
+// Pekiştirmede ay ve son kontrol pekiştirme başlangıcından sayılır
+const eskiPek = d({ kart: kart({ asama: 'pekistirme', baslangicTarihi: '2024-01-10', pekistirmeBaslangic: '2026-11-20', kontrolAraligi: '3a' }) });
+assert.deepEqual([eskiPek.kacinciAy, eskiPek.sonKontrol, eskiPek.takip], [1, '2026-11-20', 'normal']);
+
+// Tek çene sökümü: diğer çenede tel varken "söküm var, aşama aktif" uyarısı çıkmaz; iki çene sökülünce çıkar
+const sokum = (disNo) => rec('2026-12-05', ORTO_ISLEM.sokum, { disNo });
+assert.equal(d({ kart: kart(), records: [sokum(ust)] }).sokumVar, false);
+assert.equal(d({ kart: kart(), records: [sokum(ust), sokum(alt)] }).sokumVar, true);
+assert.equal(d({ kart: kart(), records: [sokum('')] }).sokumVar, true);
+assert.equal(d({ kart: kart({ cene: 'ust' }), records: [sokum(ust)] }).sokumVar, true);
 
 // Liste: Türkçe büyük/küçük harf eşleşmesi, sıralama, kartsız hasta
 const liste = buildOrtoListe({
@@ -63,22 +113,5 @@ const liste = buildOrtoListe({
 assert.equal(liste.items.find((i) => i.hasta === 'Ayşe Işık').sonKontrol, '2026-11-20');
 assert.deepEqual(liste.kartsizHastalar, ['Can']);
 
-// Ödeme kartı: orto ücreti diğer tedavilerin toplamını gölgelememeli
-const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
-try {
-  const { computePaymentCardLedger } = await vite.ssrLoadModule('/src/lib/paymentCard.js');
-  const L = (payments, recordsTotalUcret = 0) => computePaymentCardLedger({ payments, recordsTotalUcret });
-  // Eski davranış aynı kalmalı
-  assert.equal(L([{ toplamTutar: 49000, tutar: 20000 }], 5000).bakiye, 29000);
-  assert.equal(L([{ toplamTutar: 0, tutar: 1000 }], 5000).bakiye, 4000);
-  assert.equal(L([{ toplamTutar: 0, tutar: 1000 }]).missingTotalWarning, true);
-  // Orto 100.000 + kart toplamı olmayan 5.000'lik dolgu kaydı = 105.000
-  const l = L([{ toplamTutar: 100000, tutar: 0, ortoTur: 'orto' }, { toplamTutar: 0, tutar: 10000, ortoTur: 'orto' }], 5000);
-  assert.deepEqual([l.effectiveTotal, l.bakiye, l.ortoToplam, l.ortoKalan, l.genelKalan], [105000, 95000, 100000, 90000, 5000]);
-  assert.equal(l.rows[l.rows.length - 1].runningKalan, l.bakiye);
-  const l2 = L([{ toplamTutar: 100000, tutar: 0, ortoTur: 'orto' }, { toplamTutar: 8000, tutar: 8000 }], 5000);
-  assert.deepEqual([l2.effectiveTotal, l2.bakiye, l2.genelKalan], [108000, 100000, 0]);
-} finally {
-  await vite.close();
-}
+// Ödeme kartı hesapları: src/lib/__tests__/paymentCard.test.js (npm test)
 console.log('✓ Orto testleri geçti');

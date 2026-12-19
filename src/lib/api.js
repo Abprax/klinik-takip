@@ -80,9 +80,11 @@ import {
   buildOrtoListe,
   isOrtoKategori,
   ORTO_CENELER,
+  ORTO_ISLEM,
   ORTO_KATEGORI,
   ORTO_PEKISTIRME_ISLEMDEN,
   ORTO_PEKISTIRME_TURLERI,
+  ortoTedaviCeneleri,
   varsayilanAralik,
 } from './orto';
 import {
@@ -798,36 +800,6 @@ export async function ensureDefaultTarife() {
   return cerrahiTarifeTamamla((inserted || []).map(mapTarifeRow));
 }
 
-export async function seedMissingDefaultTarife() {
-  const existing = await ensureDefaultTarife();
-  const existingLower = new Set(
-    existing.map((row) => String(row.islemAdi || '').trim().toLocaleLowerCase('tr-TR'))
-  );
-  const missing = DEFAULT_TARIFE.filter(
-    (d) => !existingLower.has(d.islem_adi.toLocaleLowerCase('tr-TR'))
-  );
-  if (missing.length === 0) {
-    return { added: 0, tarife: existing };
-  }
-  const dolguRow = existing.find(
-    (row) => String(row.islemAdi || '').trim().toLocaleLowerCase('tr-TR') === 'dolgu'
-  );
-  const rowsToInsert = missing.map((d) => {
-    if (isKanalUstuDolguProcedure(d.islem_adi) && dolguRow) {
-      return {
-        ...d,
-        birim_prim: Number(dolguRow.birimPrim) || 0,
-        hasta_ucreti: Number(dolguRow.hastaUcreti) || 0,
-      };
-    }
-    return d;
-  });
-  const { error } = await supabase.from('tarife').insert(rowsToInsert);
-  if (error) throw error;
-  const tarife = await ensureDefaultTarife();
-  return { added: rowsToInsert.length, tarife };
-}
-
 /**
  * Tarifeyi güncel işlem listesiyle (buildCurrentTariffList) birebir eşitler.
  * apply=false: yalnızca plan döner (önizleme). apply=true: ekler, kategori/alt başlık düzeltir, fazlaları siler.
@@ -1091,14 +1063,24 @@ export async function ensurePatientExists(hastaAdi, { doktorId = '' } = {}) {
   if (!name) return null;
   const lower = name.toLocaleLowerCase('tr-TR');
 
-  const { data: existing, error: existingErr } = await fetchAllRows(() =>
-    supabase.from('hastalar').select('*').order('id')
-  );
-  if (existingErr) throw existingErr;
-
-  const found = (existing || []).find(
-    (p) => String(p.hasta_adi || '').trim().toLocaleLowerCase('tr-TR') === lower
-  );
+  // Önce yalnızca ada uyan satırlar çekilir (hızlı yol). Postgres ilike Türkçe I/ı, İ/i
+  // eşleşmesini bilmediğinden bulunamazsa tüm liste tr-TR karşılaştırmasıyla taranır.
+  const eslesen = (rows) =>
+    (rows || []).find((p) => String(p.hasta_adi || '').trim().toLocaleLowerCase('tr-TR') === lower);
+  const { data: hizli, error: hizliErr } = await supabase
+    .from('hastalar')
+    .select('*')
+    .ilike('hasta_adi', escapeLikePattern(name))
+    .limit(20);
+  if (hizliErr) throw hizliErr;
+  let found = eslesen(hizli);
+  if (!found) {
+    const { data: existing, error: existingErr } = await fetchAllRows(() =>
+      supabase.from('hastalar').select('*').order('id')
+    );
+    if (existingErr) throw existingErr;
+    found = eslesen(existing);
+  }
   if (found) {
     // İlk doktor ataması değişiklik değildir; geçmişe yazılmaz.
     if (doktorId && !found.doktor_id) {
@@ -1757,19 +1739,30 @@ export async function savePatientProfile(payload) {
       .single();
     if (error) throw error;
 
-    // İsim değiştiyse ilişkili tablolardaki hasta adını da güncelle
+    // İsim değiştiyse ilişkili tablolardaki hasta adını da güncelle (büyük/küçük harf duyarsız).
+    // Hatalar yutulmaz: bir tablo güncellenemezse kullanıcı uyarılır ve kaydetmeyi tekrarlayabilir.
     if (oldName && oldName !== cleanName) {
-      await Promise.all([
-        supabase.from('kayitlar').update({ hasta: cleanName }).eq('hasta', oldName),
-        supabase.from('odemeler').update({ hasta: cleanName }).eq('hasta', oldName),
-        supabase.from('tedavi_planlari').update({ hasta: cleanName }).eq('hasta', oldName),
-        supabase.from('randevular').update({ hasta: cleanName }).eq('hasta', oldName),
-        supabase.from('filmler').update({ hasta: cleanName }).eq('hasta', oldName),
-        supabase.from('lab_isleri').update({ hasta: cleanName }).eq('hasta', oldName),
-        supabase.from('receteler').update({ hasta: cleanName }).eq('hasta', oldName),
-        supabase.from('hasta_saglik').update({ hasta: cleanName }).eq('hasta', oldName),
-        supabase.from('konsultasyonlar').update({ hasta: cleanName }).eq('hasta', oldName),
-      ]).catch(() => {});
+      const eskiAd = escapeLikePattern(oldName);
+      const basarisiz = [];
+      for (const table of [
+        'kayitlar', 'odemeler', 'tedavi_planlari', 'randevular', 'filmler', 'lab_isleri',
+        'receteler', 'hasta_saglik', 'konsultasyonlar', 'wa_hatirlatma_loglari',
+      ]) {
+        const { error: renErr } = await supabase.from(table).update({ hasta: cleanName }).ilike('hasta', eskiAd);
+        if (renErr) basarisiz.push(table);
+      }
+      const { error: gkErr } = await supabase
+        .from('film_gelen_kutusu')
+        .update({ suggested_patient: cleanName })
+        .eq('durum', 'bekliyor')
+        .ilike('suggested_patient', eskiAd);
+      if (gkErr) basarisiz.push('film_gelen_kutusu');
+      if (basarisiz.length > 0) {
+        throw new Error(
+          `Hasta adı "${cleanName}" olarak değişti, ancak şu kayıtlar eski adla kaldı: ${basarisiz.join(', ')}. ` +
+            `Kartı önce eski adla ("${oldName}") kaydedin, sonra yeni adı tekrar deneyin.`
+        );
+      }
     }
 
     return {
@@ -1786,10 +1779,6 @@ export async function savePatientProfile(payload) {
     message: `"${cleanName}" hasta listesine eklendi.`,
     profile: mapPatientRow(data),
   };
-}
-
-export async function addPatient(hastaAdi, extra = {}) {
-  return savePatientProfile({ hastaAdi, ...extra });
 }
 
 // ---------------------------------------------------------------------------
@@ -2055,6 +2044,13 @@ export async function deletePatient(hastaAdi) {
     if (error) throw error;
   }
 
+  // Ada bağlı yan kayıtlar (büyük/küçük harf duyarsız tam eşleşme)
+  const adDeseni = escapeLikePattern(target);
+  for (const table of ['lab_isleri', 'wa_hatirlatma_loglari', 'konsultasyonlar']) {
+    const { error } = await supabase.from(table).delete().ilike('hasta', adDeseni);
+    if (error) throw error;
+  }
+
   for (const [table, rows] of [
     ['tedavi_planlari', tpRows],
     ['odemeler', oRows],
@@ -2076,7 +2072,6 @@ export async function deletePatient(hastaAdi) {
   }
 
   await saveHastaSaglik(target, { etiketler: [], kullandigiIlaclar: [], alerjikIlaclar: [], not: '' }).catch(() => {});
-  await supabase.from('konsultasyonlar').delete().ilike('hasta', escapeLikePattern(target)).catch(() => {});
 
   return { success: true, message: `"${target}" ve tüm kayıtları silindi.` };
 }
@@ -2690,6 +2685,26 @@ async function syncTreatmentPlansOnRecordAdded({ hasta, islem, disNo, recordId, 
       return true;
     }
     const unit = Number(plan.birimUcret) || 0;
+    // Önce yapılan dişler "Tamamlandı" kalemi olarak eklenir, sonra açık kalem küçültülür. Küçültme
+    // başarısız olursa eklenen kalem geri silinir: hiçbir adımda dişler plandan kaybolmaz.
+    const { data: tamamlanan, error: insErr } = await supabase
+      .from('tedavi_planlari')
+      .insert({
+        hasta: plan.hasta || name,
+        doktor_id: plan.doktorId || null,
+        tarih: plan.tarih || toIsoDateLocal(new Date()),
+        dis_no: matched.join(', '),
+        islem: plan.islem,
+        adet: matched.length,
+        birim_ucret: unit,
+        toplam_ucret: matched.length * unit,
+        durum: 'Tamamlandı',
+        not_text: plan.not || '',
+        tamamlanan_kayit_id: recordId,
+      })
+      .select('id')
+      .single();
+    if (insErr) throw insErr;
     const { error: upErr } = await supabase
       .from('tedavi_planlari')
       .update({
@@ -2698,21 +2713,10 @@ async function syncTreatmentPlansOnRecordAdded({ hasta, islem, disNo, recordId, 
         toplam_ucret: remaining.length * unit,
       })
       .eq('id', plan.id);
-    if (upErr) throw upErr;
-    const { error: insErr } = await supabase.from('tedavi_planlari').insert({
-      hasta: plan.hasta || name,
-      doktor_id: plan.doktorId || null,
-      tarih: plan.tarih || toIsoDateLocal(new Date()),
-      dis_no: matched.join(', '),
-      islem: plan.islem,
-      adet: matched.length,
-      birim_ucret: unit,
-      toplam_ucret: matched.length * unit,
-      durum: 'Tamamlandı',
-      not_text: plan.not || '',
-      tamamlanan_kayit_id: recordId,
-    });
-    if (insErr) throw insErr;
+    if (upErr) {
+      await supabase.from('tedavi_planlari').delete().eq('id', tamamlanan.id);
+      throw upErr;
+    }
     return true;
   };
 
@@ -4478,6 +4482,17 @@ export async function completeTreatmentPlanItem(
   { doktorId, tarih, teslimDurumu: dentinTeslim = '', labAction = '', teslimFormu = '' } = {}
 ) {
   if (!planItem?.id) throw new Error('Plan kalemi bulunamadı.');
+  // Ekran eski kalmış olabilir: başka yoldan tamamlanmış kalem için ikinci kayıt (ve prim) açılmaz
+  const { data: guncelPlan, error: planErr } = await supabase
+    .from('tedavi_planlari')
+    .select('durum, tamamlanan_kayit_id')
+    .eq('id', planItem.id)
+    .maybeSingle();
+  if (planErr) throw planErr;
+  if (!guncelPlan) throw new Error('Plan kalemi bulunamadı (silinmiş olabilir). Listeyi yenileyin.');
+  if (guncelPlan.durum === 'Tamamlandı') {
+    throw new Error('Bu plan kalemi zaten tamamlanmış. Listeyi yenileyin.');
+  }
   const tarifeList = await ensureDefaultTarife();
   const meta = detectProcedureMeta(planItem.islem, tarifeList);
 
@@ -4522,19 +4537,30 @@ export async function completeTreatmentPlanItem(
     skipPlanSync: true,
   });
 
-  await supabase
-    .from('tedavi_planlari')
-    .update({
-      durum: 'Tamamlandı',
-      tamamlanan_kayit_id: res.record?.id || null,
-    })
-    .eq('id', planItem.id);
-
-  if (followUpPlanItem && res.followUpRecord?.id) {
-    await supabase
-      .from('tedavi_planlari')
-      .update({ durum: 'Tamamlandı', tamamlanan_kayit_id: res.followUpRecord.id })
-      .eq('id', followUpPlanItem.id);
+  // İşlem kaydı oluştu; plan kalemi kapanamazsa bir kez daha denenir. Yine olmazsa kullanıcı tekrar
+  // "Tamamla" demesin diye (çift kayıt / çift prim) açıkça bildirilir.
+  const planiKapat = async (id, kayitId) => {
+    for (let deneme = 0; deneme < 2; deneme += 1) {
+      const { error } = await supabase
+        .from('tedavi_planlari')
+        .update({ durum: 'Tamamlandı', tamamlanan_kayit_id: kayitId || null })
+        .eq('id', id);
+      if (!error) return null;
+      if (deneme === 1) return error;
+    }
+    return null;
+  };
+  const kapatErr = await planiKapat(planItem.id, res.record?.id);
+  const fuErr =
+    followUpPlanItem && res.followUpRecord?.id ? await planiKapat(followUpPlanItem.id, res.followUpRecord.id) : null;
+  if (kapatErr || fuErr) {
+    throw Object.assign(
+      new Error(
+        `İşlem kaydedildi ama tedavi planı kalemi "Tamamlandı" yapılamadı (${(kapatErr || fuErr).message}). ` +
+          'Tekrar tamamlamayın; plan kalemini düzenleyerek durumunu elle "Tamamlandı" yapın.'
+      ),
+      { kismi: true, result: res }
+    );
   }
 
   return res;
@@ -4543,10 +4569,6 @@ export async function completeTreatmentPlanItem(
 // ---------------------------------------------------------------------------
 // FİLMLER (STORAGE ADAPTER)
 // ---------------------------------------------------------------------------
-
-export async function getFilmSignedUrlsMap(storagePaths) {
-  return getSignedFilmUrls(storagePaths);
-}
 
 export { getSignedFilmUrls as getFilmSignedUrls };
 
@@ -5646,8 +5668,9 @@ export async function completeAppointmentWithPrim(
     return p.start === appt.baslangicSaati;
   });
 
+  let insertedRecordId = null;
   if (!alreadyExists) {
-    const { error: insErr } = await supabase.from('kayitlar').insert({
+    const { data: insRow, error: insErr } = await supabase.from('kayitlar').insert({
       tarih: appt.tarih,
       saat: saatRange,
       hasta: appt.hasta,
@@ -5667,8 +5690,9 @@ export async function completeAppointmentWithPrim(
       teslim_durumu: teslimDurumu,
       // Dentin provasında siman bilgisi otomatik eklenen teslim kaydına yazılır
       simantasyon_durumu: deliveryFollowUp ? '' : simText,
-    });
+    }).select('id').single();
     if (insErr) throw insErr;
+    insertedRecordId = insRow?.id ?? null;
   }
 
   let followUpRecord = null;
@@ -5700,6 +5724,44 @@ export async function completeAppointmentWithPrim(
         tarih: appt.tarih,
         action: labAction || getAutoLabAction(appt.islem),
       });
+
+  // Hızlı Ekle (addRecord) ile aynı otomasyonlar: kanal / protez ön adımları, tedavi planı kalemlerinin
+  // tamamlanması ve bekleyen teklifin kabulü. Hatalar kaydı bozmaz, yalnızca mesaja yansımaz.
+  let kanalAdim = null;
+  let planSync = null;
+  let teklifKabul = null;
+  if (insertedRecordId) {
+    kanalAdim = await ensureKanalOnAdimlariSafe({ hasta: appt.hasta, disNo: appt.disNo || '', islem: appt.islem });
+    planSync = await syncTreatmentPlansOnRecordAddedSafe({
+      hasta: appt.hasta,
+      islem: appt.islem,
+      disNo: appt.disNo || '',
+      recordId: insertedRecordId,
+      teslimDurumu,
+    });
+    if (followUpRecord?.id) {
+      const fuSync = await syncTreatmentPlansOnRecordAddedSafe({
+        hasta: appt.hasta,
+        islem: followUpRecord.islem,
+        disNo: appt.disNo || '',
+        recordId: followUpRecord.id,
+        teslimDurumu: 'Teslim Edildi',
+      });
+      planSync = fuSync?.count ? fuSync : planSync;
+    }
+    teklifKabul =
+      ISO_DATE_RE.test(appt.tarih || '') && !isMuayeneProcedure(appt.islem)
+        ? await autoKabulTeklifSafe(appt.hasta, appt.tarih)
+        : null;
+  }
+  const ekMesajlar = [
+    labResult?.message,
+    kanalAdim?.message,
+    planSync?.message,
+    teklifKabul ? 'Bekleyen teklif kabul edildi olarak işaretlendi.' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
   const baseMsg = kanalUstuEval?.primBlocked
     ? `${appt.hasta} tamamlandı — kanal primi işlendiği için Kanal Üstü Dolgu primsiz (0 ₺) kaydedildi.`
     : followUpRecord
@@ -5710,8 +5772,10 @@ export async function completeAppointmentWithPrim(
   return {
     success: true,
     toplamPrim: toplamPrim + followUpPrim,
-    message: labResult?.message ? `${baseMsg} ${labResult.message}` : baseMsg,
+    message: ekMesajlar ? `${baseMsg} ${ekMesajlar}` : baseMsg,
     lab: labResult,
+    planSync,
+    teklifKabul,
   };
 }
 
@@ -5859,32 +5923,6 @@ function describeLabUndo({ deletedCount = 0, reopenedCount = 0 } = {}) {
   if (deletedCount > 0) parts.push(`${deletedCount} otomatik lab işi silindi`);
   if (reopenedCount > 0) parts.push(`${reopenedCount} lab işi tekrar açıldı`);
   return parts.length > 0 ? `Lab: ${parts.join(', ')}.` : '';
-}
-
-export async function assignTimeToRecordAndSchedule(recordId, baslangicSaati, bitisSaati) {
-  const start = String(baslangicSaati || '').trim();
-  if (!recordId) throw new Error('Kayıt ID eksik.');
-  if (!start || !/^\d{2}:\d{2}$/.test(start)) throw new Error('Geçerli bir başlangıç saati seçiniz.');
-
-  const end = String(bitisSaati || '').trim() || addMinutesToTime(start, 30);
-  const saatRange = `${start} - ${end}`;
-
-  const { data: updated, error } = await supabase
-    .from('kayitlar')
-    .update({ saat: saatRange })
-    .eq('id', recordId)
-    .select('*')
-    .single();
-
-  if (error) throw error;
-  const rec = mapRecordRow(updated);
-  await syncRecordToAppointment(rec);
-
-  return {
-    success: true,
-    message: `${rec.hasta} (${saatRange}) çizelgeye eklendi.`,
-    record: rec,
-  };
 }
 
 // ---------------------------------------------------------------------------
@@ -7952,6 +7990,10 @@ function mapOrtoRow(row) {
     cene: row.cene || '',
     pekistirmeUst: row.pekistirme_ust || '',
     pekistirmeAlt: row.pekistirme_alt || '',
+    // Kartta elle / sökümle yazılan pekiştirme durumunun tarihi (kayıtla karşılaştırmak için)
+    pekistirmeUstTarih: row.pekistirme_ust_tarih || '',
+    pekistirmeAltTarih: row.pekistirme_alt_tarih || '',
+    pekistirmeBaslangic: row.pekistirme_baslangic || '',
     baslangicTarihi: row.baslangic_tarihi || '',
     sonKontrol: row.son_kontrol || '',
     sonrakiKontrol: row.sonraki_kontrol || '',
@@ -7972,7 +8014,7 @@ export async function getOrtoData() {
     fetchAllRows(() =>
       supabase
         .from(kayitOkumaTablosu())
-        .select('id, hasta, tarih, islem, kategori, not_text')
+        .select('id, hasta, tarih, islem, kategori, dis_no, not_text')
         .eq('kategori', ORTO_KATEGORI)
         .order('id')
     ),
@@ -7999,6 +8041,7 @@ export async function getOrtoData() {
       tarih: r.tarih || '',
       islem: r.islem || '',
       kategori: r.kategori || '',
+      disNo: r.dis_no || '',
       not: r.not_text || '',
     })),
     appointments,
@@ -8023,8 +8066,10 @@ function buildOrtoRow(p) {
   const bugun = toIsoDateLocal(new Date());
   const baslangic = tarihAlani(p.baslangicTarihi, 'başlangıç tarihi');
   const sonKontrol = tarihAlani(p.sonKontrol, 'son kontrol tarihi');
+  const sonraki = tarihAlani(p.sonrakiKontrol, 'sonraki kontrol tarihi');
   if (baslangic > bugun) throw new Error('Başlangıç tarihi ileri bir tarih olamaz.');
   if (sonKontrol > bugun) throw new Error('Son kontrol tarihi ileri bir tarih olamaz.');
+  const pekistirmeBaslangic = p.asama === 'pekistirme' ? tarihAlani(p.pekistirmeBaslangic, 'pekiştirme başlangıcı') || bugun : '';
   return {
     doktor_id: p.doktorId || null,
     asama: p.asama,
@@ -8032,9 +8077,12 @@ function buildOrtoRow(p) {
     cene: p.cene || '',
     pekistirme_ust: ortoPekistirmeDegeri(p.pekistirmeUst),
     pekistirme_alt: ortoPekistirmeDegeri(p.pekistirmeAlt),
+    pekistirme_ust_tarih: tarihAlani(p.pekistirmeUstTarih, 'pekiştirme tarihi'),
+    pekistirme_alt_tarih: tarihAlani(p.pekistirmeAltTarih, 'pekiştirme tarihi'),
+    pekistirme_baslangic: pekistirmeBaslangic,
     baslangic_tarihi: baslangic,
     son_kontrol: sonKontrol,
-    sonraki_kontrol: tarihAlani(p.sonrakiKontrol, 'sonraki kontrol tarihi'),
+    sonraki_kontrol: sonraki,
     sonraki_kontrol_baz: p.sonrakiKontrol
       ? [baslangic, sonKontrol, p.sonrakiKontrolBaz || ''].sort().pop()
       : '',
@@ -8053,6 +8101,7 @@ export async function setOrtoAnlasilanUcret(hasta, tutar, tarih = '') {
   const target = String(hasta || '').trim();
   const lower = target.toLocaleLowerCase('tr-TR');
   const { data, error } = await fetchAllRows(() =>
+    // Orto satırları azdır; ad eşleşmesi Türkçe harf kurallarıyla istemcide yapılır (ilike I/ı bilmez).
     supabase.from('odemeler').select('*').neq('orto_tur', '').order('id')
   );
   if (error) throw error;
@@ -8099,7 +8148,11 @@ export async function saveOrtoKart(payload) {
     const telefon = String(payload.telefon || '').trim();
     if (telefon && telefon !== profil.telefon) {
       const { error: telErr } = await supabase.from('hastalar').update({ telefon }).eq('id', profil.id);
-      if (telErr) throw new Error('Orto kartı açıldı ama telefon kaydedilemedi. Telefonu hasta kartından girin.');
+      if (telErr) {
+        throw Object.assign(new Error('Orto kartı açıldı ama telefon kaydedilemedi. Telefonu hasta kartından girin.'), {
+          kismi: true,
+        });
+      }
     }
   }
 
@@ -8121,8 +8174,10 @@ export async function saveOrtoKart(payload) {
       });
     }
   } catch (err) {
-    throw new Error(
-      `Orto kartı kaydedildi ama ücret bilgisi yazılamadı (${err.message}). Hastanın ödeme kartından kontrol edin.`
+    // Kart oluştu: ekran tekrar "Kaydet" dedirtirse "zaten kart var" hatasına düşer
+    throw Object.assign(
+      new Error(`Orto kartı kaydedildi ama ücret bilgisi yazılamadı (${err.message}). Hastanın ödeme kartından kontrol edin.`),
+      { kismi: true }
     );
   }
   return { success: true, message: `"${payload.hasta}" orto kartı kaydedildi.` };
@@ -8147,6 +8202,7 @@ export async function saveOrtoSeans({
   pekistirmeyeAl = false,
   odeme = '',
   odemeYontemi = 'Nakit',
+  odemeTarihi = '',
 }) {
   const bugun = toIsoDateLocal(new Date());
   if (!ISO_DATE_RE.test(tarih || '')) throw new Error('Geçerli bir tarih seçiniz.');
@@ -8154,6 +8210,15 @@ export async function saveOrtoSeans({
   if (sonrakiKontrol && sonrakiKontrol <= tarih) throw new Error('Sonraki kontrol, seans tarihinden sonra olmalıdır.');
   const tutar = odeme === '' ? 0 : Number(odeme);
   if (!Number.isFinite(tutar) || tutar < 0) throw new Error('Geçerli bir ödeme tutarı giriniz.');
+  // Para seansın işlendiği gün alınmış olabilir: gün sonu hekim payı ödeme tarihine göre sayılır.
+  const odemeGunu = odemeTarihi || bugun;
+  if (tutar > 0 && (!ISO_DATE_RE.test(odemeGunu) || odemeGunu > bugun)) {
+    throw new Error('Ödeme tarihi bugün ya da geçmiş bir gün olmalıdır.');
+  }
+  // Pekiştirme işlemleri çeneye yazılır; çift çeneli tedavide hangi çene olduğu seçilmelidir.
+  if (ORTO_PEKISTIRME_ISLEMDEN[islem] && !cene) {
+    throw new Error('Pekiştirme işleminin hangi çeneye yapıldığını seçin.');
+  }
 
   // O günkü planlı randevu varsa aynı saate yazılır; böylece randevu da "Tamamlandı" olur.
   const { data: gunluk, error: rErr } = await supabase
@@ -8199,14 +8264,21 @@ export async function saveOrtoSeans({
           sonraki_kontrol_baz: sonrakiKontrol ? [tarih, item.sonKontrol || ''].sort().pop() : '',
         }
       : {}),
-    ...(pekistirmeyeAl ? { asama: 'pekistirme', kontrol_araligi: '3a' } : {}),
+    ...(pekistirmeyeAl ? { asama: 'pekistirme', kontrol_araligi: '3a', pekistirme_baslangic: tarih } : {}),
   };
-  // Essix ölçü / teslim ve lingual retainer, seçilen çenenin pekiştirme durumunu günceller.
-  // Çene seçilmediyse karttaki pekiştirme bilgisine dokunulmaz.
-  const pekistirmeDurumu = ORTO_PEKISTIRME_ISLEMDEN[islem];
-  if (pekistirmeDurumu) {
-    if (cene === 'ust' || cene === 'cift') patch.pekistirme_ust = pekistirmeDurumu;
-    if (cene === 'alt' || cene === 'cift') patch.pekistirme_alt = pekistirmeDurumu;
+  // Essix ölçü / teslim ve lingual retainer kartı güncellemez: çenenin durumu bu işlem kayıtlarından
+  // türetilir (hesaplaOrtoDurum). Böylece Hızlı Kayıt / randevu ile girilen kayıt da sayılır, kayıt
+  // silinince durum düzelir ve geriye dönük girilen eski seans yeni durumu ezmez.
+  // Söküm: sökülen çenede pekiştirme henüz yoksa "Sabit Tel (Planlandı)" yazılır.
+  if (islem === ORTO_ISLEM.sokum) {
+    const sokulen = cene === 'ust' || cene === 'alt' ? [cene] : ortoTedaviCeneleri(item.cene);
+    sokulen.forEach((c) => {
+      const alan = c === 'ust' ? 'pekistirmeUst' : 'pekistirmeAlt';
+      if (!item[alan]) {
+        patch[`pekistirme_${c}`] = 'tel_plan';
+        patch[`pekistirme_${c}_tarih`] = tarih;
+      }
+    });
   }
   if (Object.keys(patch).length > 0) {
     const { data, error } = await supabase
@@ -8224,7 +8296,7 @@ export async function saveOrtoSeans({
     try {
       await addPayment({
         hasta: item.hasta,
-        tarih,
+        tarih: odemeGunu,
         toplamTutar: 0,
         tutar,
         odemeYontemi,

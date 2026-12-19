@@ -112,11 +112,11 @@ describe('roundCurrency', () => {
   });
 
   // HATA: kayan nokta temsili yüzünden yarım kuruş aşağı yuvarlanıyor (1.005 * 100 = 100.49999...).
-  it.fails('yarım kuruşu yukarı yuvarlar (1.005 → 1.01)', () => {
+  it('yarım kuruşu yukarı yuvarlar (1.005 → 1.01)', () => {
     expect(roundCurrency(1.005)).toBe(1.01);
   });
 
-  it.fails('yarım kuruşu yukarı yuvarlar (10.075 → 10.08)', () => {
+  it('yarım kuruşu yukarı yuvarlar (10.075 → 10.08)', () => {
     expect(roundCurrency(10.075)).toBe(10.08);
   });
 

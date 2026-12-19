@@ -26,8 +26,10 @@ function formFromItem(item, hasta, doctors, defaultPrimYuzde = ORTO_VARSAYILAN_P
     asama: item?.asama || 'aktif',
     tedaviTuru: item?.tedaviTuru || '',
     cene: item?.cene || '',
+    // Geçerli (kayıtlardan türetilmiş) durum gösterilir; değiştirilirse bugünün tarihiyle elle düzeltme olur.
     pekistirmeUst: item?.pekistirmeUst || '',
     pekistirmeAlt: item?.pekistirmeAlt || '',
+    pekistirmeBaslangic: item?.pekistirmeBaslangic || '',
     baslangicTarihi: item?.baslangicTarihi || '',
     sonKontrol: item ? item.kartSonKontrol ?? '' : '',
     sonrakiKontrol: item?.elleSonraki ? item.sonrakiKontrol : '',
@@ -90,13 +92,24 @@ export default function OrtoKartModal({
     if (Number(f.oncekiOdenen) > 0 && !f.baslangicTarihi) {
       return setError('Önceden ödenen tutar için tedavinin başlangıç tarihini girin (yaklaşık olabilir).');
     }
+    const sonrakiDegisti = f.sonrakiKontrol !== (item?.elleSonraki ? item.sonrakiKontrol : '');
+    if (sonrakiDegisti && f.sonrakiKontrol) {
+      if (f.sonrakiKontrol < bugun) return setError('Sonraki kontrol geçmiş bir tarih olamaz.');
+      const sonGelis = [f.sonKontrol, item?.sonKontrol || ''].sort().pop();
+      if (sonGelis && f.sonrakiKontrol <= sonGelis) return setError('Sonraki kontrol, son kontrolden sonra olmalıdır.');
+    }
+    // Pekiştirme durumu elle değiştirildiyse bugünün tarihi yazılır: işlem kayıtlarından daha yeni olduğu sürece geçerlidir.
+    const pekistirmeTarihi = (alan, tarihAlani) =>
+      f[alan] !== (item?.[alan] || '') ? bugun : item?.[tarihAlani] || '';
     setSaving(true);
     try {
-      const sonrakiDegisti = f.sonrakiKontrol !== (item?.elleSonraki ? item.sonrakiKontrol : '');
       const res = await saveOrtoKart({
         ...f,
         hasta: f.hasta.trim(),
         sonrakiKontrolBaz: sonrakiDegisti ? item?.sonKontrol || '' : item?.sonrakiKontrolBaz || '',
+        pekistirmeUstTarih: pekistirmeTarihi('pekistirmeUst', 'pekistirmeUstTarih'),
+        pekistirmeAltTarih: pekistirmeTarihi('pekistirmeAlt', 'pekistirmeAltTarih'),
+        pekistirmeBaslangic: f.asama === 'pekistirme' ? f.pekistirmeBaslangic || bugun : '',
         anlasilan: !isNew && f.anlasilan === '' && item.anlasilan ? 0 : f.anlasilan,
       });
       showToast(res.message, 'success');
@@ -109,9 +122,14 @@ export default function OrtoKartModal({
         onSaved({ keepOpen: false });
       }
     } catch (err) {
-      setError(err.message || 'Orto kartı kaydedilemedi.');
-      // Kart açılıp ücret yazılamadıysa liste yine de güncel görünsün
-      onSaved({ keepOpen: true });
+      if (err.kismi) {
+        // Kart oluştu, ücret / telefon yazılamadı: pencere açık kalırsa tekrar kayıt "zaten kart var" olur
+        showToast(err.message, 'error');
+        onSaved({ keepOpen: false });
+      } else {
+        setError(err.message || 'Orto kartı kaydedilemedi.');
+        onSaved({ keepOpen: true });
+      }
     } finally {
       setSaving(false);
     }

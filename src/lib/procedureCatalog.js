@@ -1,9 +1,8 @@
 // Kliniğin tüm ekranlarında (Hızlı İşlem, Kayıt Düzenleme, Revize, Randevu, Tedavi Planı, Tarife)
 // tek tip olarak kullanılan detaylı ve kategorilendirilmiş diş hekimliği işlem kataloğu.
+import { roundMoney } from './money.js';
 
 export const TOMOGRAFI_REFERRAL_NOTE = 'Hasta tomografiye yönlendirildi.';
-
-export const KANAL_USTU_DOLGU_ISLEM = 'Kanal Üstü Dolgu';
 
 // ---------------------------------------------------------------------------
 // İMPLANT MARKA FİYATLARI — "tarife" tablosunda ayrı kategori olarak tutulur
@@ -48,7 +47,7 @@ export function getOrtoPrimOrani(tarife = []) {
 
 /** Ortodonti satırı için hasta ücretinden prim: ücret × oran / 100 (2 basamak). */
 export const hesaplaOrtoPrim = (ucret, oran) =>
-  Math.round((((Number(ucret) || 0) * (Number(oran) || 0)) / 100) * 100) / 100;
+  roundMoney(((Number(ucret) || 0) * (Number(oran) || 0)) / 100);
 
 /** Tarifedeki implant marka satırları ({ id, marka, hastaUcreti, isDefault, isVirtual }). Yoksa varsayılanlar. */
 export function getImplantBrandTariffRows(tarife = []) {
@@ -779,18 +778,6 @@ export function normalizeCategoryName(cat) {
   return found ? found.id : c;
 }
 
-export function getCategoryMeta(catName) {
-  const normalized = normalizeCategoryName(catName);
-  return (
-    PROCEDURE_CATEGORIES.find((c) => c.id === normalized) || {
-      id: normalized,
-      label: normalized,
-      color: 'slate',
-      order: 99,
-    }
-  );
-}
-
 // Tüm işlem seçiciler (UnifiedProcedurePicker) için veritabanı tarifesini katalogla birleştirir.
 //
 // Sıra PROCEDURE_TREE'dir (kategori → alt başlık → işlem). Ardından, tarifede olup listede
@@ -1200,7 +1187,6 @@ export function getProtezMaterialLegacyKey(materialName) {
 // Çekim primi dişe göre: "Çekim" satırı arka (posterior) diş primi, bu gizli satır ön (anterior: 1-2-3)
 // diş primidir. İşlem listesinde ayrı kalem değildir; yalnızca Tarife sayfasında Çekim'in altında görünür.
 export const CEKIM_ANTERIOR_TARIFF = 'Çekim — Ön Diş (Anterior)';
-export const TOOTH_PRIM_VARIANT_ROWS = { [trKey(CEKIM_ANTERIOR_TARIFF)]: 'Çekim' };
 
 export function buildCurrentTariffList() {
   const defaultByKey = new Map(RAW_DEFAULT_TARIFE.map((d) => [trKey(d.islem_adi), d]));

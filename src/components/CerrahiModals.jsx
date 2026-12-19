@@ -55,6 +55,7 @@ import { bilgiDurumGorunumu } from './CerrahiShared';
 import DoctorSelect from './DoctorSelect';
 import { ChipGroup, Field, ORTO_INPUT as INPUT, OrtoModal as Modal } from './OrtoShared';
 import PhoneInput from './PhoneInput';
+import { IslemSaglikUyarisi } from './SaglikUyari';
 
 const KAPAT = 'px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition';
 const KAYDET =
@@ -712,6 +713,7 @@ function AmeliyatModal({ item, randevu, items, katalog, tarife = [], doctors, ce
       }
     >
       <Hata>{error}</Hata>
+      <IslemSaglikUyarisi hasta={item.hasta} islem="İmplant yerleştirme (cerrahi)" />
       {ayniGun && (
         <Uyari>
           Bu tarihte zaten ameliyat kaydı var: <b>{ayniGun.islemler.map((i) => `${i.islem} ${formatDisNoFdi(i.disNo)}`.trim()).join(', ')}</b>.

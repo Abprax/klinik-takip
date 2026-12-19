@@ -1,11 +1,12 @@
 // Ödeme takibi: borcu olduğu halde 1 aydan uzun süredir ödeme yapmayan hastalar.
 // Saf modüldür (veritabanı / React bağımlılığı yoktur).
+import { roundMoney } from './money.js';
 import { aralikEkle, gunFarki } from './orto.js';
 
 export const ODEME_SINIRI = '1a';
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
-const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const round2 = roundMoney;
 
 /**
  * Hastanın (ortak hesapta: bütün üyelerin) borç ve ödeme hareketlerinden ödeme durumunu çıkarır.

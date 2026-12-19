@@ -42,12 +42,12 @@ describe('procedureCatalog — ortodonti prim ve implant marka fiyatları', () =
   });
 
   // HATA: kayan nokta yuvarlama hatası — 10.05 * 10 / 100 = 1.005 ama 1 dönüyor.
-  it.fails('hesaplaOrtoPrim yarım kuruşu yukarı yuvarlar (10.05 × %10 → 1.01)', () => {
+  it('hesaplaOrtoPrim yarım kuruşu yukarı yuvarlar (10.05 × %10 → 1.01)', () => {
     expect(hesaplaOrtoPrim(10.05, 10)).toBe(1.01);
   });
 
   // HATA: -0.001 × 55 → -0 üretiyor (roundCurrency gibi -0 engeli yok).
-  it.fails('hesaplaOrtoPrim -0 üretmez', () => {
+  it('hesaplaOrtoPrim -0 üretmez', () => {
     expect(Object.is(hesaplaOrtoPrim(-0.001, 55), 0)).toBe(true);
   });
 
@@ -117,7 +117,7 @@ describe('cerrahi — malzeme bedeli ve ameliyat prim özeti', () => {
   });
 
   // HATA: Membran için birimUcret tanımsız/undefined dönerse ekIslemAdedi(e) * undefined = NaN oluyor.
-  it.fails('malzemeBedeli birimUcret tanımsız döndüğünde NaN üretmez', () => {
+  it('malzemeBedeli birimUcret tanımsız döndüğünde NaN üretmez', () => {
     expect(malzemeBedeli({ islem: CERRAHI_ISLEM.tekMembran, adet: 2 }, () => undefined)).toBe(0);
   });
 
@@ -200,8 +200,9 @@ describe('orto — tarih yardımcıları ve finansal özet', () => {
     expect(r.kalan).toBe(22499.5);
     expect(r.bugunOdenen).toBe(2500.5);
     expect(r.sonOdeme).toBe('2026-04-01');
-    expect(r.hekimToplam).toBe(22000);
-    expect(r.hekimOdenen).toBe(9625.28);
+    // Sistemden önce ödenen (orto_devir) hekim payı yazmaz: toplam (40000 - 10000) × %55, ödenen 7500,5 × %55
+    expect(r.hekimToplam).toBe(16500);
+    expect(r.hekimOdenen).toBe(4125.28);
     expect(r.hekimBugun).toBe(1375.28);
   });
 
@@ -242,7 +243,7 @@ describe('orto — tarih yardımcıları ve finansal özet', () => {
   });
 
   // HATA: paymentCard.js negatif tutarı Math.max(0, ...) ile sıfırlarken orto.js sıfırlamıyor.
-  it.fails('hesaplaOrtoDurum negatif ödeme tutarını 0 sayar (paymentCard ile tutarlı)', () => {
+  it('hesaplaOrtoDurum negatif ödeme tutarını 0 sayar (paymentCard ile tutarlı)', () => {
     const r = hesaplaOrtoDurum({
       kart: { hasta: 'Ali', asama: 'aktif', primYuzde: 50 },
       payments: [

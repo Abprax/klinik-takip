@@ -31,7 +31,7 @@ create table if not exists public.orto_hastalar (
   -- sonraki_kontrol girilirken bilinen son kontrol; daha yeni kontrol işlenince elle tarih geçersizleşir
   sonraki_kontrol_baz text not null default '',
   kontrol_araligi text not null default '1a' check (kontrol_araligi ~ '^[1-9][0-9]?[ha]$'),
-  prim_yuzde numeric not null default 60 check (prim_yuzde >= 0 and prim_yuzde <= 100),
+  prim_yuzde numeric not null default 55 check (prim_yuzde >= 0 and prim_yuzde <= 100),
   not_text text not null default '',
   olusturan_id uuid default auth.uid() references auth.users(id) on delete set null,
   created_at timestamptz not null default now(),
@@ -59,6 +59,27 @@ begin
   ) then
     alter table public.orto_hastalar add constraint orto_hastalar_pekistirme_alt_check
       check (pekistirme_alt in ('', 'tel_plan', 'tel', 'essix_olcu', 'essix'));
+  end if;
+end $$;
+
+-- Çene durumu işlem kayıtlarından türetilir (Essix ölçü / teslim, lingual retainer). Kart değeri elle
+-- düzeltme ya da söküm sonrası plandır; tarihi o çenenin son kaydından yeniyse geçerli olur.
+alter table public.orto_hastalar add column if not exists pekistirme_ust_tarih text not null default '';
+alter table public.orto_hastalar add column if not exists pekistirme_alt_tarih text not null default '';
+-- Pekiştirme aşamasına geçiş günü: pekiştirmedeki "kaçıncı ay" ve kayıtsız hastada son kontrol buradan
+alter table public.orto_hastalar add column if not exists pekistirme_baslangic text not null default '';
+alter table public.orto_hastalar alter column prim_yuzde set default 55;
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'orto_hastalar_tarih_bicim_check') then
+    alter table public.orto_hastalar add constraint orto_hastalar_tarih_bicim_check check (
+      baslangic_tarihi ~ '^(\d{4}-\d{2}-\d{2})?$'
+      and son_kontrol ~ '^(\d{4}-\d{2}-\d{2})?$'
+      and sonraki_kontrol ~ '^(\d{4}-\d{2}-\d{2})?$'
+      and pekistirme_ust_tarih ~ '^(\d{4}-\d{2}-\d{2})?$'
+      and pekistirme_alt_tarih ~ '^(\d{4}-\d{2}-\d{2})?$'
+      and pekistirme_baslangic ~ '^(\d{4}-\d{2}-\d{2})?$'
+    ) not valid;
   end if;
 end $$;
 
@@ -96,7 +117,7 @@ drop view if exists public.orto_gorunum;
 create view public.orto_gorunum with (security_barrier = true) as
 select
   o.id, o.hasta_id, h.hasta_adi, h.telefon, o.doktor_id, o.asama, o.tedavi_turu, o.cene,
-  o.pekistirme_ust, o.pekistirme_alt,
+  o.pekistirme_ust, o.pekistirme_alt, o.pekistirme_ust_tarih, o.pekistirme_alt_tarih, o.pekistirme_baslangic,
   o.baslangic_tarihi, o.son_kontrol, o.sonraki_kontrol, o.sonraki_kontrol_baz, o.kontrol_araligi,
   case when (select public.is_yonetici()) or o.doktor_id = (select public.current_doktor_id())
     then o.prim_yuzde end as prim_yuzde,

@@ -290,6 +290,8 @@ export default function TreatmentPlanPanel({
       await onChanged?.();
     } catch (err) {
       showToast(err.message || 'İşlem tamamlanamadı.', 'error');
+      // Kayıt oluştu, yalnızca plan kalemi kapanamadı: ekran güncel kayıtları göstersin
+      if (err.kismi) await onChanged?.();
     } finally {
       hideLoading();
     }

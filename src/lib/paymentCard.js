@@ -1,3 +1,4 @@
+import { roundMoney } from './money.js';
 import { isOrtoKategori } from './orto.js';
 import { detectProcedureMeta } from './procedureCatalog.js';
 import {
@@ -64,8 +65,7 @@ export function formatPaymentDateLabel(row) {
  * Kuruş hassasiyetinde yuvarlama yapar (-0 oluşumunu engeller).
  */
 export function roundCurrency(val) {
-  const num = Math.round((Number(val) || 0) * 100) / 100;
-  return num === 0 ? 0 : num;
+  return roundMoney(val);
 }
 
 /**

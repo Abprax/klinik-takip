@@ -9,10 +9,12 @@ import {
   ORTO_PEKISTIRME_ISLEMDEN,
   ortoCeneLabel,
   ortoPekistirmeLabel,
+  ortoTedaviCeneleri,
   ortoVarsayilanIslem,
 } from '../lib/orto';
 import { formatDateTR, formatTL, toIsoDateLocal } from '../lib/utils';
 import { ChipGroup, Field, ORTO_INPUT, OrtoModal } from './OrtoShared';
+import { IslemSaglikUyarisi } from './SaglikUyari';
 
 const ISLEMLER = [
   { id: ORTO_ISLEM.kontrol, label: 'Kontrol' },
@@ -33,6 +35,17 @@ function varsayilanIslem(item, randevu) {
   return ortoVarsayilanIslem(item);
 }
 
+const tekCene = (cene) => cene === 'ust' || cene === 'alt';
+// Pekiştirme işleminde çene tedavi çenesinden doldurulmaz (çoğu hastada "Üst + Alt"); tek çeneli
+// tedavide o çene, aksi halde boş gelir ve seçilmesi istenir.
+const varsayilanCene = (item, islem) => (ORTO_PEKISTIRME_ISLEMDEN[islem] && !tekCene(item.cene) ? '' : item.cene || '');
+
+const yarinIso = (iso) => {
+  const d = new Date(`${iso}T12:00:00`);
+  d.setDate(d.getDate() + 1);
+  return toIsoDateLocal(d);
+};
+
 /** Orto günü için tek pencere: yapılan işlem + alınan taksit + sonraki kontrol. */
 export default function OrtoSeansModal({ item, randevu = null, onClose, onSaved, showToast }) {
   const [f, setF] = useState(null);
@@ -46,14 +59,16 @@ export default function OrtoSeansModal({ item, randevu = null, onClose, onSaved,
       return;
     }
     const bugunIso = toIsoDateLocal(new Date());
+    const islem = varsayilanIslem(item, randevu);
     setF({
       tarih: randevu?.tarih && randevu.tarih < bugunIso ? randevu.tarih : bugunIso,
-      islem: varsayilanIslem(item, randevu),
-      cene: item.cene || '',
+      islem,
+      cene: varsayilanCene(item, islem),
       sonraki: null, // null = aralığa göre otomatik
-      pekistirmeyeAl: true,
+      pekistirmeyeAl: null, // null = çeneye göre otomatik
       odeme: '',
       odemeYontemi: 'Nakit',
+      odemeTarihi: bugunIso,
       not: '',
     });
     // Yalnızca pencere açılırken doldurulur; arka plan yenilemesi yazılanları silmemeli.
@@ -67,7 +82,12 @@ export default function OrtoSeansModal({ item, randevu = null, onClose, onSaved,
   // Muayene ve tamir kontrol takvimini değiştirmez
   const kontrolSayilir = f.islem !== ORTO_ISLEM.muayene && f.islem !== ORTO_ISLEM.tamir;
   const sokum = f.islem === ORTO_ISLEM.sokum;
-  const pekistirmeyeGec = sokum && f.pekistirmeyeAl;
+  // Tek çene sökülüp diğer çenede tel duruyorsa hasta aktif kalır; o çene ayrıca pekiştirmeye girer.
+  const tedaviCeneleri = ortoTedaviCeneleri(item.cene);
+  const sokulenCeneler = tekCene(f.cene) ? [f.cene] : tedaviCeneleri;
+  const digerCeneler = tedaviCeneleri.filter((c) => !sokulenCeneler.includes(c));
+  const digerleriBitti = digerCeneler.every((c) => (c === 'ust' ? item.pekistirmeUst : item.pekistirmeAlt));
+  const pekistirmeyeGec = sokum && (f.pekistirmeyeAl ?? digerleriBitti);
   const pekistirmeDurumu = ORTO_PEKISTIRME_ISLEMDEN[f.islem] || '';
   // Essix ölçüsünden sonra plak teslimi için 2 hafta; teslimde pekiştirmedeki hasta 3 aya geçer.
   // Lingual retainer kartın aralığını korur (ör. diğer çenede aktif tel varken 1 ay).
@@ -83,6 +103,22 @@ export default function OrtoSeansModal({ item, randevu = null, onClose, onSaved,
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    if (pekistirmeDurumu && !f.cene) {
+      setError('Pekiştirme işleminin hangi çeneye yapıldığını seçin.');
+      return;
+    }
+    const odeme = Number(f.odeme) || 0;
+    if (odeme > 0 && !(item.anlasilan > 0)) {
+      const ok = window.confirm(
+        'Bu hasta için anlaşılan orto ücreti girilmemiş. Ödeme borçtan düşülemez ve hekim payı toplamı 0 görünür.\n\nYine de kaydedilsin mi?'
+      );
+      if (!ok) return;
+    } else if (odeme > 0 && odeme > item.kalan) {
+      const ok = window.confirm(
+        `Ödeme (${formatTL(odeme)}) kalan orto borcundan (${formatTL(item.kalan)}) fazla.\n\nYine de kaydedilsin mi?`
+      );
+      if (!ok) return;
+    }
     setSaving(true);
     try {
       const res = await saveOrtoSeans({
@@ -97,6 +133,7 @@ export default function OrtoSeansModal({ item, randevu = null, onClose, onSaved,
         pekistirmeyeAl: pekistirmeyeGec,
         odeme: f.odeme,
         odemeYontemi: f.odemeYontemi,
+        odemeTarihi: f.odemeTarihi,
       });
       showToast(res.message, 'success');
       onSaved();
@@ -145,37 +182,63 @@ export default function OrtoSeansModal({ item, randevu = null, onClose, onSaved,
           {error}
         </div>
       )}
-      <ChipGroup label="Yapılan İşlem" options={ISLEMLER} value={f.islem} onChange={(islem) => set({ islem })} />
+      <IslemSaglikUyarisi hasta={item.hasta} islem="Ortodonti" />
+      <ChipGroup
+        label="Yapılan İşlem"
+        options={ISLEMLER}
+        value={f.islem}
+        onChange={(islem) =>
+          set({
+            islem,
+            pekistirmeyeAl: null,
+            ...(ORTO_PEKISTIRME_ISLEMDEN[islem] && !tekCene(item.cene) ? { cene: '' } : {}),
+          })
+        }
+      />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <Field label="Tarih">
           <input type="date" required max={bugun} value={f.tarih} onChange={(e) => set({ tarih: e.target.value })} className={ORTO_INPUT} />
         </Field>
-        <ChipGroup label="Çene" options={ORTO_CENELER} value={f.cene} allowEmpty onChange={(cene) => set({ cene })} />
+        <ChipGroup
+          label={pekistirmeDurumu ? 'Çene *' : 'Çene'}
+          options={ORTO_CENELER}
+          value={f.cene}
+          allowEmpty
+          onChange={(cene) => set({ cene, pekistirmeyeAl: null })}
+        />
       </div>
 
       {pekistirmeDurumu &&
         (f.cene ? (
           <p className="rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-900">
-            Kaydedince kartta {f.cene === 'cift' ? 'üst ve alt çenenin' : `${ortoCeneLabel(f.cene).toLocaleLowerCase('tr-TR')}nin`}{' '}
-            pekiştirme durumu &quot;{ortoPekistirmeLabel(pekistirmeDurumu)}&quot; olarak güncellenir.
+            Kaydedince {f.cene === 'cift' ? 'üst ve alt çenenin' : `${ortoCeneLabel(f.cene).toLocaleLowerCase('tr-TR')}nin`}{' '}
+            pekiştirme durumu &quot;{ortoPekistirmeLabel(pekistirmeDurumu)}&quot; olur.
           </p>
         ) : (
           <p className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-900">
-            Karttaki pekiştirme durumunun güncellenmesi için çene seçin.
+            İşlemin hangi çeneye yapıldığını seçin (zorunlu).
           </p>
         ))}
 
       {sokum && (
-        <label className="flex items-center gap-2 text-sm font-semibold text-slate-700 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={f.pekistirmeyeAl}
-            onChange={(e) => set({ pekistirmeyeAl: e.target.checked })}
-            className="w-4 h-4 accent-violet-600"
-          />
-          Tedavi bitti, hastayı Pekiştirme aşamasına al (3 ayda bir kontrol)
-        </label>
+        <div className="space-y-1">
+          <label className="flex items-center gap-2 text-sm font-semibold text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={pekistirmeyeGec}
+              onChange={(e) => set({ pekistirmeyeAl: e.target.checked })}
+              className="w-4 h-4 accent-violet-600"
+            />
+            Tedavi bitti, hastayı Pekiştirme aşamasına al (3 ayda bir kontrol)
+          </label>
+          {!digerleriBitti && (
+            <p className="text-xs text-slate-500">
+              {digerCeneler.map((c) => ortoCeneLabel(c)).join(', ')} tedavisi sürüyor; hasta aktif kalır, sökülen çene
+              pekiştirme planına alınır.
+            </p>
+          )}
+        </div>
       )}
 
       {kontrolSayilir && (
@@ -183,7 +246,7 @@ export default function OrtoSeansModal({ item, randevu = null, onClose, onSaved,
           <div className="flex flex-wrap items-end gap-3">
             <div className="w-44">
               <Field label="Sonraki Kontrol">
-                <input type="date" required min={f.tarih} value={sonraki} onChange={(e) => set({ sonraki: e.target.value || null })} className={ORTO_INPUT} />
+                <input type="date" required min={f.tarih ? yarinIso(f.tarih) : undefined} value={sonraki} onChange={(e) => set({ sonraki: e.target.value || null })} className={ORTO_INPUT} />
               </Field>
             </div>
             <div className="flex flex-wrap gap-1.5 pb-1">
@@ -209,7 +272,7 @@ export default function OrtoSeansModal({ item, randevu = null, onClose, onSaved,
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-3 items-start">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 items-start">
         <Field
           label="Alınan Orto Ödemesi (₺)"
           hint={item.anlasilan > 0 ? `Kalan orto borcu: ${formatTL(item.kalan)}` : 'Anlaşılan ücret girilmemiş'}
@@ -222,6 +285,9 @@ export default function OrtoSeansModal({ item, randevu = null, onClose, onSaved,
               <option key={m} value={m}>{m}</option>
             ))}
           </select>
+        </Field>
+        <Field label="Ödeme Tarihi" hint="Paranın alındığı gün">
+          <input type="date" max={bugun} value={f.odemeTarihi} onChange={(e) => set({ odemeTarihi: e.target.value })} className={ORTO_INPUT} />
         </Field>
       </div>
 

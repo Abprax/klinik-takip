@@ -60,18 +60,28 @@ export function PekistirmeBadges({ item }) {
 
 export function PlakBekliyorBadge({ item }) {
   if (!item?.plakBekliyor) return null;
-  return <span className={`${ROZET} ${PEKISTIRME_CLS.essix_olcu}`}>Plak Bekleniyor</span>;
+  const gun = item.plakBeklemeGun;
+  return (
+    <span
+      title={item.plakOlcuTarihi ? `Ölçü: ${formatDateTR(item.plakOlcuTarihi)}` : undefined}
+      className={`${ROZET} ${PEKISTIRME_CLS.essix_olcu}`}
+    >
+      Plak Bekleniyor{gun > 0 ? ` · ${gun} gün` : ''}
+    </span>
+  );
 }
 
 /** "5 gün geçti" / "2 gün kaldı" / "Randevu 15.12.2026" → [metin, renk sınıfı] */
 export function takipDurumu(item) {
   let text = '';
   let cls = 'bg-slate-100 text-slate-600 border-slate-200';
-  if (item.randevu) {
-    text = `Randevu ${formatDateTR(item.randevu.tarih)} ${item.randevu.baslangicSaati}`;
+  const randevuMetni = item.randevu ? `Randevu ${formatDateTR(item.randevu.tarih)} ${item.randevu.baslangicSaati}` : '';
+  if (item.randevu && !item.randevuKontrolDisi) {
+    text = randevuMetni;
     cls = 'bg-emerald-50 text-emerald-800 border-emerald-200';
   } else if (item.takip === 'gecmis') {
-    text = `${-item.kalanGun} gün geçti`;
+    // Randevusu var ama kontrol penceresinden çok sonra / kontrol dışı işlem için
+    text = `${-item.kalanGun} gün geçti${item.randevuKontrolDisi ? ` · ${randevuMetni} (geç)` : ''}`;
     cls = 'bg-rose-600 text-white border-rose-600';
   } else if (item.takip === 'yaklasan') {
     text = item.kalanGun === 0 ? 'Kontrol günü bugün' : `${item.kalanGun} gün kaldı`;
@@ -107,7 +117,7 @@ export function OrtoActions({ item, klinikAdi, onRandevu, onSeans }) {
   const waUrl = tel.valid ? buildWaMeUrl(tel.normalized, ortoKontrolMesaji(item, klinikAdi)) : '';
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      {!item.randevu && (
+      {(!item.randevu || item.randevuKontrolDisi) && (
         <button
           type="button"
           onClick={() => onRandevu(item)}
@@ -118,7 +128,7 @@ export function OrtoActions({ item, klinikAdi, onRandevu, onSeans }) {
         </button>
       )}
       {item.takipte &&
-        !item.randevu &&
+        (!item.randevu || item.randevuKontrolDisi) &&
         (waUrl ? (
           <a
             href={waUrl}

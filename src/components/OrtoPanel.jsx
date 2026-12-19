@@ -65,13 +65,24 @@ export default function OrtoPanel({ item, klinikAdi, onEdit, onRemove, onRandevu
             </div>
           )}
         </Bilgi>
-        <Bilgi label="Başlangıç" alt={item.kacinciAy ? `${item.kacinciAy}. ay` : ''}>
+        <Bilgi
+          label="Başlangıç"
+          alt={
+            item.kacinciAy
+              ? item.asama === 'pekistirme' && item.pekistirmeBaslangic
+                ? `Pekiştirmede ${item.kacinciAy}. ay`
+                : `${item.kacinciAy}. ay`
+              : ''
+          }
+        >
           {item.baslangic ? formatDateTR(item.baslangic) : '—'}
         </Bilgi>
-        <Bilgi label="Son Kontrol">{item.sonKontrol ? formatDateTR(item.sonKontrol) : '—'}</Bilgi>
+        <Bilgi label="Son Kontrol" alt={item.kontrolSayisi ? `${item.kontrolSayisi} seans işlendi` : ''}>
+          {item.sonKontrol ? formatDateTR(item.sonKontrol) : '—'}
+        </Bilgi>
         <Bilgi
           label="Sonraki Kontrol"
-          alt={item.takipte ? (item.elleSonraki ? 'Elle belirlendi' : `${ortoAralikLabel(item.kontrolAraligi)} arayla`) : ''}
+          alt={item.takipte ? (item.elleSonraki ? 'Özel tarih' : `${ortoAralikLabel(item.kontrolAraligi)} arayla`) : ''}
         >
           {item.sonrakiKontrol ? formatDateTR(item.sonrakiKontrol) : '—'}
         </Bilgi>
@@ -79,7 +90,10 @@ export default function OrtoPanel({ item, klinikAdi, onEdit, onRemove, onRandevu
           <span className={item.kalan > 0 ? 'text-rose-700' : ''}>{formatTL(item.kalan)}</span>
         </Bilgi>
         {item.primYuzde !== null && (
-          <Bilgi label={`Hekim Payı (%${item.primYuzde})`} alt={`Toplam ${formatTL(item.hekimToplam)}`}>
+          <Bilgi
+            label={`Hekim Payı (%${item.primYuzde})`}
+            alt={`Toplam ${formatTL(item.hekimToplam)} · sistem öncesi ödemeler hariç`}
+          >
             {formatTL(item.hekimOdenen)}
           </Bilgi>
         )}
