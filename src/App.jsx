@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, CheckCircle2, Scissors, Smile, Users, X } from 'lucide-react';
 import { MONTHS_TR } from './lib/constants';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
@@ -68,31 +68,20 @@ import {
 import AppointmentModal from './components/AppointmentModal';
 import BackupModal, { triggerJsonDownload } from './components/BackupModal';
 import CerrahiModals from './components/CerrahiModals';
-import CerrahiTab from './components/CerrahiTab';
 import CerrahiTakipKarti from './components/CerrahiTakipKarti';
 import ChangePasswordModal from './components/ChangePasswordModal';
 import ChangeRequestsModal from './components/ChangeRequestsModal';
-import DoctorsTab from './components/DoctorsTab';
 import EditFilmModal from './components/EditFilmModal';
 import EditRecordModal from './components/EditRecordModal';
 import FilmsTab, { LightboxModal } from './components/FilmsTab';
 import HeaderNav from './components/HeaderNav';
-import LabTab from './components/LabTab';
 import LoginScreen from './components/LoginScreen';
-import NotesTab from './components/NotesTab';
 import OdemeTakipKarti from './components/OdemeTakipKarti';
 import OrtoKartModal from './components/OrtoKartModal';
 import OrtoSeansModal from './components/OrtoSeansModal';
-import OrtoTab from './components/OrtoTab';
 import OrtoTakipKarti from './components/OrtoTakipKarti';
-import PatientsTab from './components/PatientsTab';
 import PendingFilmsModal from './components/PendingFilmsModal';
-import QuickAddTab from './components/QuickAddTab';
-import ReceteTab from './components/ReceteTab';
-import ReportTab from './components/ReportTab';
-import ScheduleTab from './components/ScheduleTab';
 import { ConfirmModal, LoadingOverlay, SvgDefs, ToastContainer } from './components/SharedUI';
-import TariffTab from './components/TariffTab';
 import TodayTab from './components/TodayTab';
 import ToothDetailModal from './components/ToothDetailModal';
 import UpdateModal from './components/UpdateModal';
@@ -108,6 +97,20 @@ import SimanChoice, { EMPTY_SIMAN, buildSimanText, getSimanError } from './compo
 import WhatsAppRemindersModal from './components/WhatsAppRemindersModal';
 import TeklifHaberVerModal from './components/TeklifHaberVerModal';
 import WhatsAppZipImportModal from './components/WhatsAppZipImportModal';
+
+
+// Sekmeler ilk açıldıklarında yüklenir (ilk açılış paketini küçültür).
+const CerrahiTab = lazy(() => import('./components/CerrahiTab'));
+const DoctorsTab = lazy(() => import('./components/DoctorsTab'));
+const LabTab = lazy(() => import('./components/LabTab'));
+const NotesTab = lazy(() => import('./components/NotesTab'));
+const OrtoTab = lazy(() => import('./components/OrtoTab'));
+const PatientsTab = lazy(() => import('./components/PatientsTab'));
+const QuickAddTab = lazy(() => import('./components/QuickAddTab'));
+const ReceteTab = lazy(() => import('./components/ReceteTab'));
+const ReportTab = lazy(() => import('./components/ReportTab'));
+const ScheduleTab = lazy(() => import('./components/ScheduleTab'));
+const TariffTab = lazy(() => import('./components/TariffTab'));
 
 const FILM_URL_REFRESH_MS = Math.max(60, FILM_URL_TTL_SECONDS - 10 * 60) * 1000;
 
@@ -1779,6 +1782,13 @@ export default function App() {
       )}
 
       <main className="flex-1 max-w-[2200px] w-full mx-auto px-3 sm:px-5 xl:px-6 py-3 sm:py-5">
+        <Suspense
+          fallback={
+            <div className="flex justify-center py-16">
+              <div className="w-9 h-9 border-4 border-teal-100 border-t-teal-600 rounded-full animate-spin" />
+            </div>
+          }
+        >
         {visibleTab === 'bugun' && (
           <TodayTab
             dashboardData={todayDashboard}
@@ -2176,6 +2186,7 @@ export default function App() {
             showToast={showToast}
           />
         )}
+        </Suspense>
       </main>
 
       <EditRecordModal

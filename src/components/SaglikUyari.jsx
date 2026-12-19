@@ -191,10 +191,6 @@ export function AlerjikIlacEtiketleri({ ilaclar = [], onRemove = null, size = 'm
   );
 }
 
-export function toAlerjikIlac(med) {
-  return { ad: String(med?.ad || '').trim(), etkenMadde: med?.etkenMadde || '', atcKodu: med?.atcKodu || '' };
-}
-
 // Etken madde araması sonucundan alerji kaydı üretir (alerji etken madde üzerinden tutulur)
 export function toAlerjikFromSubstance(item) {
   if (item?.custom) {

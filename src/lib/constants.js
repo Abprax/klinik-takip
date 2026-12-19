@@ -77,10 +77,6 @@ export const FILM_CIHAZ_OLCEKLERI = {
 
 export const IMPLANT_BRANDS = ['OMNIcon', 'Venüs', 'Medigma', 'Straumann', 'Osstem', 'Nobel', 'Diğer'];
 
-// Markaların çap / boy listesi (mm). Liste girilen markada ölçü listeden seçilir; girilmeyende elle yazılır.
-// Örn: { Osstem: { cap: [3.5, 4, 4.5], boy: [8.5, 10, 11.5] } }
-export const IMPLANT_OLCULERI = {};
-
 export const PAYMENT_METHODS = ['Nakit', 'Kredi Kartı', 'Havale / EFT', 'Diğer'];
 
 export const SHIFT_TYPES = ['Sabahçı', 'Akşamcı', 'Tam Gün', 'İzinli'];

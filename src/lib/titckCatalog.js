@@ -1,4 +1,3 @@
-import * as XLSX from 'xlsx';
 
 const CUSTOM_STORAGE_KEY = 'klinik_takip_titck_custom_v1';
 
@@ -204,13 +203,6 @@ const SUBSTANCE_STOP = new Set(
 );
 // Sadece eşleştirmede atılan katyonlar (gruplamada korunur: "sodium chloride" ≠ "potassium chloride")
 const SUBSTANCE_CATION = new Set(['sodyum', 'sodium', 'potasyum', 'potassium']);
-
-const FOLD_WORD_CLEAN = /^[^a-z0-9]+|[^a-z0-9]+$/g;
-
-export function canonicalizeSubstanceToken(token) {
-  const f = foldTr(token).replace(FOLD_WORD_CLEAN, '');
-  return INN_ALIASES.get(f) || BRAND_TO_INN.get(f) || f;
-}
 
 function isKnownSubstanceWord(f) {
   return INN_ALIASES.has(f) || BRAND_TO_INN.has(f);
@@ -758,6 +750,8 @@ export function searchTitckSubstances(catalog, query, { limit = 25 } = {}) {
 
 // Kullanıcı arayüzünden TİTCK SKRS Excel (.xlsx) dosyası ile yerelde güncelleme
 export async function importTitckExcelFile(file) {
+  // xlsx kütüphanesi büyük; yalnızca Excel içe aktarılırken yüklenir.
+  const XLSX = await import('xlsx');
   const buf = await file.arrayBuffer();
   const wb = XLSX.read(buf, { type: 'array' });
   const activeSheetName = wb.SheetNames.find((n) => n.toLocaleLowerCase('tr-TR').includes('aktif'));
