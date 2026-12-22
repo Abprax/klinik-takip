@@ -11,7 +11,7 @@ import {
   ortoPekistirmeLabel,
   ortoVarsayilanIslem,
 } from '../lib/orto';
-import { acikCene, CENELER, ORTO_TEL_ASAMALARI, donemTurLabel, pekistirmeDonemi, seansNotuBirlestir, telDonemi } from '../lib/ortoDonem';
+import { acikCene, CENELER, donemTurLabel, pekistirmeDonemi, seansNotuBirlestir, telDonemi } from '../lib/ortoDonem';
 import { formatDateTR, formatTL, toIsoDateLocal } from '../lib/utils';
 import { ChipGroup, Field, ORTO_INPUT, OrtoModal } from './OrtoShared';
 import { IslemSaglikUyarisi } from './SaglikUyari';
@@ -23,10 +23,10 @@ const ISLEMLER = [
   { id: ORTO_ISLEM.plak, label: 'Plak Verildi' },
   { id: ORTO_ISLEM.tamir, label: 'Braket / Tel Tamiri' },
   { id: ORTO_ISLEM.sokum, label: 'Tel Söküldü' },
-  { id: ORTO_ISLEM.pekistirme, label: 'Pekiştirme Apareyi' },
-  { id: ORTO_ISLEM.essixOlcu, label: 'Essix Plak — Ölçü' },
-  { id: ORTO_ISLEM.essixTeslim, label: 'Essix Plak — Teslim' },
-  { id: ORTO_ISLEM.sabitTel, label: 'Lingual Retainer (Tel)' },
+  { id: ORTO_ISLEM.pekistirme, label: 'Pekiştirme Apareyi', pek: true },
+  { id: ORTO_ISLEM.essixOlcu, label: 'Essix Plak — Ölçü', pek: true },
+  { id: ORTO_ISLEM.essixTeslim, label: 'Essix Plak — Teslim', pek: true },
+  { id: ORTO_ISLEM.sabitTel, label: 'Lingual Retainer (Tel)', pek: true },
   { id: ORTO_ISLEM.muayene, label: 'Muayene' },
 ];
 
@@ -42,9 +42,7 @@ const varsayilanCene = (item, islem) => {
   if (ORTO_PEKISTIRME_ISLEMDEN[islem]) return tekCene(item.cene) ? item.cene : '';
   // Söküm yalnızca telli çeneye; kontrol süren tedavinin çenesine yazılır (bir çene tel, diğeri plak olabilir)
   if (islem === ORTO_ISLEM.sokum) return acikCene(item, (d) => telDonemi(d.tur)) || item.cene || '';
-  if (islem === ORTO_ISLEM.kontrol) {
-    return acikCene(item, (d) => !pekistirmeDonemi(d.tur)) || acikCene(item) || item.cene || '';
-  }
+  if (islem === ORTO_ISLEM.kontrol) return acikCene(item) || item.cene || '';
   return item.cene || '';
 };
 
@@ -79,7 +77,7 @@ export default function OrtoSeansModal({ item, randevu = null, donemHazir = fals
       odemeTarihi: bugunIso,
       not: '',
       sonrakiNot: '',
-      donem: {}, // çene → { asama, plakNo } (yalnızca değiştirilenler)
+      donem: {}, // çene → { plakNo } (yalnızca değiştirilenler)
     });
     // Yalnızca pencere açılırken doldurulur; arka plan yenilemesi yazılanları silmemeli.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -89,6 +87,7 @@ export default function OrtoSeansModal({ item, randevu = null, donemHazir = fals
 
   const sonrakiPlan = (item.kontroller || []).find((k) => k.durum === 'geldi')?.sonraki || '';
   const set = (patch) => setF((s) => ({ ...s, ...patch }));
+  const islemSec = (islem) => set({ islem, pekistirmeyeAl: null, cene: varsayilanCene(item, islem) });
   const bugun = toIsoDateLocal(new Date());
   // Muayene ve tamir kontrol takvimini değiştirmez
   const kontrolSayilir = f.islem !== ORTO_ISLEM.muayene && f.islem !== ORTO_ISLEM.tamir;
@@ -108,10 +107,10 @@ export default function OrtoSeansModal({ item, randevu = null, donemHazir = fals
   const digerleriBitti = kalanlar.length === 0;
   const bitirebilir = sokum || (item.asama === 'aktif' && biten.length > 0);
   const pekistirmeyeGec = bitirebilir && (f.pekistirmeyeAl ?? digerleriBitti);
-  // Kontrolde aşama / plak numarası ilerletilebilen dönemler
+  // Kontrolde plak numarası ilerletilebilen dönemler
   const ilerleyen =
     donemHazir && f.islem === ORTO_ISLEM.kontrol
-      ? suren.filter((d) => seciliCeneler.includes(d.cene) && (telDonemi(d.tur) || d.tur === 'plak'))
+      ? suren.filter((d) => seciliCeneler.includes(d.cene) && d.tur === 'plak')
       : [];
   const donemSet = (d, patch) => set({ donem: { ...f.donem, [d.key]: { ...f.donem[d.key], ...patch } } });
   const pekistirmeDurumu = ORTO_PEKISTIRME_ISLEMDEN[f.islem] || '';
@@ -154,7 +153,7 @@ export default function OrtoSeansModal({ item, randevu = null, donemHazir = fals
         islem: f.islem,
         cene: f.cene,
         not: seansNotuBirlestir(f.not, f.sonrakiNot),
-        // Tür ve tarih kayıttan geldiği gibi kalır, yalnızca aşama / plak numarası ilerler
+        // Tür ve tarih kayıttan geldiği gibi kalır, yalnızca plak numarası ilerler
         donemler: ilerleyen.filter((d) => f.donem[d.key]).map((d) => ({ ...d, ...f.donem[d.key], bitis: d.bitisElle || '' })),
         kontrolSayilir,
         sonrakiKontrol: gonderilecekSonraki,
@@ -216,18 +215,8 @@ export default function OrtoSeansModal({ item, randevu = null, donemHazir = fals
         </p>
       )}
       <IslemSaglikUyarisi hasta={item.hasta} islem="Ortodonti" />
-      <ChipGroup
-        label="Yapılan İşlem"
-        options={ISLEMLER}
-        value={f.islem}
-        onChange={(islem) =>
-          set({
-            islem,
-            pekistirmeyeAl: null,
-            cene: varsayilanCene(item, islem),
-          })
-        }
-      />
+      <ChipGroup label="Yapılan İşlem · Kontrol ve Aktif Tedavi" options={ISLEMLER.filter((i) => !i.pek)} value={f.islem} onChange={islemSec} />
+      <ChipGroup label="Yapılan İşlem · Pekiştirme (Retainer)" options={ISLEMLER.filter((i) => i.pek)} value={f.islem} onChange={islemSec} />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <Field label="Tarih">
@@ -279,12 +268,10 @@ export default function OrtoSeansModal({ item, randevu = null, donemHazir = fals
           {ilerleyen.map((d) => {
             const v = { ...d, ...f.donem[d.key] };
             const baslik = `${CENELER.find((c) => c.id === d.cene).label} Çene · ${donemTurLabel(d.tur)}`;
-            return d.tur === 'plak' ? (
+            return (
               <Field key={d.key} label={`${baslik}: kaçıncı plak`} hint={d.plakToplam ? `Toplam ${d.plakToplam} plak` : ''}>
                 <input type="number" min={1} max={d.plakToplam || 200} value={v.plakNo ?? ''} onChange={(e) => donemSet(d, { plakNo: e.target.value })} className={ORTO_INPUT} />
               </Field>
-            ) : (
-              <ChipGroup key={d.key} label={`${baslik}: aşama`} options={ORTO_TEL_ASAMALARI} value={v.asama} allowEmpty onChange={(asama) => donemSet(d, { asama })} />
             );
           })}
         </div>

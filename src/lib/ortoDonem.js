@@ -1,4 +1,5 @@
-// Ortodonti tedavi dönemleri: hangi çenede hangi tedavi, ne zaman başladı, ne kadar sürdü, hangi aşamada.
+// Ortodonti tedavi dönemleri: hangi çenede hangi tedavi, ne zaman başladı, ne kadar sürdü.
+// Temel ayrım: aktif tedavi (tel / plak / aparey) ve pekiştirme (retainer).
 // Dönemler işlem kayıtlarından ve orto kartından türetilir; elle girilen dönem (orto_donemler) önceliklidir.
 // Her çene ayrı izlenir: bir çenede tel, diğerinde plak olabilir (tedavide de pekiştirmede de).
 // Saf modüldür (veritabanı / React bağımlılığı yoktur).
@@ -16,12 +17,6 @@ export const ORTO_DONEM_TURLERI = [
   { id: 'aparey', label: 'Aparey', grup: 'aktif' },
   { id: 'sabit_tel', label: 'Sabit Tel (Pekiştirme)', grup: 'pekistirme' },
   { id: 'essix', label: 'Essix Plak (Pekiştirme)', grup: 'pekistirme' },
-];
-/** Telli tedavinin alt aşamaları (plakta aşama yerine plak numarası tutulur) */
-export const ORTO_TEL_ASAMALARI = [
-  { id: 'seviyeleme', label: 'Seviyeleme' },
-  { id: 'bosluk', label: 'Boşluk Kapatma' },
-  { id: 'bitirme', label: 'Bitirme' },
 ];
 export const CENELER = [
   { id: 'ust', label: 'Üst' },
@@ -52,7 +47,7 @@ export function sureMetni(baslangic, bitis) {
 }
 
 const yeniDonem = (x) => ({
-  id: '', asama: '', bitis: '', tahminiBitis: '', plakNo: null, plakToplam: null, not: '', bitisElle: '', kapali: false, ...x,
+  id: '', bitis: '', tahminiBitis: '', plakNo: null, plakToplam: null, not: '', bitisElle: '', kapali: false, ...x,
 });
 
 function ceneDonemleri(cene, { item, manuel, records, ilkBaslangicKaydi }) {
@@ -180,11 +175,9 @@ export function seansNotuAyir(metin) {
   return { not: s.slice(0, i).replace(/[\s|]+$/, '').trim(), sonraki: s.slice(i + SONRAKI_ETIKETI.length).trim() };
 }
 
-/** Dönemin şu anki aşaması: "Seviyeleme" / "8/24. plak" / "" */
-export function donemAsamaMetni(d) {
-  if (d.tur === 'plak') return d.plakNo ? `${d.plakNo}${d.plakToplam ? `/${d.plakToplam}` : ''}. plak` : '';
-  return ORTO_TEL_ASAMALARI.find((a) => a.id === d.asama)?.label || '';
-}
+/** Plak tedavisinde kaçıncı plakta: "8/24. plak" / "" */
+export const plakMetni = (d) =>
+  d.tur === 'plak' && d.plakNo ? `${d.plakNo}${d.plakToplam ? `/${d.plakToplam}` : ''}. plak` : '';
 
 /**
  * Orto kartının hesaplanmış durumuna (hesaplaOrtoDurum) tedavi dönemlerini, kontrol geçmişini ve
@@ -218,9 +211,13 @@ export function ortoGecmisiEkle({ item, manuel = [], records = [], gelinmeyen = 
 
   const tedavi = (tarih, disNo, islem) => {
     const c = ortoKayitCeneleri(disNo);
-    return donemOzeti(
-      gundekiDonemler(donemler, tarih, c.length ? c : ['ust', 'alt'], Boolean(ORTO_PEKISTIRME_ISLEMDEN[islem]))
-    );
+    const pek = Boolean(ORTO_PEKISTIRME_ISLEMDEN[islem]) || islem === ORTO_ISLEM.pekistirme;
+    const suren = gundekiDonemler(donemler, tarih, c.length ? c : ['ust', 'alt'], pek);
+    return {
+      tedavi: donemOzeti(suren),
+      // Bir çene pekiştirmede, diğeri aktifse kontrol iki gruba da girer
+      gruplar: pek ? ['pekistirme'] : [...new Set(suren.map((d) => turOf(d.tur).grup))].sort(),
+    };
   };
   const satir = (durum, x) => ({
     durum,
@@ -228,7 +225,7 @@ export function ortoGecmisiEkle({ item, manuel = [], records = [], gelinmeyen = 
     saat: x.baslangicSaati || '',
     islem: x.islem || '',
     ...seansNotuAyir(x.not),
-    tedavi: tedavi(x.tarih, x.disNo, x.islem),
+    ...tedavi(x.tarih, x.disNo, x.islem),
   });
   const kontroller = [
     ...gecerli.map((r) => satir('geldi', r)),
@@ -263,6 +260,10 @@ export function ortoGecmisiEkle({ item, manuel = [], records = [], gelinmeyen = 
     ...item,
     donemler,
     planliDonemler: planliGoster,
+    aktifOzet: donemOzeti(acikAktif),
+    pekistirmeOzet: donemOzeti(acik.filter((d) => pekistirmeDonemi(d.tur))),
+    acikOzet: donemOzeti(acik),
+    acikGruplar: [...new Set(acik.map((d) => turOf(d.tur).grup))].sort(),
     tedaviOzet: donemOzeti(acikAktif.length ? acikAktif : acik) || donemOzeti(planliGoster),
     olcudeCeneler: olcude,
     plakBekliyor,

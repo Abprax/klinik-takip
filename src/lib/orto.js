@@ -11,9 +11,9 @@ export const ORTO_VARSAYILAN_PRIM = 55;
 export const ORTO_ASAMALAR = [
   { id: 'ilk_muayene', label: 'İlk Muayene', cls: 'bg-sky-50 text-sky-800 border-sky-200' },
   { id: 'on_tedavi', label: 'Ön Tedavi', cls: 'bg-amber-50 text-amber-900 border-amber-200' },
-  { id: 'hazir', label: 'Başlamaya Hazır', cls: 'bg-teal-50 text-teal-800 border-teal-200' },
-  { id: 'aktif', label: 'Aktif', cls: 'bg-violet-50 text-violet-800 border-violet-200' },
-  { id: 'pekistirme', label: 'Pekiştirme', cls: 'bg-indigo-50 text-indigo-800 border-indigo-200' },
+  { id: 'hazir', label: 'Başlamaya Hazır', cls: 'bg-lime-50 text-lime-900 border-lime-200' },
+  { id: 'aktif', label: 'Aktif Tedavi', cls: 'bg-violet-600 text-white border-violet-600' },
+  { id: 'pekistirme', label: 'Pekiştirme (Retainer)', cls: 'bg-teal-600 text-white border-teal-600' },
   { id: 'bitti', label: 'Bitti', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
   { id: 'birakti', label: 'Bıraktı', cls: 'bg-slate-100 text-slate-600 border-slate-200' },
 ];

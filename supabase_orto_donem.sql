@@ -1,5 +1,5 @@
 -- =====================================================================
--- ORTODONTİ TEDAVİ DÖNEMLERİ: çene bazlı tedavi, aşama, plak numarası, tahmini bitiş
+-- ORTODONTİ TEDAVİ DÖNEMLERİ: çene bazlı tedavi, plak numarası, tahmini bitiş
 -- =====================================================================
 -- supabase_orto.sql'den SONRA çalıştırılmalıdır. Tekrar çalıştırılabilir (idempotent);
 -- mevcut veriyi değiştirmez, yalnızca yeni tablo ekler.
@@ -16,7 +16,6 @@ create table if not exists public.orto_donemler (
   tur text not null check (tur in ('metal', 'estetik', 'plak', 'aparey', 'sabit_tel', 'essix')),
   -- Tedavi henüz başlamadı, kararlaştırılan tür (çeneler farklıysa)
   planli boolean not null default false,
-  asama text not null default '' check (asama in ('', 'seviyeleme', 'bosluk', 'bitirme')),
   baslangic text not null default '' check (baslangic ~ '^(\d{4}-\d{2}-\d{2})?$'),
   -- Boşsa bitiş söküm / pekiştirme kaydından bulunur
   bitis text not null default '' check (bitis ~ '^(\d{4}-\d{2}-\d{2})?$'),

@@ -246,7 +246,7 @@ export default function OrtoKartModal({
 
       {donemVar ? (
         <p className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-700">
-          <b>{item.tedaviOzet || 'Tedavi dönemleri'}</b> · Tür, tarih ve aşama hasta kartındaki çene bölümünden düzenlenir.
+          <b>{item.tedaviOzet || 'Tedavi dönemleri'}</b> · Tür ve tarih hasta kartındaki ortodonti panelinden düzenlenir.
         </p>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

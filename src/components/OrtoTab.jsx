@@ -13,7 +13,7 @@ import { formatDateTR, formatDoctorName, formatTL, toIsoDateLocal } from '../lib
 import ExcelSheetModal from './ExcelSheetModal';
 import { BorcFiltreleri, GenelBorcBilgisi, hastaBul, hastaHaritasi, odemeDurumuMetni } from './OdemeTakipKarti';
 import { hekimAdi, IslemFiltresi, RandevuSatirlari } from './RandevuSatirlari';
-import { AsamaBadge, OrtoActions, PekistirmeBadges, TakipBadge, takipDurumu } from './OrtoShared';
+import { AsamaBadge, OrtoActions, PlakBekliyorBadge, TakipBadge, TedaviRozetleri, takipDurumu } from './OrtoShared';
 
 const RANDEVU_BEKLEYEN = (i) =>
   ['gecmis', 'yaklasan', 'belirsiz'].includes(i.takip) || (i.asama === 'hazir' && !i.randevu);
@@ -22,9 +22,10 @@ const FILTRELER = [
   { id: 'bekleyen', label: 'Randevu Bekleyen', test: RANDEVU_BEKLEYEN },
   // Kartsız hastaları da içeren ayrı listeden gelir (randevuluHastalar)
   { id: 'randevulu', label: 'Randevulu Hastalar', test: (i) => Boolean(i.randevu) },
-  { id: 'aktif', label: 'Aktif', test: (i) => i.asama === 'aktif' },
+  { id: 'aktif', label: 'Aktif Tedavi', test: (i) => i.asama === 'aktif' },
   { id: 'baslamamis', label: 'Henüz Başlamamış', test: (i) => ['ilk_muayene', 'on_tedavi', 'hazir'].includes(i.asama) },
-  { id: 'pekistirme', label: 'Pekiştirme', test: (i) => i.asama === 'pekistirme' },
+  // Bir çenesi aktif, diğeri pekiştirmede olan hasta iki listede de görünür
+  { id: 'pekistirme', label: 'Pekiştirme (Retainer)', test: (i) => i.asama === 'pekistirme' || (i.asama === 'aktif' && i.acikGruplar.includes('pekistirme')) },
   { id: 'plak_bekleyen', label: 'Plak Bekleyen', test: (i) => Boolean(i.plakBekliyor) },
   { id: 'borclu', label: 'Orto Borcu Olan', test: (i) => i.kalan > 0 },
   { id: 'biten', label: 'Biten / Bırakan', test: (i) => i.asama === 'bitti' || i.asama === 'birakti' },
@@ -349,11 +350,11 @@ export default function OrtoTab({
                     <GenelBorcBilgisi patient={hastaBul(cari, i.hasta)} />
                   </div>
                   <div className="text-sm text-slate-700 min-w-0">
-                    {i.tedaviOzet || <span className="text-slate-400">{i.kartsiz ? '—' : 'Tedavi belirlenmedi'}</span>}
+                    {i.tedaviOzet ? <TedaviRozetleri item={i} /> : <span className="text-slate-400">{i.kartsiz ? '—' : 'Tedavi belirlenmedi'}</span>}
                     {i.kacinciAy && <span className="text-slate-500"> · {i.kacinciAy}. ay</span>}
-                    {(i.pekistirmeUst || i.pekistirmeAlt) && (
+                    {i.plakBekliyor && (
                       <div className="mt-1">
-                        <PekistirmeBadges item={i} />
+                        <PlakBekliyorBadge item={i} />
                       </div>
                     )}
                   </div>

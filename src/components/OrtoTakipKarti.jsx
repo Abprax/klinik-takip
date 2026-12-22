@@ -1,7 +1,7 @@
 import { CalendarHeart } from 'lucide-react';
 import { useRole } from '../lib/role';
 import { formatDateTR } from '../lib/utils';
-import { OrtoActions, PlakBekliyorBadge, TakipBadge } from './OrtoShared';
+import { OrtoActions, PlakBekliyorBadge, TakipBadge, TedaviRozetleri } from './OrtoShared';
 
 const MAX = 8;
 const BUGUN_CLS = 'bg-violet-600 text-white border-violet-600';
@@ -81,8 +81,9 @@ export default function OrtoTakipKarti({ ortoData, onOpenPatient, onOpenTab, onR
                 {i.hasta}
               </button>
               <span className="text-xs sm:text-sm text-slate-600">
-                {[i.bugunku.map((r) => r.islem).filter(Boolean).join(', '), i.tedaviOzet].filter(Boolean).join(' · ')}
+                {i.bugunku.map((r) => r.islem).filter(Boolean).join(', ')}
               </span>
+              <TedaviRozetleri item={i} />
             </div>
           ))}
         </div>
@@ -111,7 +112,7 @@ export default function OrtoTakipKarti({ ortoData, onOpenPatient, onOpenTab, onR
                     Kontrol: {formatDateTR(i.sonrakiKontrol)}
                   </span>
                 )}
-                {i.tedaviOzet && <span className="text-xs sm:text-sm text-slate-600">{i.tedaviOzet}</span>}
+                <TedaviRozetleri item={i} />
                 {i.telefon && <span className="text-xs sm:text-sm text-slate-600 tabular-nums">{i.telefon}</span>}
               </div>
               {!isDoctor && <OrtoActions item={i} klinikAdi={ortoData.klinikAdi} onRandevu={onRandevu} />}

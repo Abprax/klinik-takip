@@ -1,17 +1,17 @@
 import { useState } from 'react';
 import { deleteOrtoDonem, saveOrtoDonem } from '../lib/api';
-import { CENELER, ORTO_DONEM_TURLERI, ORTO_TEL_ASAMALARI, telDonemi } from '../lib/ortoDonem';
+import { CENELER, ORTO_DONEM_TURLERI, pekistirmeDonemi } from '../lib/ortoDonem';
 import { formatDateTR, toIsoDateLocal } from '../lib/utils';
-import { ChipGroup, Field, ORTO_INPUT, OrtoModal } from './OrtoShared';
+import { ChipGroup, Field, ORTO_GRUPLARI, ORTO_INPUT, OrtoModal } from './OrtoShared';
 
 /** Bir çenenin tedavi dönemini ekler / düzeltir. donem.key yoksa yeni dönemdir. */
 export default function OrtoDonemModal({ item, donem, onClose, onSaved, showToast }) {
   const yeni = !donem.key;
+  const grup = donem.grup || (pekistirmeDonemi(donem.tur) ? 'pekistirme' : 'aktif');
   const [f, setF] = useState(() => ({
     id: donem.id || '',
     cene: donem.cene,
     tur: donem.tur || '',
-    asama: donem.asama || '',
     baslangic: donem.baslangic || '',
     bitis: donem.bitisElle || '',
     tahminiBitis: donem.tahminiBitis || '',
@@ -41,7 +41,7 @@ export default function OrtoDonemModal({ item, donem, onClose, onSaved, showToas
 
   return (
     <OrtoModal
-      title={`${item.hasta} — ${CENELER.find((c) => c.id === f.cene).label} Çene ${yeni ? 'Yeni Tedavi' : 'Tedavisi'}`}
+      title={`${item.hasta} — ${CENELER.find((c) => c.id === f.cene).label} Çene · ${ORTO_GRUPLARI[grup].label}`}
       onClose={onClose}
       onSubmit={(e) => {
         e.preventDefault();
@@ -87,10 +87,7 @@ export default function OrtoDonemModal({ item, donem, onClose, onSaved, showToas
           {error}
         </div>
       )}
-      <ChipGroup label="Tedavi" options={ORTO_DONEM_TURLERI} value={f.tur} onChange={(tur) => set({ tur })} />
-      {telDonemi(f.tur) && (
-        <ChipGroup label="Şu Anki Aşama" options={ORTO_TEL_ASAMALARI} value={f.asama} allowEmpty onChange={(asama) => set({ asama })} />
-      )}
+      <ChipGroup label={ORTO_GRUPLARI[grup].label} options={ORTO_DONEM_TURLERI.filter((t) => t.grup === grup)} value={f.tur} onChange={(tur) => set({ tur })} />
       {f.tur === 'plak' && (
         <div className="grid grid-cols-2 gap-3">
           <Field label="Kaçıncı Plakta">

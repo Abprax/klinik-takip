@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { hesaplaOrtoDurum, ORTO_ISLEM } from '../orto';
-import { acikCene, donemAsamaMetni, ortoGecmisiEkle, seansNotuAyir, seansNotuBirlestir, sureMetni } from '../ortoDonem';
+import { acikCene, ortoGecmisiEkle, plakMetni, seansNotuAyir, seansNotuBirlestir, sureMetni } from '../ortoDonem';
 
 const todayIso = '2026-12-22';
 const UST = 'Üst Çene';
@@ -80,6 +80,8 @@ describe('ortodonti tedavi dönemleri', () => {
       ['alt', 'plak', '2025-01-10', '2026-08-01', false],
       ['alt', 'essix', '2026-08-01', '', true],
     ]);
+    expect([r.aktifOzet, r.pekistirmeOzet]).toEqual(['', 'Üst: Sabit Tel (Pekiştirme) · Alt: Essix Plak (Pekiştirme)']);
+    expect(r.kontroller.map((k) => k.gruplar)).toEqual([['pekistirme'], ['aktif'], ['pekistirme'], ['aktif'], ['aktif']]);
     expect(r.sokumVar).toBe(true); // iki çene de bitti, kart hâlâ aktif
   });
 
@@ -100,10 +102,9 @@ describe('ortodonti tedavi dönemleri', () => {
 
   it('elle düzeltilen dönem kayıttakinin yerine geçer, söküm onu da kapatır', () => {
     const records = [rec('2026-01-01', ORTO_ISLEM.metal, UST)];
-    const manuel = [donem({ baslangic: '2025-11-01', asama: 'bosluk' })];
+    const manuel = [donem({ baslangic: '2025-11-01' })];
     const r = hesapla({ kart: { cene: 'ust' }, records, manuel });
     expect(ozet(r)).toEqual([['ust', 'metal', '2025-11-01', '', true]]);
-    expect(donemAsamaMetni(r.donemler[0])).toBe('Boşluk Kapatma');
     const ileri = hesapla({ kart: { cene: 'ust' }, records, manuel: [donem({ baslangic: '2026-01-15' })] });
     expect(ozet(ileri)).toEqual([['ust', 'metal', '2026-01-15', '', true]]);
     const s = hesapla({ kart: { cene: 'ust' }, records: [...records, rec('2026-12-01', ORTO_ISLEM.sokum, UST)], manuel });
@@ -116,7 +117,7 @@ describe('ortodonti tedavi dönemleri', () => {
       manuel: [donem({ cene: 'alt', tur: 'plak', baslangic: '2026-01-01', plakNo: 8, plakToplam: 24 })],
     });
     expect(r.tedaviOzet).toBe('Üst: Metal Tel · Alt: Şeffaf Plak');
-    expect(donemAsamaMetni(r.donemler[1])).toBe('8/24. plak');
+    expect(plakMetni(r.donemler[1])).toBe('8/24. plak');
   });
 
   it('pekiştirme ve bitti aşaması açık dönem bırakmaz; pekiştirmeden sonra yeni tedavi açılabilir', () => {
@@ -177,6 +178,21 @@ describe('ortodonti tedavi dönemleri', () => {
     });
     expect(r.odemeler.map((o) => o.tutar)).toEqual([6000, 20000]);
     expect([r.kalan, r.odemesizKontrol, r.aylikGereken]).toEqual([54000, 2, 9000]);
+  });
+
+  it('bir çene aktif, diğeri pekiştirmedeyken ikisi ayrı gösterilir', () => {
+    const r = hesapla({
+      kart: { cene: 'cift' },
+      records: [
+        rec('2025-01-10', ORTO_ISLEM.metal),
+        rec('2026-07-15', ORTO_ISLEM.sokum, UST),
+        rec('2026-07-15', ORTO_ISLEM.sabitTel, UST),
+        rec('2026-09-15', ORTO_ISLEM.kontrol),
+      ],
+    });
+    expect([r.aktifOzet, r.pekistirmeOzet]).toEqual(['Alt: Metal Tel', 'Üst: Sabit Tel (Pekiştirme)']);
+    expect(r.acikGruplar).toEqual(['aktif', 'pekistirme']);
+    expect(r.kontroller[0].gruplar).toEqual(['aktif', 'pekistirme']);
   });
 
   it('Essix ölçüsü yalnızca o çenede bekler', () => {

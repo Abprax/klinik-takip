@@ -1,18 +1,21 @@
 import { useState } from 'react';
 import { CalendarClock, Check, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { gunFarki, ortoAralikLabel, ortoPekistirmeLabel } from '../lib/orto';
-import { CENELER, donemAsamaMetni, donemTurLabel, pekistirmeDonemi, sureMetni } from '../lib/ortoDonem';
+import { CENELER, donemTurLabel, pekistirmeDonemi, plakMetni, sureMetni } from '../lib/ortoDonem';
 import { useRole } from '../lib/role';
 import { formatDateTR, formatTL, toIsoDateLocal } from '../lib/utils';
 import OrtoDonemModal from './OrtoDonemModal';
-import { AsamaBadge, OrtoActions, PlakBekliyorBadge, TakipBadge } from './OrtoShared';
+import { AsamaBadge, GrupRozeti, ORTO_GRUPLARI, OrtoActions, PlakBekliyorBadge, TakipBadge } from './OrtoShared';
 
 const KISA_LISTE = 6;
 const BASLIK = 'text-sm font-bold text-slate-900';
 const KUCUK_DUGME =
   'inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition';
 
-const donemAdi = (d) => [donemTurLabel(d.tur), donemAsamaMetni(d)].filter(Boolean).join(' · ');
+// Grup zaten başlıkta yazdığı için türün sonundaki "(Pekiştirme)" burada gösterilmez
+const turAdi = (d) => donemTurLabel(d.tur).replace(' (Pekiştirme)', '');
+const grupOf = (d) => (pekistirmeDonemi(d.tur) ? 'pekistirme' : 'aktif');
+const donemAdi = (d) => [turAdi(d), plakMetni(d)].filter(Boolean).join(' · ');
 
 function donemTarihi(d) {
   const bas = d.baslangic ? formatDateTR(d.baslangic) : 'Başlangıç tarihi girilmemiş';
@@ -48,11 +51,9 @@ function ZamanCizgisi({ item, bugun }) {
                       key={d.key}
                       title={`${donemAdi(d)}: ${donemTarihi(d)}${d.sure ? ` (${d.sure})` : ''}`}
                       style={{ left: `${sol}%`, width: `max(4px, ${yer(bitis) - sol}%)` }}
-                      className={`absolute inset-y-0 flex items-center px-2 text-xs font-semibold text-white whitespace-nowrap overflow-hidden border-r-2 border-white ${
-                        pekistirmeDonemi(d.tur) ? 'bg-teal-600' : 'bg-violet-600'
-                      }`}
+                      className={`absolute inset-y-0 flex items-center px-2 text-xs font-semibold text-white whitespace-nowrap overflow-hidden border-r-2 border-white ${ORTO_GRUPLARI[grupOf(d)].dolu}`}
                     >
-                      <span className="truncate">{[donemTurLabel(d.tur).replace(' (Pekiştirme)', ''), d.sure].filter(Boolean).join(' · ')}</span>
+                      <span className="truncate">{[turAdi(d), d.sure].filter(Boolean).join(' · ')}</span>
                     </div>
                   );
                 })}
@@ -69,61 +70,75 @@ function ZamanCizgisi({ item, bugun }) {
   );
 }
 
-function CeneKarti({ cene, item, duzenlenebilir, onDonem }) {
-  const donemler = item.donemler.filter((d) => d.cene === cene.id);
-  const plan = item.planliDonemler.find((d) => d.cene === cene.id);
-  const bekleyen = cene.id === 'ust' ? item.pekistirmeUst : item.pekistirmeAlt;
-  const sirali = [...donemler].sort(
-    (a, b) => Number(b.acik) - Number(a.acik) || (b.baslangic || '').localeCompare(a.baslangic || '')
-  );
+/** Aktif tedavi ya da pekiştirme bölümü: içinde üst ve alt çene ayrı */
+function GrupKarti({ grup, item, duzenlenebilir, onDonem }) {
+  const g = ORTO_GRUPLARI[grup];
+  const pek = grup === 'pekistirme';
+  const hepsi = item.donemler.filter((d) => grupOf(d) === grup);
+  const suren = hepsi.some((d) => d.acik);
+  let durum = pek ? 'Başlamadı' : item.planliDonemler.length > 0 ? 'Planlandı' : 'Yok';
+  if (suren) durum = 'Sürüyor';
+  else if (hepsi.length > 0) durum = 'Bitti';
   return (
-    <div className="rounded-xl border border-slate-200 p-3 min-w-0">
-      <div className="flex items-center justify-between gap-2">
-        <h4 className={BASLIK}>{cene.label} Çene</h4>
-        {duzenlenebilir && (
-          <button type="button" onClick={() => onDonem({ cene: cene.id })} className={KUCUK_DUGME}>
-            <Plus className="w-3.5 h-3.5" />
-            Tedavi Ekle
-          </button>
-        )}
+    <div className={`rounded-xl border-2 overflow-hidden min-w-0 ${suren ? g.cls.split(' ').pop() : 'border-slate-200'}`}>
+      <div className={`px-3 py-2 flex items-center justify-between gap-2 ${suren ? `${g.dolu} text-white` : 'bg-slate-100 text-slate-700'}`}>
+        <h4 className="text-sm sm:text-base font-bold">{g.label}</h4>
+        <span className="text-xs font-bold">{durum}</span>
       </div>
-      {sirali.length === 0 && (
-        <p className="mt-2 text-sm text-slate-500">
-          {plan ? `Planlanan: ${donemTurLabel(plan.tur)}` : 'Bu çenede tedavi yok.'}
-        </p>
-      )}
-      <ul className="mt-1 divide-y divide-slate-100">
-        {sirali.map((d) => (
-          <li key={d.key} className="py-2 flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <div className={`text-sm font-bold ${d.acik ? 'text-violet-800' : 'text-slate-700'}`}>{donemAdi(d)}</div>
-              <div className="text-xs text-slate-600 tabular-nums">
-                {donemTarihi(d)}
-                {d.sure && <b> · {d.sure}</b>}
+      <div className="px-3 divide-y divide-slate-200">
+        {CENELER.map((c) => {
+          const donemler = hepsi
+            .filter((d) => d.cene === c.id)
+            .sort((a, b) => Number(b.acik) - Number(a.acik) || (b.baslangic || '').localeCompare(a.baslangic || ''));
+          const plan = !pek && item.planliDonemler.find((d) => d.cene === c.id);
+          const bekleyen = c.id === 'ust' ? item.pekistirmeUst : item.pekistirmeAlt;
+          const bekliyor = pek && (item.olcudeCeneler.includes(c.id) || bekleyen === 'tel_plan');
+          return (
+            <div key={c.id} className="py-2.5 flex items-start gap-3">
+              <span className="w-8 shrink-0 text-sm font-bold text-slate-600">{c.label}</span>
+              <div className="min-w-0 flex-1 space-y-2">
+                {donemler.map((d) => (
+                  <div key={d.key} className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className={`text-sm font-bold ${d.acik ? 'text-slate-900' : 'text-slate-500'}`}>{donemAdi(d)}</div>
+                      <div className="text-xs text-slate-600 tabular-nums">
+                        {donemTarihi(d)}
+                        {d.sure && <b> · {d.sure}</b>}
+                      </div>
+                      {d.acik && d.tahminiBitis && (
+                        <div className={`text-xs tabular-nums ${d.tahminiBitis < toIsoDateLocal(new Date()) ? 'font-semibold text-rose-700' : 'text-slate-600'}`}>
+                          Tahmini bitiş {formatDateTR(d.tahminiBitis)}
+                        </div>
+                      )}
+                      {d.not && <div className="text-xs text-slate-600">{d.not}</div>}
+                    </div>
+                    {duzenlenebilir && (
+                      <button
+                        type="button"
+                        onClick={() => onDonem(d)}
+                        title="Tarihleri düzenle"
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-violet-700 hover:bg-violet-50 transition"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+                {bekliyor && <p className="text-sm font-semibold text-amber-800">{ortoPekistirmeLabel(bekleyen)}</p>}
+                {donemler.length === 0 && !bekliyor && (
+                  <p className="text-sm text-slate-500">{plan ? `Planlanan: ${donemTurLabel(plan.tur)}` : 'Yok'}</p>
+                )}
               </div>
-              {d.acik && d.tahminiBitis && (
-                <div className={`text-xs tabular-nums ${d.tahminiBitis < toIsoDateLocal(new Date()) ? 'font-semibold text-rose-700' : 'text-slate-600'}`}>
-                  Tahmini bitiş {formatDateTR(d.tahminiBitis)}
-                </div>
+              {duzenlenebilir && !donemler.some((d) => d.acik) && (
+                <button type="button" onClick={() => onDonem({ cene: c.id, grup })} className={KUCUK_DUGME}>
+                  <Plus className="w-3.5 h-3.5" />
+                  Ekle
+                </button>
               )}
-              {d.not && <div className="text-xs text-slate-600">{d.not}</div>}
             </div>
-            {duzenlenebilir && (
-              <button
-                type="button"
-                onClick={() => onDonem(d)}
-                title="Aşama, tarih ve plak numarasını düzenle"
-                className="p-1.5 rounded-lg text-slate-500 hover:text-violet-700 hover:bg-violet-50 transition"
-              >
-                <Pencil className="w-4 h-4" />
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
-      {(item.olcudeCeneler.includes(cene.id) || bekleyen === 'tel_plan') && (
-        <p className="mt-1 text-xs font-semibold text-amber-800">{ortoPekistirmeLabel(bekleyen)}</p>
-      )}
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -149,7 +164,16 @@ function KontrolSatiri({ k }) {
           </b>{' '}
           {k.islem}
         </div>
-        {k.tedavi && <div className="text-xs text-slate-600">{k.tedavi}</div>}
+        {(k.gruplar?.length > 0 || k.tedavi) && (
+          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-600">
+            {(k.gruplar || []).map((g) => (
+              <GrupRozeti key={g} grup={g}>
+                {g === 'aktif' ? 'Aktif' : 'Pekiştirme'}
+              </GrupRozeti>
+            ))}
+            {k.tedavi.replaceAll(' (Pekiştirme)', '')}
+          </div>
+        )}
         {k.not && <div className="text-xs text-slate-600">{k.not}</div>}
         {k.sonraki && <div className="text-xs font-semibold text-violet-800">Sonraki seansta: {k.sonraki}</div>}
       </div>
@@ -174,7 +198,7 @@ function Kontroller({ item }) {
         {[...item.randevular].reverse().map((r) => (
           <KontrolSatiri
             key={r.id}
-            k={{ durum: 'gelecek', tarih: r.tarih, saat: r.baslangicSaati, islem: r.islem, tedavi: r.disNo || item.tedaviOzet, not: r.not }}
+            k={{ durum: 'gelecek', tarih: r.tarih, saat: r.baslangicSaati, islem: r.islem, tedavi: item.acikOzet || item.tedaviOzet, gruplar: item.acikGruplar, not: r.not }}
           />
         ))}
         {item.randevular.length === 0 && item.sonrakiKontrol && (
@@ -257,19 +281,11 @@ function Odemeler({ item }) {
   );
 }
 
-/** Hasta kartındaki ortodonti bölümü: şu an neredeyiz, çene çene tedaviler, kontroller, ödemeler */
+/** Hasta kartındaki ortodonti bölümü: aktif tedavi, pekiştirme, kontroller, ödemeler */
 export default function OrtoPanel({ item, klinikAdi, donemHazir = false, onEdit, onRemove, onRandevu, onSeans, onChanged, showToast }) {
   const { isDoctor } = useRole();
   const [donem, setDonem] = useState(null);
   const bugun = toIsoDateLocal(new Date());
-  const suAn = CENELER.map((c) => {
-    const acik = item.donemler.filter((d) => d.cene === c.id && d.acik);
-    const aktif = acik.filter((d) => !pekistirmeDonemi(d.tur));
-    const metin = (aktif.length ? aktif : acik)
-      .map((d) => [donemAdi(d), d.sure].filter(Boolean).join(' · '))
-      .join(' + ');
-    return metin && `${c.label} çene: ${metin}`;
-  }).filter(Boolean);
   const toplamSure = item.baslangic && item.takipte ? sureMetni(item.baslangic, bugun) : '';
 
   return (
@@ -305,9 +321,6 @@ export default function OrtoPanel({ item, klinikAdi, donemHazir = false, onEdit,
       </div>
 
       <div>
-        <div className="text-base sm:text-lg font-bold text-slate-900">
-          {suAn.length > 0 ? suAn.map((s) => <div key={s}>{s}</div>) : item.tedaviOzet ? `Planlanan: ${item.tedaviOzet}` : 'Süren tedavi yok'}
-        </div>
         <p className="text-sm text-slate-600 tabular-nums">
           {[
             item.baslangic && `Tedaviye başlama: ${formatDateTR(item.baslangic)}`,
@@ -324,17 +337,20 @@ export default function OrtoPanel({ item, klinikAdi, donemHazir = false, onEdit,
 
       {item.sokumVar && !isDoctor && (
         <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2.5 text-sm text-indigo-900">
-          Çenelerdeki tedavi bitmiş görünüyor ama hasta hâlâ Aktif aşamada. Tedavi bittiyse Düzenle&apos;den Pekiştirme
+          Çenelerdeki tedavi bitmiş görünüyor ama hasta hâlâ Aktif Tedavi aşamasında. Tedavi bittiyse Düzenle&apos;den Pekiştirme
           aşamasına alın.
         </div>
       )}
 
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-start">
+        {['aktif', 'pekistirme'].map((g) => (
+          <GrupKarti key={g} grup={g} item={item} duzenlenebilir={!isDoctor && donemHazir} onDonem={setDonem} />
+        ))}
+      </div>
+
       <ZamanCizgisi item={item} bugun={bugun} />
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-start">
-        {CENELER.map((c) => (
-          <CeneKarti key={c.id} cene={c} item={item} duzenlenebilir={!isDoctor && donemHazir} onDonem={setDonem} />
-        ))}
         <Kontroller item={item} />
         <Odemeler item={item} />
       </div>
