@@ -52,9 +52,6 @@ import {
   toIsoDateLocal,
 } from '../lib/utils';
 import { protezAsamaSirasi } from '../lib/protezVakalari';
-import { useDefter } from '../lib/gorunum';
-import HastaBasligi from './defter/HastaBasligi';
-import { DigerMenu } from './defter/parcalar';
 import AnamnezKlinikSecimModal from './AnamnezKlinikSecimModal';
 import AnamnezModal from './AnamnezModal';
 import BulkEditRecordsModal from './BulkEditRecordsModal';
@@ -225,16 +222,6 @@ function comparePatientEntries(a, b, order = 'desc') {
   return 0;
 }
 
-/** Yeni görünümde hasta kartı sekmelidir; eski görünümde bölüm olduğu gibi alt alta durur. */
-function Sekme({ defter, acik, children }) {
-  if (!defter) return children;
-  return (
-    <div role="tabpanel" hidden={!acik} className="space-y-6">
-      {children}
-    </div>
-  );
-}
-
 export default function PatientsTab({
   patientsOverview,
   patientsLoaded,
@@ -279,11 +266,6 @@ export default function PatientsTab({
   showToast,
 }) {
   const { isDoctor, canWrite } = useRole();
-  const defter = useDefter();
-  const [sekme, setSekme] = useState('ozet');
-  const [odemeIstegi, setOdemeIstegi] = useState(0);
-  const acikHasta = currentPatientDetail?.hastaAdi || '';
-  useEffect(() => setSekme('ozet'), [acikHasta]);
   const [searchQuery, setSearchQuery] = useState('');
   const [doctorFilter, setDoctorFilter] = useState('ALL');
   const [onlyDebtors, setOnlyDebtors] = useState(false);
@@ -637,270 +619,196 @@ export default function PatientsTab({
       (h) => h && h.fromDoktorId && h.fromDoktorId !== (h.doktorId || '')
     );
 
-    const hastayiKapat = () => {
-      setToothFilter(null);
-      setShowFilmModal(false);
-      setShowRecordModal(false);
-      onClosePatientDetail();
-    };
-    const profilDuzenle = () => {
-      setEditingProfile({ ...profile, hastaAdi: d.hastaAdi });
-      setShowProfileModal(true);
-    };
-    const anamnezAc = () => {
-      setAnamnezInitialFindings(null);
-      setAnamnezXrayUrl('');
-      setAnamnezXrayFilmId(null);
-      setAnamnezAiResult(null);
-      setShowAnamnezModal(true);
-    };
-    const kartAcilabilir = !isDoctor && profile.id && !isKayitsizDisHasta(d.hastaAdi);
-    const ortoAcilabilir = kartAcilabilir && ortoData && !ortoItem;
-    const cerrahiAcilabilir = kartAcilabilir && cerrahiData?.tabloHazir && !cerrahiItem;
-    const hekimGecmisListesi = showDoctorHistory && doctorChanges.length > 0 && (
-        <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1.5 text-sm">
-          {doctorChanges.map((h, idx) => (
-            <div key={idx} className="flex flex-wrap items-center justify-between gap-2 text-slate-600">
-              <span>
-                {h.fromDoktorId ? `${getDocNameById(h.fromDoktorId)} → ` : ''}
-                <strong className="text-slate-900">{getDocNameById(h.doktorId)}</strong>
-                {h.not ? ` (${h.not})` : ''}
-              </span>
-              <span className="text-xs text-slate-400">
-                {h.tarih ? new Date(h.tarih).toLocaleString('tr-TR') : ''}
-              </span>
-            </div>
-          ))}
-        </div>
-    );
-
     return (
       <section className="space-y-4">
         {/* Üst Hasta Kartı */}
-        {defter ? (
-          <HastaBasligi
-            detay={d}
-            saglik={patientSaglik}
-            siradaki={(d.appointments || [])
-              .filter((a) => a.durum === 'Planlandı' && String(a.tarih || '') >= todayIso)
-              .sort((a, b) => `${a.tarih}${a.baslangicSaati}`.localeCompare(`${b.tarih}${b.baslangicSaati}`))}
-            ortoItem={ortoItem}
-            cerrahiItem={cerrahiItem}
-            doctors={doctors}
-            sekme={sekme}
-            onSekme={setSekme}
-            onOdemeAl={() => {
-              setSekme('odeme');
-              setOdemeIstegi((n) => n + 1);
-            }}
-            sekmeler={[
-              ['ozet', 'Özet'],
-              ['plan', 'Tedavi planı'],
-              ['odeme', 'Ödeme'],
-              ['protez', 'Protez'],
-              ortoItem && ['orto', 'Ortodonti'],
-              cerrahiItem && ['cerrahi', 'Cerrahi'],
-              ['film', d.films.length ? `Film (${d.films.length})` : 'Film'],
-              ['saglik', 'Sağlık ve reçete'],
-            ].filter(Boolean)}
-            onKapat={hastayiKapat}
-            onHekimDegistir={(id) => handleQuickChangeDoctor(d, id)}
-            hekimGecmisi={
-              doctorChanges.length > 0 && (
-                <button
-                  type="button"
-                  className="underline underline-offset-3"
-                  aria-expanded={showDoctorHistory}
-                  onClick={() => setShowDoctorHistory((v) => !v)}
-                >
-                  {showDoctorHistory ? 'geçmişi gizle' : `${doctorChanges.length} hekim değişikliği`}
-                </button>
-              )
-            }
-            onIslemEkle={() => setShowRecordModal(true)}
-            onRandevu={
-              onOpenApptModal
-                ? () =>
-                    onOpenApptModal({
-                      editingAppt: null,
-                      defaultDate: todayIso,
-                      defaultStart: '09:00',
-                      defaultHasta: d.hastaAdi,
-                      defaultDoktorId: profile.doktorId || '',
-                    })
-                : undefined
-            }
-            menu={[
-              ['Film ekle', () => setShowFilmModal(true)],
-              ['Anamnez', anamnezAc],
-              ['Sağlık bilgilerini düzenle', () => setShowSaglikModal(true)],
-              ['Kartı düzenle', profilDuzenle],
-              ortoAcilabilir && ['Ortodonti kartı aç', () => onOrtoKart?.(d.hastaAdi)],
-              cerrahiAcilabilir && ['Cerrahi kartı aç', () => onCerrahiAction?.('kart', null, { hasta: d.hastaAdi })],
-              ['Hastayı sil', () => onDeletePatient?.(d.hastaAdi), true],
-            ]}
-          />
-        ) : (
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-              <div className="flex items-start gap-3">
-                <button
-                  type="button"
-                  onClick={hastayiKapat}
-                  className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition mt-0.5"
-                  title="Listeye Dön"
-                >
-                  <ArrowLeft className="w-5 h-5" />
-                </button>
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-xl sm:text-2xl font-bold text-slate-900">{d.hastaAdi}</h2>
-                    {profile.protokolNo && (
-                      <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-sm font-semibold">
-                        Protokol: {profile.protokolNo}
-                      </span>
-                    )}
-                    <DoctorBadge doktorId={profile.doktorId} doctors={doctors} size="md" />
-                    <OrtoTag item={ortoItem} />
-                    <CerrahiTag item={cerrahiItem} />
-                    {profile.teklifTakip?.durum === 'red' && (
-                      <span className="px-2 py-0.5 rounded-md bg-rose-100 border border-rose-300 text-rose-700 text-sm font-bold">
-                        Teklifi Reddetti
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-sm text-slate-500 flex flex-wrap gap-x-4 gap-y-1">
-                    {profile.telefon && (
-                      <span className="inline-flex items-center gap-1.5 text-slate-700 font-semibold">
-                        <Phone className="w-4 h-4 text-teal-600" />
-                        {profile.telefon}
-                      </span>
-                    )}
-                    {profile.telefon2 && (
-                      <span
-                        className="inline-flex items-center gap-1.5 text-slate-700 font-semibold"
-                        title={profile.hatirlatmaIletisim ? 'Randevu hatırlatmaları bu numaraya gidiyor' : ''}
-                      >
-                        <Phone className="w-4 h-4 text-sky-600" />
-                        {profile.telefon2}
-                        <span className="font-normal text-slate-500">
-                          ({profile.iletisimKisi || 'İletişim kişisi'}
-                          {profile.hatirlatmaIletisim ? ' · hatırlatma buna' : ''})
-                        </span>
-                      </span>
-                    )}
-                    {profile.tcNo && <span>TC: {profile.tcNo}</span>}
-                    {profile.dogumTarihi && <span>Doğum: {formatDateTR(profile.dogumTarihi)}</span>}
-                    <span>{d.records.length} işlem</span>
-                    <span>{d.films.length} film</span>
-                  </div>
-                  {profile.not && <p className="text-sm text-slate-600 italic">{profile.not}</p>}
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setToothFilter(null);
+                  setShowFilmModal(false);
+                  setShowRecordModal(false);
+                  onClosePatientDetail();
+                }}
+                className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition mt-0.5"
+                title="Listeye Dön"
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-xl sm:text-2xl font-bold text-slate-900">{d.hastaAdi}</h2>
+                  {profile.protokolNo && (
+                    <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-sm font-semibold">
+                      Protokol: {profile.protokolNo}
+                    </span>
+                  )}
+                  <DoctorBadge doktorId={profile.doktorId} doctors={doctors} size="md" />
+                  <OrtoTag item={ortoItem} />
+                  <CerrahiTag item={cerrahiItem} />
+                  {profile.teklifTakip?.durum === 'red' && (
+                    <span className="px-2 py-0.5 rounded-md bg-rose-100 border border-rose-300 text-rose-700 text-sm font-bold">
+                      Teklifi Reddetti
+                    </span>
+                  )}
                 </div>
-              </div>
-
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={profilDuzenle}
-                  className="px-3.5 py-2 text-sm font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition inline-flex items-center gap-1.5"
-                >
-                  <Pencil className="w-4 h-4" />
-                  Kartı Düzenle
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowFilmModal(true)}
-                  className="px-3.5 py-2 text-sm font-semibold bg-sky-600 hover:bg-sky-700 text-white rounded-xl transition inline-flex items-center gap-1.5"
-                >
-                  <ImagePlus className="w-4 h-4" />
-                  Film Ekle
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowRecordModal(true)}
-                  className="px-3.5 py-2 text-sm font-semibold bg-teal-600 hover:bg-teal-700 text-white rounded-xl transition"
-                >
-                  + İşlem Ekle
-                </button>
-                <button
-                  type="button"
-                  onClick={anamnezAc}
-                  className="px-3.5 py-2 text-sm font-semibold bg-amber-600 hover:bg-amber-700 text-white rounded-xl transition inline-flex items-center gap-1.5"
-                >
-                  <ClipboardList className="w-4 h-4" />
-                  Anamnez
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowSaglikModal(true)}
-                  className="px-3.5 py-2 text-sm font-semibold bg-rose-600 hover:bg-rose-700 text-white rounded-xl transition inline-flex items-center gap-1.5"
-                >
-                  <HeartPulse className="w-4 h-4" />
-                  Hastalık / Sağlık
-                </button>
-                {ortoAcilabilir && (
-                  <button
-                    type="button"
-                    onClick={() => onOrtoKart?.(d.hastaAdi)}
-                    className="px-3.5 py-2 text-sm font-semibold bg-violet-600 hover:bg-violet-700 text-white rounded-xl transition"
-                  >
-                    Orto Kartı Aç
-                  </button>
-                )}
-                {cerrahiAcilabilir && (
-                  <button
-                    type="button"
-                    onClick={() => onCerrahiAction?.('kart', null, { hasta: d.hastaAdi })}
-                    className="px-3.5 py-2 text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl transition"
-                  >
-                    Cerrahi Kartı Aç
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => onDeletePatient?.(d.hastaAdi)}
-                  className="px-3.5 py-2 text-sm font-semibold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl transition inline-flex items-center gap-1.5"
-                >
-                  <Trash2 className="w-4 h-4" />
-                  Sil
-                </button>
+                <div className="text-sm text-slate-500 flex flex-wrap gap-x-4 gap-y-1">
+                  {profile.telefon && (
+                    <span className="inline-flex items-center gap-1.5 text-slate-700 font-semibold">
+                      <Phone className="w-4 h-4 text-teal-600" />
+                      {profile.telefon}
+                    </span>
+                  )}
+                  {profile.telefon2 && (
+                    <span
+                      className="inline-flex items-center gap-1.5 text-slate-700 font-semibold"
+                      title={profile.hatirlatmaIletisim ? 'Randevu hatırlatmaları bu numaraya gidiyor' : ''}
+                    >
+                      <Phone className="w-4 h-4 text-sky-600" />
+                      {profile.telefon2}
+                      <span className="font-normal text-slate-500">
+                        ({profile.iletisimKisi || 'İletişim kişisi'}
+                        {profile.hatirlatmaIletisim ? ' · hatırlatma buna' : ''})
+                      </span>
+                    </span>
+                  )}
+                  {profile.tcNo && <span>TC: {profile.tcNo}</span>}
+                  {profile.dogumTarihi && <span>Doğum: {formatDateTR(profile.dogumTarihi)}</span>}
+                  <span>{d.records.length} işlem</span>
+                  <span>{d.films.length} film</span>
+                </div>
+                {profile.not && <p className="text-sm text-slate-600 italic">{profile.not}</p>}
               </div>
             </div>
 
-            {/* Sorumlu Doktor Hızlı Değiştirme & Geçmiş */}
-            <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm font-semibold text-slate-600">Sorumlu Doktor:</span>
-                <select
-                  value={profile.doktorId || ''}
-                  onChange={(e) => handleQuickChangeDoctor(d, e.target.value)}
-                  className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-sm font-semibold text-slate-800 outline-none focus:border-teal-500"
-                >
-                  <option value="">Doktor Atanmadı</option>
-                  {doctors.map((doc) => (
-                    <option key={doc.id} value={doc.id}>
-                      {formatDoctorName(doc)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {doctorChanges.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingProfile({ ...profile, hastaAdi: d.hastaAdi });
+                  setShowProfileModal(true);
+                }}
+                className="px-3.5 py-2 text-sm font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition inline-flex items-center gap-1.5"
+              >
+                <Pencil className="w-4 h-4" />
+                Kartı Düzenle
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowFilmModal(true)}
+                className="px-3.5 py-2 text-sm font-semibold bg-sky-600 hover:bg-sky-700 text-white rounded-xl transition inline-flex items-center gap-1.5"
+              >
+                <ImagePlus className="w-4 h-4" />
+                Film Ekle
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowRecordModal(true)}
+                className="px-3.5 py-2 text-sm font-semibold bg-teal-600 hover:bg-teal-700 text-white rounded-xl transition"
+              >
+                + İşlem Ekle
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAnamnezInitialFindings(null);
+                  setAnamnezXrayUrl('');
+                  setAnamnezXrayFilmId(null);
+                  setAnamnezAiResult(null);
+                  setShowAnamnezModal(true);
+                }}
+                className="px-3.5 py-2 text-sm font-semibold bg-amber-600 hover:bg-amber-700 text-white rounded-xl transition inline-flex items-center gap-1.5"
+              >
+                <ClipboardList className="w-4 h-4" />
+                Anamnez
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowSaglikModal(true)}
+                className="px-3.5 py-2 text-sm font-semibold bg-rose-600 hover:bg-rose-700 text-white rounded-xl transition inline-flex items-center gap-1.5"
+              >
+                <HeartPulse className="w-4 h-4" />
+                Hastalık / Sağlık
+              </button>
+              {!isDoctor && ortoData && !ortoItem && profile.id && !isKayitsizDisHasta(d.hastaAdi) && (
                 <button
                   type="button"
-                  onClick={() => setShowDoctorHistory((v) => !v)}
-                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 hover:text-teal-700"
+                  onClick={() => onOrtoKart?.(d.hastaAdi)}
+                  className="px-3.5 py-2 text-sm font-semibold bg-violet-600 hover:bg-violet-700 text-white rounded-xl transition"
                 >
-                  <History className="w-4 h-4" />
-                  Doktor Değişiklik Geçmişi ({doctorChanges.length})
+                  Orto Kartı Aç
                 </button>
               )}
+              {!isDoctor && cerrahiData?.tabloHazir && !cerrahiItem && profile.id && !isKayitsizDisHasta(d.hastaAdi) && (
+                <button
+                  type="button"
+                  onClick={() => onCerrahiAction?.('kart', null, { hasta: d.hastaAdi })}
+                  className="px-3.5 py-2 text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl transition"
+                >
+                  Cerrahi Kartı Aç
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onDeletePatient?.(d.hastaAdi)}
+                className="px-3.5 py-2 text-sm font-semibold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl transition inline-flex items-center gap-1.5"
+              >
+                <Trash2 className="w-4 h-4" />
+                Sil
+              </button>
+            </div>
+          </div>
+
+          {/* Sorumlu Doktor Hızlı Değiştirme & Geçmiş */}
+          <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-semibold text-slate-600">Sorumlu Doktor:</span>
+              <select
+                value={profile.doktorId || ''}
+                onChange={(e) => handleQuickChangeDoctor(d, e.target.value)}
+                className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-sm font-semibold text-slate-800 outline-none focus:border-teal-500"
+              >
+                <option value="">Doktor Atanmadı</option>
+                {doctors.map((doc) => (
+                  <option key={doc.id} value={doc.id}>
+                    {formatDoctorName(doc)}
+                  </option>
+                ))}
+              </select>
             </div>
 
-            {hekimGecmisListesi}
+            {doctorChanges.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowDoctorHistory((v) => !v)}
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 hover:text-teal-700"
+              >
+                <History className="w-4 h-4" />
+                Doktor Değişiklik Geçmişi ({doctorChanges.length})
+              </button>
+            )}
           </div>
-        )}
-        {defter && hekimGecmisListesi}
+
+          {showDoctorHistory && doctorChanges.length > 0 && (
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1.5 text-sm">
+              {doctorChanges.map((h, idx) => (
+                <div key={idx} className="flex flex-wrap items-center justify-between gap-2 text-slate-600">
+                  <span>
+                    {h.fromDoktorId ? `${getDocNameById(h.fromDoktorId)} → ` : ''}
+                    <strong className="text-slate-900">{getDocNameById(h.doktorId)}</strong>
+                    {h.not ? ` (${h.not})` : ''}
+                  </span>
+                  <span className="text-xs text-slate-400">
+                    {h.tarih ? new Date(h.tarih).toLocaleString('tr-TR') : ''}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
 
         <BulasiciUyariBanner etiketler={patientSaglik.etiketler} />
 
@@ -932,102 +840,91 @@ export default function PatientsTab({
           />
         )}
 
-        <Sekme defter={defter} acik={sekme === 'orto'}>
-          {ortoItem && (
-            <OrtoPanel
-              item={ortoItem}
-              klinikAdi={ortoData?.klinikAdi}
-              onEdit={(item) => onOrtoKart?.(item.hasta, item)}
-              onRemove={onOrtoRemove}
-              onRandevu={onOrtoRandevu}
-              onSeans={onOrtoSeans}
-              donemHazir={ortoData?.donemHazir}
-              onChanged={onOrtoDegisti}
-              showToast={showToast}
-            />
-          )}
-        </Sekme>
+        {ortoItem && (
+          <OrtoPanel
+            item={ortoItem}
+            klinikAdi={ortoData?.klinikAdi}
+            onEdit={(item) => onOrtoKart?.(item.hasta, item)}
+            onRemove={onOrtoRemove}
+            onRandevu={onOrtoRandevu}
+            onSeans={onOrtoSeans}
+            donemHazir={ortoData?.donemHazir}
+            onChanged={onOrtoDegisti}
+            showToast={showToast}
+          />
+        )}
 
-        <Sekme defter={defter} acik={sekme === 'cerrahi'}>
-          {cerrahiItem && (
-            <CerrahiPanel
-              item={cerrahiItem}
-              klinikAdi={cerrahiData.klinikAdi}
-              tabloHazir={cerrahiData.tabloHazir}
-              onAction={onCerrahiAction}
-            />
-          )}
-        </Sekme>
+        {cerrahiItem && (
+          <CerrahiPanel
+            item={cerrahiItem}
+            klinikAdi={cerrahiData.klinikAdi}
+            tabloHazir={cerrahiData.tabloHazir}
+            onAction={onCerrahiAction}
+          />
+        )}
 
-        <Sekme defter={defter} acik={sekme === 'odeme'}>
-          {/* Cari / Ödeme Kartı Paneli */}
-          <PatientPaymentsPanel
-            formIstegi={odemeIstegi}
-            hastaAdi={d.hastaAdi}
-            protokolNo={profile.protokolNo || ''}
-            account={d.account || null}
-            patientNames={patientNameOptions}
-            ortoHastalar={ortoData?.items || []}
-            onOpenPatient={(name) => onOpenPatientDetail(name)}
-            recordsTotalUcret={d.recordsTotalUcret || 0}
-            treatmentPlans={d.treatmentPlans || []}
-            patientRecords={d.records || []}
-            tarife={tarife}
-            payments={d.payments || []}
-            patientProfile={profile}
-            onTeklifHaberVer={
-              onTeklifHaberVer
-                ? () => onTeklifHaberVer([{ ...profile, hastaAdi: d.hastaAdi }], 'tekil')
-                : undefined
+        {/* Cari / Ödeme Kartı Paneli */}
+        <PatientPaymentsPanel
+          hastaAdi={d.hastaAdi}
+          protokolNo={profile.protokolNo || ''}
+          account={d.account || null}
+          patientNames={patientNameOptions}
+          ortoHastalar={ortoData?.items || []}
+          onOpenPatient={(name) => onOpenPatientDetail(name)}
+          recordsTotalUcret={d.recordsTotalUcret || 0}
+          treatmentPlans={d.treatmentPlans || []}
+          patientRecords={d.records || []}
+          tarife={tarife}
+          payments={d.payments || []}
+          patientProfile={profile}
+          onTeklifHaberVer={
+            onTeklifHaberVer
+              ? () => onTeklifHaberVer([{ ...profile, hastaAdi: d.hastaAdi }], 'tekil')
+              : undefined
+          }
+          onTeklifKarar={onTeklifKarar}
+          onChanged={async () => {
+            if (onPatientPaymentsChanged) {
+              await onPatientPaymentsChanged();
+            } else {
+              await onRefreshOverview?.();
+              await onOpenPatientDetail(d.hastaAdi);
             }
-            onTeklifKarar={onTeklifKarar}
-            onChanged={async () => {
-              if (onPatientPaymentsChanged) {
-                await onPatientPaymentsChanged();
-              } else {
-                await onRefreshOverview?.();
-                await onOpenPatientDetail(d.hastaAdi);
-              }
-            }}
-            showLoading={showLoading}
-            hideLoading={hideLoading}
-            showToast={showToast}
-          />
-        </Sekme>
+          }}
+          showLoading={showLoading}
+          hideLoading={hideLoading}
+          showToast={showToast}
+        />
 
-        <Sekme defter={defter} acik={sekme === 'plan'}>
-          {/* Tedavi Planı Paneli */}
-          <TreatmentPlanPanel
-            hastaAdi={d.hastaAdi}
-            defaultDoktorId={profile.doktorId || ''}
-            doctors={doctors}
-            tarife={tarife}
-            patientRecords={d.records || []}
-            plans={d.treatmentPlans || []}
-            onCompletePlan={(planItem) => openRecordModalForPlan(planItem)}
-            onChanged={async () => {
-              await onPatientRecordAdded?.();
-            }}
-            showLoading={showLoading}
-            hideLoading={hideLoading}
-            showToast={showToast}
-          />
-        </Sekme>
+        {/* Tedavi Planı Paneli */}
+        <TreatmentPlanPanel
+          hastaAdi={d.hastaAdi}
+          defaultDoktorId={profile.doktorId || ''}
+          doctors={doctors}
+          tarife={tarife}
+          patientRecords={d.records || []}
+          plans={d.treatmentPlans || []}
+          onCompletePlan={(planItem) => openRecordModalForPlan(planItem)}
+          onChanged={async () => {
+            await onPatientRecordAdded?.();
+          }}
+          showLoading={showLoading}
+          hideLoading={hideLoading}
+          showToast={showToast}
+        />
 
-        <Sekme defter={defter} acik={sekme === 'saglik'}>
-          {/* Sağlık & Reçete */}
-          <HastaSaglikVeRecete
-            hasta={d.hastaAdi}
-            defaultDoktorId={profile.doktorId || ''}
-            doctors={doctors}
-            patients={patients}
-            showLoading={showLoading}
-            hideLoading={hideLoading}
-            showToast={showToast}
-            externalRefreshKey={saglikRefreshKey}
-            onSaglikChanged={() => setSaglikRefreshKey((k) => k + 1)}
-          />
-        </Sekme>
+        {/* Sağlık & Reçete */}
+        <HastaSaglikVeRecete
+          hasta={d.hastaAdi}
+          defaultDoktorId={profile.doktorId || ''}
+          doctors={doctors}
+          patients={patients}
+          showLoading={showLoading}
+          hideLoading={hideLoading}
+          showToast={showToast}
+          externalRefreshKey={saglikRefreshKey}
+          onSaglikChanged={() => setSaglikRefreshKey((k) => k + 1)}
+        />
 
         {/* İşlem Ekleme Modalı */}
         {showRecordModal && (
@@ -1142,263 +1039,254 @@ export default function PatientsTab({
           </div>
         )}
 
-        <Sekme defter={defter} acik={sekme === 'ozet'}>
-          {/* FDI Diş Şeması */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">Grafiksel Diş Şeması (FDI)</h3>
-                <p className="text-sm text-slate-500">
-                  İşlem veya film bulunan dişlere tıklayarak detayını görebilirsiniz.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 ml-auto">
-                {hasActivePlans && (
-                  <button
-                    type="button"
-                    onClick={() => setShowPlansOnChart((v) => !v)}
-                    title="Aktif tedavi planlarını şemada kesikli çizimle göster / gizle"
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-sm font-semibold transition ${
-                      showPlansOnChart
-                        ? 'border-amber-400 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                    }`}
-                  >
-                    {showPlansOnChart ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    {showPlansOnChart ? 'Planları Gizle' : 'Planları Göster'}
-                  </button>
-                )}
-                {toothFilter !== null && (
-                  <button
-                    type="button"
-                    onClick={() => setToothFilter(null)}
-                    className="text-sm font-semibold text-teal-700 bg-teal-50 border border-teal-200 px-3 py-1.5 rounded-lg hover:bg-teal-100 transition"
-                  >
-                    Tüm Dişleri Göster
-                  </button>
-                )}
-                {!defter && (
-                <button
-                  type="button"
-                  onClick={() => setShowRecordModal(true)}
-                  className="px-3.5 py-2 text-sm font-semibold bg-teal-600 hover:bg-teal-700 text-white rounded-xl transition inline-flex items-center gap-1.5 shadow-sm"
-                >
-                  <Plus className="w-4 h-4" />
-                  İşlem Ekle
-                </button>
-                )}
-              </div>
+        {/* FDI Diş Şeması */}
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-base font-bold text-slate-900">Grafiksel Diş Şeması (FDI)</h3>
+              <p className="text-sm text-slate-500">
+                İşlem veya film bulunan dişlere tıklayarak detayını görebilirsiniz.
+              </p>
             </div>
-
-            <Odontogram
-              mode="detail"
-              size="lg"
-              odontogramMap={odoMap}
-              plannedOdontogramMap={showPlansOnChart ? plannedOdoMap : {}}
-              filmToothCounts={filmToothCounts}
-              activeToothFilter={toothFilter}
-              showPrimaryTeeth={hasPrimary}
-              implantOzetleri={disImplantOzetleri(cerrahiItem)}
-              toothMarkers={vakaMarkers}
-              protezBantlari={hareketliCizim.bantlar}
-              destekIsaretleri={hareketliCizim.destek}
-              onDetailToothClick={(num) => {
-                const next = toothFilter === num ? null : num;
-                setToothFilter(next);
-                if (next !== null) onOpenToothModal(num);
-              }}
-            />
-
-            {archSet.size > 0 && (
-              <div className="flex flex-wrap gap-1.5 pt-1">
-                {Array.from(archSet).map((a) => (
-                  <span
-                    key={a}
-                    className="px-2.5 py-1 rounded-lg text-sm font-semibold bg-teal-50 text-teal-800 border border-teal-200"
-                  >
-                    Bölge: {a}
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-        </Sekme>
-
-        <Sekme defter={defter} acik={sekme === 'protez'}>
-          {/* Protezler: birlikte yapılan protez işleri (vaka) ve zaman çizelgeleri */}
-          <ProtezVakalariPanel
-            data={protezVaka.data}
-            error={protezVaka.error}
-            toothFilter={toothFilter}
-            editable={!isDoctor}
-            implantlar={cerrahiItem?.implantlar || []}
-            hastaAdi={d.hastaAdi}
-            doktorId={profile.doktorId || ''}
-            records={d.records}
-            doctors={doctors}
-            onEditRecord={onEditRecord}
-            onAddForVaka={(v) => {
-              setAddModalPrefill({ disNo: v.bolge || sortTeethFdi(v.teeth).join(', ') });
-              setShowRecordModal(true);
-            }}
-            onChanged={async () => {
-              await onPatientRecordAdded?.();
-            }}
-            showLoading={showLoading}
-            hideLoading={hideLoading}
-            showToast={showToast}
-          />
-        </Sekme>
-
-        <Sekme defter={defter} acik={sekme === 'ozet'}>
-          {/* Kronolojik İşlem Geçmişi */}
-          <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
-            <div className="px-4 sm:px-5 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <h3 className="text-base font-bold text-slate-800">
-                  {toothFilter !== null ? `Diş ${toothFilter} İşlem Geçmişi` : 'Kronolojik İşlem Geçmişi'}
-                </h3>
-                <span className="text-sm font-medium text-slate-500">
-                  ({filteredRecs.length} işlem
-                  {upcomingAppts.length > 0 ? ` · ${upcomingAppts.length} gelecek randevu` : ''})
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {!isDoctor && filteredRecs.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setBulkMode((v) => !v);
-                      setBulkSelected(new Set());
-                    }}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs sm:text-sm font-semibold transition mr-1 ${
-                      bulkMode
-                        ? 'border-amber-500 bg-amber-50 text-amber-900'
-                        : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
-                    }`}
-                  >
-                    <ListChecks className="w-4 h-4" />
-                    {bulkMode ? 'Seçimi Kapat' : 'Toplu Düzenle'}
-                  </button>
-                )}
-                <span className="text-xs font-semibold text-slate-400 mr-0.5">Sırala:</span>
+            <div className="flex flex-wrap items-center gap-2 ml-auto">
+              {hasActivePlans && (
                 <button
                   type="button"
-                  onClick={() => setDetailSortOrder('desc')}
-                  className={`px-2.5 py-1 rounded-lg border text-xs sm:text-sm font-semibold transition ${
-                    detailSortOrder === 'desc'
-                      ? 'border-teal-600 bg-teal-600 text-white'
-                      : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-600'
+                  onClick={() => setShowPlansOnChart((v) => !v)}
+                  title="Aktif tedavi planlarını şemada kesikli çizimle göster / gizle"
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-sm font-semibold transition ${
+                    showPlansOnChart
+                      ? 'border-amber-400 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                   }`}
                 >
-                  Yeniden Eskiye
+                  {showPlansOnChart ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  {showPlansOnChart ? 'Planları Gizle' : 'Planları Göster'}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setDetailSortOrder('asc')}
-                  className={`px-2.5 py-1 rounded-lg border text-xs sm:text-sm font-semibold transition ${
-                    detailSortOrder === 'asc'
-                      ? 'border-teal-600 bg-teal-600 text-white'
-                      : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-600'
-                  }`}
-                >
-                  Eskiden Yeniye
-                </button>
-              </div>
-            </div>
-            {bulkMode && filteredRecs.length > 0 && (
-              <div className="sticky top-0 z-10 px-4 sm:px-5 py-2 border-b border-amber-200 bg-amber-50/95 backdrop-blur flex flex-wrap items-center justify-between gap-2">
-                <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-800 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={allVisibleSelected}
-                    onChange={(e) =>
-                      setBulkSelected(e.target.checked ? new Set(filteredRecs.map((r) => r.id)) : new Set())
-                    }
-                    className="w-4 h-4 accent-teal-600"
-                  />
-                  Tümünü seç
-                  <span className="text-xs font-medium text-slate-500">
-                    ({bulkSelectedRecs.length} / {filteredRecs.length} seçili)
-                  </span>
-                </label>
-                <div className="flex items-center gap-2">
-                  {bulkSelectedRecs.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setBulkSelected(new Set())}
-                      className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-50"
-                    >
-                      Seçimi Temizle
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    disabled={bulkSelectedRecs.length === 0}
-                    onClick={() => setBulkDeleteRecs(bulkSelectedRecs)}
-                    className="inline-flex items-center gap-1 px-3 py-1 rounded-lg border border-rose-200 bg-white text-rose-700 text-xs sm:text-sm font-bold hover:bg-rose-50 disabled:opacity-40 disabled:cursor-not-allowed"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    Seçilenleri Sil ({bulkSelectedRecs.length})
-                  </button>
-                  <button
-                    type="button"
-                    disabled={bulkSelectedRecs.length === 0}
-                    onClick={() => setShowBulkModal(true)}
-                    className="px-3 py-1 rounded-lg bg-teal-600 text-white text-xs sm:text-sm font-bold hover:bg-teal-700 disabled:opacity-40 disabled:cursor-not-allowed"
-                  >
-                    Seçilenleri Düzenle ({bulkSelectedRecs.length})
-                  </button>
-                </div>
-              </div>
-            )}
-            <div className="divide-y divide-slate-100">
-              {detailSortOrder === 'desc' && upcomingRows}
-              {filteredRecs.length === 0 ? (
-                upcomingRows.length > 0 ? null : (
-                  <div className="p-6 text-center text-sm text-slate-400">
-                    Bu hasta için işlem kaydı bulunmuyor.
-                  </div>
-                )
-              ) : bulkMode ? (
-                filteredRecs.map((r) => (
-                  <div
-                    key={r.id}
-                    onClick={() => toggleBulkRecord(r.id)}
-                    className={`flex items-start cursor-pointer ${bulkSelected.has(r.id) ? 'bg-teal-50/70' : ''}`}
-                  >
-                    <div className="pl-3 sm:pl-4 pt-3.5">
-                      <input
-                        type="checkbox"
-                        checked={bulkSelected.has(r.id)}
-                        onChange={() => toggleBulkRecord(r.id)}
-                        onClick={(e) => e.stopPropagation()}
-                        className="w-4 h-4 accent-teal-600"
-                        aria-label="Kaydı seç"
-                      />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <RecordItemCard rec={r} doctors={doctors} primGoster={!defter} />
-                    </div>
-                  </div>
-                ))
-              ) : (
-                filteredRecs.map((r) => (
-                  <RecordItemCard
-                    key={r.id}
-                    primGoster={!defter}
-                    rec={r}
-                    doctors={doctors}
-                    onEdit={onEditRecord}
-                    onDelete={onDeleteRecord}
-                    onKlinikSec={isDoctor ? undefined : setKlinikSecKaydi}
-                  />
-                ))
               )}
-              {detailSortOrder === 'asc' && upcomingRows}
+              {toothFilter !== null && (
+                <button
+                  type="button"
+                  onClick={() => setToothFilter(null)}
+                  className="text-sm font-semibold text-teal-700 bg-teal-50 border border-teal-200 px-3 py-1.5 rounded-lg hover:bg-teal-100 transition"
+                >
+                  Tüm Dişleri Göster
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowRecordModal(true)}
+                className="px-3.5 py-2 text-sm font-semibold bg-teal-600 hover:bg-teal-700 text-white rounded-xl transition inline-flex items-center gap-1.5 shadow-sm"
+              >
+                <Plus className="w-4 h-4" />
+                İşlem Ekle
+              </button>
             </div>
           </div>
-        </Sekme>
+
+          <Odontogram
+            mode="detail"
+            size="lg"
+            odontogramMap={odoMap}
+            plannedOdontogramMap={showPlansOnChart ? plannedOdoMap : {}}
+            filmToothCounts={filmToothCounts}
+            activeToothFilter={toothFilter}
+            showPrimaryTeeth={hasPrimary}
+            implantOzetleri={disImplantOzetleri(cerrahiItem)}
+            toothMarkers={vakaMarkers}
+            protezBantlari={hareketliCizim.bantlar}
+            destekIsaretleri={hareketliCizim.destek}
+            onDetailToothClick={(num) => {
+              const next = toothFilter === num ? null : num;
+              setToothFilter(next);
+              if (next !== null) onOpenToothModal(num);
+            }}
+          />
+
+          {archSet.size > 0 && (
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              {Array.from(archSet).map((a) => (
+                <span
+                  key={a}
+                  className="px-2.5 py-1 rounded-lg text-sm font-semibold bg-teal-50 text-teal-800 border border-teal-200"
+                >
+                  Bölge: {a}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Protezler: birlikte yapılan protez işleri (vaka) ve zaman çizelgeleri */}
+        <ProtezVakalariPanel
+          data={protezVaka.data}
+          error={protezVaka.error}
+          toothFilter={toothFilter}
+          editable={!isDoctor}
+          implantlar={cerrahiItem?.implantlar || []}
+          hastaAdi={d.hastaAdi}
+          doktorId={profile.doktorId || ''}
+          records={d.records}
+          doctors={doctors}
+          onEditRecord={onEditRecord}
+          onAddForVaka={(v) => {
+            setAddModalPrefill({ disNo: v.bolge || sortTeethFdi(v.teeth).join(', ') });
+            setShowRecordModal(true);
+          }}
+          onChanged={async () => {
+            await onPatientRecordAdded?.();
+          }}
+          showLoading={showLoading}
+          hideLoading={hideLoading}
+          showToast={showToast}
+        />
+
+        {/* Kronolojik İşlem Geçmişi */}
+        <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+          <div className="px-4 sm:px-5 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h3 className="text-base font-bold text-slate-800">
+                {toothFilter !== null ? `Diş ${toothFilter} İşlem Geçmişi` : 'Kronolojik İşlem Geçmişi'}
+              </h3>
+              <span className="text-sm font-medium text-slate-500">
+                ({filteredRecs.length} işlem
+                {upcomingAppts.length > 0 ? ` · ${upcomingAppts.length} gelecek randevu` : ''})
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {!isDoctor && filteredRecs.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBulkMode((v) => !v);
+                    setBulkSelected(new Set());
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs sm:text-sm font-semibold transition mr-1 ${
+                    bulkMode
+                      ? 'border-amber-500 bg-amber-50 text-amber-900'
+                      : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                  }`}
+                >
+                  <ListChecks className="w-4 h-4" />
+                  {bulkMode ? 'Seçimi Kapat' : 'Toplu Düzenle'}
+                </button>
+              )}
+              <span className="text-xs font-semibold text-slate-400 mr-0.5">Sırala:</span>
+              <button
+                type="button"
+                onClick={() => setDetailSortOrder('desc')}
+                className={`px-2.5 py-1 rounded-lg border text-xs sm:text-sm font-semibold transition ${
+                  detailSortOrder === 'desc'
+                    ? 'border-teal-600 bg-teal-600 text-white'
+                    : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-600'
+                }`}
+              >
+                Yeniden Eskiye
+              </button>
+              <button
+                type="button"
+                onClick={() => setDetailSortOrder('asc')}
+                className={`px-2.5 py-1 rounded-lg border text-xs sm:text-sm font-semibold transition ${
+                  detailSortOrder === 'asc'
+                    ? 'border-teal-600 bg-teal-600 text-white'
+                    : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-600'
+                }`}
+              >
+                Eskiden Yeniye
+              </button>
+            </div>
+          </div>
+          {bulkMode && filteredRecs.length > 0 && (
+            <div className="sticky top-0 z-10 px-4 sm:px-5 py-2 border-b border-amber-200 bg-amber-50/95 backdrop-blur flex flex-wrap items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-800 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={allVisibleSelected}
+                  onChange={(e) =>
+                    setBulkSelected(e.target.checked ? new Set(filteredRecs.map((r) => r.id)) : new Set())
+                  }
+                  className="w-4 h-4 accent-teal-600"
+                />
+                Tümünü seç
+                <span className="text-xs font-medium text-slate-500">
+                  ({bulkSelectedRecs.length} / {filteredRecs.length} seçili)
+                </span>
+              </label>
+              <div className="flex items-center gap-2">
+                {bulkSelectedRecs.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setBulkSelected(new Set())}
+                    className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-50"
+                  >
+                    Seçimi Temizle
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={bulkSelectedRecs.length === 0}
+                  onClick={() => setBulkDeleteRecs(bulkSelectedRecs)}
+                  className="inline-flex items-center gap-1 px-3 py-1 rounded-lg border border-rose-200 bg-white text-rose-700 text-xs sm:text-sm font-bold hover:bg-rose-50 disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Seçilenleri Sil ({bulkSelectedRecs.length})
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkSelectedRecs.length === 0}
+                  onClick={() => setShowBulkModal(true)}
+                  className="px-3 py-1 rounded-lg bg-teal-600 text-white text-xs sm:text-sm font-bold hover:bg-teal-700 disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  Seçilenleri Düzenle ({bulkSelectedRecs.length})
+                </button>
+              </div>
+            </div>
+          )}
+          <div className="divide-y divide-slate-100">
+            {detailSortOrder === 'desc' && upcomingRows}
+            {filteredRecs.length === 0 ? (
+              upcomingRows.length > 0 ? null : (
+                <div className="p-6 text-center text-sm text-slate-400">
+                  Bu hasta için işlem kaydı bulunmuyor.
+                </div>
+              )
+            ) : bulkMode ? (
+              filteredRecs.map((r) => (
+                <div
+                  key={r.id}
+                  onClick={() => toggleBulkRecord(r.id)}
+                  className={`flex items-start cursor-pointer ${bulkSelected.has(r.id) ? 'bg-teal-50/70' : ''}`}
+                >
+                  <div className="pl-3 sm:pl-4 pt-3.5">
+                    <input
+                      type="checkbox"
+                      checked={bulkSelected.has(r.id)}
+                      onChange={() => toggleBulkRecord(r.id)}
+                      onClick={(e) => e.stopPropagation()}
+                      className="w-4 h-4 accent-teal-600"
+                      aria-label="Kaydı seç"
+                    />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <RecordItemCard rec={r} doctors={doctors} />
+                  </div>
+                </div>
+              ))
+            ) : (
+              filteredRecs.map((r) => (
+                <RecordItemCard
+                  key={r.id}
+                  rec={r}
+                  doctors={doctors}
+                  onEdit={onEditRecord}
+                  onDelete={onDeleteRecord}
+                  onKlinikSec={isDoctor ? undefined : setKlinikSecKaydi}
+                />
+              ))
+            )}
+            {detailSortOrder === 'asc' && upcomingRows}
+          </div>
+        </div>
 
         {klinikSecKaydi && (
           <AnamnezKlinikSecimModal
@@ -1438,111 +1326,103 @@ export default function PatientsTab({
           showToast={showToast}
         />
 
-        <Sekme defter={defter} acik={sekme === 'film'}>
-          {/* Hasta Filmleri */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-slate-900">Hastaya Ait Radyografiler</h3>
-              {defter ? (
-                <button type="button" className="df-yazi" onClick={() => setShowFilmModal(true)}>
-                  Film ekle
-                </button>
-              ) : (
-                <span className="text-sm font-medium text-slate-500">{d.films.length} film</span>
-              )}
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4">
-              {d.films.length === 0 ? (
-                <div className="col-span-full py-6 text-center text-sm text-slate-400">
-                  Bu hastaya ait yüklenmiş film bulunmuyor.
-                </div>
-              ) : (
-                d.films.map((f) => {
-                  const url = filmUrlCache[f.thumbPath || f.storagePath] || filmUrlCache[f.storagePath];
-                  return (
+        {/* Hasta Filmleri */}
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-base font-bold text-slate-900">Hastaya Ait Radyografiler</h3>
+            <span className="text-sm font-medium text-slate-500">{d.films.length} film</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4">
+            {d.films.length === 0 ? (
+              <div className="col-span-full py-6 text-center text-sm text-slate-400">
+                Bu hastaya ait yüklenmiş film bulunmuyor.
+              </div>
+            ) : (
+              d.films.map((f) => {
+                const url = filmUrlCache[f.thumbPath || f.storagePath] || filmUrlCache[f.storagePath];
+                return (
+                  <div
+                    key={f.id}
+                    className="rounded-2xl border border-slate-200 bg-slate-50 overflow-hidden hover:shadow-md transition flex flex-col"
+                  >
                     <div
-                      key={f.id}
-                      className="rounded-2xl border border-slate-200 bg-slate-50 overflow-hidden hover:shadow-md transition flex flex-col"
+                      onClick={() => onOpenLightbox(f)}
+                      className="relative h-40 bg-slate-900 flex items-center justify-center overflow-hidden cursor-pointer"
                     >
-                      <div
-                        onClick={() => onOpenLightbox(f)}
-                        className="relative h-40 bg-slate-900 flex items-center justify-center overflow-hidden cursor-pointer"
-                      >
-                        {url ? (
-                          <img
-                            src={url}
-                            alt={f.filmTuru}
-                            loading="lazy"
-                            decoding="async"
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <div className="text-xs text-slate-300 flex flex-col items-center gap-1.5">
-                            <div className="w-5 h-5 border-2 border-slate-500 border-t-teal-400 rounded-full animate-spin" />
-                            <span>Yükleniyor</span>
-                          </div>
-                        )}
-                        <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-900/75 text-white">
-                          {f.filmTuru}
-                          {f.disNo ? ` • ${formatDisNoFdi(f.disNo)}` : ''}
-                        </span>
-                        <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-md text-xs font-semibold bg-teal-600/90 text-white">
-                          {formatDateTimeTR(f.filmTarihi, f.filmSaati)}
-                        </span>
-                      </div>
-                      <div className="p-2.5 bg-white flex-1 flex flex-col justify-between gap-2">
-                        {f.not ? <div className="text-sm text-slate-600 truncate">{f.not}</div> : <div />}
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-100">
-                          <button
-                            type="button"
-                            onClick={() => onOpenLightbox(f)}
-                            className="text-sm font-semibold text-teal-700 hover:underline"
-                          >
-                            Tam Ekran
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleAnalyzeFilmForAnamnez(f);
-                            }}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-semibold transition"
-                          >
-                            <Sparkles className="w-3.5 h-3.5" />
-                            AI Dentogram
-                          </button>
-                          {onEditFilm && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onEditFilm(f);
-                              }}
-                              className="inline-flex items-center gap-1 text-sm font-semibold text-indigo-700 hover:underline"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                              Düzenle
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onDeleteFilm(f);
-                            }}
-                            className="text-sm font-semibold text-rose-600 hover:underline"
-                          >
-                            Sil
-                          </button>
+                      {url ? (
+                        <img
+                          src={url}
+                          alt={f.filmTuru}
+                          loading="lazy"
+                          decoding="async"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="text-xs text-slate-300 flex flex-col items-center gap-1.5">
+                          <div className="w-5 h-5 border-2 border-slate-500 border-t-teal-400 rounded-full animate-spin" />
+                          <span>Yükleniyor</span>
                         </div>
+                      )}
+                      <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-900/75 text-white">
+                        {f.filmTuru}
+                        {f.disNo ? ` • ${formatDisNoFdi(f.disNo)}` : ''}
+                      </span>
+                      <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-md text-xs font-semibold bg-teal-600/90 text-white">
+                        {formatDateTimeTR(f.filmTarihi, f.filmSaati)}
+                      </span>
+                    </div>
+                    <div className="p-2.5 bg-white flex-1 flex flex-col justify-between gap-2">
+                      {f.not ? <div className="text-sm text-slate-600 truncate">{f.not}</div> : <div />}
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-100">
+                        <button
+                          type="button"
+                          onClick={() => onOpenLightbox(f)}
+                          className="text-sm font-semibold text-teal-700 hover:underline"
+                        >
+                          Tam Ekran
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleAnalyzeFilmForAnamnez(f);
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-semibold transition"
+                        >
+                          <Sparkles className="w-3.5 h-3.5" />
+                          AI Dentogram
+                        </button>
+                        {onEditFilm && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onEditFilm(f);
+                            }}
+                            className="inline-flex items-center gap-1 text-sm font-semibold text-indigo-700 hover:underline"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                            Düzenle
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteFilm(f);
+                          }}
+                          className="text-sm font-semibold text-rose-600 hover:underline"
+                        >
+                          Sil
+                        </button>
                       </div>
                     </div>
-                  );
-                })
-              )}
-            </div>
+                  </div>
+                );
+              })
+            )}
           </div>
-        </Sekme>
+        </div>
 
         <PatientProfileModal
           open={showProfileModal}
@@ -1860,7 +1740,7 @@ export default function PatientsTab({
                     </div>
                     {/* Dar ekran: ikincil bilgiler tek kompakt satırda */}
                     <div className="lg:hidden mt-0.5 text-xs sm:text-sm text-slate-500 flex flex-wrap gap-x-3 gap-y-0.5">
-                      {p.telefon && <span>{p.telefon}</span>}
+                      {p.telefon && <span>📞 {p.telefon}</span>}
                       <span>{p.islemSayisi} işlem</span>
                       <span>{p.filmSayisi} film</span>
                       {lastVisit && <span>Son: {formatDateTimeTR(lastVisit, p.lastSaat)}</span>}
@@ -1969,50 +1849,9 @@ export default function PatientsTab({
 
 // Kronolojik işlem geçmişinde gelecek (planlı) randevu satırı — randevu listesindeki 4 aksiyonla
 function UpcomingAppointmentRow({ appt, doctors, todayIso, canAct, onArrived, onNoShow, onEdit, onDelete }) {
-  const defter = useDefter();
   const meta = parseNoteMetadata(appt.not);
   const isToday = appt.tarih === todayIso;
   const saat = [appt.baslangicSaati, appt.bitisSaati].filter(Boolean).join(' – ');
-  if (defter) {
-    return (
-      <div className="df-kayit" style={{ background: 'var(--df-wash)' }}>
-        <div className="tabular-nums">
-          {formatDateTR(appt.tarih)}
-          <div className="text-sm df-mut">{saat}</div>
-        </div>
-        <div className="min-w-0">
-          <span className="font-semibold">{appt.islem}</span>
-          <div className="text-sm df-mut">
-            {[isToday ? 'Bugünkü randevu' : 'Gelecek randevu', meta.implantBrand, meta.cleanNote].filter(Boolean).join(', ')}
-          </div>
-        </div>
-        <div>
-          <DisSemasi disNo={appt.disNo} />
-        </div>
-        <DoctorBadge doktorId={appt.doktorId} doctors={doctors} />
-        <div className="text-right">
-          {canAct && onArrived && isToday && (
-            <button type="button" className="df-cizgi ana" onClick={() => onArrived(appt)}>
-              Geldi
-            </button>
-          )}
-        </div>
-        <DigerMenu
-          etiket={`${appt.islem} randevusu için işlemler`}
-          secenekler={
-            canAct
-              ? [
-                  onArrived && !isToday && ['Geldi', () => onArrived(appt)],
-                  onNoShow && ['Gelmedi', () => onNoShow(appt)],
-                  onEdit && ['Düzenle', () => onEdit(appt)],
-                  onDelete && ['Sil', () => onDelete(appt), true],
-                ]
-              : []
-          }
-        />
-      </div>
-    );
-  }
   const btn = 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition';
   return (
     <div className="px-4 sm:px-5 py-2.5 bg-indigo-50/60 border-l-4 border-indigo-400 flex flex-col lg:flex-row lg:items-center justify-between gap-2">

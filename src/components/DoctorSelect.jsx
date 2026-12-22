@@ -1,13 +1,10 @@
 import { useEffect } from 'react';
 import { Lock, Stethoscope } from 'lucide-react';
-import { useDefter } from '../lib/gorunum';
 import { useRole } from '../lib/role';
 import { formatDoctorName, getDoctorColorStyles, isUzmanHekim } from '../lib/utils';
 
 export function DoctorBadge({ doktorId, doctors = [], size = 'sm' }) {
   const doc = (doctors || []).find((d) => d.id === doktorId);
-  const defter = useDefter();
-  if (defter) return <span className="text-sm df-mut">{doc ? formatDoctorName(doc) : 'Hekim atanmamış'}</span>;
   if (!doc) {
     return (
       <span

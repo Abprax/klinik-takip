@@ -193,12 +193,7 @@ export function getDefaultEndForStart(startVal, preferredEnd = '') {
 }
 
 export function getDoctorColorStyles(colorId = 'teal') {
-  const renk = DOCTOR_COLORS.find((c) => c.id === colorId) || DOCTOR_COLORS[0];
-  // Yeni görünümde renk yalnızca durum anlatır; hekimler renkle ayrılmaz
-  if (typeof document !== 'undefined' && document.documentElement.classList.contains('defter')) {
-    return { ...renk, dot: 'bg-slate-400', bg: 'bg-slate-50', text: 'text-slate-800', border: 'border-slate-200' };
-  }
-  return renk;
+  return DOCTOR_COLORS.find((c) => c.id === colorId) || DOCTOR_COLORS[0];
 }
 
 export function formatDoctorName(doc) {

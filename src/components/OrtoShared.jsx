@@ -33,13 +33,13 @@ const ROZET = 'inline-flex px-2 py-0.5 rounded-md border text-xs font-bold white
 /** Aktif tedavi (mor) / pekiştirme (yeşil) ayrımı her ekranda aynı renkle gösterilir */
 export const ORTO_GRUPLARI = {
   aktif: { label: 'Aktif Ortodontik Tedavi', dolu: 'bg-violet-600', cls: 'bg-violet-50 text-violet-800 border-violet-300' },
-  pekistirme: { label: 'Pekiştirme (Retainer)', dolu: 'bg-teal-600 evre-pekistirme', cls: 'bg-teal-50 text-teal-800 border-teal-300' },
+  pekistirme: { label: 'Pekiştirme (Retainer)', dolu: 'bg-teal-600', cls: 'bg-teal-50 text-teal-800 border-teal-300' },
 };
 export function GrupRozeti({ grup, children }) {
   return <span className={`inline-flex px-2 py-0.5 rounded-md border text-xs font-bold ${ORTO_GRUPLARI[grup].cls}`}>{children || ORTO_GRUPLARI[grup].label}</span>;
 }
 
-const EVRE_CLS = { aktif: 'bg-violet-600', plak: 'bg-amber-600', pekistirme: 'bg-teal-600 evre-pekistirme' };
+const EVRE_CLS = { aktif: 'bg-violet-600', plak: 'bg-amber-600', pekistirme: 'bg-teal-600' };
 
 /** Hastanın evresi: "[Aktif Tedavi · 15. ay] Alt: Şeffaf Plak"; iki evredeyse alt alta. Evre yoksa kart aşaması. */
 export function EvreRozetleri({ item, ozet = true, yatay = false }) {

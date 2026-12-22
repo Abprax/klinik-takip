@@ -19,7 +19,7 @@ const donemAdi = (d) => [donemTurLabel(d.tur), plakMetni(d)].filter(Boolean).joi
 // Süren tedavi koyu, biten tedaviler açık ton: en eski en açık
 const TONLAR = {
   aktif: { suren: 'bg-violet-700 text-white', eski: ['bg-violet-300 text-violet-950', 'bg-violet-200 text-violet-950', 'bg-violet-100 text-violet-950'] },
-  pekistirme: { suren: 'bg-teal-700 text-white evre-pekistirme', eski: ['bg-teal-300 text-teal-950', 'bg-teal-200 text-teal-950', 'bg-teal-100 text-teal-950'] },
+  pekistirme: { suren: 'bg-teal-700 text-white', eski: ['bg-teal-300 text-teal-950', 'bg-teal-200 text-teal-950', 'bg-teal-100 text-teal-950'] },
 };
 function tonu(d, donemler) {
   const ton = TONLAR[grupOf(d)];

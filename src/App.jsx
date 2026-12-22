@@ -75,10 +75,7 @@ import ChangeRequestsModal from './components/ChangeRequestsModal';
 import EditFilmModal from './components/EditFilmModal';
 import EditRecordModal from './components/EditRecordModal';
 import FilmsTab, { LightboxModal } from './components/FilmsTab';
-import { useDefter } from './lib/gorunum';
 import HeaderNav from './components/HeaderNav';
-import BugunDefter from './components/defter/BugunDefter';
-import YanMenu from './components/defter/YanMenu';
 import LoginScreen from './components/LoginScreen';
 import OdemeTakipKarti from './components/OdemeTakipKarti';
 import OrtoKartModal from './components/OrtoKartModal';
@@ -216,7 +213,6 @@ export default function App() {
   const [role, setRole] = useState(null);
   const [roleError, setRoleError] = useState('');
   const [changeRequestsOpen, setChangeRequestsOpen] = useState(false);
-  const defter = useDefter();
   const [changeRequestCount, setChangeRequestCount] = useState(0);
   const isDoctor = role?.rol === 'doktor';
   const isAdmin = role?.rol === 'yonetici';
@@ -1756,66 +1752,36 @@ export default function App() {
   // Doktor yetkisi dışındaki bir sekme adresiyle gelinirse Bugün gösterilir
   const visibleTab = isDoctor && !DOCTOR_TABS.includes(activeTab) ? 'bugun' : activeTab;
 
-  const Bugun = defter ? BugunDefter : TodayTab;
-
   return (
     <RoleContext.Provider value={buildRoleValue(role)}>
-    <div className={defter ? 'df-govde' : 'min-h-screen flex flex-col bg-slate-50 text-slate-800 pb-20 sm:pb-8'}>
+    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-800 pb-20 sm:pb-8">
       <SvgDefs />
 
-      {defter ? (
-        <YanMenu
-          activeTab={visibleTab}
-          onSwitchTab={(id) => {
-            setCurrentPatientDetail(null);
-            handleSwitchTab(id);
-          }}
-          year={year}
-          month={month}
-          allowedTabs={isDoctor ? DOCTOR_TABS : null}
-          isDoctor={isDoctor}
-          changeRequestCount={changeRequestCount}
-          onOpenChangeRequests={() => setChangeRequestsOpen(true)}
-          pendingFilmsCount={pendingFilms.length}
-          onOpenPendingFilms={isAdmin ? () => setPendingModalOpen(true) : undefined}
-          onOpenBackup={isAdmin ? () => setBackupModalOpen(true) : undefined}
-          onOpenChangePassword={() => setChangePasswordOpen(true)}
-          showUpdateButton={isNativeUpdatable()}
-          hasUpdateAvailable={Boolean(updateInfo?.hasUpdate)}
-          onCheckUpdate={handleManualCheckUpdate}
-          onSignOut={handleSignOut}
-          uiZoom={uiZoom}
-          onZoomIn={handleZoomIn}
-          onZoomOut={handleZoomOut}
-          onZoomReset={handleZoomReset}
-        />
-      ) : (
-        <HeaderNav
-          activeTab={HASTA_LISTELERI.includes(visibleTab) ? 'hastalar' : visibleTab}
-          onSwitchTab={(id) => handleSwitchTab(id)}
-          year={year}
-          month={month}
-          allowedTabs={isDoctor ? DOCTOR_TABS : null}
-          tabLabelOverrides={isDoctor ? DOCTOR_TAB_LABELS : null}
-          roleLabel={isDoctor ? 'Doktor Hesabı' : ''}
-          changeRequestCount={changeRequestCount}
-          onOpenChangeRequests={() => setChangeRequestsOpen(true)}
-          pendingFilmsCount={pendingFilms.length}
-          onOpenPendingFilms={isAdmin ? () => setPendingModalOpen(true) : undefined}
-          onOpenBackup={isAdmin ? () => setBackupModalOpen(true) : undefined}
-          onOpenChangePassword={() => setChangePasswordOpen(true)}
-          showUpdateButton={isNativeUpdatable()}
-          hasUpdateAvailable={Boolean(updateInfo?.hasUpdate)}
-          onCheckUpdate={handleManualCheckUpdate}
-          onSignOut={handleSignOut}
-          uiZoom={uiZoom}
-          onZoomIn={handleZoomIn}
-          onZoomOut={handleZoomOut}
-          onZoomReset={handleZoomReset}
-        />
-      )}
+      <HeaderNav
+        activeTab={HASTA_LISTELERI.includes(visibleTab) ? 'hastalar' : visibleTab}
+        onSwitchTab={(id) => handleSwitchTab(id)}
+        year={year}
+        month={month}
+        allowedTabs={isDoctor ? DOCTOR_TABS : null}
+        tabLabelOverrides={isDoctor ? DOCTOR_TAB_LABELS : null}
+        roleLabel={isDoctor ? 'Doktor Hesabı' : ''}
+        changeRequestCount={changeRequestCount}
+        onOpenChangeRequests={() => setChangeRequestsOpen(true)}
+        pendingFilmsCount={pendingFilms.length}
+        onOpenPendingFilms={isAdmin ? () => setPendingModalOpen(true) : undefined}
+        onOpenBackup={isAdmin ? () => setBackupModalOpen(true) : undefined}
+        onOpenChangePassword={() => setChangePasswordOpen(true)}
+        showUpdateButton={isNativeUpdatable()}
+        hasUpdateAvailable={Boolean(updateInfo?.hasUpdate)}
+        onCheckUpdate={handleManualCheckUpdate}
+        onSignOut={handleSignOut}
+        uiZoom={uiZoom}
+        onZoomIn={handleZoomIn}
+        onZoomOut={handleZoomOut}
+        onZoomReset={handleZoomReset}
+      />
 
-      {!defter && isAdmin && pendingFilms.length > 0 && !pendingBannerDismissed && (
+      {isAdmin && pendingFilms.length > 0 && !pendingBannerDismissed && (
         <div className="bg-amber-50 border-b border-amber-200 py-2.5 no-print">
           <div className="max-w-[2200px] w-full mx-auto px-3 sm:px-5 xl:px-6 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs sm:text-sm text-amber-950 min-w-0">
@@ -1848,7 +1814,7 @@ export default function App() {
         </div>
       )}
 
-      <main className={defter ? 'df-icerik' : 'flex-1 max-w-[2200px] w-full mx-auto px-3 sm:px-5 xl:px-6 py-3 sm:py-5'}>
+      <main className="flex-1 max-w-[2200px] w-full mx-auto px-3 sm:px-5 xl:px-6 py-3 sm:py-5">
         <Suspense
           fallback={
             <div className="flex justify-center py-16">
@@ -1857,7 +1823,7 @@ export default function App() {
           }
         >
         {visibleTab === 'bugun' && (
-          <Bugun
+          <TodayTab
             dashboardData={todayDashboard}
             loading={todayDashboardLoading}
             onRefresh={() => loadTodayDashboard({ silent: false })}
@@ -1901,23 +1867,7 @@ export default function App() {
             }}
             onTeklifHaberVer={(item) => openTeklifHaberVer(item, 'tekil')}
             onTeklifKarar={handleTeklifKarar}
-            {...(defter
-              ? {
-                  cerrahiData,
-                  ortoData,
-                  onCerrahiAction: handleCerrahiAction,
-                  onOrtoRandevu: handleOrtoRandevu,
-                  onDeleteAppt: handleAskDeleteAppt,
-                  hastaAdlari: patients,
-                  odemeHastalari,
-                  changeRequestCount,
-                  onOpenChangeRequests: () => setChangeRequestsOpen(true),
-                  pendingFilmsCount: pendingFilms.length,
-                  onOpenPendingFilms: () => setPendingModalOpen(true),
-                }
-              : {})}
             takipSlot={
-              defter ? null : (
               <>
                 <CerrahiTakipKarti
                   cerrahiData={cerrahiData}
@@ -1940,12 +1890,11 @@ export default function App() {
                   />
                 )}
               </>
-              )
             }
           />
         )}
 
-        {!defter && (HASTA_LISTELERI.includes(visibleTab) || (visibleTab === 'hastalar' && !currentPatientDetail)) && (
+        {(HASTA_LISTELERI.includes(visibleTab) || (visibleTab === 'hastalar' && !currentPatientDetail)) && (
           <div className="mb-3 flex gap-1 border-b border-slate-200 no-print">
             {HASTA_ALT_SEKMELERI.map(({ id, label, Icon }) => (
               <button

@@ -1,5 +1,3 @@
-import { useDefter } from '../lib/gorunum';
-import { DisKosesi } from './defter/parcalar';
 import { parseDisNoDisplay, splitTeethFdi } from '../lib/utils';
 
 // Şemadaki sabit konumlar (soldan sağa). Süt dişi aynı birler basamağındaki daimi dişin sütununa oturur.
@@ -17,8 +15,6 @@ const SOL_SLOTLAR = [1, 2, 3, 4, 5, 6, 7, 8];
  * disNo (kayıttaki metin) ya da teeth (sayı dizisi) alır. Çene / bölge adları metin olarak yanında durur.
  */
 export default function DisSemasi({ disNo = '', teeth = null, color = '', size = 'sm', className = '' }) {
-  const defter = useDefter();
-  if (defter) return <DisKosesi disNo={teeth ? teeth.join(', ') : disNo} />;
   const parsed = teeth ? { teeth, etiketler: [] } : parseDisNoDisplay(disNo);
   const { ustSag, ustSol, altSag, altSol } = splitTeethFdi(parsed.teeth);
   const ust = ustSag.length + ustSol.length > 0;
