@@ -2276,6 +2276,35 @@ async function fetchPatientRecordsByName(hastaAdi) {
     .map(mapRecordRow);
 }
 
+const PRIM_ONAY_MESAJI = 'Geçmiş tarihli kayıt olduğu için primi yönetici onayına gönderildi.';
+
+/** Prim istendi ama veritabanı 0 ₺ yazdıysa prim, yönetici onayı bekleyen bir talebe dönüşmüştür. */
+const primOnayaDustu = (istenen, yazilan) => Number(istenen) > 0 && !(Number(yazilan) > 0);
+
+/** Hasta kayıtları; onay bekleyen prim işlenmiş sayılır ki aynı kanalın dolgusuna ikinci prim yazılmasın. */
+async function kanalDenetimiKayitlari(hasta) {
+  const [records, { data: talepler, error }] = await Promise.all([
+    fetchPatientRecordsByName(hasta),
+    supabase
+      .from('degisiklik_talepleri')
+      .select('kayit_id, yeni_deger')
+      .eq('durum', 'bekliyor')
+      .eq('islem', 'guncelle')
+      .ilike('eski_deger->>hasta', escapeLikePattern(String(hasta || '').trim())),
+  ]);
+  if (error) throw error;
+  const bekleyen = new Map(
+    (talepler || []).filter((t) => Number(t.yeni_deger?.birim_prim) > 0).map((t) => [t.kayit_id, t.yeni_deger])
+  );
+  if (bekleyen.size === 0) return records;
+  return records.map((r) => {
+    const t = bekleyen.get(r.id);
+    if (!t || r.birimPrim > 0) return r;
+    const birimPrim = Number(t.birim_prim);
+    return { ...r, birimPrim, toplamPrim: roundCurrency(birimPrim * r.adet) };
+  });
+}
+
 async function validateKanalUstuDolguContext({
   hasta,
   disNo,
@@ -2286,7 +2315,7 @@ async function validateKanalUstuDolguContext({
   requirePrimSplitCheck = true,
 }) {
   if (!isKanalUstuDolguProcedure(islem)) return null;
-  const patientRecords = await fetchPatientRecordsByName(hasta);
+  const patientRecords = await kanalDenetimiKayitlari(hasta);
   const evalResult = evaluateKanalUstuDolgu(disNo, patientRecords, { excludeRecordId });
   const errMsg = getKanalUstuDolguValidationError(evalResult, {
     allowMixedPrim: !requirePrimSplitCheck || primsiz || anamnez,
@@ -2296,7 +2325,7 @@ async function validateKanalUstuDolguContext({
 }
 
 export async function checkKanalUstuDolguEligibility(hasta, disNo, { excludeRecordId = null } = {}) {
-  const patientRecords = await fetchPatientRecordsByName(hasta);
+  const patientRecords = await kanalDenetimiKayitlari(hasta);
   return evaluateKanalUstuDolgu(disNo, patientRecords, { excludeRecordId });
 }
 
@@ -2636,8 +2665,11 @@ export async function addRecord(payload) {
     !anamnez && !arsiv && savedRecord?.id && !isUnknownDate && !isMuayeneProcedure(islem)
       ? await autoKabulTeklifSafe(hasta, tarih)
       : null;
+  const primOnayda =
+    primOnayaDustu(birlesen ? 0 : toplamPrim, savedRecord?.toplamPrim) || Boolean(followUpRecord?.primOnayda);
   const msg = [
     baseMsg,
+    primOnayda ? PRIM_ONAY_MESAJI : '',
     labResult?.message,
     kanalAdim?.message,
     planSync?.message,
@@ -3004,7 +3036,7 @@ async function insertDeliveryFollowUpRecord({
   if (error) throw error;
   const rec = mapRecordRow(data);
   if (!arsiv) await syncRecordToAppointment(rec, 30);
-  return rec;
+  return { ...rec, primOnayda: primOnayaDustu(unitPrim, rec.toplamPrim) };
 }
 
 // Anamnez kayıtları hekime bağlanmaz (mevcut ağız durumu); doktorId yalnızca hasta kartı oluşturulurken kullanılır
@@ -3779,7 +3811,11 @@ export async function reviseRecord(payload) {
 
   return {
     success: true,
-    message: [`İşlem "${newIslem}" olarak revize edildi.`, kanalAdim?.message].filter(Boolean).join(' '),
+    message: [
+      `İşlem "${newIslem}" olarak revize edildi.`,
+      primOnayaDustu(effectiveNewBirimPrim, savedNewRecord.toplamPrim) ? PRIM_ONAY_MESAJI : '',
+      kanalAdim?.message,
+    ].filter(Boolean).join(' '),
     record: savedNewRecord,
   };
 }
@@ -5730,6 +5766,7 @@ export async function completeAppointmentWithPrim(
   // Sıra önemli: önce işlem kaydı, sonra randevu durumu. Arada bağlantı koparsa randevu "Planlandı"
   // kalır ve "Geldi" tekrar denenebilir (var olan kayıt ikinci kez eklenmez).
   let insertedRecordId = null;
+  let primOnayda = false;
   if (!alreadyExists) {
     const { data: insRow, error: insErr } = await supabase.from('kayitlar').insert({
       tarih: appt.tarih,
@@ -5751,9 +5788,10 @@ export async function completeAppointmentWithPrim(
       teslim_durumu: teslimDurumu,
       // Dentin provasında siman bilgisi otomatik eklenen teslim kaydına yazılır
       simantasyon_durumu: deliveryFollowUp ? '' : simText,
-    }).select('id').single();
+    }).select('id, toplam_prim').single();
     if (insErr) throw /row-level security/i.test(insErr.message || '') ? new Error(YETKI_YOK_MESAJI) : insErr;
     insertedRecordId = insRow?.id ?? null;
+    primOnayda = primOnayaDustu(toplamPrim, insRow?.toplam_prim);
   }
   const kaydiGeriAl = async () => {
     if (insertedRecordId) await supabase.from('kayitlar').delete().eq('id', insertedRecordId);
@@ -5847,13 +5885,15 @@ export async function completeAppointmentWithPrim(
   const baseMsg = kanalUstuEval?.primBlocked
     ? `${appt.hasta} tamamlandı — kanal primi işlendiği için Kanal Üstü Dolgu primsiz (0 ₺) kaydedildi.`
     : followUpRecord
-    ? `${appt.hasta}: dentin provası ve teslim kaydı eklendi${followUpPrim > 0 ? ` (teslim primi ${followUpPrim} ₺)` : ' (primsiz)'}.`
+    ? `${appt.hasta}: dentin provası ve teslim kaydı eklendi${followUpRecord.primOnayda ? `. ${PRIM_ONAY_MESAJI}` : followUpPrim > 0 ? ` (teslim primi ${followUpPrim} ₺)` : ' (primsiz)'}.`
+    : primOnayda
+    ? `${appt.hasta} tamamlandı. ${PRIM_ONAY_MESAJI}`
     : effectiveWithPrim && toplamPrim > 0
     ? `${appt.hasta} tamamlandı ve ${toplamPrim} ₺ prim işlendi.`
     : `${appt.hasta} primsiz (0 ₺) olarak tamamlandı.`;
   return {
     success: true,
-    toplamPrim: toplamPrim + followUpPrim,
+    toplamPrim: (primOnayda ? 0 : toplamPrim) + followUpPrim,
     message: ekMesajlar ? `${baseMsg} ${ekMesajlar}` : baseMsg,
     lab: labResult,
     planSync,

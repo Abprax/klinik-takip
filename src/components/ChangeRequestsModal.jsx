@@ -26,6 +26,12 @@ function formatValue(key, value) {
   return String(value);
 }
 
+// Yalnızca prim içeren talep: doktorun geçmiş güne eklediği kaydın primi onay bekliyor
+const primTalebiMi = (t) => {
+  const alanlar = Object.keys(t.yeniDeger || {});
+  return t.islem === 'guncelle' && alanlar.length > 0 && alanlar.every((k) => k === 'birim_prim' || k === 'toplam_prim');
+};
+
 function formatCreated(iso) {
   try {
     return new Date(iso).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' });
@@ -89,8 +95,8 @@ export default function ChangeRequestsModal({ open, doctors = [], onClose, onCha
               </h3>
               <p className="text-xs sm:text-sm text-slate-600">
                 {role.isAdmin
-                  ? 'Hekimlerin geçmiş tarihli kayıtları için gönderdiği düzenleme ve silme talepleri.'
-                  : 'Geçmiş tarihli kayıtlarınız için gönderdiğiniz talepler yönetici onayından sonra kayda işlenir.'}
+                  ? 'Hekimlerin geçmiş tarihli kayıtları için düzenleme, silme ve prim onayı talepleri.'
+                  : 'Geçmiş tarihli kayıtlarınızın düzenleme, silme ve prim talepleri yönetici onayından sonra işlenir.'}
               </p>
             </div>
           </div>
@@ -138,7 +144,7 @@ export default function ChangeRequestsModal({ open, doctors = [], onClose, onCha
                         t.islem === 'sil' ? 'bg-rose-600 text-white' : 'bg-sky-600 text-white'
                       }`}
                     >
-                      {t.islem === 'sil' ? 'SİLME' : 'DÜZENLEME'}
+                      {t.islem === 'sil' ? 'SİLME' : primTalebiMi(t) ? 'PRİM ONAYI' : 'DÜZENLEME'}
                     </span>
                     <DoctorBadge doktorId={t.doktorId} doctors={doctors} />
                     <span className="text-xs text-slate-500">{formatCreated(t.createdAt)}</span>

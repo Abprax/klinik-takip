@@ -24,7 +24,7 @@ Bu proje, `Prim Takip` uygulamanızdan tamamen bağımsız olarak yeni kliniğin
    | 8 | `supabase_orto.sql` | Ortodonti takibi |
    | 9 | `supabase_macrodental_sync.sql` | Macrodental eşitlemesi |
    | 10 | `supabase_denetim_duzeltmeleri.sql` | Güvenlik düzeltmeleri |
-   | 11 | `supabase_kritik_duzeltmeler.sql` | Anlık randevu yenileme, hasta silmede geçmişin temizlenmesi |
+   | 11 | `supabase_kritik_duzeltmeler.sql` | Anlık randevu yenileme, hasta silmede geçmişin temizlenmesi, doktorun geçmiş güne eklediği primin onaya düşmesi |
 
    - **Zaten kurulu bir klinikte** yalnızca henüz çalıştırmadığınız dosyaları, yine bu sırayla çalıştırın. Eski bir dosyayı tekrar çalıştırırsanız ondan sonraki dosyaların hepsini de sırayla tekrar çalıştırın; yoksa eski kurallar yenilerinin yerine geçer.
    - Yönetici hesabını SQL dosyalarından **sonra** eklediyseniz "Hesabınızın erişimi kapalı" ekranı çıkar. SQL Editor'de şunu çalıştırın (e-postayı değiştirin):

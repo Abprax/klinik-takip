@@ -1408,6 +1408,7 @@ export default function App() {
       await loadAppData(year, month);
       loadTodayDashboard({ silent: true });
       showToast(res.message || 'İşlem kaydedildi.', res.lab?.error ? 'error' : 'success');
+      refreshChangeRequestCount();
       await refreshOpenPatientDetail();
     } catch (err) {
       showToast(err.message || 'İşlem kaydedilemedi.', 'error');
@@ -1964,6 +1965,7 @@ export default function App() {
               setPatientsLoaded(false);
               await loadAppData(year, month);
               loadTodayDashboard({ silent: true });
+              refreshChangeRequestCount();
             }}
             showLoading={showLoading}
             hideLoading={hideLoading}

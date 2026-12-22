@@ -56,6 +56,7 @@ import { KanalUstuDolguBanner } from './SharedUI';
 import UnifiedProcedurePicker from './UnifiedProcedurePicker';
 import LabActionChoice, { hasLabAutomation } from './LabActionChoice';
 import { getRptStageError, isRptAction } from '../lib/labFlows';
+import { isRecordDirectlyEditable } from '../lib/role';
 import DentinDeliveryChoice, { getDentinDeliveryError, resolveDentinLabAction } from './DentinDeliveryChoice';
 import TeslimFormuChoice, { getTeslimFormuError } from './TeslimFormuChoice';
 
@@ -1438,6 +1439,11 @@ export default function QuickAddTab({
                 </div>
                 {procMeta.deliveryFollowUp && teslimAnswer === 'Teslim Edildi' && !anamnez && (
                   <div className="text-xs font-semibold text-emerald-700">Teslim kaydına işlenir</div>
+                )}
+                {previewTotalPrim > 0 && !isRecordDirectlyEditable(tarihBelirsiz ? 'Belirsiz' : tarih) && (
+                  <div className="text-xs font-semibold text-amber-700">
+                    Geçmiş tarih: yönetici onayından sonra işlenir
+                  </div>
                 )}
                 {isKanalUstu && kanalUstuEval?.primBlocked && !primsiz && !anamnez && (
                   <div className="text-xs font-semibold text-amber-700">
