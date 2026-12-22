@@ -18,6 +18,8 @@ export default function OrtoDonemModal({ item, donem, onClose, onSaved, showToas
     plakNo: donem.plakNo ?? '',
     plakToplam: donem.plakToplam ?? '',
     not: donem.not || '',
+    erkenNeden: donem.erkenNeden || '',
+    donusNeden: donem.donusNeden || '',
   }));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');

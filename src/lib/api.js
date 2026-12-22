@@ -77,6 +77,7 @@ import {
   tekTekDisler,
 } from './protezVakalari';
 import {
+  aralikEkle,
   buildOrtoListe,
   isOrtoKategori,
   ORTO_CENELER,
@@ -87,7 +88,7 @@ import {
   ortoTedaviCeneleri,
   varsayilanAralik,
 } from './orto';
-import { ortoListeyeGecmisEkle, telDonemi } from './ortoDonem';
+import { ortoListeyeGecmisEkle, pekistirmeDonemi, telDonemi } from './ortoDonem';
 import {
   addDaysIso,
   addMinutesToTime,
@@ -8007,7 +8008,7 @@ function mapOrtoRow(row) {
 }
 
 const ORTO_DONEM_TABLO_YOK =
-  'Tedavi dönemi tablosu henüz kurulmadı. Önce supabase_orto_donem.sql dosyasının veritabanına uygulanması gerekiyor.';
+  'Tedavi dönemi tablosu henüz kurulmadı ya da eski sürümde. Önce supabase_orto_donem.sql dosyasının güncel halinin veritabanına uygulanması gerekiyor.';
 const ortoDonemHatasi = (error) => {
   if (isMissingColumnOrTableError(error)) return new Error(ORTO_DONEM_TABLO_YOK);
   if (isDuplicateKeyError(error)) return new Error('Bu çenede aynı tarihte başlayan aynı tedavi zaten kayıtlı.');
@@ -8027,6 +8028,8 @@ function mapOrtoDonemRow(row) {
     plakNo: row.plak_no ?? null,
     plakToplam: row.plak_toplam ?? null,
     not: row.not_text || '',
+    erkenNeden: row.erken_neden || '',
+    donusNeden: row.donus_neden || '',
   };
 }
 
@@ -8205,6 +8208,8 @@ export async function saveOrtoDonem(hastaId, d) {
     plak_no: plakNo,
     plak_toplam: plakToplam,
     not_text: String(d.not || '').trim(),
+    erken_neden: bitis ? String(d.erkenNeden || '').trim() : '',
+    donus_neden: String(d.donusNeden || '').trim(),
     updated_at: new Date().toISOString(),
   };
   const { data, error } = d.id
@@ -8213,6 +8218,100 @@ export async function saveOrtoDonem(hastaId, d) {
   if (error) throw ortoDonemHatasi(error);
   if (!data || data.length === 0) throw new Error(YETKI_YOK_MESAJI);
   return { success: true, message: 'Tedavi dönemi kaydedildi.' };
+}
+
+async function ortoKartGuncelle(id, patch) {
+  const { data, error } = await supabase
+    .from('orto_hastalar')
+    .update({ ...patch, updated_at: new Date().toISOString() })
+    .eq('id', id)
+    .select('id');
+  if (error) throw error;
+  if (!data || data.length === 0) throw new Error(YETKI_YOK_MESAJI);
+}
+
+/**
+ * Tedaviyi planlanandan erken bitirir: süren aktif dönemler nedeniyle kapanır; hasta pekiştirmeye geçer
+ * (sonraki = 'pekistirme') ya da takipten çıkar ('bitti'). İstenirse söküm seansı ve yeni anlaşılan ücret yazılır.
+ */
+export async function bitirOrtoErken({ item, tarih, neden, not = '', sonraki = 'pekistirme', sokumYaz = false, anlasilan = null }) {
+  if (!ISO_DATE_RE.test(tarih || '') || tarih > toIsoDateLocal(new Date())) throw new Error('Geçerli bir bitiş tarihi giriniz.');
+  if (!neden) throw new Error('Erken bitirme nedenini seçin.');
+  const yeniUcret = anlasilan === null ? null : Number(anlasilan);
+  if (yeniUcret !== null && (!Number.isFinite(yeniUcret) || yeniUcret < 0)) throw new Error('Geçerli bir ücret giriniz.');
+  const suren = item.donemler.filter((d) => d.acik && !pekistirmeDonemi(d.tur));
+  if (suren.length === 0) throw new Error('Süren aktif tedavi yok.');
+  if (suren.some((d) => d.baslangic > tarih)) throw new Error('Bitiş tarihi tedavi başlangıcından önce olamaz.');
+  let yazilan = 0;
+  try {
+    for (const d of suren) {
+      await saveOrtoDonem(item.hastaId, { ...d, bitis: tarih, erkenNeden: neden, not: [d.not, not.trim()].filter(Boolean).join(' · ') });
+      yazilan += 1;
+    }
+    const telli = [...new Set(suren.filter((d) => telDonemi(d.tur)).map((d) => d.cene))];
+    if (sokumYaz && telli.length > 0) {
+      await saveOrtoSeans({
+        item,
+        tarih,
+        islem: ORTO_ISLEM.sokum,
+        cene: telli.length === 2 ? 'cift' : telli[0],
+        not: `Tedavi erken bitirildi: ${neden}`,
+        pekistirmePlani: sonraki === 'pekistirme',
+      });
+    }
+    await ortoKartGuncelle(item.id, {
+      asama: sonraki,
+      sonraki_kontrol: '',
+      sonraki_kontrol_baz: '',
+      ...(sonraki === 'pekistirme' ? { pekistirme_baslangic: tarih, kontrol_araligi: '3a' } : {}),
+    });
+    if (yeniUcret !== null && yeniUcret !== item.anlasilan) await setOrtoAnlasilanUcret(item.hasta, yeniUcret);
+  } catch (err) {
+    if (yazilan === 0) throw err;
+    throw Object.assign(new Error(`Erken bitirme yarım kaldı, hasta panelini kontrol edin: ${err.message}`), { kismi: true });
+  }
+  return { success: true, message: `${item.hasta}: tedavi erken bitirildi.` };
+}
+
+/**
+ * Pekiştirmedeki hastayı yeniden aktif tedaviye alır. Önceki tedavi ve pekiştirme geçmişte kalır:
+ * bitişi yalnızca kart aşamasından bilinen dönemler, aşama değişince yeniden açılmasın diye tarihleriyle yazılır.
+ */
+export async function ortoAktifeDon({ item, tarih, cene, tur, neden, not = '', sonrakiKontrol = '' }) {
+  if (!ISO_DATE_RE.test(tarih || '') || tarih > toIsoDateLocal(new Date())) throw new Error('Geçerli bir dönüş tarihi giriniz.');
+  if (!cene) throw new Error('Hangi çenede tedaviye dönüldüğünü seçin.');
+  if (!tur) throw new Error('Yeni tedavi türünü seçin.');
+  const ceneler = ortoTedaviCeneleri(cene);
+  const donenler = item.donemler.filter((d) => ceneler.includes(d.cene));
+  if (donenler.some((d) => d.acik && !pekistirmeDonemi(d.tur))) throw new Error('Bu çenede zaten süren bir aktif tedavi var.');
+  if (donenler.some((d) => d.acik && d.baslangic > tarih)) throw new Error('Dönüş tarihi pekiştirme başlangıcından önce olamaz.');
+  let yazilan = 0;
+  try {
+    for (const d of item.donemler) {
+      const pekistirme = pekistirmeDonemi(d.tur);
+      if (d.acik && pekistirme && ceneler.includes(d.cene)) await saveOrtoDonem(item.hastaId, { ...d, bitis: tarih });
+      else if (d.kartKapatti && !pekistirme) await saveOrtoDonem(item.hastaId, { ...d, bitis: d.bitis || tarih });
+      else if (d.acik && pekistirme && d.kaynak === 'kart') await saveOrtoDonem(item.hastaId, { ...d, bitis: '' });
+      else continue;
+      yazilan += 1;
+    }
+    for (const c of ceneler) {
+      await saveOrtoDonem(item.hastaId, { cene: c, tur, baslangic: tarih, donusNeden: neden || 'Pekiştirmeden dönüş', not });
+      yazilan += 1;
+    }
+    const aralik = varsayilanAralik(tur);
+    await ortoKartGuncelle(item.id, {
+      asama: 'aktif',
+      pekistirme_baslangic: '',
+      kontrol_araligi: aralik,
+      sonraki_kontrol: sonrakiKontrol || aralikEkle(tarih, aralik),
+      sonraki_kontrol_baz: [tarih, item.sonKontrol || ''].sort().pop(),
+    });
+  } catch (err) {
+    if (yazilan === 0) throw err;
+    throw Object.assign(new Error(`Aktif tedaviye dönüş yarım kaldı, hasta panelini kontrol edin: ${err.message}`), { kismi: true });
+  }
+  return { success: true, message: `${item.hasta}: aktif tedaviye alındı.` };
 }
 
 export async function deleteOrtoDonem(id) {
@@ -8336,6 +8435,8 @@ export async function saveOrtoSeans({
   odemeYontemi = 'Nakit',
   odemeTarihi = '',
   donemler = [],
+  pekistirmePlani = true,
+  aktifeDonTuru = '',
 }) {
   const bugun = toIsoDateLocal(new Date());
   if (!ISO_DATE_RE.test(tarih || '')) throw new Error('Geçerli bir tarih seçiniz.');
@@ -8349,8 +8450,8 @@ export async function saveOrtoSeans({
     throw new Error('Ödeme tarihi bugün ya da geçmiş bir gün olmalıdır.');
   }
   // Pekiştirme işlemleri çeneye yazılır; çift çeneli tedavide hangi çene olduğu seçilmelidir.
-  if (ORTO_PEKISTIRME_ISLEMDEN[islem] && !cene) {
-    throw new Error('Pekiştirme işleminin hangi çeneye yapıldığını seçin.');
+  if ((ORTO_PEKISTIRME_ISLEMDEN[islem] || islem === ORTO_ISLEM.plakOlcu || aktifeDonTuru) && !cene) {
+    throw new Error('İşlemin hangi çeneye yapıldığını seçin.');
   }
 
   // O günkü planlı randevu varsa aynı saate yazılır; böylece randevu da "Tamamlandı" olur.
@@ -8403,7 +8504,7 @@ export async function saveOrtoSeans({
   // türetilir (hesaplaOrtoDurum). Böylece Hızlı Kayıt / randevu ile girilen kayıt da sayılır, kayıt
   // silinince durum düzelir ve geriye dönük girilen eski seans yeni durumu ezmez.
   // Söküm: sökülen çenede pekiştirme henüz yoksa "Sabit Tel (Planlandı)" yazılır.
-  if (islem === ORTO_ISLEM.sokum) {
+  if (islem === ORTO_ISLEM.sokum && pekistirmePlani) {
     const telli = (item.donemler || []).filter((d) => d.acik && telDonemi(d.tur)).map((d) => d.cene);
     const sokulen =
       cene === 'ust' || cene === 'alt' ? [cene] : telli.length ? telli : ortoTedaviCeneleri(item.cene);
@@ -8428,6 +8529,13 @@ export async function saveOrtoSeans({
     }
   }
   let donemHatasi = '';
+  if (aktifeDonTuru) {
+    try {
+      await ortoAktifeDon({ item, tarih, cene, tur: aktifeDonTuru, sonrakiKontrol });
+    } catch (err) {
+      donemHatasi = err.message;
+    }
+  }
   for (const d of donemler) {
     try {
       await saveOrtoDonem(item.hastaId, d);

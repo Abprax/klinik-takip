@@ -3,37 +3,41 @@ import { FileSpreadsheet, RefreshCw, Search, UserPlus } from 'lucide-react';
 import { exportWorkbookToExcel } from '../lib/excelExport';
 import {
   ORTO_RANDEVU_ISLEM_GRUPLARI,
-  ortoAsama,
   ortoPekistirmeOzet,
   ortoRandevuIslemGrubu,
   randevuIslemFiltrele,
 } from '../lib/orto';
+import { evreMetni } from '../lib/ortoDonem';
 import { useRole } from '../lib/role';
 import { formatDateTR, formatDoctorName, formatTL, toIsoDateLocal } from '../lib/utils';
 import ExcelSheetModal from './ExcelSheetModal';
 import { BorcFiltreleri, GenelBorcBilgisi, hastaBul, hastaHaritasi, odemeDurumuMetni } from './OdemeTakipKarti';
 import { hekimAdi, IslemFiltresi, RandevuSatirlari } from './RandevuSatirlari';
-import { AsamaBadge, OrtoActions, PlakBekliyorBadge, TakipBadge, TedaviRozetleri, takipDurumu } from './OrtoShared';
+import { EvreRozetleri, OrtoActions, TakipBadge, takipDurumu } from './OrtoShared';
 
 const RANDEVU_BEKLEYEN = (i) =>
   ['gecmis', 'yaklasan', 'belirsiz'].includes(i.takip) || (i.asama === 'hazir' && !i.randevu);
 
-const FILTRELER = [
+const evrede = (id) => (i) => i.evreler.some((e) => e.id === id);
+// Tedavinin neresinde: bir çenesi aktif, diğeri pekiştirmede olan hasta iki evrede de görünür
+const EVRE_FILTRELERI = [
+  { id: 'baslamamis', label: 'Henüz Başlamamış', cls: 'border-sky-600 bg-sky-600', test: (i) => ['ilk_muayene', 'on_tedavi', 'hazir'].includes(i.asama) },
+  { id: 'aktif', label: 'Aktif Tedavi', cls: 'border-violet-600 bg-violet-600', test: evrede('aktif') },
+  { id: 'plak_bekleyen', label: 'Plak Teslimi Bekliyor', cls: 'border-amber-600 bg-amber-600', test: evrede('plak') },
+  { id: 'pekistirme', label: 'Pekiştirme', cls: 'border-teal-600 bg-teal-600', test: evrede('pekistirme') },
+  { id: 'biten', label: 'Biten / Bırakan', cls: 'border-slate-600 bg-slate-600', test: (i) => i.asama === 'bitti' || i.asama === 'birakti' },
+];
+const TAKIP_FILTRELERI = [
+  { id: 'tumu', label: 'Tümü', test: () => true },
   { id: 'bekleyen', label: 'Randevu Bekleyen', test: RANDEVU_BEKLEYEN },
   // Kartsız hastaları da içeren ayrı listeden gelir (randevuluHastalar)
   { id: 'randevulu', label: 'Randevulu Hastalar', test: (i) => Boolean(i.randevu) },
-  { id: 'aktif', label: 'Aktif Tedavi', test: (i) => i.asama === 'aktif' },
-  { id: 'baslamamis', label: 'Henüz Başlamamış', test: (i) => ['ilk_muayene', 'on_tedavi', 'hazir'].includes(i.asama) },
-  // Bir çenesi aktif, diğeri pekiştirmede olan hasta iki listede de görünür
-  { id: 'pekistirme', label: 'Pekiştirme (Retainer)', test: (i) => i.asama === 'pekistirme' || (i.asama === 'aktif' && i.acikGruplar.includes('pekistirme')) },
-  { id: 'plak_bekleyen', label: 'Plak Bekleyen', test: (i) => Boolean(i.plakBekliyor) },
   { id: 'borclu', label: 'Orto Borcu Olan', test: (i) => i.kalan > 0 },
-  { id: 'biten', label: 'Biten / Bırakan', test: (i) => i.asama === 'bitti' || i.asama === 'birakti' },
-  { id: 'tumu', label: 'Tümü', test: () => true },
 ];
+const FILTRELER = [...EVRE_FILTRELERI, ...TAKIP_FILTRELERI];
 
 const GRID =
-  'xl:grid xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1.2fr)_minmax(0,1.4fr)_minmax(0,1.2fr)_21rem] xl:gap-4 xl:items-center';
+  'xl:grid xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1.8fr)_minmax(0,1.3fr)_minmax(0,1fr)_20rem] xl:gap-4 xl:items-center';
 
 const randevuMetni = (r) => [r.islem || 'İşlem belirtilmemiş', r.disNo].filter(Boolean).join(' · ');
 const RANDEVU_BASLIKLARI = ['Hasta', 'Telefon', 'Aşama', 'Kart', 'Randevu', 'İşlem', 'Hekim', 'Genel Bakiye (₺)', 'Ödeme Durumu'];
@@ -97,7 +101,7 @@ export default function OrtoTab({
     return {
       Hasta: i.hasta,
       Telefon: i.telefon || hasta?.telefon || '',
-      Aşama: i.kartsiz ? '' : ortoAsama(i.asama).label,
+      Aşama: i.kartsiz ? '' : evreMetni(i),
       Kart: i.kartsiz ? 'Kartsız' : '',
       Randevu: i.randevular.map((r) => `${formatDateTR(r.tarih)} ${r.baslangicSaati}`.trim()).join('\n'),
       İşlem: i.randevular.map(randevuMetni).join('\n'),
@@ -124,10 +128,9 @@ export default function OrtoTab({
     return {
       Hasta: i.hasta,
       Telefon: i.telefon || '',
-      Aşama: ortoAsama(i.asama).label,
+      Aşama: evreMetni(i),
       Tedavi: i.tedaviOzet || '',
       Pekiştirme: ortoPekistirmeOzet(i),
-      Ay: i.kacinciAy || '',
       'Takip Durumu': takipDurumu(i)[0],
       'Son Kontrol': formatDateTR(i.sonKontrol),
       'Sonraki Kontrol': formatDateTR(i.sonrakiKontrol),
@@ -149,7 +152,7 @@ export default function OrtoTab({
         sheets: secilenler.map((s) => ({
           name: s.label,
           rows: s.liste.map(s.satir || excelSatiri),
-          emptyHeaders: s.basliklar || ['Hasta', 'Telefon', 'Aşama', 'Tedavi', 'Pekiştirme', 'Ay', 'Takip Durumu', 'Son Kontrol', 'Sonraki Kontrol', 'Randevu', 'Orto Anlaşılan (₺)', 'Orto Ödenen (₺)', 'Orto Kalan (₺)', 'Genel Bakiye (₺)', 'Ödeme Durumu', 'Son Ödeme'],
+          emptyHeaders: s.basliklar || ['Hasta', 'Telefon', 'Aşama', 'Tedavi', 'Pekiştirme', 'Takip Durumu', 'Son Kontrol', 'Sonraki Kontrol', 'Randevu', 'Orto Anlaşılan (₺)', 'Orto Ödenen (₺)', 'Orto Kalan (₺)', 'Genel Bakiye (₺)', 'Ödeme Durumu', 'Son Ödeme'],
         })),
       });
       setExcelAcik(false);
@@ -170,6 +173,12 @@ export default function OrtoTab({
     return { alinan, paylar: Array.from(paylar) };
   }, [items]);
   const kartsiz = ortoData?.kartsizHastalar || [];
+  const filtreSec = (id) => {
+    setArama('');
+    setIslemGrubu('tumu');
+    setSecilen(id);
+  };
+  const filtreAcik = (id) => filtre === id && (!arama || filtre === 'randevulu');
 
   return (
     <section className="space-y-3">
@@ -247,6 +256,23 @@ export default function OrtoTab({
           </div>
         )}
 
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2" role="group" aria-label="Tedavi aşaması">
+          {EVRE_FILTRELERI.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              aria-pressed={filtre === f.id}
+              onClick={() => filtreSec(f.id)}
+              className={`rounded-xl border-2 px-3 py-2 text-left transition ${
+                filtreAcik(f.id) ? `${f.cls} text-white` : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+              }`}
+            >
+              <span className="block text-xl font-extrabold tabular-nums">{sayilar[f.id]}</span>
+              <span className="block text-xs sm:text-sm font-semibold">{f.label}</span>
+            </button>
+          ))}
+        </div>
+
         <div className="flex flex-col lg:flex-row lg:items-center gap-2.5">
           <div className="relative lg:w-72 shrink-0">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -259,18 +285,14 @@ export default function OrtoTab({
             />
           </div>
           <div className="flex flex-wrap gap-1.5">
-            {FILTRELER.map((f) => (
+            {TAKIP_FILTRELERI.map((f) => (
               <button
                 key={f.id}
                 type="button"
                 aria-pressed={filtre === f.id}
-                onClick={() => {
-                  setArama('');
-                  setIslemGrubu('tumu');
-                  setSecilen(f.id);
-                }}
+                onClick={() => filtreSec(f.id)}
                 className={`px-2.5 py-1.5 rounded-lg border text-xs sm:text-sm font-semibold transition ${
-                  filtre === f.id && (!arama || filtre === 'randevulu')
+                  filtreAcik(f.id)
                     ? 'border-violet-600 bg-violet-600 text-white'
                     : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-600'
                 }`}
@@ -317,7 +339,7 @@ export default function OrtoTab({
           <>
             <div className={`hidden ${GRID} px-5 py-1.5 bg-slate-50 border-b border-slate-100 text-xs font-bold text-slate-500`}>
               <span>Hasta</span>
-              <span>Tedavi</span>
+              <span>Aşama</span>
               <span>{filtre === 'randevulu' ? 'Randevu' : 'Kontrol'}</span>
               <span>Orto Borcu</span>
               <span />
@@ -334,12 +356,10 @@ export default function OrtoTab({
                       >
                         {i.hasta}
                       </button>
-                      {i.kartsiz ? (
+                      {i.kartsiz && (
                         <span className="inline-flex px-2 py-0.5 rounded-md border bg-slate-100 text-slate-600 border-slate-200 text-xs font-bold whitespace-nowrap">
                           Kartsız
                         </span>
-                      ) : (
-                        <AsamaBadge asama={i.asama} />
                       )}
                     </div>
                     {(i.telefon || hastaBul(cari, i.hasta)?.telefon) && (
@@ -350,13 +370,7 @@ export default function OrtoTab({
                     <GenelBorcBilgisi patient={hastaBul(cari, i.hasta)} />
                   </div>
                   <div className="text-sm text-slate-700 min-w-0">
-                    {i.tedaviOzet ? <TedaviRozetleri item={i} /> : <span className="text-slate-400">{i.kartsiz ? '—' : 'Tedavi belirlenmedi'}</span>}
-                    {i.kacinciAy && <span className="text-slate-500"> · {i.kacinciAy}. ay</span>}
-                    {i.plakBekliyor && (
-                      <div className="mt-1">
-                        <PlakBekliyorBadge item={i} />
-                      </div>
-                    )}
+                    {i.kartsiz ? <span className="text-slate-400">—</span> : <EvreRozetleri item={i} />}
                   </div>
                   <div className="min-w-0 space-y-0.5">
                     {filtre === 'randevulu' ? (

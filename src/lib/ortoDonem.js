@@ -5,6 +5,7 @@
 // Saf modüldür (veritabanı / React bağımlılığı yoktur).
 import {
   gunFarki,
+  ortoAsama,
   ORTO_ISLEM,
   ORTO_PEKISTIRME_ISLEMDEN,
   ORTO_TURLER,
@@ -15,8 +16,8 @@ import {
 export const ORTO_DONEM_TURLERI = [
   ...ORTO_TURLER.map((t) => ({ ...t, grup: 'aktif' })),
   { id: 'aparey', label: 'Aparey', grup: 'aktif' },
-  { id: 'sabit_tel', label: 'Sabit Tel (Pekiştirme)', grup: 'pekistirme' },
-  { id: 'essix', label: 'Essix Plak (Pekiştirme)', grup: 'pekistirme' },
+  { id: 'sabit_tel', label: 'Lingual Retainer', grup: 'pekistirme' },
+  { id: 'essix', label: 'Essix Plak', grup: 'pekistirme' },
 ];
 export const CENELER = [
   { id: 'ust', label: 'Üst' },
@@ -47,7 +48,7 @@ export function sureMetni(baslangic, bitis) {
 }
 
 const yeniDonem = (x) => ({
-  id: '', bitis: '', tahminiBitis: '', plakNo: null, plakToplam: null, not: '', bitisElle: '', kapali: false, ...x,
+  id: '', bitis: '', tahminiBitis: '', plakNo: null, plakToplam: null, not: '', bitisElle: '', erkenNeden: '', donusNeden: '', kapali: false, ...x,
 });
 
 function ceneDonemleri(cene, { item, manuel, records, ilkBaslangicKaydi }) {
@@ -85,7 +86,7 @@ function ceneDonemleri(cene, { item, manuel, records, ilkBaslangicKaydi }) {
   const donemler = [];
   let aktif = null; // çenede aynı anda tek aktif tedavi olur
   const pekistirme = {}; // sabit tel ile Essix aynı çenede birlikte kullanılabilir
-  const surer = (d, tarih) => Boolean(d) && !d.kapali && (!d.bitis || d.bitis > tarih);
+  const surer = (d, tarih) => Boolean(d) && (d.bitis ? d.bitis > tarih : !d.kapali);
   const kapat = (d, tarih) => {
     if (!d || d.kapali || d.bitis) return;
     d.bitis = tarih;
@@ -98,7 +99,10 @@ function ceneDonemleri(cene, { item, manuel, records, ilkBaslangicKaydi }) {
     }
     if (o.tip === 'pekistirme') {
       // Aynı gün ya da sonra başlayan yeni tedavi (ör. nüks) kapanmaz
-      if (aktif && aktif.baslangic < o.tarih) kapat(aktif, o.tarih);
+      if (surer(aktif, o.tarih) && aktif.baslangic < o.tarih) {
+        kapat(aktif, o.tarih);
+        aktif.kartKapatti = true; // hasta aktif tedaviye dönerse bu bitiş ayrıca yazılmalıdır
+      }
       return;
     }
     const d = o.donem;
@@ -131,8 +135,10 @@ function ceneDonemleri(cene, { item, manuel, records, ilkBaslangicKaydi }) {
   // Pekiştirmeye geçiş günü bilinmiyorsa ya da tedavi bitti / bırakıldıysa açık dönem kalmaz
   donemler.forEach((d) => {
     const pek = pekistirmeDonemi(d.tur);
+    if (d.kapali) return;
     if (item.asama === 'birakti' || (item.asama === 'bitti' && !pek)) d.kapali = true;
     else if (item.asama === 'pekistirme' && !pek && !iso(item.pekistirmeBaslangic)) d.kapali = true;
+    if (d.kapali) d.kartKapatti = true;
   });
   return donemler;
 }
@@ -175,6 +181,97 @@ export function seansNotuAyir(metin) {
   return { not: s.slice(0, i).replace(/[\s|]+$/, '').trim(), sonraki: s.slice(i + SONRAKI_ETIKETI.length).trim() };
 }
 
+/** Başlangıçtan bugüne kaçıncı ay (ilk ay 1) */
+export function kacinciAy(baslangic, bugun) {
+  const gun = gunFarki(baslangic, bugun);
+  if (gun === null || gun < 0) return null;
+  const [y1, m1, d1] = baslangic.split('-').map(Number);
+  const [y2, m2, d2] = bugun.split('-').map(Number);
+  return (y2 - y1) * 12 + (m2 - m1) - (d2 < d1 ? 1 : 0) + 1;
+}
+
+/** Aralıksız süren aynı grup dönemlerin ilk günü: tel → plak geçişinde aktif tedavi telle başlamıştır. */
+function evreBaslangici(donem, donemler) {
+  let ilk = donem;
+  for (;;) {
+    const onceki = donemler.find(
+      (d) =>
+        d !== ilk &&
+        d.cene === ilk.cene &&
+        pekistirmeDonemi(d.tur) === pekistirmeDonemi(ilk.tur) &&
+        d.bitis &&
+        d.bitis === ilk.baslangic &&
+        d.baslangic < ilk.baslangic
+    );
+    if (!onceki) return ilk.baslangic;
+    ilk = onceki;
+  }
+}
+
+/** Hocanın kendi labında yaptırdığı plaklar ölçüden sonraki hafta teslim edilir */
+export const PLAK_TESLIM_GUN = 7;
+
+/** Ölçüsü alınmış, teslim edilmemiş plaklar (şeffaf plak ve Essix), çene çene */
+function plakBekleyenler({ item, donemler, records, todayIso }) {
+  const sonuc = [];
+  CENELER.forEach(({ id }) => {
+    const son = (islem) =>
+      records
+        .filter((r) => {
+          if (r.islem !== islem) return false;
+          const c = ortoKayitCeneleri(r.disNo, item.cene);
+          return (c.length ? c : ortoTedaviCeneleri(item.cene)).includes(id);
+        })
+        .pop()?.tarih || '';
+    const olcu = son(ORTO_ISLEM.plakOlcu);
+    const teslim = [
+      son(ORTO_ISLEM.plak),
+      ...donemler.filter((d) => d.cene === id && d.tur === 'plak' && d.kaynak === 'elle' && !d.donusNeden).map((d) => d.baslangic),
+    ].sort().pop();
+    // Ölçüden sonra tedavi erken bitirildiyse o plak artık beklenmez
+    const vazgecildi = donemler.some((d) => d.cene === id && d.erkenNeden && d.bitis >= olcu);
+    if (olcu && olcu > (teslim || '') && !vazgecildi && !['bitti', 'birakti'].includes(item.asama)) {
+      sonuc.push({ cene: id, tur: 'plak', tarih: olcu });
+    }
+    if (item.asama !== 'birakti' && (id === 'ust' ? item.pekistirmeUst : item.pekistirmeAlt) === 'essix_olcu') {
+      const tarih = son(ORTO_ISLEM.essixOlcu) || iso(id === 'ust' ? item.pekistirmeUstTarih : item.pekistirmeAltTarih);
+      if (!donemler.some((d) => d.acik && d.cene === id && d.tur === 'essix' && (d.baslangic || '') >= tarih)) {
+        sonuc.push({ cene: id, tur: 'essix', tarih });
+      }
+    }
+  });
+  return sonuc.map((b) => ({ ...b, gun: gunFarki(b.tarih, todayIso) }));
+}
+
+/** Hastanın içinde bulunduğu evre(ler): aktif tedavi, plak teslimi, pekiştirme; kaçıncı ay / gün */
+function evreleriBul({ item, donemler, bekleyen, todayIso }) {
+  const evreler = [];
+  const acik = donemler.filter((d) => d.acik);
+  const aktif = acik.filter((d) => !pekistirmeDonemi(d.tur));
+  const pek = acik.filter((d) => pekistirmeDonemi(d.tur));
+  const enEski = (liste) => liste.map((d) => evreBaslangici(d, donemler)).filter(Boolean).sort()[0] || '';
+  const ekle = (id, baslangic, ozet) => evreler.push({ id, baslangic, ay: kacinciAy(baslangic, todayIso), ozet });
+  if (aktif.length || (item.asama === 'aktif' && !pek.length)) {
+    ekle('aktif', aktif.length ? enEski(aktif) : iso(item.baslangic), donemOzeti(aktif));
+  }
+  if (bekleyen.length) {
+    const tarih = bekleyen.map((b) => b.tarih).filter(Boolean).sort()[0] || '';
+    evreler.push({ id: 'plak', baslangic: tarih, ay: null, gun: gunFarki(tarih, todayIso), ozet: donemOzeti(bekleyen) });
+  }
+  if (item.asama !== 'bitti' && (pek.length || (item.asama === 'pekistirme' && !aktif.length))) {
+    ekle('pekistirme', (pek.length ? enEski(pek) : '') || iso(item.pekistirmeBaslangic), donemOzeti(pek));
+  }
+  return evreler;
+}
+
+export const EVRE_KISA = { aktif: 'Aktif Tedavi', plak: 'Plak Teslimi Bekliyor', pekistirme: 'Pekiştirme' };
+export const evreSuresi = (e) => (e.id === 'plak' ? (e.gun === null ? '' : e.gun === 0 ? 'bugün' : `${e.gun} gün`) : e.ay ? `${e.ay}. ay` : '');
+/** "Aktif Tedavi 15. ay + Pekiştirme 2. ay" ya da kart aşaması (İlk Muayene, Bitti ...) */
+export const evreMetni = (item) =>
+  item.evreler?.length
+    ? item.evreler.map((e) => [EVRE_KISA[e.id], evreSuresi(e)].filter(Boolean).join(' ')).join(' + ')
+    : ortoAsama(item.asama).label;
+
 /** Plak tedavisinde kaçıncı plakta: "8/24. plak" / "" */
 export const plakMetni = (d) =>
   d.tur === 'plak' && d.plakNo ? `${d.plakNo}${d.plakToplam ? `/${d.plakToplam}` : ''}. plak` : '';
@@ -202,12 +299,8 @@ export function ortoGecmisiEkle({ item, manuel = [], records = [], gelinmeyen = 
   const planli = manuel.filter((d) => d.planli);
   const planliGoster = donemler.length === 0 ? planli : [];
 
-  const olcude = CENELER.map((c) => c.id).filter((c) => {
-    if ((c === 'ust' ? item.pekistirmeUst : item.pekistirmeAlt) !== 'essix_olcu') return false;
-    const olcu = gecerli.filter((r) => r.islem === ORTO_ISLEM.essixOlcu).pop()?.tarih || '';
-    return !acik.some((d) => d.cene === c && d.tur === 'essix' && (d.baslangic || '') >= olcu);
-  });
-  const plakBekliyor = item.asama !== 'birakti' && olcude.length > 0;
+  const bekleyen = plakBekleyenler({ item, donemler, records: gecerli, todayIso });
+  const evreler = evreleriBul({ item, donemler, bekleyen, todayIso });
 
   const tedavi = (tarih, disNo, islem) => {
     const c = ortoKayitCeneleri(disNo);
@@ -265,8 +358,9 @@ export function ortoGecmisiEkle({ item, manuel = [], records = [], gelinmeyen = 
     acikOzet: donemOzeti(acik),
     acikGruplar: [...new Set(acik.map((d) => turOf(d.tur).grup))].sort(),
     tedaviOzet: donemOzeti(acikAktif.length ? acikAktif : acik) || donemOzeti(planliGoster),
-    olcudeCeneler: olcude,
-    plakBekliyor,
+    evreler,
+    plakBekleyenler: bekleyen,
+    plakBekliyor: bekleyen.length > 0,
     // Bütün çenelerin aktif tedavisi bitti ama hasta hâlâ Aktif aşamada
     sokumVar: item.asama === 'aktif' && aktifDonemler.length > 0 ? acikAktif.length === 0 : item.sokumVar,
     kontroller,

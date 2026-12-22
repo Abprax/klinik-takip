@@ -1,5 +1,6 @@
 import { CalendarPlus, ClipboardCheck, MessageCircle, X } from 'lucide-react';
 import { ortoAsama, ortoKontrolMesaji } from '../lib/orto';
+import { EVRE_KISA, evreMetni, evreSuresi, PLAK_TESLIM_GUN } from '../lib/ortoDonem';
 import { formatDateTR } from '../lib/utils';
 import { buildWaMeUrl, normalizeTurkishPhoneToE164 } from '../lib/whatsappReminderUtils';
 
@@ -22,7 +23,7 @@ export function OrtoTag({ item }) {
       title="Ortodonti hastası"
       className="inline-flex px-2 py-0.5 rounded-md bg-violet-600 text-white text-xs font-bold whitespace-nowrap"
     >
-      Orto · {ortoAsama(item.asama).label}
+      Orto · {evreMetni(item)}
     </span>
   );
 }
@@ -31,37 +32,42 @@ const ROZET = 'inline-flex px-2 py-0.5 rounded-md border text-xs font-bold white
 
 /** Aktif tedavi (mor) / pekiştirme (yeşil) ayrımı her ekranda aynı renkle gösterilir */
 export const ORTO_GRUPLARI = {
-  aktif: { label: 'Aktif Tedavi', dolu: 'bg-violet-600', cls: 'bg-violet-50 text-violet-800 border-violet-300' },
+  aktif: { label: 'Aktif Ortodontik Tedavi', dolu: 'bg-violet-600', cls: 'bg-violet-50 text-violet-800 border-violet-300' },
   pekistirme: { label: 'Pekiştirme (Retainer)', dolu: 'bg-teal-600', cls: 'bg-teal-50 text-teal-800 border-teal-300' },
 };
 export function GrupRozeti({ grup, children }) {
   return <span className={`inline-flex px-2 py-0.5 rounded-md border text-xs font-bold ${ORTO_GRUPLARI[grup].cls}`}>{children || ORTO_GRUPLARI[grup].label}</span>;
 }
 
-/** Süren tedaviler: aktif olan mor, pekiştirme yeşil rozetle; ikisi de yoksa planlanan */
-export function TedaviRozetleri({ item }) {
-  if (!item.aktifOzet && !item.pekistirmeOzet) {
-    return item.tedaviOzet ? <span className="text-sm text-slate-600">Planlanan: {item.tedaviOzet}</span> : null;
+const EVRE_CLS = { aktif: 'bg-violet-600', plak: 'bg-amber-600', pekistirme: 'bg-teal-600' };
+
+/** Hastanın evresi: "[Aktif Tedavi · 15. ay] Alt: Şeffaf Plak"; iki evredeyse alt alta. Evre yoksa kart aşaması. */
+export function EvreRozetleri({ item, ozet = true, yatay = false }) {
+  if (item.kartsiz) return null;
+  if (!item.evreler?.length) {
+    return (
+      <span className="inline-flex flex-wrap items-center gap-1.5">
+        <AsamaBadge asama={item.asama} />
+        {ozet && item.tedaviOzet && <span className="text-sm text-slate-600">Planlanan: {item.tedaviOzet}</span>}
+      </span>
+    );
   }
   return (
-    <span className="inline-flex flex-wrap gap-1">
-      {item.aktifOzet && <GrupRozeti grup="aktif">Aktif · {item.aktifOzet}</GrupRozeti>}
-      {item.pekistirmeOzet && (
-        <GrupRozeti grup="pekistirme">Pekiştirme · {item.pekistirmeOzet.replaceAll(' (Pekiştirme)', '')}</GrupRozeti>
-      )}
-    </span>
-  );
-}
-
-export function PlakBekliyorBadge({ item }) {
-  if (!item?.plakBekliyor) return null;
-  const gun = item.plakBeklemeGun;
-  return (
-    <span
-      title={item.plakOlcuTarihi ? `Ölçü: ${formatDateTR(item.plakOlcuTarihi)}` : undefined}
-      className={`${ROZET} bg-amber-100 text-amber-900 border-amber-300`}
-    >
-      Plak Bekleniyor{gun > 0 ? ` · ${gun} gün` : ''}
+    <span className={`flex gap-1 ${yatay ? 'flex-row flex-wrap gap-x-3' : 'flex-col'}`}>
+      {item.evreler.map((e) => {
+        const gecikti = e.id === 'plak' && e.gun > PLAK_TESLIM_GUN;
+        return (
+          <span key={e.id} className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+            <span
+              title={e.baslangic ? `${formatDateTR(e.baslangic)} tarihinden beri` : undefined}
+              className={`${ROZET} text-white border-transparent tabular-nums ${gecikti ? 'bg-rose-600' : EVRE_CLS[e.id]}`}
+            >
+              {[EVRE_KISA[e.id], evreSuresi(e)].filter(Boolean).join(' · ')}
+            </span>
+            {ozet && e.ozet && <span className="text-sm text-slate-700">{e.ozet}</span>}
+          </span>
+        );
+      })}
     </span>
   );
 }

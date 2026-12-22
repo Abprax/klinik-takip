@@ -12,7 +12,7 @@ export const ORTO_ASAMALAR = [
   { id: 'ilk_muayene', label: 'İlk Muayene', cls: 'bg-sky-50 text-sky-800 border-sky-200' },
   { id: 'on_tedavi', label: 'Ön Tedavi', cls: 'bg-amber-50 text-amber-900 border-amber-200' },
   { id: 'hazir', label: 'Başlamaya Hazır', cls: 'bg-lime-50 text-lime-900 border-lime-200' },
-  { id: 'aktif', label: 'Aktif Tedavi', cls: 'bg-violet-600 text-white border-violet-600' },
+  { id: 'aktif', label: 'Aktif Ortodontik Tedavi', cls: 'bg-violet-600 text-white border-violet-600' },
   { id: 'pekistirme', label: 'Pekiştirme (Retainer)', cls: 'bg-teal-600 text-white border-teal-600' },
   { id: 'bitti', label: 'Bitti', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
   { id: 'birakti', label: 'Bıraktı', cls: 'bg-slate-100 text-slate-600 border-slate-200' },
@@ -29,10 +29,10 @@ export const ORTO_CENELER = [
 ];
 /** Çene bazlı pekiştirme durumu (üst / alt ayrı; aynı çenede tek seçim) */
 export const ORTO_PEKISTIRME_TURLERI = [
-  { id: 'tel_plan', label: 'Sabit Tel (Planlandı)', short: 'Tel (Planlandı)' },
-  { id: 'tel', label: 'Sabit Tel (Retainer)', short: 'Sabit Tel' },
-  { id: 'essix_olcu', label: 'Essix (Ölçüde)', short: 'Essix (Ölçüde)' },
-  { id: 'essix', label: 'Essix (Teslim)', short: 'Essix (Teslim)' },
+  { id: 'tel_plan', label: 'Lingual Retainer (Planlandı)', short: 'Lingual Retainer (Planlandı)' },
+  { id: 'tel', label: 'Lingual Retainer', short: 'Lingual Retainer' },
+  { id: 'essix_olcu', label: 'Essix Plak (Teslim Bekliyor)', short: 'Essix Plak (Teslim Bekliyor)' },
+  { id: 'essix', label: 'Essix Plak', short: 'Essix Plak' },
 ];
 export const ORTO_ARALIKLAR = [
   { id: '1h', label: '1 hafta' },
@@ -52,6 +52,7 @@ export const ORTO_ISLEM = {
   kontrol: 'Ortodontik Aylık Kontrol / Aktivasyon',
   metal: 'Sabit Ortodontik Tedavi (Metal Braket)',
   estetik: 'Sabit Ortodontik Tedavi (Estetik Braket)',
+  plakOlcu: 'Şeffaf Plak (Aligner) — Ölçü',
   plak: 'Şeffaf Plak (Aligner) Tedavisi',
   sokum: 'Braket Sökümü (Debonding)',
   pekistirme: 'Pekiştirme Apareyi (Retainer)',
@@ -99,7 +100,7 @@ export const ORTO_RANDEVU_ISLEM_GRUPLARI = [
 ];
 export function ortoRandevuIslemGrubu(islem) {
   if (islem === ORTO_ISLEM.kontrol) return 'kontrol';
-  if (BASLANGIC_ISLEMLERI.has(islem)) return 'baslangic';
+  if (BASLANGIC_ISLEMLERI.has(islem) || islem === ORTO_ISLEM.plakOlcu) return 'baslangic';
   if (islem === ORTO_ISLEM.muayene) return 'muayene';
   if (SOKUM_PEKISTIRME_ISLEMLERI.has(islem)) return 'sokum_pekistirme';
   if (islem === ORTO_ISLEM.tamir) return 'tamir';

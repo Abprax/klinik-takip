@@ -10,6 +10,7 @@ import {
   ortoCeneLabel,
   ortoPekistirmeLabel,
   ortoVarsayilanIslem,
+  varsayilanAralik,
 } from '../lib/orto';
 import { acikCene, CENELER, donemTurLabel, pekistirmeDonemi, seansNotuBirlestir, telDonemi } from '../lib/ortoDonem';
 import { formatDateTR, formatTL, toIsoDateLocal } from '../lib/utils';
@@ -20,13 +21,14 @@ const ISLEMLER = [
   { id: ORTO_ISLEM.kontrol, label: 'Kontrol' },
   { id: ORTO_ISLEM.metal, label: 'Metal Tel Takıldı' },
   { id: ORTO_ISLEM.estetik, label: 'Estetik Tel Takıldı' },
-  { id: ORTO_ISLEM.plak, label: 'Plak Verildi' },
+  { id: ORTO_ISLEM.plakOlcu, label: 'Şeffaf Plak — Ölçü' },
+  { id: ORTO_ISLEM.plak, label: 'Şeffaf Plak — Teslim' },
   { id: ORTO_ISLEM.tamir, label: 'Braket / Tel Tamiri' },
   { id: ORTO_ISLEM.sokum, label: 'Tel Söküldü' },
-  { id: ORTO_ISLEM.pekistirme, label: 'Pekiştirme Apareyi', pek: true },
+  { id: ORTO_ISLEM.pekistirme, label: 'Diğer Pekiştirme Apareyi', pek: true },
   { id: ORTO_ISLEM.essixOlcu, label: 'Essix Plak — Ölçü', pek: true },
   { id: ORTO_ISLEM.essixTeslim, label: 'Essix Plak — Teslim', pek: true },
-  { id: ORTO_ISLEM.sabitTel, label: 'Lingual Retainer (Tel)', pek: true },
+  { id: ORTO_ISLEM.sabitTel, label: 'Lingual Retainer', pek: true },
   { id: ORTO_ISLEM.muayene, label: 'Muayene' },
 ];
 
@@ -35,11 +37,17 @@ function varsayilanIslem(item, randevu) {
   return ortoVarsayilanIslem(item);
 }
 
+const DONUS_TURU = { [ORTO_ISLEM.metal]: 'metal', [ORTO_ISLEM.estetik]: 'estetik', [ORTO_ISLEM.plak]: 'plak' };
 const tekCene = (cene) => cene === 'ust' || cene === 'alt';
 // Pekiştirme işleminde çene tedavi çenesinden doldurulmaz (çoğu hastada "Üst + Alt"); tek çeneli
 // tedavide o çene, aksi halde boş gelir ve seçilmesi istenir.
 const varsayilanCene = (item, islem) => {
   if (ORTO_PEKISTIRME_ISLEMDEN[islem]) return tekCene(item.cene) ? item.cene : '';
+  if (islem === ORTO_ISLEM.plakOlcu || islem === ORTO_ISLEM.plak) {
+    const bekleyen = (item.plakBekleyenler || []).filter((b) => b.tur === 'plak').map((b) => b.cene);
+    if (bekleyen.length) return bekleyen.length === 2 ? 'cift' : bekleyen[0];
+    return acikCene(item, (d) => d.tur === 'plak') || (tekCene(item.cene) ? item.cene : '');
+  }
   // Söküm yalnızca telli çeneye; kontrol süren tedavinin çenesine yazılır (bir çene tel, diğeri plak olabilir)
   if (islem === ORTO_ISLEM.sokum) return acikCene(item, (d) => telDonemi(d.tur)) || item.cene || '';
   if (islem === ORTO_ISLEM.kontrol) return acikCene(item) || item.cene || '';
@@ -113,12 +121,19 @@ export default function OrtoSeansModal({ item, randevu = null, donemHazir = fals
       ? suren.filter((d) => seciliCeneler.includes(d.cene) && d.tur === 'plak')
       : [];
   const donemSet = (d, patch) => set({ donem: { ...f.donem, [d.key]: { ...f.donem[d.key], ...patch } } });
+  // Pekiştirmedeki çeneye yeniden tel / plak takılıyorsa hasta aktif tedaviye döner
+  const donusTuru =
+    DONUS_TURU[f.islem] && ['pekistirme', 'bitti'].includes(item.asama) && !suren.some((d) => seciliCeneler.includes(d.cene))
+      ? DONUS_TURU[f.islem]
+      : '';
+  const plakOlcu = f.islem === ORTO_ISLEM.plakOlcu;
   const pekistirmeDurumu = ORTO_PEKISTIRME_ISLEMDEN[f.islem] || '';
-  // Essix ölçüsünden sonra plak teslimi için 2 hafta; teslimde pekiştirmedeki hasta 3 aya geçer.
+  // Plak ölçüsünden sonra teslim ertesi hafta; teslimde pekiştirmedeki hasta 3 aya geçer.
   // Lingual retainer kartın aralığını korur (ör. diğer çenede aktif tel varken 1 ay).
   let aralik = item.kontrolAraligi;
   if (pekistirmeyeGec) aralik = '3a';
-  else if (f.islem === ORTO_ISLEM.essixOlcu) aralik = '2h';
+  else if (f.islem === ORTO_ISLEM.essixOlcu || plakOlcu) aralik = '1h';
+  else if (donusTuru) aralik = varsayilanAralik(donusTuru);
   else if (f.islem === ORTO_ISLEM.essixTeslim && item.asama === 'pekistirme') aralik = '3a';
   const sonraki = f.sonraki ?? aralikEkle(f.tarih, aralik);
   // Kartın aralığından farklı otomatik tarih açıkça gönderilir; aksi halde kart aralığına göre hesaplanırdı
@@ -128,8 +143,8 @@ export default function OrtoSeansModal({ item, randevu = null, donemHazir = fals
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
-    if (pekistirmeDurumu && !f.cene) {
-      setError('Pekiştirme işleminin hangi çeneye yapıldığını seçin.');
+    if ((pekistirmeDurumu || plakOlcu || donusTuru) && !f.cene) {
+      setError('İşlemin hangi çeneye yapıldığını seçin.');
       return;
     }
     const odeme = Number(f.odeme) || 0;
@@ -158,6 +173,7 @@ export default function OrtoSeansModal({ item, randevu = null, donemHazir = fals
         kontrolSayilir,
         sonrakiKontrol: gonderilecekSonraki,
         pekistirmeyeAl: pekistirmeyeGec,
+        aktifeDonTuru: donemHazir ? donusTuru : '',
         odeme: f.odeme,
         odemeYontemi: f.odemeYontemi,
         odemeTarihi: f.odemeTarihi,
@@ -223,7 +239,7 @@ export default function OrtoSeansModal({ item, randevu = null, donemHazir = fals
           <input type="date" required max={bugun} value={f.tarih} onChange={(e) => set({ tarih: e.target.value })} className={ORTO_INPUT} />
         </Field>
         <ChipGroup
-          label={pekistirmeDurumu ? 'Çene *' : 'Çene'}
+          label={pekistirmeDurumu || plakOlcu || donusTuru ? 'Çene *' : 'Çene'}
           options={ORTO_CENELER}
           value={f.cene}
           allowEmpty
@@ -231,6 +247,16 @@ export default function OrtoSeansModal({ item, randevu = null, donemHazir = fals
         />
       </div>
 
+      {plakOlcu && (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-900">
+          Kaydedince hasta &quot;Plak Teslimi Bekliyor&quot; olur; &quot;Şeffaf Plak — Teslim&quot; işlenince listeden çıkar.
+        </p>
+      )}
+      {donusTuru && donemHazir && (
+        <p className="rounded-xl border border-violet-200 bg-violet-50 px-3.5 py-2 text-xs font-semibold text-violet-900">
+          Kaydedince hasta pekiştirmeden aktif tedaviye döner.
+        </p>
+      )}
       {pekistirmeDurumu &&
         (f.cene ? (
           <p className="rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-900">
@@ -286,7 +312,7 @@ export default function OrtoSeansModal({ item, randevu = null, donemHazir = fals
               </Field>
             </div>
             <div className="flex flex-wrap gap-1.5 pb-1">
-              {ORTO_ARALIKLAR.slice(1, 8).map((a) => {
+              {ORTO_ARALIKLAR.slice(0, 8).map((a) => {
                 const hedef = aralikEkle(f.tarih, a.id);
                 return (
                   <button

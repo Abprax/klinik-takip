@@ -31,7 +31,8 @@ import {
 import { odemeDurumuMetni, odemeGecikmeMetni } from './OdemeTakipKarti';
 import { cerrahiAsama, disImplantOzetleri, findCerrahiItem } from '../lib/cerrahi';
 import { exportWorkbookToExcel } from '../lib/excelExport';
-import { findOrtoItem, ortoAsama } from '../lib/orto';
+import { findOrtoItem } from '../lib/orto';
+import { evreMetni } from '../lib/ortoDonem';
 import { useRole } from '../lib/role';
 import {
   formatDisNoFdi,
@@ -1461,7 +1462,7 @@ export default function PatientsTab({
       'Kalan Borç (₺)': Number(p.bakiye) || 0,
       'Ödeme Durumu': odemeDurumuMetni(p),
       'Son İşlem Tarihi': formatDateTR(p.lastDate || p.sonTarih),
-      'Orto Durumu': orto ? ortoAsama(orto.asama).label : '',
+      'Orto Durumu': orto ? evreMetni(orto) : '',
       'Cerrahi Durumu': cerrahi ? cerrahiAsama(cerrahi.asama).label : '',
     };
   };

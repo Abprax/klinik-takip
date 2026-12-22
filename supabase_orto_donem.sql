@@ -29,6 +29,9 @@ create table if not exists public.orto_donemler (
   constraint orto_donemler_tekil unique (hasta_id, cene, tur, baslangic),
   constraint orto_donemler_sira check (bitis = '' or baslangic = '' or bitis >= baslangic)
 );
+-- Tedavi planlanandan erken bitirildiyse / pekiştirmeden aktif tedaviye dönüldüyse nedeni
+alter table public.orto_donemler add column if not exists erken_neden text not null default '';
+alter table public.orto_donemler add column if not exists donus_neden text not null default '';
 create index if not exists idx_orto_donemler_user on public.orto_donemler (user_id, hasta_id);
 
 alter table public.orto_donemler enable row level security;
