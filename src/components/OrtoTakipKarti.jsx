@@ -4,12 +4,17 @@ import { formatDateTR } from '../lib/utils';
 import { OrtoActions, PlakBekliyorBadge, TakipBadge } from './OrtoShared';
 
 const MAX = 8;
+const BUGUN_CLS = 'bg-violet-600 text-white border-violet-600';
 
-/** Ana sayfa: kontrolü geçen / yaklaşan ve randevusu olmayan orto hastaları */
+/** Ana sayfa: bugün kontrole gelecekler ile kontrol zamanı gelmiş / geçmiş ama randevusu olmayan orto hastaları */
 export default function OrtoTakipKarti({ ortoData, onOpenPatient, onOpenTab, onRandevu }) {
   const { isDoctor } = useRole();
   const items = ortoData?.items || [];
-  if (items.length === 0) return null;
+  // Bugün randevusu olanlar (kartsız hastalar dahil); saat sırasıyla
+  const bugunGelecek = (ortoData?.randevuluHastalar || [])
+    .map((i) => ({ ...i, bugunku: i.randevular.filter((r) => r.tarih === ortoData.todayIso) }))
+    .filter((i) => i.bugunku.length > 0);
+  if (items.length === 0 && bugunGelecek.length === 0) return null;
 
   const gecen = items.filter((i) => i.takip === 'gecmis');
   const yaklasan = items.filter((i) => i.takip === 'yaklasan');
@@ -37,14 +42,15 @@ export default function OrtoTakipKarti({ ortoData, onOpenPatient, onOpenTab, onR
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <h3 className="text-base font-bold text-slate-900 flex items-center gap-1.5">
             <CalendarHeart className="w-5 h-5 text-violet-600" />
-            Orto Kontrol Takibi
+            Orto Kontrol Uyarıları
           </h3>
-          {liste.length === 0 ? (
+          {liste.length === 0 && bugunGelecek.length === 0 ? (
             <span className="text-sm text-slate-600">Randevu bekleyen orto hastası yok.</span>
           ) : (
             <span className="text-sm font-semibold text-slate-700">
               {[
-                gecen.length && `${gecen.length} geçmiş`,
+                bugunGelecek.length && `${bugunGelecek.length} hasta bugün geliyor`,
+                gecen.length && `${gecen.length} kontrolü geçmiş`,
                 yaklasan.length && `${yaklasan.length} yaklaşan`,
                 belirsiz.length && `${belirsiz.length} tarihi belirsiz`,
                 baslayacak.length && `${baslayacak.length} başlayacak`,
@@ -60,6 +66,27 @@ export default function OrtoTakipKarti({ ortoData, onOpenPatient, onOpenTab, onR
           Orto Listesi →
         </button>
       </div>
+      {bugunGelecek.length > 0 && (
+        <div className="divide-y divide-slate-100 border-b border-slate-200">
+          {bugunGelecek.map((i) => (
+            <div key={`bugun-${i.id}`} className="px-4 sm:px-5 py-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className={`inline-flex px-2 py-0.5 rounded-md border text-xs font-bold whitespace-nowrap tabular-nums ${BUGUN_CLS}`}>
+                Bugün {i.bugunku[0].baslangicSaati}
+              </span>
+              <button
+                type="button"
+                onClick={() => onOpenPatient(i.hasta)}
+                className="text-sm sm:text-[0.9375rem] font-bold text-slate-900 hover:text-violet-700 text-left"
+              >
+                {i.hasta}
+              </button>
+              <span className="text-xs sm:text-sm text-slate-600">
+                {[i.bugunku.map((r) => r.islem).filter(Boolean).join(', '), i.tedaviOzet].filter(Boolean).join(' · ')}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
       {liste.length > 0 && (
         <div className="divide-y divide-slate-100">
           {liste.slice(0, MAX).map((i) => (
@@ -76,7 +103,7 @@ export default function OrtoTakipKarti({ ortoData, onOpenPatient, onOpenTab, onR
                 <PlakBekliyorBadge item={i} />
                 {i.sokumVar && (
                   <span className="inline-flex px-2 py-0.5 rounded-md border text-xs font-bold whitespace-nowrap bg-indigo-50 text-indigo-800 border-indigo-200">
-                    Tel söküldü · aşama Aktif
+                    Tedavi bitti · aşama Aktif
                   </span>
                 )}
                 {i.sonrakiKontrol && (
@@ -84,6 +111,7 @@ export default function OrtoTakipKarti({ ortoData, onOpenPatient, onOpenTab, onR
                     Kontrol: {formatDateTR(i.sonrakiKontrol)}
                   </span>
                 )}
+                {i.tedaviOzet && <span className="text-xs sm:text-sm text-slate-600">{i.tedaviOzet}</span>}
                 {i.telefon && <span className="text-xs sm:text-sm text-slate-600 tabular-nums">{i.telefon}</span>}
               </div>
               {!isDoctor && <OrtoActions item={i} klinikAdi={ortoData.klinikAdi} onRandevu={onRandevu} />}

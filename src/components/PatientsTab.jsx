@@ -252,6 +252,7 @@ export default function PatientsTab({
   onOrtoRemove,
   onOrtoRandevu,
   onOrtoSeans,
+  onOrtoDegisti,
   cerrahiData = null,
   onCerrahiAction,
   // Kronolojik geçmişteki gelecek randevular: randevu listesindeki aksiyonların aynısı
@@ -846,6 +847,9 @@ export default function PatientsTab({
             onRemove={onOrtoRemove}
             onRandevu={onOrtoRandevu}
             onSeans={onOrtoSeans}
+            donemHazir={ortoData?.donemHazir}
+            onChanged={onOrtoDegisti}
+            showToast={showToast}
           />
         )}
 

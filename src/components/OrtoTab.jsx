@@ -6,7 +6,6 @@ import {
   ortoAsama,
   ortoPekistirmeOzet,
   ortoRandevuIslemGrubu,
-  ortoTedaviLabel,
   randevuIslemFiltrele,
 } from '../lib/orto';
 import { useRole } from '../lib/role';
@@ -125,7 +124,7 @@ export default function OrtoTab({
       Hasta: i.hasta,
       Telefon: i.telefon || '',
       Aşama: ortoAsama(i.asama).label,
-      Tedavi: ortoTedaviLabel(i) || '',
+      Tedavi: i.tedaviOzet || '',
       Pekiştirme: ortoPekistirmeOzet(i),
       Ay: i.kacinciAy || '',
       'Takip Durumu': takipDurumu(i)[0],
@@ -350,7 +349,7 @@ export default function OrtoTab({
                     <GenelBorcBilgisi patient={hastaBul(cari, i.hasta)} />
                   </div>
                   <div className="text-sm text-slate-700 min-w-0">
-                    {ortoTedaviLabel(i) || <span className="text-slate-400">{i.kartsiz ? '—' : 'Tedavi belirlenmedi'}</span>}
+                    {i.tedaviOzet || <span className="text-slate-400">{i.kartsiz ? '—' : 'Tedavi belirlenmedi'}</span>}
                     {i.kacinciAy && <span className="text-slate-500"> · {i.kacinciAy}. ay</span>}
                     {(i.pekistirmeUst || i.pekistirmeAlt) && (
                       <div className="mt-1">

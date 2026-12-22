@@ -9,9 +9,9 @@ import {
   ORTO_PEKISTIRME_ISLEMDEN,
   ortoCeneLabel,
   ortoPekistirmeLabel,
-  ortoTedaviCeneleri,
   ortoVarsayilanIslem,
 } from '../lib/orto';
+import { acikCene, CENELER, ORTO_TEL_ASAMALARI, donemTurLabel, pekistirmeDonemi, seansNotuBirlestir, telDonemi } from '../lib/ortoDonem';
 import { formatDateTR, formatTL, toIsoDateLocal } from '../lib/utils';
 import { ChipGroup, Field, ORTO_INPUT, OrtoModal } from './OrtoShared';
 import { IslemSaglikUyarisi } from './SaglikUyari';
@@ -38,7 +38,15 @@ function varsayilanIslem(item, randevu) {
 const tekCene = (cene) => cene === 'ust' || cene === 'alt';
 // Pekiştirme işleminde çene tedavi çenesinden doldurulmaz (çoğu hastada "Üst + Alt"); tek çeneli
 // tedavide o çene, aksi halde boş gelir ve seçilmesi istenir.
-const varsayilanCene = (item, islem) => (ORTO_PEKISTIRME_ISLEMDEN[islem] && !tekCene(item.cene) ? '' : item.cene || '');
+const varsayilanCene = (item, islem) => {
+  if (ORTO_PEKISTIRME_ISLEMDEN[islem]) return tekCene(item.cene) ? item.cene : '';
+  // Söküm yalnızca telli çeneye; kontrol süren tedavinin çenesine yazılır (bir çene tel, diğeri plak olabilir)
+  if (islem === ORTO_ISLEM.sokum) return acikCene(item, (d) => telDonemi(d.tur)) || item.cene || '';
+  if (islem === ORTO_ISLEM.kontrol) {
+    return acikCene(item, (d) => !pekistirmeDonemi(d.tur)) || acikCene(item) || item.cene || '';
+  }
+  return item.cene || '';
+};
 
 const yarinIso = (iso) => {
   const d = new Date(`${iso}T12:00:00`);
@@ -47,7 +55,7 @@ const yarinIso = (iso) => {
 };
 
 /** Orto günü için tek pencere: yapılan işlem + alınan taksit + sonraki kontrol. */
-export default function OrtoSeansModal({ item, randevu = null, onClose, onSaved, showToast }) {
+export default function OrtoSeansModal({ item, randevu = null, donemHazir = false, onClose, onSaved, showToast }) {
   const [f, setF] = useState(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -70,6 +78,8 @@ export default function OrtoSeansModal({ item, randevu = null, onClose, onSaved,
       odemeYontemi: 'Nakit',
       odemeTarihi: bugunIso,
       not: '',
+      sonrakiNot: '',
+      donem: {}, // çene → { asama, plakNo } (yalnızca değiştirilenler)
     });
     // Yalnızca pencere açılırken doldurulur; arka plan yenilemesi yazılanları silmemeli.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -77,17 +87,33 @@ export default function OrtoSeansModal({ item, randevu = null, onClose, onSaved,
 
   if (!item || !f) return null;
 
+  const sonrakiPlan = (item.kontroller || []).find((k) => k.durum === 'geldi')?.sonraki || '';
   const set = (patch) => setF((s) => ({ ...s, ...patch }));
   const bugun = toIsoDateLocal(new Date());
   // Muayene ve tamir kontrol takvimini değiştirmez
   const kontrolSayilir = f.islem !== ORTO_ISLEM.muayene && f.islem !== ORTO_ISLEM.tamir;
   const sokum = f.islem === ORTO_ISLEM.sokum;
   // Tek çene sökülüp diğer çenede tel duruyorsa hasta aktif kalır; o çene ayrıca pekiştirmeye girer.
-  const tedaviCeneleri = ortoTedaviCeneleri(item.cene);
-  const sokulenCeneler = tekCene(f.cene) ? [f.cene] : tedaviCeneleri;
-  const digerCeneler = tedaviCeneleri.filter((c) => !sokulenCeneler.includes(c));
-  const digerleriBitti = digerCeneler.every((c) => (c === 'ust' ? item.pekistirmeUst : item.pekistirmeAlt));
-  const pekistirmeyeGec = sokum && (f.pekistirmeyeAl ?? digerleriBitti);
+  const seciliCeneler = tekCene(f.cene) ? [f.cene] : ['ust', 'alt'];
+  const suren = (item.donemler || []).filter((d) => d.acik && !pekistirmeDonemi(d.tur));
+  // Bu işlemle biten tedaviler: söküm teli, Essix teslimi çenedeki tedaviyi, sabit tel plak tedavisini bitirir
+  const biten = suren.filter(
+    (d) =>
+      seciliCeneler.includes(d.cene) &&
+      (sokum
+        ? telDonemi(d.tur)
+        : f.cene && (f.islem === ORTO_ISLEM.essixTeslim || (f.islem === ORTO_ISLEM.sabitTel && d.tur === 'plak')))
+  );
+  const kalanlar = suren.filter((d) => !biten.includes(d));
+  const digerleriBitti = kalanlar.length === 0;
+  const bitirebilir = sokum || (item.asama === 'aktif' && biten.length > 0);
+  const pekistirmeyeGec = bitirebilir && (f.pekistirmeyeAl ?? digerleriBitti);
+  // Kontrolde aşama / plak numarası ilerletilebilen dönemler
+  const ilerleyen =
+    donemHazir && f.islem === ORTO_ISLEM.kontrol
+      ? suren.filter((d) => seciliCeneler.includes(d.cene) && (telDonemi(d.tur) || d.tur === 'plak'))
+      : [];
+  const donemSet = (d, patch) => set({ donem: { ...f.donem, [d.key]: { ...f.donem[d.key], ...patch } } });
   const pekistirmeDurumu = ORTO_PEKISTIRME_ISLEMDEN[f.islem] || '';
   // Essix ölçüsünden sonra plak teslimi için 2 hafta; teslimde pekiştirmedeki hasta 3 aya geçer.
   // Lingual retainer kartın aralığını korur (ör. diğer çenede aktif tel varken 1 ay).
@@ -127,7 +153,9 @@ export default function OrtoSeansModal({ item, randevu = null, onClose, onSaved,
         tarih: f.tarih,
         islem: f.islem,
         cene: f.cene,
-        not: f.not.trim(),
+        not: seansNotuBirlestir(f.not, f.sonrakiNot),
+        // Tür ve tarih kayıttan geldiği gibi kalır, yalnızca aşama / plak numarası ilerler
+        donemler: ilerleyen.filter((d) => f.donem[d.key]).map((d) => ({ ...d, ...f.donem[d.key], bitis: d.bitisElle || '' })),
         kontrolSayilir,
         sonrakiKontrol: gonderilecekSonraki,
         pekistirmeyeAl: pekistirmeyeGec,
@@ -182,6 +210,11 @@ export default function OrtoSeansModal({ item, randevu = null, onClose, onSaved,
           {error}
         </div>
       )}
+      {sonrakiPlan && (
+        <p className="rounded-xl border border-violet-200 bg-violet-50 px-3.5 py-2.5 text-sm text-violet-900">
+          <b>Geçen seanstan not:</b> {sonrakiPlan}
+        </p>
+      )}
       <IslemSaglikUyarisi hasta={item.hasta} islem="Ortodonti" />
       <ChipGroup
         label="Yapılan İşlem"
@@ -191,7 +224,7 @@ export default function OrtoSeansModal({ item, randevu = null, onClose, onSaved,
           set({
             islem,
             pekistirmeyeAl: null,
-            ...(ORTO_PEKISTIRME_ISLEMDEN[islem] && !tekCene(item.cene) ? { cene: '' } : {}),
+            cene: varsayilanCene(item, islem),
           })
         }
       />
@@ -221,7 +254,7 @@ export default function OrtoSeansModal({ item, randevu = null, onClose, onSaved,
           </p>
         ))}
 
-      {sokum && (
+      {bitirebilir && (
         <div className="space-y-1">
           <label className="flex items-center gap-2 text-sm font-semibold text-slate-700 cursor-pointer">
             <input
@@ -234,10 +267,26 @@ export default function OrtoSeansModal({ item, randevu = null, onClose, onSaved,
           </label>
           {!digerleriBitti && (
             <p className="text-xs text-slate-500">
-              {digerCeneler.map((c) => ortoCeneLabel(c)).join(', ')} tedavisi sürüyor; hasta aktif kalır, sökülen çene
-              pekiştirme planına alınır.
+              {kalanlar.map((d) => `${ortoCeneLabel(d.cene)} (${donemTurLabel(d.tur)})`).join(', ')} tedavisi sürüyor; hasta
+              aktif kalır, biten çene pekiştirmeye geçer.
             </p>
           )}
+        </div>
+      )}
+
+      {ilerleyen.length > 0 && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {ilerleyen.map((d) => {
+            const v = { ...d, ...f.donem[d.key] };
+            const baslik = `${CENELER.find((c) => c.id === d.cene).label} Çene · ${donemTurLabel(d.tur)}`;
+            return d.tur === 'plak' ? (
+              <Field key={d.key} label={`${baslik}: kaçıncı plak`} hint={d.plakToplam ? `Toplam ${d.plakToplam} plak` : ''}>
+                <input type="number" min={1} max={d.plakToplam || 200} value={v.plakNo ?? ''} onChange={(e) => donemSet(d, { plakNo: e.target.value })} className={ORTO_INPUT} />
+              </Field>
+            ) : (
+              <ChipGroup key={d.key} label={`${baslik}: aşama`} options={ORTO_TEL_ASAMALARI} value={v.asama} allowEmpty onChange={(asama) => donemSet(d, { asama })} />
+            );
+          })}
         </div>
       )}
 
@@ -291,9 +340,14 @@ export default function OrtoSeansModal({ item, randevu = null, onClose, onSaved,
         </Field>
       </div>
 
-      <Field label="Not">
-        <input type="text" value={f.not} onChange={(e) => set({ not: e.target.value })} placeholder="Örn: 16 NiTi tel takıldı, lastik verildi" className={ORTO_INPUT} />
-      </Field>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <Field label="Bu Seansta Yapılan">
+          <input type="text" value={f.not} onChange={(e) => set({ not: e.target.value })} placeholder="Örn: 16 NiTi tel takıldı, lastik verildi" className={ORTO_INPUT} />
+        </Field>
+        <Field label="Sonraki Seansta Yapılacak">
+          <input type="text" value={f.sonrakiNot} onChange={(e) => set({ sonrakiNot: e.target.value })} placeholder="Örn: Alt tel değişecek" className={ORTO_INPUT} />
+        </Field>
+      </div>
 
       {item.sonKontrol && (
         <p className="text-xs text-slate-500">Önceki kontrol: {formatDateTR(item.sonKontrol)}</p>
