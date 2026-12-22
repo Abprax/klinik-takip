@@ -26,28 +26,23 @@ export default function OrtoTakipKarti({ ortoData, onOpenPatient, onOpenTab, onR
   plakBekleyen.forEach((i) => listede.add(i.id));
   const sokumBekleyen = items.filter((i) => i.sokumVar && !listede.has(i.id));
   const liste = [...gecen, ...yaklasan, ...belirsiz, ...baslayacak, ...plakBekleyen, ...sokumBekleyen];
-  const acil = gecen.length > 0;
 
   return (
     <section
-      className={`bg-white border-2 rounded-2xl shadow-sm overflow-hidden ${
-        acil ? 'border-rose-300' : liste.length ? 'border-amber-300' : 'border-violet-200'
-      }`}
+      className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden"
     >
       <div
-        className={`px-4 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 ${
-          acil ? 'bg-rose-50' : liste.length ? 'bg-amber-50' : 'bg-violet-50'
-        }`}
+        className="px-4 sm:px-5 py-2.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2"
       >
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <h3 className="text-base font-bold text-slate-900 flex items-center gap-1.5">
-            <CalendarHeart className="w-5 h-5 text-violet-600" />
+            <CalendarHeart className="w-5 h-5 text-teal-600" />
             Orto Kontrol Uyarıları
           </h3>
           {liste.length === 0 && bugunGelecek.length === 0 ? (
             <span className="text-sm text-slate-600">Randevu bekleyen orto hastası yok.</span>
           ) : (
-            <span className="text-sm font-semibold text-slate-700">
+            <span className="text-sm text-slate-600">
               {[
                 bugunGelecek.length && `${bugunGelecek.length} hasta bugün geliyor`,
                 gecen.length && `${gecen.length} kontrolü geçmiş`,
@@ -62,7 +57,7 @@ export default function OrtoTakipKarti({ ortoData, onOpenPatient, onOpenTab, onR
             </span>
           )}
         </div>
-        <button type="button" onClick={onOpenTab} className="text-sm font-semibold text-violet-700 hover:underline">
+        <button type="button" onClick={onOpenTab} className="text-sm font-semibold text-teal-700 hover:underline">
           Orto Listesi →
         </button>
       </div>
@@ -76,7 +71,7 @@ export default function OrtoTakipKarti({ ortoData, onOpenPatient, onOpenTab, onR
               <button
                 type="button"
                 onClick={() => onOpenPatient(i.hasta)}
-                className="text-sm sm:text-[0.9375rem] font-bold text-slate-900 hover:text-violet-700 text-left"
+                className="text-sm sm:text-[0.9375rem] font-bold text-slate-900 hover:text-teal-700 text-left"
               >
                 {i.hasta}
               </button>
@@ -96,7 +91,7 @@ export default function OrtoTakipKarti({ ortoData, onOpenPatient, onOpenTab, onR
                 <button
                   type="button"
                   onClick={() => onOpenPatient(i.hasta)}
-                  className="text-sm sm:text-[0.9375rem] font-bold text-slate-900 hover:text-violet-700 text-left"
+                  className="text-sm sm:text-[0.9375rem] font-bold text-slate-900 hover:text-teal-700 text-left"
                 >
                   {i.hasta}
                 </button>
@@ -121,7 +116,7 @@ export default function OrtoTakipKarti({ ortoData, onOpenPatient, onOpenTab, onR
             <button
               type="button"
               onClick={onOpenTab}
-              className="w-full px-4 sm:px-5 py-2 text-left text-sm font-semibold text-violet-700 hover:bg-violet-50"
+              className="w-full px-4 sm:px-5 py-2 text-left text-sm font-semibold text-teal-700 hover:bg-slate-50"
             >
               {liste.length - MAX} hasta daha →
             </button>

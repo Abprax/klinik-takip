@@ -237,20 +237,18 @@ export function RecordItemCard({ rec, doctors = [], onEdit, onDelete, onOpenPati
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-1.5">
           <span
-            className={`text-xs font-semibold px-2 py-0.5 rounded-md ${
-              isUnknownDate
-                ? 'text-amber-800 bg-amber-100/80'
-                : 'text-teal-700 bg-teal-50'
+            className={`text-sm font-semibold tabular-nums ${
+              isUnknownDate ? 'px-2 py-0.5 rounded-md text-amber-800 bg-amber-100/80' : 'text-slate-900'
             }`}
           >
             {dateDisplay}
           </span>
           {rec.saat && !isUnknownDate && (
-            <span className="text-xs font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md">
-              🕒 {rec.saat}
+            <span className="text-sm text-slate-500 tabular-nums">
+              {rec.saat}
             </span>
           )}
-          {onOpenPatient ? (
+          {onOpenPatient && (
             <button
               type="button"
               onClick={() => onOpenPatient(rec.hasta)}
@@ -258,8 +256,6 @@ export function RecordItemCard({ rec, doctors = [], onEdit, onDelete, onOpenPati
             >
               {rec.hasta}
             </button>
-          ) : (
-            <span className="text-sm font-bold text-slate-900 truncate">{rec.hasta}</span>
           )}
           <DoctorBadge doktorId={rec.doktorId} doctors={doctors} size="xs" />
           {rec.disNo && (

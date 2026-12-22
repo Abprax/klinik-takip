@@ -83,7 +83,7 @@ export function takipDurumu(item) {
   } else if (item.takip === 'gecmis') {
     // Randevusu var ama kontrol penceresinden çok sonra / kontrol dışı işlem için
     text = `${-item.kalanGun} gün geçti${item.randevuKontrolDisi ? ` · ${randevuMetni} (geç)` : ''}`;
-    cls = 'bg-rose-600 text-white border-rose-600';
+    cls = 'bg-rose-50 text-rose-700 border-rose-200';
   } else if (item.takip === 'yaklasan') {
     text = item.kalanGun === 0 ? 'Kontrol günü bugün' : `${item.kalanGun} gün kaldı`;
     cls = 'bg-amber-100 text-amber-900 border-amber-300';
@@ -122,7 +122,7 @@ export function OrtoActions({ item, klinikAdi, onRandevu, onSeans }) {
         <button
           type="button"
           onClick={() => onRandevu(item)}
-          className={`${ACTION} border-violet-600 bg-violet-600 hover:bg-violet-700 text-white`}
+          className={`${ACTION} border-teal-300 bg-white hover:bg-teal-50 text-teal-700`}
         >
           <CalendarPlus className="w-4 h-4" />
           Randevu Ver
@@ -136,9 +136,9 @@ export function OrtoActions({ item, klinikAdi, onRandevu, onSeans }) {
             target="_blank"
             rel="noopener noreferrer"
             title="Hazır mesajla WhatsApp'ı açar; göndermeden önce metni düzenleyebilirsiniz"
-            className={`${ACTION} border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800`}
+            className={`${ACTION} border-slate-300 bg-white hover:bg-slate-50 text-slate-700`}
           >
-            <MessageCircle className="w-4 h-4" />
+            <MessageCircle className="w-4 h-4 text-emerald-600" />
             WhatsApp
           </a>
         ) : (

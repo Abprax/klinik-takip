@@ -379,7 +379,7 @@ export function TeklifKararButonlari({
               <button
                 type="button"
                 onClick={onHaberVer}
-                className={`${btn} bg-emerald-600 hover:bg-emerald-700 border-emerald-600 text-white`}
+                className={`${btn} bg-white hover:bg-teal-50 border-teal-300 text-teal-700`}
               >
                 Haber Ver
               </button>

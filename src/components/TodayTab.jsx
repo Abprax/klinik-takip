@@ -77,9 +77,6 @@ export default function TodayTab({
       return {
         doc,
         label: isOrto ? 'Orto Günü' : isCerrahi ? 'Cerrahi Günü' : `${doc.uzmanlik} Günü`,
-        cls: isOrto
-          ? 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100'
-          : 'bg-violet-50 border-violet-300 text-violet-900 hover:bg-violet-100',
         count: todayAppts.filter((a) => a.doktorId === doc.id).length,
       };
     });
@@ -116,37 +113,37 @@ export default function TodayTab({
 
         {/* Günlük ve Aylık KPI */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
-          <div className="rounded-xl bg-teal-50 border border-teal-200 px-3.5 py-3">
-            <div className="text-xs sm:text-sm font-semibold text-teal-700">Bugünkü İşlemler</div>
-            <div className="text-2xl sm:text-3xl font-extrabold text-teal-900 mt-0.5 tabular-nums">{todayStats.recordsCount}</div>
-            <div className="text-xs sm:text-sm text-teal-700 mt-0.5">
+          <div className="rounded-xl bg-white border border-slate-200 px-3.5 py-3">
+            <div className="text-xs sm:text-sm font-semibold text-slate-600">Bugünkü İşlemler</div>
+            <div className="text-2xl sm:text-3xl font-bold text-slate-900 mt-0.5 tabular-nums">{todayStats.recordsCount}</div>
+            <div className="text-xs sm:text-sm text-slate-500 mt-0.5">
               Prim: {formatTL(todayStats.prim)}
             </div>
           </div>
-          <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-3">
-            <div className="text-xs sm:text-sm font-semibold text-emerald-700">Bugünkü Tahsilat</div>
-            <div className="text-2xl sm:text-3xl font-extrabold text-emerald-800 mt-0.5 tabular-nums">
+          <div className="rounded-xl bg-white border border-slate-200 px-3.5 py-3">
+            <div className="text-xs sm:text-sm font-semibold text-slate-600">Bugünkü Tahsilat</div>
+            <div className="text-2xl sm:text-3xl font-bold text-slate-900 mt-0.5 tabular-nums">
               {formatTL(todayStats.collected)}
             </div>
-            <div className="text-xs sm:text-sm text-emerald-700 mt-0.5">
+            <div className="text-xs sm:text-sm text-slate-500 mt-0.5">
               Tahmini liste tutarı: {formatTL(todayStats.ucret)}
             </div>
           </div>
-          <div className="rounded-xl bg-sky-50 border border-sky-200 px-3.5 py-3">
-            <div className="text-xs sm:text-sm font-semibold text-sky-700">{monthLabel} Tahsilat</div>
-            <div className="text-2xl sm:text-3xl font-extrabold text-sky-900 mt-0.5 tabular-nums">
+          <div className="rounded-xl bg-white border border-slate-200 px-3.5 py-3">
+            <div className="text-xs sm:text-sm font-semibold text-slate-600">{monthLabel} Tahsilat</div>
+            <div className="text-2xl sm:text-3xl font-bold text-slate-900 mt-0.5 tabular-nums">
               {formatTL(monthSummary.monthlyCollected)}
             </div>
-            <div className="text-xs sm:text-sm text-sky-700 mt-0.5">
+            <div className="text-xs sm:text-sm text-slate-500 mt-0.5">
               Tahmini liste tutarı: {formatTL(monthSummary.totalUcret)}
             </div>
           </div>
-          <div className="rounded-xl bg-indigo-50 border border-indigo-200 px-3.5 py-3">
-            <div className="text-xs sm:text-sm font-semibold text-indigo-700">{monthLabel} Toplam Prim</div>
-            <div className="text-2xl sm:text-3xl font-extrabold text-indigo-900 mt-0.5 tabular-nums">
+          <div className="rounded-xl bg-white border border-slate-200 px-3.5 py-3">
+            <div className="text-xs sm:text-sm font-semibold text-slate-600">{monthLabel} Toplam Prim</div>
+            <div className="text-2xl sm:text-3xl font-bold text-slate-900 mt-0.5 tabular-nums">
               {formatTL(monthSummary.totalPrim)}
             </div>
-            <div className="text-xs sm:text-sm text-indigo-700 mt-0.5">
+            <div className="text-xs sm:text-sm text-slate-500 mt-0.5">
               {monthSummary.totalCount} işlem adedi
             </div>
           </div>
@@ -155,17 +152,17 @@ export default function TodayTab({
         {/* Orto / cerrahi günü uyarısı: uzman hekim bugün klinikteyse */}
         {uzmanGunleri.length > 0 && (
           <div className="flex flex-wrap gap-2">
-            {uzmanGunleri.map(({ doc, label, cls, count }) => (
+            {uzmanGunleri.map(({ doc, label, count }) => (
               <button
                 key={doc.id}
                 type="button"
                 onClick={() => onSwitchTab('randevu')}
-                className={`inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 px-3.5 py-2 rounded-xl border text-sm text-left ${cls}`}
+                className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-sm text-slate-700 text-left transition"
               >
-                <Stethoscope className="w-5 h-5 shrink-0" />
-                <span className="font-extrabold uppercase tracking-wide">Bugün {label}</span>
-                <span className="font-semibold">{formatDoctorName(doc)}</span>
-                <span className="text-xs sm:text-sm opacity-80">({count} randevu)</span>
+                <Stethoscope className="w-4 h-4 shrink-0 text-teal-600" />
+                <span>Bugün {label}</span>
+                <span className="font-bold text-slate-900">{formatDoctorName(doc)}</span>
+                <span className="text-xs sm:text-sm text-slate-500">({count} randevu)</span>
               </button>
             ))}
           </div>
@@ -281,7 +278,7 @@ export default function TodayTab({
                       )}
                       {parseNoteMetadata(appt.not || '').cleanNote && (
                         <span className="inline-block text-xs text-amber-900 bg-amber-50 border border-amber-200/80 rounded-md px-1.5 py-0.5 break-words">
-                          📝 {parseNoteMetadata(appt.not || '').cleanNote}
+                          {parseNoteMetadata(appt.not || '').cleanNote}
                         </span>
                       )}
                     </div>
@@ -331,13 +328,13 @@ export default function TodayTab({
               <div className="space-y-2.5 max-h-72 xl:max-h-[26rem] overflow-y-auto">
                 {waitingPickupLabs.length > 0 && (
                   <div className="space-y-1.5">
-                    <div className="text-xs font-bold text-amber-800 uppercase tracking-wide">
+                    <div className="text-sm font-semibold text-slate-600">
                       Gönderim Bekleyen ({waitingPickupLabs.length})
                     </div>
                     {waitingPickupLabs.slice(0, 4).map((lab) => (
                       <div
                         key={lab.id}
-                        className="px-2.5 py-1.5 rounded-xl border border-amber-200 bg-amber-50/50 text-sm flex items-center justify-between gap-2"
+                        className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50/50 text-sm flex items-center justify-between gap-2"
                       >
                         <div className="min-w-0 2xl:flex 2xl:items-baseline 2xl:gap-2">
                           <div className="font-bold text-slate-800 truncate">{lab.hasta}</div>
@@ -357,7 +354,7 @@ export default function TodayTab({
 
                 {pendingLabs.length > 0 && (
                   <div className="space-y-1.5">
-                    <div className="text-xs font-bold text-slate-500 uppercase tracking-wide">
+                    <div className="text-sm font-semibold text-slate-600">
                       Labdan Beklenen ({pendingLabs.length})
                     </div>
                     {pendingLabs.slice(0, 5).map((lab) => (

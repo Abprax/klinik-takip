@@ -691,7 +691,7 @@ export default function PatientsTab({
                   setEditingProfile({ ...profile, hastaAdi: d.hastaAdi });
                   setShowProfileModal(true);
                 }}
-                className="px-3.5 py-2 text-sm font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition inline-flex items-center gap-1.5"
+                className="px-3.5 py-2 text-sm font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded-xl transition inline-flex items-center gap-1.5"
               >
                 <Pencil className="w-4 h-4" />
                 Kartı Düzenle
@@ -699,9 +699,9 @@ export default function PatientsTab({
               <button
                 type="button"
                 onClick={() => setShowFilmModal(true)}
-                className="px-3.5 py-2 text-sm font-semibold bg-sky-600 hover:bg-sky-700 text-white rounded-xl transition inline-flex items-center gap-1.5"
+                className="px-3.5 py-2 text-sm font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded-xl transition inline-flex items-center gap-1.5"
               >
-                <ImagePlus className="w-4 h-4" />
+                <ImagePlus className="w-4 h-4 text-sky-600" />
                 Film Ekle
               </button>
               <button
@@ -720,24 +720,24 @@ export default function PatientsTab({
                   setAnamnezAiResult(null);
                   setShowAnamnezModal(true);
                 }}
-                className="px-3.5 py-2 text-sm font-semibold bg-amber-600 hover:bg-amber-700 text-white rounded-xl transition inline-flex items-center gap-1.5"
+                className="px-3.5 py-2 text-sm font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded-xl transition inline-flex items-center gap-1.5"
               >
-                <ClipboardList className="w-4 h-4" />
+                <ClipboardList className="w-4 h-4 text-amber-600" />
                 Anamnez
               </button>
               <button
                 type="button"
                 onClick={() => setShowSaglikModal(true)}
-                className="px-3.5 py-2 text-sm font-semibold bg-rose-600 hover:bg-rose-700 text-white rounded-xl transition inline-flex items-center gap-1.5"
+                className="px-3.5 py-2 text-sm font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded-xl transition inline-flex items-center gap-1.5"
               >
-                <HeartPulse className="w-4 h-4" />
+                <HeartPulse className="w-4 h-4 text-rose-600" />
                 Hastalık / Sağlık
               </button>
               {!isDoctor && ortoData && !ortoItem && profile.id && !isKayitsizDisHasta(d.hastaAdi) && (
                 <button
                   type="button"
                   onClick={() => onOrtoKart?.(d.hastaAdi)}
-                  className="px-3.5 py-2 text-sm font-semibold bg-violet-600 hover:bg-violet-700 text-white rounded-xl transition"
+                  className="px-3.5 py-2 text-sm font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded-xl transition"
                 >
                   Orto Kartı Aç
                 </button>
@@ -746,7 +746,7 @@ export default function PatientsTab({
                 <button
                   type="button"
                   onClick={() => onCerrahiAction?.('kart', null, { hasta: d.hastaAdi })}
-                  className="px-3.5 py-2 text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl transition"
+                  className="px-3.5 py-2 text-sm font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded-xl transition"
                 >
                   Cerrahi Kartı Aç
                 </button>
@@ -754,7 +754,7 @@ export default function PatientsTab({
               <button
                 type="button"
                 onClick={() => onDeletePatient?.(d.hastaAdi)}
-                className="px-3.5 py-2 text-sm font-semibold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl transition inline-flex items-center gap-1.5"
+                className="px-3.5 py-2 text-sm font-semibold bg-white hover:bg-rose-50 text-rose-700 border border-slate-300 rounded-xl transition inline-flex items-center gap-1.5"
               >
                 <Trash2 className="w-4 h-4" />
                 Sil
@@ -1740,7 +1740,7 @@ export default function PatientsTab({
                     </div>
                     {/* Dar ekran: ikincil bilgiler tek kompakt satırda */}
                     <div className="lg:hidden mt-0.5 text-xs sm:text-sm text-slate-500 flex flex-wrap gap-x-3 gap-y-0.5">
-                      {p.telefon && <span>📞 {p.telefon}</span>}
+                      {p.telefon && <span>{p.telefon}</span>}
                       <span>{p.islemSayisi} işlem</span>
                       <span>{p.filmSayisi} film</span>
                       {lastVisit && <span>Son: {formatDateTimeTR(lastVisit, p.lastSaat)}</span>}
@@ -1854,20 +1854,20 @@ function UpcomingAppointmentRow({ appt, doctors, todayIso, canAct, onArrived, on
   const saat = [appt.baslangicSaati, appt.bitisSaati].filter(Boolean).join(' – ');
   const btn = 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition';
   return (
-    <div className="px-4 sm:px-5 py-2.5 bg-indigo-50/60 border-l-4 border-indigo-400 flex flex-col lg:flex-row lg:items-center justify-between gap-2">
+    <div className="px-4 sm:px-5 py-2.5 bg-slate-50 border-l-4 border-teal-500 flex flex-col lg:flex-row lg:items-center justify-between gap-2">
       <div className="min-w-0 space-y-1">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold bg-indigo-600 text-white">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold bg-teal-50 text-teal-800 border border-teal-200">
             <CalendarClock className="w-3.5 h-3.5" />
             {isToday ? 'Bugünkü Randevu' : 'Gelecek Randevu'}
           </span>
-          <span className="text-sm font-semibold text-indigo-900">
+          <span className="text-sm font-semibold text-slate-900">
             {formatDateTR(appt.tarih)}
             {saat ? ` · ${saat}` : ''}
           </span>
           {appt.doktorId && <DoctorBadge doktorId={appt.doktorId} doctors={doctors} size="md" />}
           {appt.disNo && (
-            <span className="px-2 py-0.5 rounded-md text-xs font-semibold bg-white text-slate-700 border border-indigo-100">
+            <span className="px-2 py-0.5 rounded-md text-xs font-semibold bg-white text-slate-700 border border-slate-200">
               Diş: <DisSemasi disNo={appt.disNo} size="xs" />
             </span>
           )}
@@ -1875,7 +1875,7 @@ function UpcomingAppointmentRow({ appt, doctors, todayIso, canAct, onArrived, on
         <div className="text-sm sm:text-[0.9375rem] font-bold text-slate-800">
           {appt.islem}
           {meta.implantBrand && (
-            <span className="ml-1.5 text-xs font-semibold text-indigo-700">({meta.implantBrand})</span>
+            <span className="ml-1.5 text-xs font-semibold text-slate-600">({meta.implantBrand})</span>
           )}
         </div>
         {meta.cleanNote && <p className="text-xs sm:text-sm text-slate-500">{meta.cleanNote}</p>}
@@ -1892,7 +1892,7 @@ function UpcomingAppointmentRow({ appt, doctors, todayIso, canAct, onArrived, on
             <button
               type="button"
               onClick={() => onNoShow(appt)}
-              className={`${btn} border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100`}
+              className={`${btn} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`}
             >
               <UserX className="w-4 h-4" />
               Gelmedi
@@ -1902,7 +1902,7 @@ function UpcomingAppointmentRow({ appt, doctors, todayIso, canAct, onArrived, on
             <button
               type="button"
               onClick={() => onEdit(appt)}
-              className={`${btn} border border-indigo-200 bg-white text-indigo-800 hover:bg-indigo-50`}
+              className={`${btn} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`}
             >
               <Pencil className="w-4 h-4" />
               Düzenle
@@ -1912,7 +1912,7 @@ function UpcomingAppointmentRow({ appt, doctors, todayIso, canAct, onArrived, on
             <button
               type="button"
               onClick={() => onDelete(appt)}
-              className={`${btn} border border-rose-200 bg-white text-rose-700 hover:bg-rose-50`}
+              className={`${btn} border border-slate-300 bg-white text-rose-700 hover:bg-rose-50`}
             >
               <Trash2 className="w-4 h-4" />
               Sil

@@ -84,8 +84,8 @@ export default function OdemeTakipKarti({ patients = [], ortoItems = [], cerrahi
   const toplam = gorunen.reduce((s, p) => s + p.bakiye, 0);
 
   return (
-    <section className="bg-white border-2 border-rose-200 rounded-2xl shadow-sm overflow-hidden">
-      <div className="px-4 sm:px-5 py-2.5 bg-rose-50 flex flex-wrap items-center justify-between gap-2">
+    <section className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+      <div className="px-4 sm:px-5 py-2.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <h3 className="text-base font-bold text-slate-900 flex items-center gap-1.5">
             <Wallet className="w-5 h-5 text-rose-600" />1 Aydır Ödeme Yapmayanlar
@@ -104,7 +104,7 @@ export default function OdemeTakipKarti({ patients = [], ortoItems = [], cerrahi
                 onClick={() => setFiltre(f.id)}
                 className={`px-2 py-1 rounded-lg border text-xs font-semibold transition ${
                   f.id === secili.id
-                    ? 'border-rose-600 bg-rose-600 text-white'
+                    ? 'border-teal-600 bg-teal-600 text-white'
                     : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-600'
                 }`}
               >
@@ -144,7 +144,7 @@ export default function OdemeTakipKarti({ patients = [], ortoItems = [], cerrahi
           <button
             type="button"
             onClick={() => setAcik((v) => !v)}
-            className="w-full px-4 sm:px-5 py-2 text-left text-sm font-semibold text-rose-700 hover:bg-rose-50"
+            className="w-full px-4 sm:px-5 py-2 text-left text-sm font-semibold text-teal-700 hover:bg-slate-50"
           >
             {acik ? 'Listeyi kısalt' : `${gorunen.length - ILK} hasta daha →`}
           </button>

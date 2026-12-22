@@ -498,7 +498,7 @@ export default function ScheduleTab({
                                   className="text-xs text-amber-900 bg-amber-50 border border-amber-200/80 rounded-md px-1.5 py-0.5 break-words"
                                   title={apptNote(appt)}
                                 >
-                                  📝 {apptNote(appt)}
+                                  {apptNote(appt)}
                                 </div>
                               )}
                               {/* Satır 4: aksiyonlar (sağa yaslı) */}
@@ -652,7 +652,7 @@ export default function ScheduleTab({
                         )}
                         {apptNote(appt) && (
                           <span className="inline-block text-xs text-amber-900 bg-amber-50 border border-amber-200/80 rounded-md px-1.5 py-0.5 break-words">
-                            📝 {apptNote(appt)}
+                            {apptNote(appt)}
                           </span>
                         )}
                       </div>
@@ -769,7 +769,7 @@ export default function ScheduleTab({
                           )}
                           {apptNote(a) && (
                             <div className="text-amber-800 truncate" title={apptNote(a)}>
-                              📝 {apptNote(a)}
+                              {apptNote(a)}
                             </div>
                           )}
                         </button>

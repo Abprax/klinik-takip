@@ -6,6 +6,8 @@ import { buildWaMeUrl, normalizeTurkishPhoneToE164 } from '../lib/whatsappRemind
 export const BTN =
   'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap transition';
 export const BTN_ANA = `${BTN} border-indigo-600 bg-indigo-600 hover:bg-indigo-700 text-white`;
+/** Liste satırlarında her satırda tekrar eden asıl düğme: dolu renk yerine çerçeveli */
+export const BTN_SATIR = `${BTN} border-teal-300 bg-white hover:bg-teal-50 text-teal-700`;
 export const BTN_SADE = `${BTN} border-slate-300 bg-white hover:bg-slate-50 text-slate-700`;
 
 export function CerrahiAsamaBadge({ asama }) {
@@ -31,7 +33,7 @@ export function gorevDurumu(g) {
   if (g.randevu) {
     return [`randevu ${formatDateTR(g.randevu.tarih)} ${g.randevu.baslangicSaati}`, 'bg-emerald-50 text-emerald-800 border-emerald-200'];
   }
-  if (g.durum === 'gecmis') return [`${g.gecikmeGun} gün geçti`, 'bg-rose-600 text-white border-rose-600'];
+  if (g.durum === 'gecmis') return [`${g.gecikmeGun} gün geçti`, 'bg-rose-50 text-rose-700 border-rose-200'];
   if (g.durum === 'zamani') {
     if (g.belirsiz) return ['zamanı geldi (başlık tarihi belirsiz)', 'bg-amber-100 text-amber-900 border-amber-300'];
     return g.erken
@@ -115,7 +117,7 @@ export function CerrahiActions({ item, gorev = null, klinikAdi, onAction }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {!randevu && (
-        <button type="button" onClick={() => onAction('randevu', item, { gorev })} className={BTN_ANA}>
+        <button type="button" onClick={() => onAction('randevu', item, { gorev })} className={BTN_SATIR}>
           <CalendarPlus className="w-4 h-4" />
           Randevu Ver
         </button>
@@ -127,9 +129,9 @@ export function CerrahiActions({ item, gorev = null, klinikAdi, onAction }) {
             target="_blank"
             rel="noopener noreferrer"
             title="Hazır mesajla WhatsApp'ı açar; göndermeden önce metni düzenleyebilirsiniz"
-            className={`${BTN} border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800`}
+            className={`${BTN} border-slate-300 bg-white hover:bg-slate-50 text-slate-700`}
           >
-            <MessageCircle className="w-4 h-4" />
+            <MessageCircle className="w-4 h-4 text-emerald-600" />
             WhatsApp
           </a>
         ) : (

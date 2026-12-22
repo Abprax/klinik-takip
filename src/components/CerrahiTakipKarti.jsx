@@ -22,7 +22,6 @@ export default function CerrahiTakipKarti({ cerrahiData, onOpenPatient, onOpenTa
 
   const liste = items.filter((i) => i.acilGorevler.length > 0 || i.bilgiEksik.length > 0);
   const bekleyen = items.filter((i) => i.asama === 'hazir' && !i.randevu).length;
-  const gecmis = liste.some((i) => i.acilGorevler[0]?.durum === 'gecmis');
   const bilgisiz = liste.filter((i) => i.bilgiEksik.length > 0).length;
   const ozet = [
     bilgisiz > 0 && `${bilgisiz} bilgilendirme verilmedi`,
@@ -35,25 +34,21 @@ export default function CerrahiTakipKarti({ cerrahiData, onOpenPatient, onOpenTa
 
   return (
     <section
-      className={`bg-white border-2 rounded-2xl shadow-sm overflow-hidden ${
-        gecmis ? 'border-rose-300' : liste.length ? 'border-amber-300' : 'border-indigo-200'
-      }`}
+      className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden"
     >
       <div
-        className={`px-4 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 ${
-          gecmis ? 'bg-rose-50' : liste.length ? 'bg-amber-50' : 'bg-indigo-50'
-        }`}
+        className="px-4 sm:px-5 py-2.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2"
       >
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <h3 className="text-base font-bold text-slate-900 flex items-center gap-1.5">
-            <Scissors className="w-5 h-5 text-indigo-600" />
+            <Scissors className="w-5 h-5 text-teal-600" />
             Cerrahi Takibi
           </h3>
-          <span className="text-sm font-semibold text-slate-700">
+          <span className="text-sm text-slate-600">
             {ozet.length ? ozet.join(' · ') : 'Bugün ilgilenilecek cerrahi hastası yok.'}
           </span>
         </div>
-        <button type="button" onClick={onOpenTab} className="text-sm font-semibold text-indigo-700 hover:underline">
+        <button type="button" onClick={onOpenTab} className="text-sm font-semibold text-teal-700 hover:underline">
           Cerrahi Listesi →
         </button>
       </div>
@@ -65,7 +60,7 @@ export default function CerrahiTakipKarti({ cerrahiData, onOpenPatient, onOpenTa
                 <button
                   type="button"
                   onClick={() => onOpenPatient(i.hasta)}
-                  className="text-sm sm:text-[0.9375rem] font-bold text-slate-900 hover:text-indigo-700 text-left"
+                  className="text-sm sm:text-[0.9375rem] font-bold text-slate-900 hover:text-teal-700 text-left"
                 >
                   {i.hasta}
                 </button>
@@ -92,7 +87,7 @@ export default function CerrahiTakipKarti({ cerrahiData, onOpenPatient, onOpenTa
             <button
               type="button"
               onClick={() => setAcik((v) => !v)}
-              className="w-full px-4 sm:px-5 py-2 text-left text-sm font-semibold text-indigo-700 hover:bg-indigo-50"
+              className="w-full px-4 sm:px-5 py-2 text-left text-sm font-semibold text-teal-700 hover:bg-slate-50"
             >
               {acik ? 'Listeyi kısalt' : `${liste.length - ILK} hasta daha →`}
             </button>
