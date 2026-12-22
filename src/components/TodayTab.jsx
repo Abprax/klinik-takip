@@ -129,16 +129,16 @@ export default function TodayTab({
               {formatTL(todayStats.collected)}
             </div>
             <div className="text-xs sm:text-sm text-emerald-700 mt-0.5">
-              Üretilen Ücret: {formatTL(todayStats.ucret)}
+              Tahmini liste tutarı: {formatTL(todayStats.ucret)}
             </div>
           </div>
           <div className="rounded-xl bg-sky-50 border border-sky-200 px-3.5 py-3">
-            <div className="text-xs sm:text-sm font-semibold text-sky-700">{monthLabel} Klinik Ciro</div>
+            <div className="text-xs sm:text-sm font-semibold text-sky-700">{monthLabel} Tahsilat</div>
             <div className="text-2xl sm:text-3xl font-extrabold text-sky-900 mt-0.5 tabular-nums">
-              {formatTL(monthSummary.totalUcret)}
+              {formatTL(monthSummary.monthlyCollected)}
             </div>
             <div className="text-xs sm:text-sm text-sky-700 mt-0.5">
-              Tahsilat: {formatTL(monthSummary.monthlyCollected)}
+              Tahmini liste tutarı: {formatTL(monthSummary.totalUcret)}
             </div>
           </div>
           <div className="rounded-xl bg-indigo-50 border border-indigo-200 px-3.5 py-3">

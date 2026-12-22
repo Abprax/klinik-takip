@@ -8,6 +8,14 @@ export const ODEME_SINIRI = '1a';
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const round2 = roundMoney;
 
+/** Sistemden önce ödenmiş, dosyadan aktarılan tutar mı? Hastanın borcundan düşer ama kasaya bugün girmemiştir. */
+export const sistemOncesiOdeme = (p) => p?.ortoTur === 'orto_devir';
+
+/** Dönem / gün tahsilatı: kasaya gerçekten giren ödemelerin toplamı (sistemden önceki devirler hariç). */
+export function tahsilatToplami(payments = []) {
+  return round2(payments.reduce((s, p) => (sistemOncesiOdeme(p) ? s : s + (Number(p.tutar) || 0)), 0));
+}
+
 /**
  * Hastanın (ortak hesapta: bütün üyelerin) borç ve ödeme hareketlerinden ödeme durumunu çıkarır.
  *  borclar : [{ tarih, tutar }]  (tarihi bilinmeyen borçta tarih boş)

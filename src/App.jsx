@@ -30,6 +30,7 @@ import {
 import {
   checkKanalUstuDolguEligibility,
   completeAppointmentWithPrim,
+  findAppointmentConflicts,
   ensureDefaultTarife,
   createRecordChangeRequest,
   getPendingChangeRequestCount,
@@ -1195,7 +1196,7 @@ export default function App() {
         showLoading('Hasta ve kayıtları siliniyor...');
         try {
           const res = await deletePatient(hastaAdi);
-          showToast(res.message || 'Hasta silindi.', 'success');
+          showToast(res.message || 'Hasta silindi.', res.uyari ? 'error' : 'success');
           setCurrentPatientDetail(null);
           if (window.location.search) window.history.pushState(null, '', '/hastalar');
           setPatientsLoaded(false);
@@ -1269,6 +1270,37 @@ export default function App() {
     if (isDoctor && apptModalState.editingAppt && denyIfNotOwn(apptModalState.editingAppt.doktorId, 'randevu')) {
       return;
     }
+    // Çakışma varsa form açık kalır: "Vazgeç" denince saat değiştirilebilir
+    showLoading('Randevu saati denetleniyor...');
+    let cakisanlar;
+    try {
+      cakisanlar = await findAppointmentConflicts(payload);
+    } catch (err) {
+      showToast(`Randevu saati denetlenemedi, kaydedilmedi: ${err.message || err}`, 'error');
+      return;
+    } finally {
+      hideLoading();
+    }
+    if (cakisanlar.length > 0) {
+      const liste = cakisanlar
+        .map((a) => `${a.hasta} (${[a.baslangicSaati, a.bitisSaati].filter(Boolean).join(' - ')})`)
+        .join(', ');
+      setConfirmState({
+        open: true,
+        title: 'Bu saat dolu',
+        message: `Seçilen hekimin aynı saatte başka randevusu var: ${liste}. Yine de kaydedilsin mi?`,
+        confirmLabel: 'Yine de kaydet',
+        onConfirm: async () => {
+          setConfirmState((s) => ({ ...s, open: false }));
+          await kaydetRandevu(payload);
+        },
+      });
+      return;
+    }
+    await kaydetRandevu(payload);
+  };
+
+  const kaydetRandevu = async (payload) => {
     // Dentin provası / teslim aşaması bu kayıtta tamamlanıyorsa randevu önce tamamlanmadan kaydedilir,
     // ardından "Geldi" ile aynı pencere açılır (teslim edildi mi, laba gidiyor mu, teslim formu, prim)
     const prevDurum = apptModalState.editingAppt?.durum || '';
@@ -2512,6 +2544,7 @@ export default function App() {
         open={confirmState.open}
         title={confirmState.title}
         message={confirmState.message}
+        confirmLabel={confirmState.confirmLabel}
         onConfirm={confirmState.onConfirm}
         onCancel={() => setConfirmState((s) => ({ ...s, open: false }))}
       />

@@ -69,7 +69,8 @@ import {
   ondalikSayi,
 } from './cerrahi';
 import { katalogBirlestir, ogrenilecekler, refDuzelt } from './implantKatalog';
-import { hesaplaOdemeDurumu } from './odemeTakip';
+import { hesaplaOdemeDurumu, tahsilatToplami } from './odemeTakip';
+import { cakisanRandevular } from './randevuCakisma';
 import {
   buildDonusumAdimlari,
   classifyProtezIslem,
@@ -612,7 +613,7 @@ export async function getDoctorTrackingData(startDate, endDate) {
   });
 
   // Ödemeler hekime bağlı değildir; tahsilat yalnızca klinik toplamı olarak verilir.
-  const toplamTahsilat = roundCurrency(payments.reduce((s, pay) => s + (Number(pay.tutar) || 0), 0));
+  const toplamTahsilat = tahsilatToplami(payments);
 
   const doctorSummaries = Array.from(statsMap.values()).map((st) => ({
     ...st,
@@ -789,8 +790,12 @@ export async function ensureDefaultTarife() {
   const { data: inserted, error: insErr } = await supabase
     .from('tarife')
     .insert(
-      buildCurrentTariffList().map(({ sources: _sources, ...row }) => ({
-        ...row,
+      // Yalnızca tablo sütunları: listedeki yardımcı alanlar (sources, primOnly) yazılırsa kayıt reddedilir
+      buildCurrentTariffList().map((row) => ({
+        islem_adi: row.islem_adi,
+        kategori: row.kategori,
+        alt_kategori: row.alt_kategori,
+        seans_bazli: row.seans_bazli,
         birim_prim: 0,
         hasta_ucreti: 0,
       }))
@@ -2019,7 +2024,7 @@ export async function deletePatient(hastaAdi) {
   const targetLower = target.toLocaleLowerCase('tr-TR');
 
   const results = await Promise.all([
-    fetchAllRows(() => supabase.from('filmler').select('id, hasta, storage_path').order('id')),
+    fetchAllRows(() => supabase.from('filmler').select('id, hasta, storage_path, thumb_path').order('id')),
     fetchAllRows(() => supabase.from('kayitlar').select('id, hasta').order('id')),
     fetchAllRows(() => supabase.from('odemeler').select('id, hasta').order('id')),
     fetchAllRows(() => supabase.from('tedavi_planlari').select('id, hasta').order('id')),
@@ -2034,9 +2039,14 @@ export async function deletePatient(hastaAdi) {
   const matchName = (val) => String(val || '').trim().toLocaleLowerCase('tr-TR') === targetLower;
 
   const filmsToDel = (fRows || []).filter((r) => matchName(r.hasta));
-  const storagePaths = filmsToDel.map((f) => f.storage_path).filter(Boolean);
-  if (storagePaths.length > 0) {
-    await supabase.storage.from('hasta-filmleri').remove(storagePaths);
+  // Dosyalar (asıl film + küçük resim) satırlardan önce silinir: silinemezse yolları kaybolmasın,
+  // hasta kartı yerinde kalsın ve işlem tekrar denenebilsin.
+  const storagePaths = filmsToDel.flatMap((f) => [f.storage_path, f.thumb_path]).filter(Boolean);
+  for (let i = 0; i < storagePaths.length; i += 100) {
+    const { error } = await supabase.storage.from('hasta-filmleri').remove(storagePaths.slice(i, i + 100));
+    if (error) {
+      throw new Error(`Film dosyaları silinemedi, hasta silinmedi. Tekrar deneyin. (${error.message || error})`);
+    }
   }
   const filmIds = filmsToDel.map((f) => f.id);
   if (filmIds.length > 0) {
@@ -2065,13 +2075,27 @@ export async function deletePatient(hastaAdi) {
     }
   }
 
+  // Sağlık bilgisi hasta kartından önce silinir: hata olursa kart listede kalır ve silme tekrarlanabilir
+  await saveHastaSaglik(target, { etiketler: [], kullandigiIlaclar: [], alerjikIlaclar: [], not: '' });
+
   const patientIds = (hRows || []).filter((r) => matchName(r.hasta_adi)).map((r) => r.id);
   if (patientIds.length > 0) {
     const { error } = await supabase.from('hastalar').delete().in('id', patientIds);
     if (error) throw error;
   }
 
-  await saveHastaSaglik(target, { etiketler: [], kullandigiIlaclar: [], alerjikIlaclar: [], not: '' }).catch(() => {});
+  // Sağlık geçmişi ve değişiklik taleplerindeki kopyalar istemciden silinemez; sunucu fonksiyonu siler
+  const { error: izErr } = await supabase.rpc('hasta_izlerini_sil', { p_hasta: target });
+  if (izErr) {
+    const eksik = izErr.code === 'PGRST202' || izErr.code === '42883';
+    return {
+      success: true,
+      uyari: true,
+      message:
+        `"${target}" silindi ancak sağlık bilgisi geçmişi silinemedi: ` +
+        (eksik ? 'supabase_kritik_duzeltmeler.sql henüz çalıştırılmamış.' : izErr.message),
+    };
+  }
 
   return { success: true, message: `"${target}" ve tüm kayıtları silindi.` };
 }
@@ -2124,7 +2148,7 @@ export async function getAppData(year, month) {
     byProcedureMap[rec.islem].toplamUcret += rec.toplamUcret;
   });
 
-  const totalCollected = payments.reduce((sum, p) => sum + p.tutar, 0);
+  const totalCollected = tahsilatToplami(payments);
   const byProcedure = Object.values(byProcedureMap).sort(
     (a, b) => b.toplamPrim - a.toplamPrim || b.toplamUcret - a.toplamUcret
   );
@@ -3687,7 +3711,15 @@ export async function reviseRecord(payload) {
     revisedTo: newIslem,
   });
 
-  const { error: updErr } = await supabase
+  // Sıfırlanan satır geri yüklenebilsin diye önce veritabanındaki hâli okunur
+  const { data: eskiSatir, error: eskiErr } = await supabase
+    .from('kayitlar')
+    .select('birim_prim, toplam_prim, birim_ucret, toplam_ucret, not_text')
+    .eq('id', oldRecord.id)
+    .single();
+  if (eskiErr) throw eskiErr;
+
+  const { data: updRows, error: updErr } = await supabase
     .from('kayitlar')
     .update({
       birim_prim: 0,
@@ -3696,8 +3728,11 @@ export async function reviseRecord(payload) {
       toplam_ucret: 0,
       not_text: oldUpdatedNot,
     })
-    .eq('id', oldRecord.id);
+    .eq('id', oldRecord.id)
+    .select('id');
   if (updErr) throw updErr;
+  // Yetki yoksa eski kayıt sıfırlanmaz; yeni kayıt eklenirse prim iki kez yazılırdı
+  if (!updRows?.length) throw new Error(YETKI_YOK_MESAJI);
 
   const oldDateStr = formatDateTR(oldRecord.tarih, oldRecord.not);
   const newNot = `Önceki işlem (${oldRecord.islem} - ${oldDateStr}) dönüştürüldü`;
@@ -3724,7 +3759,15 @@ export async function reviseRecord(payload) {
     })
     .select('*')
     .single();
-  if (insErr) throw insErr;
+  if (insErr) {
+    const { error: geriErr } = await supabase.from('kayitlar').update(eskiSatir).eq('id', oldRecord.id);
+    if (geriErr) {
+      throw new Error(
+        `Yeni işlem kaydedilemedi ve eski kaydın tutarları geri yüklenemedi. "${oldRecord.islem}" kaydının prim ve ücretini kontrol edin. (${insErr.message})`
+      );
+    }
+    throw insErr;
+  }
 
   const savedNewRecord = mapRecordRow(inserted);
   await syncRecordToAppointment(savedNewRecord, 30);
@@ -5326,6 +5369,18 @@ async function randevuBagliKayitIdleri(appt) {
     .map((r) => r.id);
 }
 
+/** Kaydedilecek randevuyla aynı hekimde, aynı saatte çakışan başka hastaların randevuları. */
+export async function findAppointmentConflicts(payload) {
+  if (!payload?.doktorId || !payload?.tarih) return [];
+  const { data, error } = await supabase
+    .from('randevular')
+    .select('*')
+    .eq('tarih', payload.tarih)
+    .eq('doktor_id', payload.doktorId);
+  if (error) throw error;
+  return cakisanRandevular(payload, (data || []).map(mapAppointmentRow));
+}
+
 export async function saveAppointment(payload) {
   const id = String(payload?.id || '').trim();
   const tarih = String(payload?.tarih || '').trim();
@@ -5384,6 +5439,9 @@ export async function saveAppointment(payload) {
       labUndo = await undoLabAutomationForAppointment(oldAppt);
     }
 
+    // "Tamamlandı"ya yeni çekilen randevunun durumunu, işlem kaydı eklendikten sonra
+    // completeAppointmentWithPrim yazar; kayıt eklenemezse randevu tamamlanmış görünmez.
+    const yazilacakDurum = durum === 'Tamamlandı' && !wasCompleted ? oldAppt?.durum || 'Planlandı' : durum;
     const { data: updatedRows, error } = await supabase
       .from('randevular')
       .update({
@@ -5394,7 +5452,7 @@ export async function saveAppointment(payload) {
         doktor_id: doktorId,
         dis_no: disNo,
         islem,
-        durum,
+        durum: yazilacakDurum,
         not_text: not,
       })
       .eq('id', id)
@@ -5492,7 +5550,8 @@ export async function saveAppointment(payload) {
         doktor_id: doktorId,
         dis_no: disNo,
         islem,
-        durum,
+        // Tamamlanma, işlem kaydı eklendikten sonra yazılır (completeAppointmentWithPrim)
+        durum: durum === 'Tamamlandı' ? 'Planlandı' : durum,
         not_text: not,
       })
       .select('id')
@@ -5506,23 +5565,30 @@ export async function saveAppointment(payload) {
   // Randevu bu kayıtta "Tamamlandı"ya çekildiyse "Geldi" ile aynı yoldan tamamlanır: primli işlemin
   // kaydı tarifedeki primle eklenir (önceden yalnızca primsiz işlemler kayda dönüşüyordu).
   if (durum === 'Tamamlandı' && !wasCompleted && (id || newApptId)) {
-    const done = await completeAppointmentWithPrim(
-      {
-        id: id || newApptId,
-        tarih,
-        baslangicSaati: baslangic,
-        bitisSaati: bitis,
-        hasta,
-        doktorId: doktorId || '',
-        disNo,
-        islem,
-        not,
-      },
-      {
-        withPrim: !hasPrimsizTag(not) && !kanalUstuEval?.primBlocked,
-        labAction: labAction || getAutoLabAction(islem),
-      }
-    );
+    let done;
+    try {
+      done = await completeAppointmentWithPrim(
+        {
+          id: id || newApptId,
+          tarih,
+          baslangicSaati: baslangic,
+          bitisSaati: bitis,
+          hasta,
+          doktorId: doktorId || '',
+          disNo,
+          islem,
+          not,
+        },
+        {
+          withPrim: !hasPrimsizTag(not) && !kanalUstuEval?.primBlocked,
+          labAction: labAction || getAutoLabAction(islem),
+        }
+      );
+    } catch (err) {
+      // Yeni açılan randevu geri alınır: kullanıcı tekrar kaydettiğinde ikinci randevu oluşmasın
+      if (!id) await supabase.from('randevular').delete().eq('id', newApptId);
+      throw err;
+    }
     const baseMsg = id ? 'Randevu güncellendi.' : 'Randevu çizelgeye eklendi.';
     return { success: true, id: id || newApptId, message: `${baseMsg} ${done.message}`, lab: done.lab, undoneRecCount, labUndo };
   }
@@ -5642,24 +5708,17 @@ export async function completeAppointmentWithPrim(
     else if (deliveryFollowUp && !followUpIslem) teslimDurumu = 'Teslim Edilmedi (Beklemede)';
   }
 
-  const { data: updRows, error: updErr } = await supabase
-    .from('randevular')
-    .update({ durum: 'Tamamlandı' })
-    .eq('id', appt.id)
-    .select('id');
-  if (updErr) throw updErr;
-  if (!updRows || updRows.length === 0) throw new Error(YETKI_YOK_MESAJI);
-
   const saatRange = appt.bitisSaati
     ? `${appt.baslangicSaati} - ${appt.bitisSaati}`
     : appt.baslangicSaati;
   const hastaLower = String(appt.hasta || '').trim().toLocaleLowerCase('tr-TR');
   const islemLower = String(appt.islem || '').trim().toLocaleLowerCase('tr-TR');
 
-  const { data: existingRecs } = await supabase
+  const { data: existingRecs, error: existingErr } = await supabase
     .from('kayitlar')
     .select('id, hasta, islem, saat')
     .eq('tarih', appt.tarih);
+  if (existingErr) throw existingErr;
 
   const alreadyExists = (existingRecs || []).some((r) => {
     if (String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') !== hastaLower) return false;
@@ -5668,6 +5727,8 @@ export async function completeAppointmentWithPrim(
     return p.start === appt.baslangicSaati;
   });
 
+  // Sıra önemli: önce işlem kaydı, sonra randevu durumu. Arada bağlantı koparsa randevu "Planlandı"
+  // kalır ve "Geldi" tekrar denenebilir (var olan kayıt ikinci kez eklenmez).
   let insertedRecordId = null;
   if (!alreadyExists) {
     const { data: insRow, error: insErr } = await supabase.from('kayitlar').insert({
@@ -5691,25 +5752,46 @@ export async function completeAppointmentWithPrim(
       // Dentin provasında siman bilgisi otomatik eklenen teslim kaydına yazılır
       simantasyon_durumu: deliveryFollowUp ? '' : simText,
     }).select('id').single();
-    if (insErr) throw insErr;
+    if (insErr) throw /row-level security/i.test(insErr.message || '') ? new Error(YETKI_YOK_MESAJI) : insErr;
     insertedRecordId = insRow?.id ?? null;
   }
+  const kaydiGeriAl = async () => {
+    if (insertedRecordId) await supabase.from('kayitlar').delete().eq('id', insertedRecordId);
+  };
 
+  const { data: updRows, error: updErr } = await supabase
+    .from('randevular')
+    .update({ durum: 'Tamamlandı' })
+    .eq('id', appt.id)
+    .select('id');
+  if (updErr || !updRows?.length) {
+    await kaydiGeriAl();
+    throw updErr || new Error(YETKI_YOK_MESAJI);
+  }
+
+  // Teslim kaydı, randevu tamamlandıktan sonra eklenir: çizelge eşitlemesi tamamlanmamış randevunun
+  // işlemini teslim aşamasıyla değiştirir.
   let followUpRecord = null;
   if (!alreadyExists && followUpIslem) {
-    followUpRecord = await insertDeliveryFollowUpRecord({
-      islem: followUpIslem,
-      tarih: appt.tarih,
-      saat: saatRange,
-      hasta: appt.hasta,
-      doktorId: appt.doktorId || '',
-      disNo: appt.disNo || '',
-      adet,
-      withPrim: effectiveWithPrim,
-      teslimFormu,
-      simantasyonDurumu: simText,
-      tarifeList,
-    });
+    try {
+      followUpRecord = await insertDeliveryFollowUpRecord({
+        islem: followUpIslem,
+        tarih: appt.tarih,
+        saat: saatRange,
+        hasta: appt.hasta,
+        doktorId: appt.doktorId || '',
+        disNo: appt.disNo || '',
+        adet,
+        withPrim: effectiveWithPrim,
+        teslimFormu,
+        simantasyonDurumu: simText,
+        tarifeList,
+      });
+    } catch (err) {
+      await supabase.from('randevular').update({ durum: 'Planlandı' }).eq('id', appt.id);
+      await kaydiGeriAl();
+      throw err;
+    }
   }
   const followUpPrim = Number(followUpRecord?.toplamPrim) || 0;
 
@@ -7853,12 +7935,13 @@ export async function getTodayDashboardData({ labWarnDays = 5 } = {}) {
         .order('id')
     ),
     fetchAllRows(() =>
-      supabase.from('odemeler').select('id, tarih, tutar').like('tarih', `${monthPrefix}%`).order('id')
+      supabase.from('odemeler').select('*').like('tarih', `${monthPrefix}%`).order('id')
     ),
     getKararBekleyenHastalar(todayIso).catch(() => []),
   ]);
 
   if (recordsRes?.error) throw recordsRes.error;
+  if (paymentsRes?.error) throw paymentsRes.error;
 
   const todayShiftsByDoctor = scheduleRes.shifts?.[todayIso] || {};
   const allWindowAppts = scheduleRes.appointments || [];
@@ -7934,11 +8017,9 @@ export async function getTodayDashboardData({ labWarnDays = 5 } = {}) {
     }
   });
 
-  const payRows = paymentsRes?.data || [];
-  const monthlyCollected = payRows.reduce((s, p) => s + (Number(p.tutar) || 0), 0);
-  const todayCollected = payRows
-    .filter((p) => p.tarih === todayIso)
-    .reduce((s, p) => s + (Number(p.tutar) || 0), 0);
+  const monthPayments = (paymentsRes?.data || []).map(mapPaymentRow);
+  const monthlyCollected = tahsilatToplami(monthPayments);
+  const todayCollected = tahsilatToplami(monthPayments.filter((p) => p.tarih === todayIso));
 
   return {
     todayIso,

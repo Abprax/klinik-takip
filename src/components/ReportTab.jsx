@@ -3,6 +3,7 @@ import DisSemasi from './DisSemasi';
 import { Download, Pencil, Search, Trash2 } from 'lucide-react';
 import { MONTHS_TR } from '../lib/constants';
 import { exportWorkbookToExcel } from '../lib/excelExport';
+import { sistemOncesiOdeme, tahsilatToplami } from '../lib/odemeTakip';
 import { formatPaymentDateLabel, isApproxPaymentDate } from '../lib/paymentCard';
 import { PROCEDURE_CATEGORIES } from '../lib/procedureCatalog';
 import {
@@ -92,11 +93,8 @@ export default function ReportTab({
     );
   }, [filteredRecords]);
 
-  const filteredPaymentsTotal = useMemo(() => {
-    return (payments || [])
-      .filter((p) => doctorFilter === 'ALL' || p.doktorId === doctorFilter)
-      .reduce((s, p) => s + p.tutar, 0);
-  }, [payments, doctorFilter]);
+  // Ödemeler hekime bağlı değildir: hekim seçilse de klinik toplamı gösterilir (etikette belirtilir)
+  const donemTahsilati = useMemo(() => tahsilatToplami(payments || []), [payments]);
 
   const handleExportExcel = async () => {
     if (!filteredRecords.length) {
@@ -134,6 +132,7 @@ export default function ReportTab({
         'Ödenen (₺)': p.tutar,
         Yöntem: p.tutar > 0 ? p.odemeYontemi : '-',
         Açıklama: p.aciklama || '',
+        'Dönem Tahsilatına Dahil': sistemOncesiOdeme(p) ? 'Hayır (sistemden önce ödenmiş)' : 'Evet',
       }));
       sheets.push({ name: 'Tahsilatlar', rows: payRows });
     }
@@ -255,9 +254,11 @@ export default function ReportTab({
             </div>
           </div>
           <div className="rounded-xl bg-indigo-50 border border-indigo-200 px-3.5 py-2.5">
-            <div className="text-xs font-semibold text-indigo-700">Dönem Tahsilatı</div>
+            <div className="text-xs font-semibold text-indigo-700">
+              Dönem Tahsilatı{doctorFilter !== 'ALL' ? ' (tüm klinik)' : ''}
+            </div>
             <div className="text-2xl sm:text-3xl font-extrabold text-indigo-900 tabular-nums mt-0.5">
-              {formatTL(filteredPaymentsTotal)}
+              {formatTL(donemTahsilati)}
             </div>
           </div>
         </div>

@@ -1,0 +1,67 @@
+-- =====================================================================
+-- KRİTİK DÜZELTMELER (2026-12-22)
+-- supabase_denetim_duzeltmeleri.sql'den SONRA çalıştırılmalıdır. Tekrar çalıştırılabilir (idempotent).
+-- =====================================================================
+
+-- ---------------------------------------------------------------------
+-- 1) Randevular cihazlar arasında anlık yenilensin
+--    Uygulama "randevular" değişikliklerini dinliyor; tablo yayında olmadığı için olay gelmiyordu.
+--    RLS geçerlidir: her hesap yalnızca okuyabildiği satırların olayını alır.
+-- ---------------------------------------------------------------------
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'randevular'
+  ) then
+    alter publication supabase_realtime add table public.randevular;
+  end if;
+end $$;
+
+-- ---------------------------------------------------------------------
+-- 2) Silinen hastanın istemciden silinemeyen kopyaları
+--    Sağlık bilgisi geçmişi (hasta_saglik_gecmis) ve değişiklik talepleri, hasta silindikten sonra
+--    adı, alerjileri ve ilaçlarıyla duruyordu. Yalnızca yönetici, yalnızca kendi kliniğinde ve
+--    yalnızca hasta kartı ile sağlık kaydı silinmişse çalışır: var olan hastanın geçmişi silinemez.
+-- ---------------------------------------------------------------------
+create or replace function public.hasta_izlerini_sil(p_hasta text)
+returns integer language plpgsql security definer set search_path = '' as $$
+declare
+  v_klinik uuid := public.current_klinik_id();
+  v_ad text := lower(translate(btrim(coalesce(p_hasta, '')), 'Iİ', 'ıi'));
+  v_sayi integer;
+  v_talep integer;
+begin
+  if not public.is_yonetici() or v_klinik is null then
+    raise exception 'Bu işlem için yönetici yetkisi gerekir.' using errcode = '42501';
+  end if;
+  if v_ad = '' then raise exception 'Hasta adı belirtilmelidir.'; end if;
+  if exists (select 1 from public.hastalar h
+              where h.user_id = v_klinik and lower(translate(btrim(h.hasta_adi), 'Iİ', 'ıi')) = v_ad)
+     or exists (select 1 from public.hasta_saglik s
+              where s.user_id = v_klinik and lower(translate(btrim(s.hasta), 'Iİ', 'ıi')) = v_ad) then
+    raise exception 'Hasta kartı hâlâ kayıtlı; önce hasta silinmelidir.';
+  end if;
+
+  -- Adı sonradan değişmiş hastanın eski adlı satırları da aynı sağlık kaydına bağlıdır
+  delete from public.hasta_saglik_gecmis g
+   where g.user_id = v_klinik
+     and g.hasta_saglik_id in (
+       select x.hasta_saglik_id from public.hasta_saglik_gecmis x
+        where x.user_id = v_klinik
+          and v_ad in (lower(translate(btrim(coalesce(x.eski->>'hasta', '')), 'Iİ', 'ıi')),
+                       lower(translate(btrim(coalesce(x.yeni->>'hasta', '')), 'Iİ', 'ıi'))))
+     -- Ad başka bir hastaya geçmişse onun yaşayan kaydına dokunulmaz
+     and not exists (select 1 from public.hasta_saglik s where s.id = g.hasta_saglik_id);
+  get diagnostics v_sayi = row_count;
+
+  delete from public.degisiklik_talepleri t
+   where t.user_id = v_klinik
+     and lower(translate(btrim(coalesce(t.eski_deger->>'hasta', '')), 'Iİ', 'ıi')) = v_ad;
+  get diagnostics v_talep = row_count;
+  return v_sayi + v_talep;
+end $$;
+revoke all on function public.hasta_izlerini_sil(text) from public, anon;
+grant execute on function public.hasta_izlerini_sil(text) to authenticated;
+
+notify pgrst, 'reload schema';

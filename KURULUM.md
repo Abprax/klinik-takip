@@ -9,10 +9,30 @@ Bu proje, `Prim Takip` uygulamanızdan tamamen bağımsız olarak yeni kliniğin
 `Prim Takip` veritabanınızın karışmaması ve zarar görmemesi için yeni bir Supabase projesi açın:
 
 1. [Supabase Dashboard](https://supabase.com/dashboard) üzerinden **New Project** diyerek örn. `klinik-hasta-takip` projesini oluşturun.
-2. Sol menüden **SQL Editor**'e girin, bu klasördeki `supabase_schema.sql` dosyasının içeriğini yapıştırıp **Run** butonuna basın.
-   - Tüm 15 tablo (`doktorlar`, `tarife`, `hastalar`, `kayitlar`, `odemeler`, `tedavi_planlari`, `vardiyalar`, `randevular`, `filmler`, `notlar`, `lab_isleri`, `ilaclar`, `recete_presetleri`, `receteler`, `hasta_saglik`, `film_gelen_kutusu`, `ai_kullanim`) ve `hasta-filmleri` özel Storage bucket'ı tek seferde oluşturulur.
-   - Dosya tekrar çalıştırılabilir; güncelleme sonrası (yeni güvenlik politikaları için) **tekrar çalıştırın**.
-3. Sol menüden **Authentication → Users → Add User** kısmından kliniğin ortak kullanacağı e-posta ve şifreyi oluşturun (Örn: `klinik@klinikadiniz.com`).
+2. **Önce yönetici hesabını oluşturun:** sol menüden **Authentication → Users → Add User** ile kliniğin yönetici e-posta ve şifresini ekleyin (Örn: `klinik@klinikadiniz.com`). Aşağıdaki `supabase_rol_sistemi.sql`, o anda var olan hesapları yönetici yapar; hesap yoksa kimse giriş yapamaz.
+3. Sol menüden **SQL Editor**'e girin ve bu klasördeki dosyaları **aşağıdaki sırayla, her birini ayrı ayrı** yapıştırıp **Run** butonuna basın:
+
+   | Sıra | Dosya | Ne ekler |
+   |---|---|---|
+   | 1 | `supabase_schema.sql` | Temel tablolar ve `hasta-filmleri` özel Storage bucket'ı |
+   | 2 | `supabase_ortak_hesap.sql` | Ortak (aile) ödeme hesabı |
+   | 3 | `supabase_odeme_karti_v2.sql` | Tarih aralıklı ödeme |
+   | 4 | `supabase_rol_sistemi.sql` | Yönetici / doktor hesapları ve yetkiler |
+   | 5 | `supabase_hekimsiz_kayitlar.sql` | Hekimsiz anamnez kayıtları |
+   | 6 | `supabase_konsultasyon_cevap.sql` | Konsültasyon cevapları |
+   | 7 | `supabase_cerrahi.sql` | Cerrahi takibi |
+   | 8 | `supabase_orto.sql` | Ortodonti takibi |
+   | 9 | `supabase_macrodental_sync.sql` | Macrodental eşitlemesi |
+   | 10 | `supabase_denetim_duzeltmeleri.sql` | Güvenlik düzeltmeleri |
+   | 11 | `supabase_kritik_duzeltmeler.sql` | Anlık randevu yenileme, hasta silmede geçmişin temizlenmesi |
+
+   - **Zaten kurulu bir klinikte** yalnızca henüz çalıştırmadığınız dosyaları, yine bu sırayla çalıştırın. Eski bir dosyayı tekrar çalıştırırsanız ondan sonraki dosyaların hepsini de sırayla tekrar çalıştırın; yoksa eski kurallar yenilerinin yerine geçer.
+   - Yönetici hesabını SQL dosyalarından **sonra** eklediyseniz "Hesabınızın erişimi kapalı" ekranı çıkar. SQL Editor'de şunu çalıştırın (e-postayı değiştirin):
+     ```sql
+     insert into public.klinik_uyeleri (auth_user_id, klinik_id, rol)
+     select id, id, 'yonetici' from auth.users where email = 'klinik@klinikadiniz.com'
+     on conflict (auth_user_id) do nothing;
+     ```
 4. **Project Settings → API** ekranından şu iki bilgiyi kopyalayın:
    - `Project URL` (`VITE_SUPABASE_URL`)
    - `anon / public` key (`VITE_SUPABASE_ANON_KEY`)

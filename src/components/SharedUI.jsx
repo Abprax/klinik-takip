@@ -184,7 +184,7 @@ export function KanalUstuDolguBanner({
   );
 }
 
-export function ConfirmModal({ open, title, message, onConfirm, onCancel }) {
+export function ConfirmModal({ open, title, message, confirmLabel = 'Evet, Sil', onConfirm, onCancel }) {
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4">
@@ -211,7 +211,7 @@ export function ConfirmModal({ open, title, message, onConfirm, onCancel }) {
             onClick={onConfirm}
             className="px-4 py-2 text-sm font-medium text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition"
           >
-            Evet, Sil
+            {confirmLabel}
           </button>
         </div>
       </div>
