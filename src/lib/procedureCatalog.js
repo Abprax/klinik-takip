@@ -546,7 +546,7 @@ export const PROCEDURE_TREE = [
     subs: [
       { name: 'Teşhis ve Kontrol', items: ['Ortodontik Muayene & Analiz', 'Ortodontik Aylık Kontrol / Aktivasyon'] },
       { name: 'Sabit Ortodonti', items: ['Sabit Ortodontik Tedavi (Metal Braket)', 'Sabit Ortodontik Tedavi (Estetik Braket)'] },
-      { name: 'Şeffaf Plak', items: ['Şeffaf Plak (Aligner) Tedavisi'] },
+      { name: 'Şeffaf Plak', items: ['Şeffaf Plak (Aligner) — Ölçü', 'Şeffaf Plak (Aligner) Tedavisi'] },
       {
         name: 'Pekiştirme',
         items: [
@@ -692,6 +692,7 @@ const RAW_DEFAULT_TARIFE = [
   { islem_adi: 'Ortodontik Muayene & Analiz', kategori: 'Ortodonti', alt_kategori: 'Teşhis', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
   { islem_adi: 'Sabit Ortodontik Tedavi (Metal Braket)', kategori: 'Ortodonti', alt_kategori: 'Sabit Ortodonti', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
   { islem_adi: 'Sabit Ortodontik Tedavi (Estetik Braket)', kategori: 'Ortodonti', alt_kategori: 'Sabit Ortodonti', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
+  { islem_adi: 'Şeffaf Plak (Aligner) — Ölçü', kategori: 'Ortodonti', alt_kategori: 'Şeffaf Plak', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
   { islem_adi: 'Şeffaf Plak (Aligner) Tedavisi', kategori: 'Ortodonti', alt_kategori: 'Şeffaf Plak', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
   { islem_adi: 'Ortodontik Aylık Kontrol / Aktivasyon', kategori: 'Ortodonti', alt_kategori: 'Kontrol', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
   { islem_adi: 'Braket Sökümü (Debonding)', kategori: 'Ortodonti', alt_kategori: 'Pekiştirme', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
@@ -910,9 +911,12 @@ export function detectProcedureMeta(islemName, tarife = []) {
     (Boolean(endoStep) || lower === 'kanal' || lower.includes('kanal') || lower.includes('retreatment'));
   const isEndoPaid = isEndo ? (endoStep ? endoStep.paid : true) : false;
 
-  // Orto Essix plak aşamaları da " — " içerir ama protez değildir: teslim / siman sorusu sormaz
+  // Orto plak aşamaları (Essix, şeffaf plak ölçüsü) da " — " içerir ama protez değildir: teslim / siman sorusu sormaz
   // (Arda Hoca ölçüyü kendi alıp kendi labıyla çalışır; lab otomasyonu yoktur).
-  const isProtezStage = clean.includes(' — ') && !clean.startsWith('Pekiştirme Plağı (Essix)');
+  const isProtezStage = 
+    clean.includes(' — ') &&
+    !clean.startsWith('Pekiştirme Plağı (Essix)') &&
+    !clean.startsWith('Şeffaf Plak (Aligner)');
   const stagePart = isProtezStage ? clean.split(' — ')[1] || '' : '';
   const stageLower = stagePart.toLocaleLowerCase('tr-TR');
   // Teslim primi yalnızca teslim / simantasyon aşamasında işlenir (dentin provası teslim sayılmaz)

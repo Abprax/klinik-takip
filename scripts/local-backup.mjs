@@ -78,6 +78,7 @@ async function run() {
     'tarife',
     'hastalar',
     'orto_hastalar',
+    'orto_donemler',
     'cerrahi_hastalar',
     'cerrahi_bilgilendirmeler',
     'kayitlar',
@@ -118,7 +119,10 @@ async function run() {
 
   for (const tbl of tableNames) {
     const { data, error } = await fetchAll(tbl);
-    if (error) {
+    if (error?.code === 'PGRST205' && tbl === 'orto_donemler') {
+      console.warn('- orto_donemler henüz kurulmamış (supabase_orto_donem.sql), atlandı.');
+      tables[tbl] = [];
+    } else if (error) {
       console.error(`! ${tbl} tablosu okunamadı:`, error.message);
       hadError = true;
       tables[tbl] = [];

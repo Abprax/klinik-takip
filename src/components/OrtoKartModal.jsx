@@ -4,17 +4,29 @@ import {
   isOrtoKategori,
   ORTO_ARALIKLAR,
   ORTO_ASAMALAR,
-  ORTO_CENELER,
   ORTO_PEKISTIRME_TURLERI,
   ORTO_TURLER,
   ORTO_VARSAYILAN_PRIM,
   varsayilanAralik,
 } from '../lib/orto';
 import { formatTL, toIsoDateLocal } from '../lib/utils';
+import { acikCene } from '../lib/ortoDonem';
 import AutocompleteInput from './AutocompleteInput';
 import DoctorSelect from './DoctorSelect';
 import { ChipGroup, Field, ORTO_INPUT, OrtoModal } from './OrtoShared';
 import PhoneInput from './PhoneInput';
+
+/** Karttaki tek tür + çene alanından ya da planlanan dönemlerden çene başına tür */
+function ceneTurleri(item) {
+  const plan = item?.planliDonemler || [];
+  const tur = (c) =>
+    plan.length
+      ? plan.find((d) => d.cene === c)?.tur || ''
+      : item?.tedaviTuru && (item.cene === c || item.cene === 'cift' || !item.cene)
+      ? item.tedaviTuru
+      : '';
+  return { turUst: tur('ust'), turAlt: tur('alt') };
+}
 
 function formFromItem(item, hasta, doctors, defaultPrimYuzde = ORTO_VARSAYILAN_PRIM) {
   const ortodontist = doctors.find((d) => d.aktif !== false && isOrtoKategori(d.uzmanlik))?.id || '';
@@ -24,8 +36,7 @@ function formFromItem(item, hasta, doctors, defaultPrimYuzde = ORTO_VARSAYILAN_P
     telefon: '',
     doktorId: item ? item.doktorId : ortodontist,
     asama: item?.asama || 'aktif',
-    tedaviTuru: item?.tedaviTuru || '',
-    cene: item?.cene || '',
+    ...ceneTurleri(item),
     // Geçerli (kayıtlardan türetilmiş) durum gösterilir; değiştirilirse bugünün tarihiyle elle düzeltme olur.
     pekistirmeUst: item?.pekistirmeUst || '',
     pekistirmeAlt: item?.pekistirmeAlt || '',
@@ -82,6 +93,15 @@ export default function OrtoKartModal({
   const isNew = !f.id;
   const bugun = toIsoDateLocal(new Date());
   const set = (patch) => setF((s) => ({ ...s, ...patch }));
+  // Tedavi başladıysa dönemler hasta panelindeki çene kartlarından düzenlenir; burada ikinci bir kaynak olmasın.
+  const donemVar = !isNew && (item?.donemler || []).length > 0;
+  const tedaviTuru = donemVar ? item.tedaviTuru : f.turUst || f.turAlt;
+  const secilenCene = f.turUst && f.turAlt ? 'cift' : f.turUst ? 'ust' : f.turAlt ? 'alt' : '';
+  const cene = donemVar ? item.cene || acikCene(item) : secilenCene;
+  const turSec = (patch) => {
+    const y = { ...f, ...patch };
+    set({ ...patch, kontrolAraligi: varsayilanAralik(y.turUst || y.turAlt, f.asama) });
+  };
   const ortodontistVar = doctors.some((d) => isOrtoKategori(d.uzmanlik));
   const kalan = (Number(f.anlasilan) || 0) - (isNew ? Number(f.oncekiOdenen) || 0 : item?.odenen || 0);
 
@@ -105,6 +125,10 @@ export default function OrtoKartModal({
     try {
       const res = await saveOrtoKart({
         ...f,
+        hastaId: item?.hastaId || '',
+        tedaviTuru,
+        cene,
+        ceneTurleri: donemVar ? null : { ust: f.turUst, alt: f.turAlt },
         hasta: f.hasta.trim(),
         sonrakiKontrolBaz: sonrakiDegisti ? item?.sonKontrol || '' : item?.sonrakiKontrolBaz || '',
         pekistirmeUstTarih: pekistirmeTarihi('pekistirmeUst', 'pekistirmeUstTarih'),
@@ -214,22 +238,22 @@ export default function OrtoKartModal({
           set({
             asama,
             ...(asama === 'pekistirme' || f.asama === 'pekistirme'
-              ? { kontrolAraligi: varsayilanAralik(f.tedaviTuru, asama) }
+              ? { kontrolAraligi: varsayilanAralik(tedaviTuru, asama) }
               : {}),
           })
         }
       />
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <ChipGroup
-          label="Tedavi Türü"
-          options={ORTO_TURLER}
-          value={f.tedaviTuru}
-          allowEmpty
-          onChange={(tedaviTuru) => set({ tedaviTuru, kontrolAraligi: varsayilanAralik(tedaviTuru, f.asama) })}
-        />
-        <ChipGroup label="Çene" options={ORTO_CENELER} value={f.cene} allowEmpty onChange={(cene) => set({ cene })} />
-      </div>
+      {donemVar ? (
+        <p className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-700">
+          <b>{item.tedaviOzet || 'Tedavi dönemleri'}</b> · Tür ve tarih hasta kartındaki ortodonti panelinden düzenlenir.
+        </p>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <ChipGroup label="Üst Çene Tedavisi" options={ORTO_TURLER} value={f.turUst} allowEmpty onChange={(turUst) => turSec({ turUst })} />
+          <ChipGroup label="Alt Çene Tedavisi" options={ORTO_TURLER} value={f.turAlt} allowEmpty onChange={(turAlt) => turSec({ turAlt })} />
+        </div>
+      )}
 
       {/* Her aşamada açık: bir çene aktif tedavideyken diğeri pekiştirmede olabilir */}
       <div className="rounded-xl border border-slate-200 p-3 space-y-2.5">
