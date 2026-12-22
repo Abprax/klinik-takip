@@ -1,12 +1,14 @@
 import { Component, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import { applyGorunum, readGorunum } from './lib/gorunum';
 import { applyTheme, readTheme, watchSystemTheme } from './lib/theme';
 import { applyUiZoom, readUiZoom } from './lib/uiZoom';
 import './index.css';
 
 // Apply the saved UI zoom and theme before React mounts so there is no "flash".
 applyUiZoom(readUiZoom());
+applyGorunum(readGorunum());
 applyTheme(readTheme());
 watchSystemTheme();
 

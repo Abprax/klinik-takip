@@ -27,9 +27,13 @@ function apptNote(appt) {
   return String(parseNoteMetadata(appt?.not || '').cleanNote || '').trim();
 }
 import { useRole } from '../lib/role';
+import { useDefter } from '../lib/gorunum';
+import GunCizelgesi from './defter/GunCizelgesi';
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
 
 function ShiftPill({ tip }) {
+  const defter = useDefter();
+  if (defter) return <span className="text-xs">{tip || 'Vardiya yok'}</span>;
   if (!tip) return <span className="text-xs text-slate-400">Vardiya Yok</span>;
   if (tip === 'Sabahçı') {
     return (
@@ -129,6 +133,7 @@ export default function ScheduleTab({
   onOpenWaReminders,
 }) {
   const { isAdmin } = useRole();
+  const defter = useDefter();
   const [doctorFilter, setDoctorFilter] = useState('ALL');
 
   const waDotClass =
@@ -218,157 +223,264 @@ export default function ScheduleTab({
   return (
     <section className="space-y-3">
       {/* Üst Kontroller */}
-      <div className="bg-white border border-slate-200 rounded-2xl px-4 sm:px-5 py-3 shadow-sm space-y-2.5">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="min-w-0">
-            <h2 className="text-lg sm:text-xl font-bold text-slate-900">{periodTitle}</h2>
-            <p className="text-sm text-slate-500">
-              Hekim sütunlu günlük ajanda, vardiya yönetimi, haftalık ve aylık randevu takvimi.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-xl bg-slate-100 p-1">
-              {[
-                { id: 'daily', label: 'Günlük' },
-                { id: 'weekly', label: 'Haftalık' },
-                { id: 'monthly', label: 'Aylık' },
-              ].map((v) => (
-                <button
-                  key={v.id}
-                  type="button"
-                  onClick={() => onChangeView(v.id)}
-                  className={`px-3.5 py-1 rounded-lg text-sm font-semibold transition ${
-                    scheduleView === v.id ? 'bg-white text-teal-700 shadow-xs' : 'text-slate-600'
-                  }`}
-                >
-                  {v.label}
+      {defter ? (
+        <header className="pb-3 space-y-3">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+            <h1 className="df-baslik">
+              {scheduleView === 'daily'
+                ? `${d.getDate()} ${MONTHS_TR[d.getMonth()]} ${DAYS_TR[d.getDay()]}`
+                : scheduleView === 'weekly'
+                ? `${formatDateTR(weekDays[0]).slice(0, 5)} – ${formatDateTR(weekDays[6]).slice(0, 5)}`
+                : `${MONTHS_TR[d.getMonth()]} ${d.getFullYear()}`}
+            </h1>
+            <div className="flex gap-1.5">
+              <button type="button" className="df-cizgi min-w-11" aria-label="Önceki" onClick={() => onNavigate(-1)}>
+                ‹
+              </button>
+              <button type="button" className="df-cizgi" onClick={onGoToday}>
+                Bugün
+              </button>
+              <button type="button" className="df-cizgi min-w-11" aria-label="Sonraki" onClick={() => onNavigate(1)}>
+                ›
+              </button>
+            </div>
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Hekim"
+                className="df-secim"
+                value={doctorFilter}
+                onChange={(e) => setDoctorFilter(e.target.value)}
+              >
+                <option value="ALL">Tüm hekimler</option>
+                {doctors.map((doc) => (
+                  <option key={doc.id} value={doc.id}>
+                    {formatDoctorName(doc)}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Görünüm"
+                className="df-secim"
+                value={scheduleView === 'daily' && dailyLayout === 'list' ? 'list' : scheduleView}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setDailyLayout(v === 'list' ? 'list' : 'columns');
+                  const hedef = v === 'list' ? 'daily' : v;
+                  if (hedef !== scheduleView) onChangeView(hedef);
+                }}
+              >
+                <option value="daily">Günlük</option>
+                <option value="weekly">Haftalık</option>
+                <option value="monthly">Aylık</option>
+                <option value="list">Liste</option>
+              </select>
+              {onOpenWaReminders && (
+                <button type="button" title={waDotTitle} onClick={onOpenWaReminders} className="df-cizgi gap-2">
+                  WhatsApp hatırlatma
+                  {!waReminderSummary?.bridgeOnline && <span className="text-sm df-amb">kapalı</span>}
                 </button>
-              ))}
-            </div>
-
-            <div className="flex items-center gap-1">
+              )}
               <button
                 type="button"
-                onClick={() => onNavigate(-1)}
-                className="p-2 rounded-xl border border-slate-200 hover:bg-slate-50"
+                className="df-dolu"
+                onClick={() =>
+                  onOpenApptModal({
+                    editingAppt: null,
+                    defaultDate: scheduleDate,
+                    defaultStart: '09:00',
+                    defaultDoktorId: doctorFilter !== 'ALL' ? doctorFilter : '',
+                  })
+                }
               >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={onGoToday}
-                title={isTodayInView ? 'Bugün' : 'Bugüne dön'}
-                className={`px-3.5 py-1.5 rounded-xl border text-sm font-semibold whitespace-nowrap ${
-                  isTodayInView
-                    ? 'border-slate-200 hover:bg-slate-50'
-                    : 'border-teal-300 bg-teal-50 text-teal-800 hover:bg-teal-100'
-                }`}
-              >
-                {navButtonLabel}
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate(1)}
-                className="p-2 rounded-xl border border-slate-200 hover:bg-slate-50"
-              >
-                <ChevronRight className="w-4 h-4" />
+                Randevu ver
               </button>
             </div>
-
-            {onOpenWaReminders && (
-              <button
-                type="button"
-                onClick={onOpenWaReminders}
-                title={waDotTitle}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-sm font-semibold text-slate-700 shadow-xs transition"
-              >
-                <MessageCircle className="w-4 h-4 text-emerald-600" />
-                WhatsApp Hatırlatma
-                <span className={`w-2 h-2 rounded-full ${waDotClass}`} />
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() =>
-                onOpenApptModal({
-                  editingAppt: null,
-                  defaultDate: scheduleDate,
-                  defaultStart: '09:00',
-                  defaultDoktorId: doctorFilter !== 'ALL' ? doctorFilter : '',
-                })
-              }
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold shadow-xs transition"
-            >
-              <Plus className="w-4 h-4" />
-              Randevu Ekle
-            </button>
           </div>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-          <div className="w-full sm:w-72">
-            <DoctorSelect
-              id="scheduleDocFilter"
-              label=""
-              value={doctorFilter}
-              onChange={setDoctorFilter}
-              doctors={doctors}
-              includeAllOption
-              allLabel="Tüm Hekimler"
-              onlyActive={false}
-            />
-          </div>
-
           {gelmeyenUzmanlar.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 sm:mr-auto">
-              <span className="text-sm text-slate-600">Bu gün gelecek uzman:</span>
+            <div className="flex flex-wrap items-center gap-x-4 text-[0.9375rem]">
+              <span className="df-mut">Bu gün gelmeyen uzmanlar:</span>
               {gelmeyenUzmanlar.map((doc) => (
                 <button
                   key={doc.id}
                   type="button"
+                  className="df-yazi"
+                  title={`${doc.uzmanlik}, bu güne ekle`}
                   onClick={() => onSaveShift(scheduleDate, 'Tam Gün', doc.id)}
-                  title={`${doc.uzmanlik} — bu güne ekle`}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:border-teal-400 hover:bg-teal-50 text-sm font-semibold text-slate-700 transition"
                 >
-                  <Plus className="w-4 h-4" />
-                  {formatDoctorName(doc)}
+                  {formatDoctorName(doc)} ekle
                 </button>
               ))}
             </div>
           )}
+        </header>
+      ) : (
+        <div className="bg-white border border-slate-200 rounded-2xl px-4 sm:px-5 py-3 shadow-sm space-y-2.5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-lg sm:text-xl font-bold text-slate-900">{periodTitle}</h2>
+              <p className="text-sm text-slate-500">
+                Hekim sütunlu günlük ajanda, vardiya yönetimi, haftalık ve aylık randevu takvimi.
+              </p>
+            </div>
 
-          {scheduleView === 'daily' && (
-            <div className="inline-flex rounded-xl bg-slate-100 p-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex rounded-xl bg-slate-100 p-1">
+                {[
+                  { id: 'daily', label: 'Günlük' },
+                  { id: 'weekly', label: 'Haftalık' },
+                  { id: 'monthly', label: 'Aylık' },
+                ].map((v) => (
+                  <button
+                    key={v.id}
+                    type="button"
+                    onClick={() => onChangeView(v.id)}
+                    className={`px-3.5 py-1 rounded-lg text-sm font-semibold transition ${
+                      scheduleView === v.id ? 'bg-white text-teal-700 shadow-xs' : 'text-slate-600'
+                    }`}
+                  >
+                    {v.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => onNavigate(-1)}
+                  className="p-2 rounded-xl border border-slate-200 hover:bg-slate-50"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={onGoToday}
+                  title={isTodayInView ? 'Bugün' : 'Bugüne dön'}
+                  className={`px-3.5 py-1.5 rounded-xl border text-sm font-semibold whitespace-nowrap ${
+                    isTodayInView
+                      ? 'border-slate-200 hover:bg-slate-50'
+                      : 'border-teal-300 bg-teal-50 text-teal-800 hover:bg-teal-100'
+                  }`}
+                >
+                  {navButtonLabel}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate(1)}
+                  className="p-2 rounded-xl border border-slate-200 hover:bg-slate-50"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+
+              {onOpenWaReminders && (
+                <button
+                  type="button"
+                  onClick={onOpenWaReminders}
+                  title={waDotTitle}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-sm font-semibold text-slate-700 shadow-xs transition"
+                >
+                  <MessageCircle className="w-4 h-4 text-emerald-600" />
+                  WhatsApp Hatırlatma
+                  <span className={`w-2 h-2 rounded-full ${waDotClass}`} />
+                </button>
+              )}
+
               <button
                 type="button"
-                onClick={() => setDailyLayout('columns')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-sm font-semibold ${
-                  dailyLayout === 'columns' ? 'bg-white text-teal-700 shadow-xs' : 'text-slate-600'
-                }`}
+                onClick={() =>
+                  onOpenApptModal({
+                    editingAppt: null,
+                    defaultDate: scheduleDate,
+                    defaultStart: '09:00',
+                    defaultDoktorId: doctorFilter !== 'ALL' ? doctorFilter : '',
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold shadow-xs transition"
               >
-                <Columns3 className="w-4 h-4" />
-                Doktor Sütunları
-              </button>
-              <button
-                type="button"
-                onClick={() => setDailyLayout('list')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-sm font-semibold ${
-                  dailyLayout === 'list' ? 'bg-white text-teal-700 shadow-xs' : 'text-slate-600'
-                }`}
-              >
-                <List className="w-4 h-4" />
-                Liste
+                <Plus className="w-4 h-4" />
+                Randevu Ekle
               </button>
             </div>
-          )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+            <div className="w-full sm:w-72">
+              <DoctorSelect
+                id="scheduleDocFilter"
+                label=""
+                value={doctorFilter}
+                onChange={setDoctorFilter}
+                doctors={doctors}
+                includeAllOption
+                allLabel="Tüm Hekimler"
+                onlyActive={false}
+              />
+            </div>
+
+            {gelmeyenUzmanlar.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 sm:mr-auto">
+                <span className="text-sm text-slate-600">Bu gün gelecek uzman:</span>
+                {gelmeyenUzmanlar.map((doc) => (
+                  <button
+                    key={doc.id}
+                    type="button"
+                    onClick={() => onSaveShift(scheduleDate, 'Tam Gün', doc.id)}
+                    title={`${doc.uzmanlik} — bu güne ekle`}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:border-teal-400 hover:bg-teal-50 text-sm font-semibold text-slate-700 transition"
+                  >
+                    <Plus className="w-4 h-4" />
+                    {formatDoctorName(doc)}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {scheduleView === 'daily' && (
+              <div className="inline-flex rounded-xl bg-slate-100 p-1">
+                <button
+                  type="button"
+                  onClick={() => setDailyLayout('columns')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-sm font-semibold ${
+                    dailyLayout === 'columns' ? 'bg-white text-teal-700 shadow-xs' : 'text-slate-600'
+                  }`}
+                >
+                  <Columns3 className="w-4 h-4" />
+                  Doktor Sütunları
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDailyLayout('list')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-sm font-semibold ${
+                    dailyLayout === 'list' ? 'bg-white text-teal-700 shadow-xs' : 'text-slate-600'
+                  }`}
+                >
+                  <List className="w-4 h-4" />
+                  Liste
+                </button>
+              </div>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* GÜNLÜK GÖRÜNÜM */}
       {scheduleView === 'daily' && (
-        dailyLayout === 'columns' && columnsToShow.length > 0 ? (
+        defter && dailyLayout === 'columns' && columnsToShow.length > 0 ? (
+          <GunCizelgesi
+            tarih={scheduleDate}
+            hekimler={columnsToShow}
+            tumHekimler={doctors}
+            randevular={dayAppts}
+            vardiyalar={dayShifts}
+            waDurumu={(appt) => waReminderStatusByAppt[waStatusKey(appt)]}
+            onSaveShift={onSaveShift}
+            onOpenApptModal={onOpenApptModal}
+            onArrived={onAppointmentArrived}
+            onNoShow={onMarkNoShow}
+            onDelete={onDeleteAppt}
+            onOpenPatient={onOpenPatient}
+          />
+        ) : dailyLayout === 'columns' && columnsToShow.length > 0 ? (
           <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-x-auto">
             <div
               className="min-w-[42rem] grid divide-x divide-slate-200"
@@ -498,7 +610,7 @@ export default function ScheduleTab({
                                   className="text-xs text-amber-900 bg-amber-50 border border-amber-200/80 rounded-md px-1.5 py-0.5 break-words"
                                   title={apptNote(appt)}
                                 >
-                                  📝 {apptNote(appt)}
+                                  {defter ? '' : '📝 '}{apptNote(appt)}
                                 </div>
                               )}
                               {/* Satır 4: aksiyonlar (sağa yaslı) */}
@@ -652,7 +764,7 @@ export default function ScheduleTab({
                         )}
                         {apptNote(appt) && (
                           <span className="inline-block text-xs text-amber-900 bg-amber-50 border border-amber-200/80 rounded-md px-1.5 py-0.5 break-words">
-                            📝 {apptNote(appt)}
+                            {defter ? '' : '📝 '}{apptNote(appt)}
                           </span>
                         )}
                       </div>
@@ -758,8 +870,8 @@ export default function ScheduleTab({
                           onClick={() => onOpenApptModal({ editingAppt: a })}
                           className={`w-full text-left rounded-lg border px-1.5 py-1 text-xs xl:text-sm leading-snug ${st.bg} ${st.border}`}
                         >
-                          <div className="font-bold text-slate-800 truncate">
-                            {a.baslangicSaati} • {a.hasta}
+                          <div className={`font-bold text-slate-800 ${defter ? '' : 'truncate'}`}>
+                            {a.baslangicSaati}{defter ? '' : ' •'} {a.hasta}
                           </div>
                           <div className="text-slate-600 line-clamp-2 break-words">{a.islem}</div>
                           {a.disNo && (
@@ -768,8 +880,8 @@ export default function ScheduleTab({
                             </div>
                           )}
                           {apptNote(a) && (
-                            <div className="text-amber-800 truncate" title={apptNote(a)}>
-                              📝 {apptNote(a)}
+                            <div className={defter ? 'df-mut' : 'text-amber-800 truncate'} title={apptNote(a)}>
+                              {defter ? '' : '📝 '}{apptNote(a)}
                             </div>
                           )}
                         </button>

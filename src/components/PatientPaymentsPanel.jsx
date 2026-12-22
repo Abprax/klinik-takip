@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import {
   CreditCard,
   Info,
@@ -60,6 +60,7 @@ export default function PatientPaymentsPanel({
   hastaAdi,
   protokolNo = '',
   account = null,
+  formIstegi = 0,
   patientNames = [],
   ortoHastalar = [],
   onOpenPatient,
@@ -225,6 +226,15 @@ export default function PatientPaymentsPanel({
     setOrtoSecim(ledger.genelKalan <= 0 && ledger.ortoKalan > 0 ? 'orto' : null);
     setShowForm(true);
   };
+
+  // Hasta kartının üstündeki "Ödeme al" düğmesi formu dışarıdan açar
+  const sonIstek = useRef(formIstegi);
+  useEffect(() => {
+    if (formIstegi === sonIstek.current) return;
+    sonIstek.current = formIstegi;
+    openAddForm();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formIstegi]);
 
   const openEditForm = (row) => {
     setShowForm(false);

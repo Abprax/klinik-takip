@@ -4,6 +4,8 @@
 const STORAGE_KEY = 'klinik-theme';
 const LIGHT_THEME_COLOR = '#0f766e';
 const DARK_THEME_COLOR = '#0b1220';
+// Yeni görünümde (lib/gorunum.js) adres çubuğu sayfa zeminiyle aynı renkte
+const DEFTER_RENKLERI = { light: '#fafaf6', dark: '#141714' };
 
 function systemPrefersDark() {
   try {
@@ -30,7 +32,12 @@ export function applyTheme(theme) {
   const dark = theme === 'dark';
   document.documentElement.classList.toggle('dark', dark);
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', dark ? DARK_THEME_COLOR : LIGHT_THEME_COLOR);
+  if (!meta) return;
+  const defter = document.documentElement.classList.contains('defter');
+  meta.setAttribute(
+    'content',
+    defter ? DEFTER_RENKLERI[dark ? 'dark' : 'light'] : dark ? DARK_THEME_COLOR : LIGHT_THEME_COLOR
+  );
 }
 
 export function saveTheme(theme) {

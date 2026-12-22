@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { MONTHS_TR } from '../lib/constants';
+import { saveGorunum } from '../lib/gorunum';
 import { readTheme, saveTheme } from '../lib/theme';
 import { DEFAULT_UI_ZOOM, UI_ZOOM_MAX, UI_ZOOM_MIN } from '../lib/uiZoom';
 
@@ -159,6 +160,9 @@ export default function HeaderNav({
               onZoomReset={onZoomReset}
             />
             <ThemeToggle />
+            <button type="button" onClick={() => saveGorunum('defter')} title="Yeni görünümü dene" className={PILL_BTN}>
+              Yeni görünüm
+            </button>
             <div className="hidden md:block text-sm font-semibold text-teal-700 bg-teal-50 border border-teal-200 px-3 py-1.5 rounded-full">
               {periodLabel}
             </div>

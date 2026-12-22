@@ -1,5 +1,7 @@
 import { AlertCircle, CheckCircle2, Info, Pencil, Trash2 } from 'lucide-react';
-import { formatDateTR, formatTL, getTeslimFormuDurumu, parseNoteMetadata, sortTeethFdi } from '../lib/utils';
+import { useDefter } from '../lib/gorunum';
+import { formatDateTR, formatDoctorName, formatTL, getTeslimFormuDurumu, parseNoteMetadata, sortTeethFdi } from '../lib/utils';
+import { DigerMenu, DisKosesi } from './defter/parcalar';
 import DisSemasi from './DisSemasi';
 import { DoctorBadge } from './DoctorSelect';
 
@@ -219,7 +221,8 @@ export function ConfirmModal({ open, title, message, confirmLabel = 'Evet, Sil',
   );
 }
 
-export function RecordItemCard({ rec, doctors = [], onEdit, onDelete, onOpenPatient, onKlinikSec }) {
+export function RecordItemCard({ rec, doctors = [], onEdit, onDelete, onOpenPatient, onKlinikSec, primGoster = true }) {
+  const defter = useDefter();
   const showTeslim =
     rec.teslimDurumu === 'Teslim Edildi' || rec.teslimDurumu === 'Kanal Tamamlandı';
   const meta = parseNoteMetadata(rec.not);
@@ -227,6 +230,54 @@ export function RecordItemCard({ rec, doctors = [], onEdit, onDelete, onOpenPati
   const isRevised = Boolean(meta.revisedTo);
   const dateDisplay = formatDateTR(rec.tarih, rec.not);
   const isUnknownDate = dateDisplay === 'Tarih Belirsiz';
+
+  if (defter) {
+    const ekler = [
+      meta.implantBrand,
+      meta.isAnamnez && 'Anamnez',
+      showTeslim && rec.teslimDurumu,
+      teslimFormu && (teslimFormu === 'Verildi' ? 'Teslim formu verildi' : 'Teslim formu verilmedi'),
+      rec.simantasyonDurumu,
+      isRevised && `Revize edildi: ${meta.revisedTo}`,
+    ].filter(Boolean);
+    const hekim = (doctors || []).find((d) => d.id === rec.doktorId);
+    return (
+      <div className={`df-kayit ${isRevised ? 'df-mut' : ''}`}>
+        <div className={`tabular-nums ${isUnknownDate ? 'df-mut' : ''}`}>
+          {dateDisplay}
+          {rec.saat && !isUnknownDate && <div className="text-sm df-mut">{rec.saat}</div>}
+        </div>
+        <div className="min-w-0">
+          {onOpenPatient && (
+            <button type="button" className="df-hasta block" onClick={() => onOpenPatient(rec.hasta)}>
+              {rec.hasta}
+            </button>
+          )}
+          <span className={`font-semibold ${isRevised ? 'line-through' : ''}`}>{rec.islem}</span>
+          {rec.adet > 1 && <span className="df-mut"> × {rec.adet}</span>}
+          {ekler.length > 0 && <div className="text-sm df-mut">{ekler.join(', ')}</div>}
+          {meta.cleanNote && <div className="text-sm df-mut">{meta.cleanNote}</div>}
+          {onKlinikSec && meta.isAnamnez && !isRevised && (
+            <button type="button" onClick={() => onKlinikSec(rec)} className="df-yazi !min-h-9 text-sm">
+              Klinikte yapılanları seç
+            </button>
+          )}
+        </div>
+        <div>
+          <DisKosesi disNo={rec.disNo} />
+        </div>
+        <div className="df-mut">{hekim ? formatDoctorName(hekim) : 'Hekim atanmamış'}</div>
+        <div className="text-right tabular-nums">
+          {(Number(rec.toplamUcret) || 0) > 0 && <div>{formatTL(rec.toplamUcret)}</div>}
+          {primGoster && <div className="text-sm df-mut">Prim {formatTL(rec.toplamPrim)}</div>}
+        </div>
+        <DigerMenu
+          etiket={`${rec.islem} kaydı için işlemler`}
+          secenekler={[onEdit && ['Düzenle', () => onEdit(rec)], onDelete && ['Sil', () => onDelete(rec), true]]}
+        />
+      </div>
+    );
+  }
 
   return (
     <div

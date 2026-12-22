@@ -1,0 +1,560 @@
+/*
+ * Yeni görünüm ("defter"): kemik zemin, siyah yazı, tek koyu yeşil, ince çizgiler.
+ * Kapatınca (lib/gorunum.js) hiçbir kuralı geçerli olmaz. Kâğıt çıktılar etkilenmesin diye
+ * tamamı yalnızca ekranda geçerlidir.
+ *
+ * Eski bileşenler Tailwind renk sınıflarıyla yazılı; burada palet beş aileye indirilir:
+ * nötr, yeşil (ana / tamamlandı), koyu yeşil vurgulu nötr, kehribar (bekliyor), kırmızı (geciken, borç, sağlık).
+ */
+
+@media screen {
+:root.defter {
+  --df-bg: #fafaf6;
+  --df-ink: #1a201c;
+  --df-mut: #59615b;
+  --df-line: #dadcd3;
+  --df-main: #1e5a43;
+  --df-main-yazi: #1e5a43;
+  --df-main-ust: #174836;
+  --df-wash: #e5eee6;
+  --df-red: #a8281c;
+  --df-amb: #7d5200;
+  --df-ambw: #f7eccd;
+  --df-off: #eff0ea;
+
+  --radius-xs: 2px;
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+  --radius-xl: 4px;
+  --radius-2xl: 4px;
+  --radius-3xl: 4px;
+  --shadow-2xs: 0 0 #0000;
+  --shadow-xs: 0 0 #0000;
+  --shadow-sm: 0 0 #0000;
+  --shadow-md: 0 0 #0000;
+  --font-weight-bold: 600;
+  --font-weight-extrabold: 700;
+}
+
+:root.defter.dark {
+  --df-bg: #141714;
+  --df-ink: #eef0ea;
+  --df-mut: #a3aba3;
+  --df-line: #343a34;
+  --df-main: #2e7a5c;
+  --df-main-yazi: #93cfae;
+  --df-main-ust: #276a50;
+  --df-wash: #20302a;
+  --df-red: #f0a094;
+  --df-amb: #e6c67e;
+  --df-ambw: #352c15;
+  --df-off: #1d211d;
+  --dk-card: #181c18;
+  --dk-page: #141714;
+}
+
+:root.defter:not(.dark) {
+  --color-slate-50: #f5f6f0; --color-slate-100: #eff0ea; --color-slate-200: #dadcd3; --color-slate-300: #c4c8bd; --color-slate-400: #6f7770; --color-slate-500: #59615b; --color-slate-600: #4a524c; --color-slate-700: #363e38; --color-slate-800: #262d28; --color-slate-900: #1a201c; --color-slate-950: #0f1411;
+  --color-gray-50: #f5f6f0; --color-gray-100: #eff0ea; --color-gray-200: #dadcd3; --color-gray-300: #c4c8bd; --color-gray-400: #6f7770; --color-gray-500: #59615b; --color-gray-600: #4a524c; --color-gray-700: #363e38; --color-gray-800: #262d28; --color-gray-900: #1a201c; --color-gray-950: #0f1411;
+  --color-zinc-50: #f5f6f0; --color-zinc-100: #eff0ea; --color-zinc-200: #dadcd3; --color-zinc-300: #c4c8bd; --color-zinc-400: #6f7770; --color-zinc-500: #59615b; --color-zinc-600: #4a524c; --color-zinc-700: #363e38; --color-zinc-800: #262d28; --color-zinc-900: #1a201c; --color-zinc-950: #0f1411;
+  --color-neutral-50: #f5f6f0; --color-neutral-100: #eff0ea; --color-neutral-200: #dadcd3; --color-neutral-300: #c4c8bd; --color-neutral-400: #6f7770; --color-neutral-500: #59615b; --color-neutral-600: #4a524c; --color-neutral-700: #363e38; --color-neutral-800: #262d28; --color-neutral-900: #1a201c; --color-neutral-950: #0f1411;
+  --color-stone-50: #f5f6f0; --color-stone-100: #eff0ea; --color-stone-200: #dadcd3; --color-stone-300: #c4c8bd; --color-stone-400: #6f7770; --color-stone-500: #59615b; --color-stone-600: #4a524c; --color-stone-700: #363e38; --color-stone-800: #262d28; --color-stone-900: #1a201c; --color-stone-950: #0f1411;
+  --color-teal-50: #f0f5f0; --color-teal-100: #e5eee6; --color-teal-200: #c9dacc; --color-teal-300: #a3c0ab; --color-teal-400: #6e9a80; --color-teal-500: #3f7a5e; --color-teal-600: #1e5a43; --color-teal-700: #174836; --color-teal-800: #174836; --color-teal-900: #12382a; --color-teal-950: #0c261d;
+  --color-emerald-50: #f0f5f0; --color-emerald-100: #e5eee6; --color-emerald-200: #c9dacc; --color-emerald-300: #a3c0ab; --color-emerald-400: #6e9a80; --color-emerald-500: #3f7a5e; --color-emerald-600: #1e5a43; --color-emerald-700: #174836; --color-emerald-800: #174836; --color-emerald-900: #12382a; --color-emerald-950: #0c261d;
+  --color-green-50: #f0f5f0; --color-green-100: #e5eee6; --color-green-200: #c9dacc; --color-green-300: #a3c0ab; --color-green-400: #6e9a80; --color-green-500: #3f7a5e; --color-green-600: #1e5a43; --color-green-700: #174836; --color-green-800: #174836; --color-green-900: #12382a; --color-green-950: #0c261d;
+  --color-lime-50: #f0f5f0; --color-lime-100: #e5eee6; --color-lime-200: #c9dacc; --color-lime-300: #a3c0ab; --color-lime-400: #6e9a80; --color-lime-500: #3f7a5e; --color-lime-600: #1e5a43; --color-lime-700: #174836; --color-lime-800: #174836; --color-lime-900: #12382a; --color-lime-950: #0c261d;
+  --color-indigo-50: #f3f4ee; --color-indigo-100: #eaece5; --color-indigo-200: #dadcd3; --color-indigo-300: #c2c6bb; --color-indigo-400: #8b938c; --color-indigo-500: #59615b; --color-indigo-600: #1e5a43; --color-indigo-700: #174836; --color-indigo-800: #2b332d; --color-indigo-900: #1a201c; --color-indigo-950: #0f1411;
+  --color-violet-50: #f3f4ee; --color-violet-100: #eaece5; --color-violet-200: #dadcd3; --color-violet-300: #c2c6bb; --color-violet-400: #8b938c; --color-violet-500: #59615b; --color-violet-600: #1e5a43; --color-violet-700: #174836; --color-violet-800: #2b332d; --color-violet-900: #1a201c; --color-violet-950: #0f1411;
+  --color-purple-50: #f3f4ee; --color-purple-100: #eaece5; --color-purple-200: #dadcd3; --color-purple-300: #c2c6bb; --color-purple-400: #8b938c; --color-purple-500: #59615b; --color-purple-600: #1e5a43; --color-purple-700: #174836; --color-purple-800: #2b332d; --color-purple-900: #1a201c; --color-purple-950: #0f1411;
+  --color-fuchsia-50: #f3f4ee; --color-fuchsia-100: #eaece5; --color-fuchsia-200: #dadcd3; --color-fuchsia-300: #c2c6bb; --color-fuchsia-400: #8b938c; --color-fuchsia-500: #59615b; --color-fuchsia-600: #1e5a43; --color-fuchsia-700: #174836; --color-fuchsia-800: #2b332d; --color-fuchsia-900: #1a201c; --color-fuchsia-950: #0f1411;
+  --color-pink-50: #f3f4ee; --color-pink-100: #eaece5; --color-pink-200: #dadcd3; --color-pink-300: #c2c6bb; --color-pink-400: #8b938c; --color-pink-500: #59615b; --color-pink-600: #1e5a43; --color-pink-700: #174836; --color-pink-800: #2b332d; --color-pink-900: #1a201c; --color-pink-950: #0f1411;
+  --color-sky-50: #f3f4ee; --color-sky-100: #eaece5; --color-sky-200: #dadcd3; --color-sky-300: #c2c6bb; --color-sky-400: #8b938c; --color-sky-500: #59615b; --color-sky-600: #1e5a43; --color-sky-700: #174836; --color-sky-800: #2b332d; --color-sky-900: #1a201c; --color-sky-950: #0f1411;
+  --color-blue-50: #f3f4ee; --color-blue-100: #eaece5; --color-blue-200: #dadcd3; --color-blue-300: #c2c6bb; --color-blue-400: #8b938c; --color-blue-500: #59615b; --color-blue-600: #1e5a43; --color-blue-700: #174836; --color-blue-800: #2b332d; --color-blue-900: #1a201c; --color-blue-950: #0f1411;
+  --color-cyan-50: #f3f4ee; --color-cyan-100: #eaece5; --color-cyan-200: #dadcd3; --color-cyan-300: #c2c6bb; --color-cyan-400: #8b938c; --color-cyan-500: #59615b; --color-cyan-600: #1e5a43; --color-cyan-700: #174836; --color-cyan-800: #2b332d; --color-cyan-900: #1a201c; --color-cyan-950: #0f1411;
+  --color-amber-50: #fbf6e6; --color-amber-100: #f7eccd; --color-amber-200: #e8d9ae; --color-amber-300: #d6bf80; --color-amber-400: #b98f36; --color-amber-500: #9a6b10; --color-amber-600: #7d5200; --color-amber-700: #6b4600; --color-amber-800: #6b4600; --color-amber-900: #553800; --color-amber-950: #3a2600;
+  --color-orange-50: #fbf6e6; --color-orange-100: #f7eccd; --color-orange-200: #e8d9ae; --color-orange-300: #d6bf80; --color-orange-400: #b98f36; --color-orange-500: #9a6b10; --color-orange-600: #7d5200; --color-orange-700: #6b4600; --color-orange-800: #6b4600; --color-orange-900: #553800; --color-orange-950: #3a2600;
+  --color-yellow-50: #fbf6e6; --color-yellow-100: #f7eccd; --color-yellow-200: #e8d9ae; --color-yellow-300: #d6bf80; --color-yellow-400: #b98f36; --color-yellow-500: #9a6b10; --color-yellow-600: #7d5200; --color-yellow-700: #6b4600; --color-yellow-800: #6b4600; --color-yellow-900: #553800; --color-yellow-950: #3a2600;
+  --color-rose-50: #fbf1ee; --color-rose-100: #f5e0db; --color-rose-200: #e7c1ba; --color-rose-300: #d69389; --color-rose-400: #c25e52; --color-rose-500: #b23a2d; --color-rose-600: #a8281c; --color-rose-700: #8f2016; --color-rose-800: #8f2016; --color-rose-900: #6e180f; --color-rose-950: #47100a;
+  --color-red-50: #fbf1ee; --color-red-100: #f5e0db; --color-red-200: #e7c1ba; --color-red-300: #d69389; --color-red-400: #c25e52; --color-red-500: #b23a2d; --color-red-600: #a8281c; --color-red-700: #8f2016; --color-red-800: #8f2016; --color-red-900: #6e180f; --color-red-950: #47100a;
+}
+
+:root.defter.dark {
+  --color-slate-50: #141714; --color-slate-100: #232823; --color-slate-200: #343a34; --color-slate-300: #4a524a; --color-slate-400: #8f978f; --color-slate-500: #a3aba3; --color-slate-600: #bcc3bb; --color-slate-700: #cfd5cd; --color-slate-800: #e0e4dc; --color-slate-900: #eef0ea; --color-slate-950: #f8f9f5;
+  --color-gray-50: #141714; --color-gray-100: #232823; --color-gray-200: #343a34; --color-gray-300: #4a524a; --color-gray-400: #8f978f; --color-gray-500: #a3aba3; --color-gray-600: #bcc3bb; --color-gray-700: #cfd5cd; --color-gray-800: #e0e4dc; --color-gray-900: #eef0ea; --color-gray-950: #f8f9f5;
+  --color-zinc-50: #141714; --color-zinc-100: #232823; --color-zinc-200: #343a34; --color-zinc-300: #4a524a; --color-zinc-400: #8f978f; --color-zinc-500: #a3aba3; --color-zinc-600: #bcc3bb; --color-zinc-700: #cfd5cd; --color-zinc-800: #e0e4dc; --color-zinc-900: #eef0ea; --color-zinc-950: #f8f9f5;
+  --color-neutral-50: #141714; --color-neutral-100: #232823; --color-neutral-200: #343a34; --color-neutral-300: #4a524a; --color-neutral-400: #8f978f; --color-neutral-500: #a3aba3; --color-neutral-600: #bcc3bb; --color-neutral-700: #cfd5cd; --color-neutral-800: #e0e4dc; --color-neutral-900: #eef0ea; --color-neutral-950: #f8f9f5;
+  --color-stone-50: #141714; --color-stone-100: #232823; --color-stone-200: #343a34; --color-stone-300: #4a524a; --color-stone-400: #8f978f; --color-stone-500: #a3aba3; --color-stone-600: #bcc3bb; --color-stone-700: #cfd5cd; --color-stone-800: #e0e4dc; --color-stone-900: #eef0ea; --color-stone-950: #f8f9f5;
+  --color-teal-50: #1a231e; --color-teal-100: #20302a; --color-teal-200: #2f463b; --color-teal-300: #3f6552; --color-teal-400: #7fbf9d; --color-teal-500: #4f9a77; --color-teal-600: #2e7a5c; --color-teal-700: #93cfae; --color-teal-800: #aedcc2; --color-teal-900: #cdebd9; --color-teal-950: #e7f6ed;
+  --color-emerald-50: #1a231e; --color-emerald-100: #20302a; --color-emerald-200: #2f463b; --color-emerald-300: #3f6552; --color-emerald-400: #7fbf9d; --color-emerald-500: #4f9a77; --color-emerald-600: #2e7a5c; --color-emerald-700: #93cfae; --color-emerald-800: #aedcc2; --color-emerald-900: #cdebd9; --color-emerald-950: #e7f6ed;
+  --color-green-50: #1a231e; --color-green-100: #20302a; --color-green-200: #2f463b; --color-green-300: #3f6552; --color-green-400: #7fbf9d; --color-green-500: #4f9a77; --color-green-600: #2e7a5c; --color-green-700: #93cfae; --color-green-800: #aedcc2; --color-green-900: #cdebd9; --color-green-950: #e7f6ed;
+  --color-lime-50: #1a231e; --color-lime-100: #20302a; --color-lime-200: #2f463b; --color-lime-300: #3f6552; --color-lime-400: #7fbf9d; --color-lime-500: #4f9a77; --color-lime-600: #2e7a5c; --color-lime-700: #93cfae; --color-lime-800: #aedcc2; --color-lime-900: #cdebd9; --color-lime-950: #e7f6ed;
+  --color-indigo-50: #1c211c; --color-indigo-100: #262b26; --color-indigo-200: #363c36; --color-indigo-300: #4a524a; --color-indigo-400: #8f978f; --color-indigo-500: #a3aba3; --color-indigo-600: #2e7a5c; --color-indigo-700: #93cfae; --color-indigo-800: #d5dad2; --color-indigo-900: #eef0ea; --color-indigo-950: #f8f9f5;
+  --color-violet-50: #1c211c; --color-violet-100: #262b26; --color-violet-200: #363c36; --color-violet-300: #4a524a; --color-violet-400: #8f978f; --color-violet-500: #a3aba3; --color-violet-600: #2e7a5c; --color-violet-700: #93cfae; --color-violet-800: #d5dad2; --color-violet-900: #eef0ea; --color-violet-950: #f8f9f5;
+  --color-purple-50: #1c211c; --color-purple-100: #262b26; --color-purple-200: #363c36; --color-purple-300: #4a524a; --color-purple-400: #8f978f; --color-purple-500: #a3aba3; --color-purple-600: #2e7a5c; --color-purple-700: #93cfae; --color-purple-800: #d5dad2; --color-purple-900: #eef0ea; --color-purple-950: #f8f9f5;
+  --color-fuchsia-50: #1c211c; --color-fuchsia-100: #262b26; --color-fuchsia-200: #363c36; --color-fuchsia-300: #4a524a; --color-fuchsia-400: #8f978f; --color-fuchsia-500: #a3aba3; --color-fuchsia-600: #2e7a5c; --color-fuchsia-700: #93cfae; --color-fuchsia-800: #d5dad2; --color-fuchsia-900: #eef0ea; --color-fuchsia-950: #f8f9f5;
+  --color-pink-50: #1c211c; --color-pink-100: #262b26; --color-pink-200: #363c36; --color-pink-300: #4a524a; --color-pink-400: #8f978f; --color-pink-500: #a3aba3; --color-pink-600: #2e7a5c; --color-pink-700: #93cfae; --color-pink-800: #d5dad2; --color-pink-900: #eef0ea; --color-pink-950: #f8f9f5;
+  --color-sky-50: #1c211c; --color-sky-100: #262b26; --color-sky-200: #363c36; --color-sky-300: #4a524a; --color-sky-400: #8f978f; --color-sky-500: #a3aba3; --color-sky-600: #2e7a5c; --color-sky-700: #93cfae; --color-sky-800: #d5dad2; --color-sky-900: #eef0ea; --color-sky-950: #f8f9f5;
+  --color-blue-50: #1c211c; --color-blue-100: #262b26; --color-blue-200: #363c36; --color-blue-300: #4a524a; --color-blue-400: #8f978f; --color-blue-500: #a3aba3; --color-blue-600: #2e7a5c; --color-blue-700: #93cfae; --color-blue-800: #d5dad2; --color-blue-900: #eef0ea; --color-blue-950: #f8f9f5;
+  --color-cyan-50: #1c211c; --color-cyan-100: #262b26; --color-cyan-200: #363c36; --color-cyan-300: #4a524a; --color-cyan-400: #8f978f; --color-cyan-500: #a3aba3; --color-cyan-600: #2e7a5c; --color-cyan-700: #93cfae; --color-cyan-800: #d5dad2; --color-cyan-900: #eef0ea; --color-cyan-950: #f8f9f5;
+  --color-amber-50: #252012; --color-amber-100: #352c15; --color-amber-200: #4d3f1c; --color-amber-300: #6d5a27; --color-amber-400: #dcb45c; --color-amber-500: #c99a3a; --color-amber-600: #94691a; --color-amber-700: #e6c67e; --color-amber-800: #eed59b; --color-amber-900: #f5e5c0; --color-amber-950: #fbf4e2;
+  --color-orange-50: #252012; --color-orange-100: #352c15; --color-orange-200: #4d3f1c; --color-orange-300: #6d5a27; --color-orange-400: #dcb45c; --color-orange-500: #c99a3a; --color-orange-600: #94691a; --color-orange-700: #e6c67e; --color-orange-800: #eed59b; --color-orange-900: #f5e5c0; --color-orange-950: #fbf4e2;
+  --color-yellow-50: #252012; --color-yellow-100: #352c15; --color-yellow-200: #4d3f1c; --color-yellow-300: #6d5a27; --color-yellow-400: #dcb45c; --color-yellow-500: #c99a3a; --color-yellow-600: #94691a; --color-yellow-700: #e6c67e; --color-yellow-800: #eed59b; --color-yellow-900: #f5e5c0; --color-yellow-950: #fbf4e2;
+  --color-rose-50: #271a17; --color-rose-100: #3a211d; --color-rose-200: #552c26; --color-rose-300: #7c3b32; --color-rose-400: #e58a7d; --color-rose-500: #d2604f; --color-rose-600: #b2402f; --color-rose-700: #f0a094; --color-rose-800: #f5bbb2; --color-rose-900: #fad8d2; --color-rose-950: #fdeeeb;
+  --color-red-50: #271a17; --color-red-100: #3a211d; --color-red-200: #552c26; --color-red-300: #7c3b32; --color-red-400: #e58a7d; --color-red-500: #d2604f; --color-red-600: #b2402f; --color-red-700: #f0a094; --color-red-800: #f5bbb2; --color-red-900: #fad8d2; --color-red-950: #fdeeeb;
+}
+
+.defter body {
+  font-family: 'Hanken Grotesk', 'Helvetica Neue', Arial, sans-serif;
+  background-color: var(--df-bg);
+  color: var(--df-ink);
+}
+
+/* ---- Eski bileşenleri yeni dile çeken genel kurallar ---- */
+.defter:not(.dark) .bg-white {
+  background-color: #fdfdfb;
+}
+.defter .uppercase {
+  text-transform: none;
+}
+.defter [class*='tracking-'] {
+  letter-spacing: 0;
+}
+/* Hap biçimli etiket ve düğmeler köşeli olur; durum noktaları yuvarlak kalır */
+.defter .rounded-full[class*='px-'] {
+  border-radius: 3px;
+}
+.defter .tab-active {
+  color: var(--df-ink);
+  border-bottom: 3px solid var(--df-main);
+  background-color: transparent;
+}
+.defter [class*='bg-gradient-to-'] {
+  background-image: none;
+}
+/* Koyu geçişli başlıklar (yazısı beyaz) düz koyu zemine döner */
+.defter [class*='from-slate-8'],
+.defter [class*='from-violet-7'] {
+  background-color: var(--df-main);
+}
+.defter [class*='from-slate-8'] [class*='text-slate-'],
+.defter [class*='from-violet-7'] [class*='text-'] {
+  color: #fff;
+}
+.defter .df-icerik :is(.shadow-sm, .shadow-xs, .shadow-2xs, .shadow-md) {
+  box-shadow: none;
+}
+/* Sol menü yüzünden daralan başlık satırları taşmak yerine alta iner */
+@media (min-width: 901px) {
+  .defter .df-icerik :is([class*='sm:flex-row'], [class*='lg:flex-row'], [class*='xl:flex-row']):has(> h2, > * h2) {
+    flex-wrap: wrap;
+  }
+  .defter .df-icerik :is([class*='lg:flex-row'], [class*='xl:flex-row']):has(> h2, > * h2) > .flex-1.min-w-0.grid {
+    flex-basis: 24rem;
+  }
+}
+.defter :is(a, button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--df-main-yazi);
+  outline-offset: 2px;
+}
+
+/* Bölüm kutuları: çerçeve yerine üstte tek kalın çizgi */
+.defter .df-icerik .bg-white.border.shadow-sm:is(.rounded-2xl, .rounded-xl):not(.fixed *),
+.defter .df-icerik .bg-white.border-2.rounded-2xl:not(.fixed *) {
+  background-color: transparent;
+  border-width: 2px 0 0;
+  border-color: var(--df-ink);
+  border-radius: 0;
+  padding-inline: 0;
+}
+
+/* Diş şeması, menü payı düşülmüş genişliğe de sığsın */
+.defter .df-icerik .min-w-\[680px\] {
+  min-width: 590px;
+}
+
+/* Mantar pano → düz sayfa */
+:root.defter .corkboard-frame {
+  border: 0;
+  border-top: 2px solid var(--df-ink);
+  border-radius: 0;
+  box-shadow: none;
+}
+:root.defter .corkboard-surface {
+  background: none;
+}
+:root.defter .pinned-note-paper > [aria-hidden='true']:first-child {
+  display: none;
+}
+:root.defter .pinned-note-paper {
+  background: transparent;
+  border-width: 1px;
+  border-color: var(--df-line);
+  padding-top: 1rem;
+  box-shadow: none;
+  rotate: none;
+  transform: none;
+}
+.defter .schedule-off-hours,
+.defter .schedule-leave-hours {
+  background-color: var(--df-off);
+  background-image: none;
+}
+
+/* ---- Yeni bileşenlerin parçaları (components/defter) ---- */
+.df-govde {
+  display: flex;
+  min-height: 100vh;
+  background: var(--df-bg);
+  color: var(--df-ink);
+}
+.df-icerik {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 1.5rem clamp(1rem, 2.6vw, 2.5rem) 2.5rem;
+}
+.df-baslik {
+  margin: 0;
+  font-size: 2.375rem;
+  line-height: 1.1;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.df-dolu,
+.df-cizgi,
+.df-yazi {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  border-radius: 4px;
+  font-size: 0.9375rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.df-dolu {
+  padding: 0 1.125rem;
+  background: var(--df-main);
+  color: #fff;
+  font-weight: 600;
+}
+.df-dolu:hover {
+  background: var(--df-main-ust);
+}
+.df-cizgi {
+  padding: 0 0.875rem;
+  border: 1px solid var(--df-line);
+  font-weight: 500;
+}
+.df-cizgi:hover {
+  border-color: var(--df-mut);
+}
+.df-cizgi.ana {
+  border-color: var(--df-main-yazi);
+  color: var(--df-main-yazi);
+  font-weight: 600;
+}
+.df-yazi {
+  color: var(--df-main-yazi);
+  font-weight: 600;
+}
+.df-yazi:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.df-dolu:disabled,
+.df-cizgi:disabled,
+.df-yazi:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.df-bolum {
+  border-top: 2px solid var(--df-ink);
+}
+.df-mut {
+  color: var(--df-mut);
+}
+.df-red {
+  color: var(--df-red);
+}
+.df-amb {
+  color: var(--df-amb);
+}
+.df-hasta {
+  font-size: 1rem;
+  font-weight: 600;
+  text-align: left;
+  color: var(--df-ink);
+}
+.df-hasta:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.df-secim {
+  min-height: 2.75rem;
+  padding: 0 0.625rem;
+  border: 1px solid var(--df-line);
+  border-radius: 4px;
+  background: var(--df-bg);
+  color: var(--df-ink);
+  font-size: 0.9375rem;
+}
+
+/* Diş köşesi (Zsigmondy): çizgiler dişin çenedeki yerini gösterir */
+.df-dis {
+  display: inline-block;
+  padding: 1px 5px;
+  border: 0 solid currentColor;
+  font-size: 0.8125rem;
+  line-height: 1.2;
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.df-dis.k1 { border-right-width: 1.5px; border-bottom-width: 1.5px; }
+.df-dis.k2 { border-left-width: 1.5px; border-bottom-width: 1.5px; }
+.df-dis.k3 { border-left-width: 1.5px; border-top-width: 1.5px; }
+.df-dis.k4 { border-right-width: 1.5px; border-top-width: 1.5px; }
+
+/* Bugün */
+.df-iki {
+  display: grid;
+  grid-template-columns: minmax(0, 1.9fr) minmax(20rem, 1fr);
+  gap: 2rem 2.5rem;
+  align-items: start;
+}
+.df-randevu {
+  display: grid;
+  grid-template-columns: 3rem minmax(0, 1fr) minmax(7.5rem, auto);
+  align-items: center;
+  gap: 0 0.875rem;
+  min-height: 3.25rem;
+  padding: 0.25rem 0.25rem 0.25rem 0.75rem;
+  border-top: 1px solid var(--df-line);
+}
+.df-randevu.suan {
+  background: var(--df-wash);
+}
+
+/* İşlem kaydı satırı */
+.df-kayit {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 2fr) minmax(5rem, 1fr) minmax(8rem, 1fr) 7rem 2.75rem;
+  align-items: center;
+  gap: 0.25rem 1rem;
+  padding: 0.5rem 0 0.5rem 0.625rem;
+  font-size: 1rem;
+  line-height: 1.4;
+}
+.df-kayit:hover {
+  background: var(--df-off);
+}
+
+/* Günlük çizelge */
+.df-cizelge.acik {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 17rem;
+  gap: 1.75rem;
+  align-items: start;
+}
+.df-secili {
+  position: sticky;
+  top: 1rem;
+  border-top: 2px solid var(--df-ink);
+  padding-top: 0.375rem;
+}
+.df-saatler {
+  background-image: linear-gradient(to bottom, var(--df-line) 1px, transparent 1px);
+}
+.df-blok {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  overflow: hidden;
+  padding: 0.375rem 0.5rem;
+  border: 1px solid var(--df-main-yazi);
+  border-radius: 3px;
+  background: var(--df-wash);
+  text-align: left;
+}
+.df-saatler > .df-blok:hover {
+  background: var(--df-wash);
+  outline: 1px solid var(--df-main-yazi);
+}
+.df-blok.kisa {
+  padding: 0.125rem 0.5rem;
+}
+.df-saatler > .df-blok.bitti {
+  border-color: var(--df-line);
+  background: var(--df-bg);
+  color: var(--df-mut);
+}
+.df-saatler > .df-blok[aria-pressed='true'] {
+  outline: 3px solid var(--df-main-yazi);
+  outline-offset: -1px;
+}
+
+/* Sol menü */
+.df-yan {
+  flex: 0 0 12.5rem;
+  box-sizing: border-box;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+  padding: 1.5rem 1rem 1rem;
+  border-right: 1px solid var(--df-line);
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+.df-yan-grup {
+  padding: 0 0.75rem 0.25rem;
+  font-size: 0.8125rem;
+  color: var(--df-mut);
+}
+.df-yan-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 2.25rem;
+  padding: 0 0.75rem;
+  border-radius: 4px;
+  font-size: 0.9375rem;
+  text-align: left;
+}
+.df-yan-link:hover {
+  background: var(--df-off);
+}
+.df-yan-link[aria-current='page'] {
+  background: var(--df-main);
+  color: #fff;
+  font-weight: 600;
+}
+.df-sayi {
+  min-width: 1.375rem;
+  padding: 0 0.3rem;
+  border-radius: 3px;
+  background: var(--df-ambw);
+  color: var(--df-amb);
+  font-size: 0.8125rem;
+  line-height: 1.375rem;
+  font-weight: 600;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.df-menu {
+  position: absolute;
+  z-index: 40;
+  min-width: 13rem;
+  padding: 0.375rem;
+  border: 1px solid var(--df-ink);
+  border-radius: 4px;
+  background: var(--df-bg);
+}
+.df-menu button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0 0.75rem;
+  border-radius: 3px;
+  font-size: 0.9375rem;
+  text-align: left;
+}
+.df-menu button:hover {
+  background: var(--df-off);
+}
+.df-alt,
+.df-tam-menu {
+  display: none;
+}
+
+@media (max-width: 1180px) {
+  .df-iki {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 900px) {
+  .df-randevu {
+    grid-template-columns: 2.75rem minmax(0, 1fr) auto;
+    padding-left: 0.25rem;
+  }
+  .df-dugmeler :is(.df-dolu, .df-cizgi) {
+    padding: 0 0.625rem;
+  }
+  .df-kayit {
+    grid-template-columns: minmax(0, 1fr) auto 2.75rem;
+  }
+  .df-kayit > :nth-child(1) { grid-area: 1 / 1; display: flex; gap: 0.5rem; }
+  .df-kayit > :nth-child(2) { grid-area: 2 / 1 / 3 / 3; }
+  .df-kayit > :nth-child(3) { grid-area: 1 / 2; }
+  .df-kayit > :nth-child(4) { grid-area: 3 / 1; }
+  .df-kayit > :nth-child(5) { grid-area: 3 / 2; }
+  .df-kayit > :nth-child(6) { grid-area: 1 / 3 / 4 / 4; }
+  .df-cizelge.acik {
+    display: block;
+  }
+  .df-secili {
+    position: fixed;
+    inset: auto 0 calc(3.5rem + env(safe-area-inset-bottom));
+    top: auto;
+    z-index: 20;
+    max-height: 70vh;
+    overflow-y: auto;
+    padding: 0.5rem 1rem 0.75rem;
+    background: var(--df-bg);
+  }
+  .df-govde {
+    display: block;
+    padding-bottom: 5rem;
+  }
+  .df-yan {
+    display: none;
+  }
+  .df-baslik {
+    font-size: 1.875rem;
+  }
+  .df-alt {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 30;
+    border-top: 1px solid var(--df-line);
+    background: var(--df-bg);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .df-tam-menu {
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+    position: fixed;
+    inset: 0;
+    z-index: 29;
+    overflow-y: auto;
+    padding: 1.25rem 0.5rem 5.5rem;
+    background: var(--df-bg);
+  }
+  .df-tam-menu .df-yan-link {
+    min-height: 2.75rem;
+    font-size: 1rem;
+  }
+  .df-alt button {
+    min-height: 3.5rem;
+    border-top: 3px solid transparent;
+    font-size: 0.875rem;
+    font-weight: 500;
+  }
+  .df-alt button[aria-current='page'] {
+    border-top-color: var(--df-main-yazi);
+    color: var(--df-main-yazi);
+    font-weight: 600;
+  }
+}
+}
