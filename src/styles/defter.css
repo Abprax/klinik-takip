@@ -168,6 +168,16 @@
   padding-inline: 0;
 }
 
+/* Aktif tedavi dolu, pekiştirme çerçeveli: tek yeşilde de ayrılırlar */
+.defter .evre-pekistirme,
+.defter .evre-pekistirme * {
+  color: var(--df-main-yazi);
+}
+.defter .evre-pekistirme {
+  background-color: var(--df-wash);
+  box-shadow: inset 0 0 0 1px var(--df-main-yazi);
+}
+
 /* Diş şeması, menü payı düşülmüş genişliğe de sığsın */
 .defter .df-icerik .min-w-\[680px\] {
   min-width: 590px;

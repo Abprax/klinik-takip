@@ -2,6 +2,7 @@
 // aynı biçime indirilir ve en çok geciken üstte olacak şekilde sıralanır.
 import { cerrahiMesaji, GOREV_TURLERI } from '../../lib/cerrahi';
 import { ortoKontrolMesaji } from '../../lib/orto';
+import { evreMetni, PLAK_TESLIM_GUN } from '../../lib/ortoDonem';
 import { sonHaberMetni } from '../../lib/teklifTakip';
 import { formatDateTR, formatTL, parseIsoDateLocal } from '../../lib/utils';
 import { buildWaMeUrl, normalizeTurkishPhoneToE164 } from '../../lib/whatsappReminderUtils';
@@ -75,18 +76,21 @@ function cerrahiIsleri(data, onAction) {
 function ortoIsleri(data, onRandevu) {
   return (data?.items || []).flatMap((i) => {
     const ortak = { id: `o-${i.id}`, tur: 'orto', hasta: i.hasta, ne: 'Ortodonti kontrolü' };
+    if (i.takipte && i.evreler?.length) ortak.ne += `, ${evreMetni(i).toLocaleLowerCase('tr-TR')}`;
     let durum = null;
     if (i.takip === 'gecmis') durum = [`${-i.kalanGun} gün gecikti`, 'red', -i.kalanGun];
     else if (i.takip === 'yaklasan') durum = [i.kalanGun === 0 ? 'Kontrol günü bugün' : `${i.kalanGun} gün kaldı`, 'mut', -i.kalanGun];
     else if (i.takip === 'belirsiz') durum = ['Kontrol tarihi girilmemiş', 'amb', 0];
-    else if (i.asama === 'hazir' && !i.randevu) {
+    else if (i.asama === 'hazir' && !i.randevu && !i.plakBekliyor) {
       ortak.ne = 'Ortodonti başlangıcı';
       durum = ['Randevu bekliyor', 'amb', 0];
     } else if (i.plakBekliyor) {
-      ortak.ne = 'Pekiştirme plağı';
-      durum = [i.plakBeklemeGun > 0 ? `${i.plakBeklemeGun} gündür bekleniyor` : 'Bekleniyor', 'amb', 0];
+      const gun = Math.max(0, ...(i.plakBekleyenler || []).map((b) => b.gun || 0));
+      const gecikti = gun > PLAK_TESLIM_GUN;
+      ortak.ne = 'Plak teslimi';
+      durum = [gun > 0 ? `${gun} gündür bekleniyor` : 'Bekleniyor', gecikti ? 'red' : 'amb', gecikti ? gun - PLAK_TESLIM_GUN : 0];
     } else if (i.sokumVar) {
-      ortak.ne = 'Tel söküldü, aşaması hâlâ aktif';
+      ortak.ne = 'Tedavi bitti, aşaması hâlâ aktif';
       durum = ['Aşama güncellenecek', 'amb', 0];
     }
     if (!durum) return [];

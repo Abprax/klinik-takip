@@ -2067,6 +2067,7 @@ export default function App() {
             onOrtoRemove={handleAskRemoveOrtoKart}
             onOrtoRandevu={handleOrtoRandevu}
             onOrtoSeans={(item) => setOrtoSeans({ item, randevu: null })}
+            onOrtoDegisti={refreshAfterOrto}
             cerrahiData={cerrahiData}
             onCerrahiAction={handleCerrahiAction}
             onRefreshOverview={loadPatientsOverview}
@@ -2328,6 +2329,7 @@ export default function App() {
       <OrtoSeansModal
         item={ortoSeans.item}
         randevu={ortoSeans.randevu}
+        donemHazir={ortoData?.donemHazir}
         onClose={() => setOrtoSeans({ item: null, randevu: null })}
         onSaved={refreshAfterOrto}
         showToast={showToast}
