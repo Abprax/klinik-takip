@@ -377,6 +377,39 @@ function PlannedToothLayer({ anat, plan, st, isUpper, yarimCene, altCevir, crown
  * destekRole: { tur: 'hbp' | 'hassas', saddleSide: 'left' | 'right' | 'both' } — destek dişindeki tutucu.
  * Anamnez yoluyla eksik diş (extractedSource 'anamnez') hiç çizilmez; klinikte çekilen diş soluk + X.
  */
+// Kesilmiş (prep) diş güdüğü şekilleri: viewBox 0 0 40 72, üst çene koordinatları
+const PREP_SHAPES = {
+  anterior: {
+    body: 'M11.2,38.4 Q20,36.2 28.8,38.4 L28.2,40.8 L25.6,56.2 Q25.3,58 20,58 Q14.7,58 14.4,56.2 L11.8,40.8 Z',
+    collar: 'M11.8,40.8 Q20,42.8 28.2,40.8',
+    hl: 'M16.2,43.5 L16.8,55',
+  },
+  canine: {
+    body: 'M11.8,38.4 Q20,36 28.2,38.4 L27.6,40.8 L25.4,57.5 Q23,60.8 20.2,61.6 Q17.2,60.8 14.6,57.5 L12.4,40.8 Z',
+    collar: 'M12.4,40.8 Q20,43 27.6,40.8',
+    hl: 'M17.2,43.5 L18.2,57.5',
+  },
+  premolar: {
+    body: 'M11,38.8 Q20,36.4 29,38.8 L28.4,41.4 L26.2,55 Q25.8,57 20,57 Q14.2,57 13.8,55 L11.6,41.4 Z',
+    collar: 'M11.6,41.4 Q20,43.4 28.4,41.4',
+    hl: 'M15.8,44 L16.4,54',
+  },
+  molar: {
+    body: 'M7.2,39 Q20,36.6 32.8,39 L32,41.8 L29.4,54.4 Q28.8,56.5 24,56.2 Q20,55.2 16,56.2 Q11.2,56.5 10.6,54.4 L8,41.8 Z',
+    collar: 'M8,41.8 Q20,44 32,41.8',
+    hl: 'M13,44.5 L13.8,53.2',
+  },
+};
+
+function getPrepGroup(num) {
+  if (num > 50 && getToothRootCount(num) > 1) return 'molar';
+  const unit = num % 10;
+  if (unit === 1 || unit === 2) return 'anterior';
+  if (unit === 3) return 'canine';
+  if (unit === 4 || unit === 5) return 'premolar';
+  return 'molar';
+}
+
 export function AnatomicalToothSvg({
   num,
   toothState,
@@ -430,6 +463,8 @@ export function AnatomicalToothSvg({
   const fillingStroke = st.filling === 'kuafaj' ? '#EAB308' : '#0369A1';
   const fillingStrokeW = st.filling === 'kuafaj' ? '1.8' : '0.8';
   const isDeliveredCrown = st.crown === 'delivered';
+  const isTempCrown = st.crown === 'temp';
+  const prepShape = PREP_SHAPES[getPrepGroup(num)];
   const bridgeY = isUpper ? 48.5 : 23.5;
 
   // Hareketli protezin eyer dişi: köksüz yapay protez kronu (kaide çene katmanında)
@@ -491,6 +526,54 @@ export function AnatomicalToothSvg({
               strokeWidth="1.2"
               strokeLinecap="round"
             />
+            {/* Platform kapanış çizgisi */}
+            <line x1="14.5" y1="39" x2="25.5" y2="39" stroke="#334155" strokeWidth="1.3" strokeLinecap="round" />
+          </g>
+        )}
+
+        {/* İyileşme başlığı (turkuaz kadeh) */}
+        {st.implant && !isDeliveredCrown && st.implantStage === 'healing' && (
+          <g transform={altCevir}>
+            <path
+              d="M15.8,39 L24.2,39 L24.5,43.2 L29.4,52.8 Q29.4,55.8 20,55.8 Q10.6,55.8 10.6,52.8 L15.5,43.2 Z"
+              fill="url(#gradHealingTeal)"
+              stroke="#115E59"
+              strokeWidth="1.05"
+              strokeLinejoin="round"
+            />
+            <path d="M11.6,52.5 Q20,54.6 28.4,52.5" fill="none" stroke="#F0FDFA" strokeWidth="1.1" strokeLinecap="round" opacity="0.85" />
+            <path d="M17.2,43.5 L14.5,51.2" stroke="#FFFFFF" strokeWidth="1.5" strokeLinecap="round" opacity="0.7" />
+            <ellipse cx="20" cy="54.2" rx="2.3" ry="0.8" fill="#042F2E" opacity="0.75" />
+          </g>
+        )}
+
+        {/* Abutment (omuzlu konik titanyum) */}
+        {st.implant && !isDeliveredCrown && st.implantStage === 'abutment' && (
+          <g transform={altCevir}>
+            <path
+              d="M14.6,39 L25.4,39 L26.8,43 L13.2,43 Z"
+              fill="url(#gradAbutCollar)"
+              stroke="#78350F"
+              strokeWidth="0.9"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M13.6,43 L26.4,43 L24.2,56.5 Q24,58 20,58 Q16,58 15.8,56.5 Z"
+              fill="url(#gradAbutment)"
+              stroke="#334155"
+              strokeWidth="1.1"
+              strokeLinejoin="round"
+            />
+            <path d="M16.8,45 L17.6,55" stroke="#FFFFFF" strokeWidth="1.5" strokeLinecap="round" opacity="0.9" />
+          </g>
+        )}
+
+        {/* Kesilmiş (prep) diş güdüğü */}
+        {st.prepared && !st.pontic && !st.implant && !st.radix && !isDeliveredCrown && (
+          <g transform={altCevir}>
+            <path d={prepShape.body} fill="url(#gradPrep)" className="stroke-[#8C8272] dark:stroke-[#A89F8F]" strokeWidth="1.05" strokeLinejoin="round" />
+            <path d={prepShape.collar} fill="none" className="stroke-[#8C8272] dark:stroke-[#A89F8F]" strokeWidth="0.95" strokeLinecap="round" />
+            <path d={prepShape.hl} stroke="#FFFFFF" strokeWidth="1.4" strokeLinecap="round" opacity="0.7" />
           </g>
         )}
 
@@ -509,7 +592,7 @@ export function AnatomicalToothSvg({
           </g>
         )}
 
-        {!st.pontic && (
+        {!st.pontic && !st.implant && !st.prepared && (
           <g transform={yarimCene} opacity={st.radix ? 0.16 : 1} strokeLinejoin="round" strokeLinecap="round">
             <path
               d={anat.crown}
@@ -581,6 +664,13 @@ export function AnatomicalToothSvg({
                     <path key={d} d={d} fill="#FFFFFF" fillOpacity="0.32" />
                   ))}
                 </>
+              ) : isTempCrown ? (
+                <path
+                  d={anat.crown}
+                  fill="url(#gradTempCrown)"
+                  className="stroke-[#8F7E4A] dark:stroke-[#C2B06F]"
+                  strokeWidth="1.35"
+                />
               ) : (
                 <path
                   d={anat.crown}
@@ -591,7 +681,16 @@ export function AnatomicalToothSvg({
               )}
             </g>
             {/* Köprü bağlantıları ekran yönüne göredir (aynalanmaz) */}
-            <g className={isDeliveredCrown ? 'stroke-[#1D4ED8] dark:stroke-[#60A5FA]' : KRON_PLAN_CIZGI} strokeWidth="2.6">
+            <g
+              className={
+                isDeliveredCrown
+                  ? 'stroke-[#1D4ED8] dark:stroke-[#60A5FA]'
+                  : isTempCrown
+                    ? 'stroke-[#8F7E4A] dark:stroke-[#C2B06F]'
+                    : KRON_PLAN_CIZGI
+              }
+              strokeWidth={isTempCrown ? '2.8' : '2.6'}
+            >
               {(st.bridgeLeft || st.pontic) && <line x1="-3" y1={bridgeY} x2={crownX0 + 1.5} y2={bridgeY} />}
               {(st.bridgeRight || st.pontic) && <line x1={crownX1 - 1.5} y1={bridgeY} x2="43" y2={bridgeY} />}
             </g>
@@ -739,7 +838,38 @@ export function OdontogramLegend({ size = 'default', showPlanned = true }) {
         <span className="w-3 h-3 rounded-sm bg-[#0284C7] inline-block" /> Mavi Orta: Dolgu
       </span>
       <span className="inline-flex items-center gap-1.5">
-        <span className="w-3 h-3 rounded-sm bg-slate-500 inline-block" /> Vida: İmplant
+        <svg viewBox="0 0 24 24" className="w-4 h-4" aria-hidden="true">
+          <path d="M8.5,3 L8.9,2 Q9.2,0.8 12,0.8 Q14.8,0.8 15.1,2 L15.5,3 L15.5,18 L8.5,18 Z" transform="translate(0 3)" fill="url(#gradImplant)" stroke="#475569" strokeWidth="0.8" />
+          <path d="M8,8 L16,9 M8,11.5 L16,12.5 M8,15 L16,16" stroke="#334155" strokeWidth="0.9" strokeLinecap="round" />
+        </svg>
+        İmplant
+      </span>
+      <span className="inline-flex items-center gap-1.5" title="İyileşme başlığı (gingiva former) takılı implant">
+        <svg viewBox="0 0 24 24" className="w-4 h-4" aria-hidden="true">
+          <path d="M9,3 L15,3 L15.2,6 L19,14 Q19,17 12,17 Q5,17 5,14 L8.8,6 Z" fill="url(#gradHealingTeal)" stroke="#115E59" strokeWidth="0.9" strokeLinejoin="round" />
+          <ellipse cx="12" cy="15.6" rx="1.8" ry="0.6" fill="#042F2E" opacity="0.75" />
+        </svg>
+        İyileşme Başlığı
+      </span>
+      <span className="inline-flex items-center gap-1.5" title="Abutment takılı implant">
+        <svg viewBox="0 0 24 24" className="w-4 h-4" aria-hidden="true">
+          <path d="M7.5,3 L16.5,3 L17.5,6 L6.5,6 Z" fill="url(#gradAbutCollar)" stroke="#78350F" strokeWidth="0.8" strokeLinejoin="round" />
+          <path d="M7,6 L17,6 L15.2,19 Q15,20.5 12,20.5 Q9,20.5 8.8,19 Z" fill="url(#gradAbutment)" stroke="#334155" strokeWidth="0.9" strokeLinejoin="round" />
+        </svg>
+        Abutment
+      </span>
+      <span className="inline-flex items-center gap-1.5" title="Kron / köprü için kesilmiş doğal diş">
+        <svg viewBox="0 0 24 24" className="w-4 h-4" aria-hidden="true">
+          <path d="M4,4 Q12,2.2 20,4 L19.4,6.4 L17.4,19 Q17,20.5 12,20.5 Q7,20.5 6.6,19 L4.6,6.4 Z" fill="url(#gradPrep)" className="stroke-[#8C8272] dark:stroke-[#A89F8F]" strokeWidth="0.9" strokeLinejoin="round" />
+          <path d="M4.6,6.4 Q12,8.4 19.4,6.4" fill="none" className="stroke-[#8C8272] dark:stroke-[#A89F8F]" strokeWidth="0.8" />
+        </svg>
+        Prep (Kesilmiş Diş)
+      </span>
+      <span className="inline-flex items-center gap-1.5" title="Geçici kron / köprü">
+        <svg viewBox="0 0 24 24" className="w-4 h-4" aria-hidden="true">
+          <path d="M5,5 Q12,2 19,5 L18.4,13 Q17.5,20 12,20 Q6.5,20 5.6,13 Z" fill="url(#gradTempCrown)" className="stroke-[#8F7E4A] dark:stroke-[#C2B06F]" strokeWidth="1" strokeLinejoin="round" />
+        </svg>
+        Geçici Protez
       </span>
       <span className="inline-flex items-center gap-1.5">
         <span className="px-1.5 py-0.5 rounded bg-indigo-600 text-white text-[11px] font-bold leading-none">G</span> Gövde
