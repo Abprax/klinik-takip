@@ -1226,11 +1226,16 @@ function ensureToothMapEntry(map, num) {
       bridgeLeft: false,
       bridgeRight: false,
       implant: false,
+      // İmplant aşaması: '' (yalnız vida) | 'healing' (iyileşme başlığı) | 'abutment'
+      implantStage: '',
+      // Kesilmiş (prep) doğal diş güdüğü
+      prepared: false,
       implantBrand: '',
       implantDate: '',
       canal: '',
       post: false,
       filling: '',
+      // '' | 'temp' (geçici) | 'in_progress' (yapım aşamasında) | 'delivered'
       crown: '',
       history: [],
     };
@@ -1261,7 +1266,7 @@ export function groupContiguousBridgeTeeth(teeth) {
   return groups;
 }
 
-export function applyBridgeAndCantileverGroup(map, groupTeeth, isDelivered = false, isImplantBridge = false) {
+export function applyBridgeAndCantileverGroup(map, groupTeeth, isDelivered = false, isImplantBridge = false, isTemp = false) {
   const uniqueTeeth = [...new Set(groupTeeth || [])];
   if (uniqueTeeth.length === 0) return map;
 
@@ -1311,6 +1316,8 @@ export function applyBridgeAndCantileverGroup(map, groupTeeth, isDelivered = fal
       st.extractedSource = '';
       if (isDelivered) {
         st.crown = 'delivered';
+      } else if (isTemp) {
+        if (st.crown !== 'delivered' && st.crown !== 'in_progress') st.crown = 'temp';
       } else if (st.crown !== 'delivered') {
         st.crown = 'in_progress';
       }
@@ -1658,8 +1665,11 @@ export function computePatientOdontogram(records) {
         st.ponticType = '';
         st.bridgeLeft = false;
         st.bridgeRight = false;
+        if (isCrownRemoval && !st.implant && !st.extracted) st.prepared = true;
         if (isImplantRemoval) {
           st.implant = false;
+          st.implantStage = '';
+          st.prepared = false;
           st.implantBrand = '';
           st.implantDate = '';
           st.extracted = true;
@@ -1683,11 +1693,15 @@ export function computePatientOdontogram(records) {
         proc.includes('lamine veneer'));
 
     if (isImplantProsthetic || isFixedProsthetic) {
-      const isEarlyImplantStage =
-        (isImplantProsthetic &&
-          (proc.includes('iyileşme') || proc.includes('1. ölçü') || proc.includes('2. ölçü'))) ||
-        (isFixedProsthetic &&
-          (proc.includes('preparasyon') || proc.includes('geçici') || proc.includes('mock-up') || proc.endsWith('— ölçü')));
+      const isHealingStage =
+        proc.includes('iyileşme') || proc.includes('gingiva former') || proc.includes('multi-unit');
+      const isOlcu1Stage = proc.includes('1. ölçü') || proc.includes('ölçü postu');
+      const isOlcu2Stage =
+        (proc.includes('2. ölçü') || proc.includes('abutment')) && !proc.includes('desimantasyon');
+      const isEarlyImplantStage = isImplantProsthetic && (isHealingStage || isOlcu1Stage || isOlcu2Stage);
+      const isPrepStage = isFixedProsthetic && proc.includes('preparasyon');
+      const isTempStage = isFixedProsthetic && proc.includes('geçici');
+      const isOlcuOrMockup = isFixedProsthetic && (proc.endsWith('— ölçü') || proc.includes('mock-up'));
       const isDelivered =
         teslim === 'Teslim Edildi' ||
         isAnamnez ||
@@ -1698,15 +1712,28 @@ export function computePatientOdontogram(records) {
       teeth.forEach((num) => {
         const st = ensureToothMapEntry(map, num);
         st.history.push(historyLine);
-        if (isEarlyImplantStage && isImplantProsthetic) {
+        if (isEarlyImplantStage) {
           st.extracted = false;
           st.extractedSource = '';
           st.implant = true;
+          st.prepared = false;
+          if (isOlcu2Stage) st.implantStage = 'abutment';
+          else if (st.implantStage !== 'abutment') st.implantStage = 'healing';
+        } else if (isImplantProsthetic && st.implant) {
+          // Prova / teslim: kesikli kron altında abutment görünsün
+          st.implantStage = 'abutment';
+        } else if (isPrepStage && !st.extracted && !st.implant && !st.pontic) {
+          st.prepared = true;
         }
       });
 
-      if (!isEarlyImplantStage) {
-        bridgeGroups.push({ teeth, isDelivered, isImplantBridge: isImplantProsthetic });
+      if (!isEarlyImplantStage && !isPrepStage && !isOlcuOrMockup) {
+        bridgeGroups.push({
+          teeth,
+          isDelivered: isTempStage ? false : isDelivered,
+          isTemp: isTempStage,
+          isImplantBridge: isImplantProsthetic,
+        });
       }
       return;
     }
@@ -1735,6 +1762,8 @@ export function computePatientOdontogram(records) {
         st.canal = '';
         st.post = false;
         st.implant = false;
+        st.implantStage = '';
+        st.prepared = false;
       } else if (proc.includes('gömülü')) {
         st.extracted = false;
         st.extractedSource = '';
@@ -1753,6 +1782,11 @@ export function computePatientOdontogram(records) {
         st.pontic = false;
         st.ponticType = '';
         st.implant = true;
+        if (isImplantPlace) {
+          st.implantStage = '';
+          st.prepared = false;
+          st.crown = '';
+        }
         if (meta.implantBrand) st.implantBrand = meta.implantBrand;
         if (dateLabel) st.implantDate = dateLabel;
         if (!isImplantPlace && (teslim === 'Teslim Edildi' || isAnamnez)) {
@@ -1783,7 +1817,7 @@ export function computePatientOdontogram(records) {
   });
 
   bridgeGroups.forEach((g) => {
-    applyBridgeAndCantileverGroup(map, g.teeth, g.isDelivered, g.isImplantBridge);
+    applyBridgeAndCantileverGroup(map, g.teeth, g.isDelivered, g.isImplantBridge, g.isTemp === true);
   });
 
   return map;

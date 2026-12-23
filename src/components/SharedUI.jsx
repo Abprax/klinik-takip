@@ -35,6 +35,40 @@ export function SvgDefs() {
           <stop offset="45%" stopColor="#3B82F6" />
           <stop offset="100%" stopColor="#1D4ED8" />
         </linearGradient>
+        {/* İmplant aşamaları: iyileşme başlığı, abutment gövdesi / omzu */}
+        <linearGradient id="gradHealingTeal" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor="#0F766E" />
+          <stop offset="28%" stopColor="#14B8A6" />
+          <stop offset="52%" stopColor="#99F6E4" />
+          <stop offset="78%" stopColor="#0D9488" />
+          <stop offset="100%" stopColor="#115E59" />
+        </linearGradient>
+        <linearGradient id="gradAbutment" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor="#94A3B8" />
+          <stop offset="35%" stopColor="#F8FAFC" />
+          <stop offset="68%" stopColor="#CBD5E1" />
+          <stop offset="100%" stopColor="#475569" />
+        </linearGradient>
+        <linearGradient id="gradAbutCollar" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor="#B45309" />
+          <stop offset="40%" stopColor="#FDE68A" />
+          <stop offset="75%" stopColor="#D97706" />
+          <stop offset="100%" stopColor="#92400E" />
+        </linearGradient>
+        {/* Kesilmiş (prep) diş güdüğü: fildişi-dentin */}
+        <linearGradient id="gradPrep" x1="0%" y1="0%" x2="100%" y2="15%">
+          <stop offset="0%" stopColor="#DDD6C7" />
+          <stop offset="38%" stopColor="#FAF7F0" />
+          <stop offset="72%" stopColor="#EEE8DB" />
+          <stop offset="100%" stopColor="#CEC6B4" />
+        </linearGradient>
+        {/* Geçici protez: mat kirli sarı-beyaz plastik */}
+        <linearGradient id="gradTempCrown" x1="10%" y1="0%" x2="90%" y2="100%">
+          <stop offset="0%" stopColor="#F5EED2" />
+          <stop offset="45%" stopColor="#E7DCA8" />
+          <stop offset="82%" stopColor="#D6C688" />
+          <stop offset="100%" stopColor="#C2B06F" />
+        </linearGradient>
         {/* Hareketli protezin akrilik (köksüz) yapay dişi */}
         <linearGradient id="gradDentureTooth" x1="0%" y1="0%" x2="100%" y2="15%">
           <stop offset="0%" stopColor="#FFF7ED" />
