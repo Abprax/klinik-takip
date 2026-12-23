@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { ARCH_AND_QUADRANT_LABELS, SCHEDULE_TIME_SLOTS } from '../lib/constants';
 import {
@@ -10,6 +10,7 @@ import {
 } from '../lib/procedureCatalog';
 import { getPatientDetail } from '../lib/api';
 import { findCerrahiItem, isIyilesmeBasligi } from '../lib/cerrahi';
+import { isHamMacrodentalRandevu, MACRODENTAL_ETIKET, macrodentalIslemOner } from '../lib/macrodentalIslem';
 import {
   addMinutesToTime,
   applyBridgeAndCantileverGroup,
@@ -45,6 +46,7 @@ export default function AppointmentModal({
   defaultHasta = '',
   defaultIslem = '',
   defaultDisNo = '',
+  defaultDurum = '',
   tarife = [],
   doctors = [],
   patients = [],
@@ -77,6 +79,10 @@ export default function AppointmentModal({
   // Gömülü dişe girilen düz "Çekim" otomatik gömülü çekime çevrilince gösterilen bilgi
   const [gomuluBilgi, setGomuluBilgi] = useState('');
   const [labAction, setLabAction] = useState('done');
+  // Kayıtları yüklenmiş hasta adı; MacroDental önerisi hastanın geçmişi gelmeden yapılmaz
+  const [kayitHastasi, setKayitHastasi] = useState('');
+  const [macroOneri, setMacroOneri] = useState(null);
+  const elleSecildi = useRef(false);
   // Seçili hastanın sağlık bilgisi (bulaşıcı hastalık ve işlem uyarıları için)
   const patientSaglik = useHastaSaglik(hasta, { enabled: open });
 
@@ -92,6 +98,9 @@ export default function AppointmentModal({
   };
 
   useEffect(() => {
+    setKayitHastasi('');
+    setMacroOneri(null);
+    elleSecildi.current = false;
     if (!open) return;
     setFormError('');
     setGomuluBilgi('');
@@ -113,7 +122,7 @@ export default function AppointmentModal({
       setImplantBrand(meta.implantBrand || '');
       setTarihBelirsiz(meta.isTarihBelirsiz);
       setPrimsiz(meta.isPrimsiz);
-      setDurum(editingAppt.durum || 'Planlandı');
+      setDurum(defaultDurum || editingAppt.durum || 'Planlandı');
       setNot(meta.cleanNote);
     } else {
       const st = defaultStart || '09:00';
@@ -136,7 +145,7 @@ export default function AppointmentModal({
       setPatientRecords([]);
       setPatientRecordsLoading(false);
     }
-  }, [open, editingAppt, defaultDate, defaultStart, defaultDoktorId, defaultHasta, defaultIslem, defaultDisNo, doctors]);
+  }, [open, editingAppt, defaultDate, defaultStart, defaultDoktorId, defaultHasta, defaultIslem, defaultDisNo, defaultDurum, doctors]);
 
   useEffect(() => {
     if (!open) return;
@@ -155,6 +164,7 @@ export default function AppointmentModal({
       setPatientOdontogramMap({});
       setPatientRecords([]);
       setPatientRecordsLoading(false);
+      setKayitHastasi(trimmed);
       return;
     }
     setPatientRecordsLoading(true);
@@ -165,6 +175,7 @@ export default function AppointmentModal({
           const recs = res?.records || [];
           setPatientRecords(recs);
           setPatientOdontogramMap(resolvePatientOdontogram(recs));
+          setKayitHastasi(trimmed);
           if (!editingAppt && res?.profile?.doktorId && !defaultDoktorId) {
             setDoktorId(res.profile.doktorId);
           }
@@ -173,6 +184,7 @@ export default function AppointmentModal({
         if (!cancelled) {
           setPatientRecords([]);
           setPatientOdontogramMap({});
+          setKayitHastasi(trimmed);
         }
       } finally {
         if (!cancelled) setPatientRecordsLoading(false);
@@ -183,6 +195,22 @@ export default function AppointmentModal({
       clearTimeout(timer);
     };
   }, [open, hasta, patients, editingAppt, defaultDoktorId]);
+
+  // MacroDental'in serbest metni ("dolgu", "2 üye iyileşme başlığı") uygulamadaki işleme çevrilip seçili gelir
+  useEffect(() => {
+    if (!open || !kayitHastasi || elleSecildi.current) return;
+    if (!isHamMacrodentalRandevu(editingAppt, tarife) || kayitHastasi !== String(editingAppt.hasta || '').trim()) return;
+    const oneri = macrodentalIslemOner(editingAppt.islem, { records: patientRecords, tarife });
+    setMacroOneri(oneri);
+    if (!oneri.islem) return;
+    setIslem(oneri.islem);
+    setAdet(oneri.adet || parseNoteMetadata(editingAppt.not).adet || null);
+    if (!editingAppt.disNo && oneri.disler.length) {
+      setSelectedArch('');
+      setSelectedTeeth(oneri.disler);
+      setDisNo(oneri.disler.join(', '));
+    }
+  }, [open, editingAppt, kayitHastasi, patientRecords, tarife]);
 
   const isKanalUstu = useMemo(() => isKanalUstuDolguProcedure(islem), [islem]);
   const kanalUstuEval = useMemo(
@@ -238,6 +266,7 @@ export default function AppointmentModal({
   };
 
   const handleToggleTooth = (num) => {
+    elleSecildi.current = true;
     setFormError('');
     setSelectedArch('');
     const next = selectedTeeth.includes(num)
@@ -250,6 +279,7 @@ export default function AppointmentModal({
   };
 
   const handleSelectArch = (label) => {
+    elleSecildi.current = true;
     setFormError('');
     setSelectedTeeth([]);
     setSelectedArch(label);
@@ -257,6 +287,7 @@ export default function AppointmentModal({
   };
 
   const handleClearTeeth = () => {
+    elleSecildi.current = true;
     setFormError('');
     setSelectedTeeth([]);
     setSelectedArch('');
@@ -265,6 +296,7 @@ export default function AppointmentModal({
 
   // Aktif protez vakasından tek tıkla: sıradaki aşama (varsa) + o aşamaya uygun dişler
   const applyProtezQuick = ({ islem: quickIslem, teeth }) => {
+    elleSecildi.current = true;
     if (quickIslem && quickIslem !== islem) handleIslemChange(quickIslem);
     const list = Array.isArray(teeth) ? teeth : [];
     setFormError('');
@@ -275,6 +307,7 @@ export default function AppointmentModal({
   };
 
   const handleIslemChange = (rawVal) => {
+    elleSecildi.current = true;
     setFormError('');
     const val = resolveGomulu(rawVal, disNo);
     setIslem(val);
@@ -331,8 +364,16 @@ export default function AppointmentModal({
         return;
       }
     }
+    // Metinde birden çok işlem yazıyorsa seçilmeyenler kaybolmasın diye özgün metin nota eklenir
+    const macroMetni = `MacroDental: ${editingAppt?.islem}`;
+    const macroNot =
+      macroOneri?.digerleri.length && islem !== editingAppt?.islem && !not.includes(macroMetni)
+        ? not.includes(MACRODENTAL_ETIKET)
+          ? not.replace(MACRODENTAL_ETIKET, `${macroMetni} ${MACRODENTAL_ETIKET}`)
+          : `${not} ${macroMetni}`.trim()
+        : not;
     const finalNot = buildNoteWithTags({
-      not,
+      not: macroNot,
       isPrimsiz: primsiz,
       implantBrand: isImplantPlace ? implantBrand : '',
       isTarihBelirsiz: isImplantPlace ? tarihBelirsiz : false,
@@ -406,6 +447,21 @@ export default function AppointmentModal({
             >
               <X className="w-4 h-4" />
             </button>
+          </div>
+        )}
+
+        {macroOneri && (
+          <div
+            className={`shrink-0 rounded-xl border px-3.5 py-2 text-sm font-semibold ${
+              macroOneri.islem ? 'bg-sky-50 border-sky-200 text-sky-900' : 'bg-amber-50 border-amber-200 text-amber-900'
+            }`}
+          >
+            MacroDental: “{editingAppt?.islem || '—'}”.{' '}
+            {macroOneri.islem
+              ? `“${macroOneri.islem}” seçildi.`
+              : `${macroOneri.neden} İşlemi listeden seçin.`}
+            {macroOneri.varsayilanMalzeme && ` Malzeme “${macroOneri.varsayilanMalzeme}” varsayıldı, kontrol edin.`}
+            {macroOneri.digerleri.length > 0 && ` Metinde ayrıca: ${macroOneri.digerleri.join(', ')}.`}
           </div>
         )}
 

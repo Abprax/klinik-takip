@@ -5,6 +5,7 @@ import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { APP_VERSION, checkForAppUpdate, isNativeUpdatable } from './lib/updater';
 import { DEFAULT_UI_ZOOM, applyUiZoom, readUiZoom, saveUiZoom, stepUiZoom } from './lib/uiZoom';
 import { cerrahiRandevuTaslagi, findCerrahiItem, hesaplaCerrahiDurum, isAmeliyatRandevusu } from './lib/cerrahi';
+import { isHamMacrodentalRandevu, macrodentalIslemOner } from './lib/macrodentalIslem';
 import { findOrtoItem, isOrtoKategori, ORTO_CENELER, ortoVarsayilanIslem } from './lib/orto';
 import { detectProcedureMeta, getDeliveryFollowUpIslem, getOrtoPrimOrani } from './lib/procedureCatalog';
 import {
@@ -1499,9 +1500,13 @@ export default function App() {
     });
   };
 
-  const handleAppointmentArrived = async (appt) => {
-    if (!appt) return;
-    if (isDoctor && denyIfNotOwn(appt.doktorId, 'randevu')) return;
+  const handleAppointmentArrived = async (randevu) => {
+    if (!randevu) return;
+    if (isDoctor && denyIfNotOwn(randevu.doktorId, 'randevu')) return;
+    // MacroDental'in serbest metni önce uygulamadaki işleme çevrilir; orto / ameliyat pencereleri buna göre açılır
+    const hamMacro = isHamMacrodentalRandevu(randevu, tarife);
+    const oneri = hamMacro ? macrodentalIslemOner(randevu.islem, { tarife }) : null;
+    const appt = oneri?.islem ? { ...randevu, islem: oneri.islem } : randevu;
     // Orto kartı olan hastada işlem, taksit ve sonraki kontrol tek pencerede girilir
     const ortoItem =
       isAdmin && isOrtoKategori(detectProcedureMeta(appt.islem).kategori)
@@ -1517,6 +1522,11 @@ export default function App() {
         findCerrahiItem(cerrahiData.items, appt.hasta) ||
         hesaplaCerrahiDurum({ hasta: appt.hasta, todayIso: cerrahiData.todayIso });
       setCerrahiModal({ tur: 'ameliyat', item: cerrahiItem, randevu: appt });
+      return;
+    }
+    // Ham metinle kayıt açılmaz: işlem seçili gelir, diş ve işlem onaylanıp "Tamamlandı" olarak kaydedilir
+    if (hamMacro) {
+      setApptModalState({ open: true, editingAppt: randevu, defaultDurum: 'Tamamlandı' });
       return;
     }
     // Prim kararı güncel tarifeden verilir. Bellekteki tarife boşsa (veriler yüklenmeden / yükleme
@@ -2208,6 +2218,7 @@ export default function App() {
         defaultHasta={apptModalState.defaultHasta || ''}
         defaultIslem={apptModalState.defaultIslem || ''}
         defaultDisNo={apptModalState.defaultDisNo || ''}
+        defaultDurum={apptModalState.defaultDurum || ''}
         tarife={tarife}
         doctors={doctors}
         patients={patients}
