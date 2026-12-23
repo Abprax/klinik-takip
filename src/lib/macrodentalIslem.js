@@ -5,6 +5,9 @@
 // - Ham metin veritabanında değişmez; kullanıcı randevuyu kaydedince seçilen işlem yazılır.
 // - Protez aşamasının ("ölçü", "metal prova", "teslim") malzemesi hastanın devam eden protez vakasından
 //   bulunur. Vaka belirsizse tahmin yürütülmez, seçim kullanıcıya bırakılır.
+// - Klinik yazımı (2026-12-23): numaralı ölçü implant üstüdür (1. ölçü = ölçü postu, 2. ölçü = abutment);
+//   sabit protezde ölçü numarasız yazılır. Klinikte teslim edilmiş proteze "simantasyon" yazıldıysa
+//   protez düşmüştür: türüne göre resimantasyon seçilir.
 import {
   GOMULU_CEKIM_ISLEM,
   IMPLANT_RESIMANTASYON_ISLEM,
@@ -66,7 +69,7 @@ const KURALLAR = [
   // Düşen / çıkan işler
   [/dolgu\w* (dus|kiril|cik)/, islem('Dolgu')],
   [/\bi\.? ?ba?sli\w* dus|iyiles\w* ba?sli\w* dus/, asama('iyilesme')],
-  [/(kaplama|kron|kuron|kopru|protez)\w* .*(dus(mus|tu)|yapistir)|resimantasyon/, () => ({ resimantasyon: true })],
+  [/(kaplama|kron|kuron|kopru|protez)\w* .*dus(mus|tu)|resimantasyon/, () => ({ resimantasyon: true })],
   [/(kaplama|kron|kuron|kopru|protez)\w* .*(kiril|kirik)|(kirik|tamir)\w* .*protez/, islem(PROTEZ_TAMIR_ISLEM)],
   // Yükseklik
   [/dolgu.*yuksek|yuksek.*dolgu/, islem('Dolgu Yükseklik Kontrolü / Oklüzal Uyumlama')],
@@ -90,10 +93,10 @@ const KURALLAR = [
 
   // İmplant ve protez aşamaları
   [/iyiles|\bi\.? ?ba?sli|\bi\.b\b|gingiva|healing/, asama('iyilesme')],
-  [/gecici.*(kron|kuron|kopru|kaplama|dis\b)/, asama('gecici', { aile: 'sabit' })],
+  [/gecici.*(kron|kuron|kopru|kaplama|simant|dis\b)/, asama('gecici', { aile: 'sabit' })],
   [/(bir\w*sel|kisisel|fonksiyonel).*olcu/, asama('olcu2', { aile: 'hareketli' })],
-  [/(\b(2|ii|iki|ikinci)[. ]*olcu)|(abu?t?ment.*olcu)|(olcu.*abu?t?ment)/, asama('olcu2')],
-  [/\b(1|i|ilk|birinci)[. ]*olcu|olcu postu/, asama('olcu1')],
+  [/(\b(2|ii|iki|ikinci)[. ]*olcu)|(abu?t?ment.*olcu)|(olcu.*abu?t?ment)/, asama('olcu2', { aile: 'implant' })],
+  [/\b(1|i|ilk|birinci)[. ]*olcu|olcu postu/, asama('olcu1', { aile: 'implant' })],
   [/gece plagi|bruksizm|splint(?!le)/, (t) => ({
     islem: `Gece Plağı / Bruksizm Splinti — ${/olcu/.test(t) ? 'Ölçü' : /kontrol/.test(t) ? 'Kontrol / Uyumlama' : 'Protez Uyumlama ve Teslim'}`,
   })],
@@ -106,7 +109,8 @@ const KURALLAR = [
   [/\bmetal|alt ?yapi|zirkon\w* p[ir]/, asama('altyapi')],
   [/\bprova|\bpirava|\bpova/, asama('prova')],
   [/\bvuruk/, asama('kontrol', { aile: 'hareketli' })],
-  [/\bteslim|simantas/, asama('teslim')],
+  [/\bteslim/, asama('teslim')],
+  [/simant|yapistir/, () => ({ simante: true })],
   [/\bust ?yapi/, asama('siradaki', { aile: 'implant' })],
   [/besleme|reline/, islem('Protez Besleme (Reline)')],
 
@@ -172,6 +176,8 @@ const MALZEME_IPUCLARI = [
 const PROVA_ASAMALARI = new Set(['altyapi', 'dentin', 'disli', 'iskelet']);
 const DISLERI_BELLI_ASAMALAR = new Set(['iyilesme', 'olcu1', 'olcu2', 'olcu']);
 
+const KRON_SOZU = /kron|kuron|kaplama|porselen/;
+
 const asamaIslemi = (material, key) => {
   const def = getMaterialDef(material);
   if (!def) return '';
@@ -182,7 +188,7 @@ const asamaIslemi = (material, key) => {
 };
 
 /** Hastanın kayıtlarından eşleştirmede kullanılan bilgiler */
-function hastaBaglami(records) {
+function hastaBaglami(records, tarih) {
   const list = Array.isArray(records) ? records : [];
   const disler = (kosul) => new Set(list.filter((r) => kosul(trKey(r.islem))).flatMap((r) => parseRecordTeeth(r.disNo)));
   const kanalBiten = disler((i) => i.startsWith('kanal dolumu') || i === 'kanal' || i.startsWith('kanal tedavisi yenileme'));
@@ -192,9 +198,7 @@ function hastaBaglami(records) {
   let vakalar = [];
   let odontogram = {};
   try {
-    vakalar = (buildProtezVakalari({ records: list }).vakalar || []).filter(
-      (v) => !v.teslim && !v.events.every((e) => e.anamnez)
-    );
+    vakalar = (buildProtezVakalari({ records: list }).vakalar || []).filter((v) => !v.events.every((e) => e.anamnez));
     odontogram = resolvePatientOdontogram(list) || {};
   } catch {
     // Bozuk kayıt eşleştirmeyi durdurmaz; yalnızca protez aşaması otomatik seçilemez
@@ -204,7 +208,11 @@ function hastaBaglami(records) {
     klinikKaydiVar: list.some((r) => !String(r.not || '').includes('[Anamnez]')),
     kanalAcik: acik(false),
     kanalAcikRt: acik(true),
-    vakalar: vakalar.filter((v) => v.material),
+    vakalar: vakalar.filter((v) => v.material && !v.teslim),
+    // Randevudan önce klinikte teslim edilmiş, sökülmemiş sabit / implant üstü protezler
+    teslimEdilenler: vakalar.filter(
+      (v) => v.teslim && !v.sokuldu && v.aile !== 'hareketli' && !(tarih && v.teslimTarihi && v.teslimTarihi >= tarih)
+    ),
     presetler: getActiveProtezQuickPresets(list),
     implantDisleri,
     ustYapisizImplantlar: implantDisleri.filter((t) => !odontogram[t].crown),
@@ -229,9 +237,16 @@ function kanalCoz(metin, b) {
 
 function asamaCoz({ asama: key, aile = '' }, metin, b) {
   const ipucu = MALZEME_IPUCLARI.find(([re]) => re.test(metin));
-  const istenenAile = aile || (/\bimp|abu?t?ment/.test(metin) || key === 'iyilesme' ? 'implant' : '');
+  // Numaralı ölçü implantındır; yalnız implantı olmayan ve hareketli protezi süren hastada onun ölçüsüdür
+  const hareketliOlcu =
+    aile === 'implant' &&
+    /^olcu/.test(key) &&
+    !b.implantDisleri.length &&
+    !b.vakalar.some((v) => v.aile === 'implant') &&
+    b.vakalar.some((v) => v.aile === 'hareketli');
+  const istenenAile = hareketliOlcu ? 'hareketli' : aile || (/\bimp|abu?t?ment/.test(metin) || key === 'iyilesme' ? 'implant' : '');
   let adaylar = b.vakalar
-    .filter((v) => !istenenAile || v.aile === istenenAile)
+    .filter((v) => (istenenAile ? v.aile === istenenAile : v.aile !== 'hareketli' || !KRON_SOZU.test(metin)))
     .filter((v) => !ipucu || v.material === ipucu[1] || v.material === ipucu[2])
     .map((v) => {
       const preset = b.presetler.find((p) => p.id === v.id);
@@ -253,7 +268,7 @@ function asamaCoz({ asama: key, aile = '' }, metin, b) {
   if (ipucu && !(istenenAile === 'implant' || b.ustYapisizImplantlar.length)) material = ipucu[1];
   else if (istenenAile === 'implant' || (!istenenAile && b.ustYapisizImplantlar.length && !/kron|kuron|kaplama/.test(metin))) {
     material = ipucu?.[2] || VARSAYILAN_IMPLANT_MALZEME;
-  } else if (istenenAile === 'sabit' || /kron|kuron|kaplama|porselen/.test(metin)) material = VARSAYILAN_SABIT_MALZEME;
+  } else if (istenenAile === 'sabit' || KRON_SOZU.test(metin)) material = VARSAYILAN_SABIT_MALZEME;
   const ad = material ? asamaIslemi(material, key) : '';
   if (!ad) return { neden: 'Hastanın devam eden protez kaydı bulunamadı.' };
   const implant = getMaterialDef(material).aile === 'implant';
@@ -265,12 +280,32 @@ function asamaCoz({ asama: key, aile = '' }, metin, b) {
 }
 
 function resimantasyonCoz(metin, b) {
-  if (/\bimp|abu?t?ment/.test(metin)) return { islem: IMPLANT_RESIMANTASYON_ISLEM };
+  const implantYazili = /\bimp|abu?t?ment/.test(metin);
+  const teslimler = b.teslimEdilenler.filter((v) => !implantYazili || v.aile === 'implant');
+  const aileSayisi = new Set(teslimler.map((v) => v.aile)).size;
+  const ikiTur = 'Hastada hem implant üstü hem diş destekli kaplama var; hangisi olduğunu seçin.';
+  if (aileSayisi > 1) return { neden: ikiTur };
+  if (aileSayisi === 1) {
+    return {
+      islem: teslimler[0].aile === 'implant' ? IMPLANT_RESIMANTASYON_ISLEM : SABIT_PROTEZ_RESIMANTASYON_ISLEM,
+      disler: teslimler.length === 1 ? teslimler[0].teeth : [],
+    };
+  }
+  if (implantYazili) return { islem: IMPLANT_RESIMANTASYON_ISLEM };
   const implantKronu = b.implantDisleri.length > b.ustYapisizImplantlar.length;
   if (implantKronu && b.dogalKronVar) {
-    return { neden: 'Hastada hem implant üstü hem diş destekli kaplama var; hangisi olduğunu seçin.' };
+    return { neden: ikiTur };
   }
   return { islem: implantKronu ? IMPLANT_RESIMANTASYON_ISLEM : SABIT_PROTEZ_RESIMANTASYON_ISLEM };
+}
+
+/** "Simantasyon": bitmek üzere olan protezin teslimi, yoksa klinikte teslim edilmiş protezin resimantasyonu */
+function simanteCoz(metin, b) {
+  const bitmekUzere = b.presetler.some((p) => p.siradakiKey === 'dentin' || p.siradakiKey === 'teslim');
+  if (bitmekUzere) return asamaCoz({ asama: 'teslim' }, metin, b);
+  if (b.teslimEdilenler.length || /yapistir/.test(metin)) return resimantasyonCoz(metin, b);
+  if (b.vakalar.length) return { neden: 'Hastanın protezi henüz simantasyon aşamasında görünmüyor.' };
+  return asamaCoz({ asama: 'teslim' }, metin, b);
 }
 
 function parcaCoz(ham, b, tarife) {
@@ -283,6 +318,7 @@ function parcaCoz(ham, b, tarife) {
   if (s.kanal) return kanalCoz(metin, b);
   if (s.asama) return asamaCoz(s, metin, b);
   if (s.resimantasyon) return resimantasyonCoz(metin, b);
+  if (s.simante) return simanteCoz(metin, b);
   return s;
 }
 
@@ -290,17 +326,18 @@ function parcaCoz(ham, b, tarife) {
  * MacroDental işlem metninin uygulamadaki karşılığı.
  * @param metin    randevudaki ham metin
  * @param records  hastanın kayıtları (protez malzemesi, açık kanal ve implant dişleri buradan bulunur)
+ * @param tarih    randevu tarihi; bu tarihten önce teslim edilmiş protez "simantasyon"da resimantasyon sayılır
  * @returns { islem, disler, adet, digerleri, varsayilanMalzeme, neden }
  *   islem boşsa eşleşme yoktur · digerleri: metinde geçen öteki işlemler · neden: seçilememe açıklaması
  */
-export function macrodentalIslemOner(metin, { records = [], tarife = [] } = {}) {
+export function macrodentalIslemOner(metin, { records = [], tarife = [], tarih = '' } = {}) {
   const ham = String(metin || '').trim();
   const bos = { islem: '', disler: [], adet: 0, digerleri: [], varsayilanMalzeme: '', neden: '' };
   if (!ham || trKey(ham) === 'randevu') return { ...bos, neden: "MacroDental'de işlem yazılmamış." };
   const birebir = katalogAdi(ham, tarife);
   if (birebir) return { ...bos, islem: birebir };
 
-  const b = hastaBaglami(records);
+  const b = hastaBaglami(records, tarih);
   const parcalar = ham
     .replace(/(post)\s+(dolgu)/i, '$1 + $2')
     .split(/\s*[+&,;]\s*|\s+-\s+|\s+ve\s+/i)

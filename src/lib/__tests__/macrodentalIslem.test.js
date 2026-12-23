@@ -99,6 +99,53 @@ describe('MacroDental işlem eşleştirme: hastanın geçmişine göre', () => {
     expect(oner('teslim', zirkon).islem).toBe('Zirkon Kron / Köprü — Glaze / Bitim ve Simantasyon (Teslim)');
     expect(oner('teslim', zirkon).disler).toEqual([]);
   });
+  it('numaralı ölçü implantındır', () => {
+    expect(oner('i.ölçü')).toMatchObject({ islem: OLCU1 });
+    expect(oner('ikinci ölçü')).toMatchObject({ islem: OLCU2 });
+    // Zirkon vakası sürerken "ilk ölçü" yine implantındır
+    expect(oner('ilk ölçü', [...zirkon, ...implant])).toMatchObject({ islem: OLCU1, disler: [36, 37] });
+    const total = [rec('Total Protez — Metal Kaşık ile Ölçü (1. Ölçü)', 'Üst Çene', '2026-11-01')];
+    expect(oner('2. ölçü', total).islem).toBe('Total Protez — Kişisel Kaşık ile Fonksiyonel Ölçü (2. Ölçü)');
+  });
+  it('sabit protezde numarasız ölçü ve kron teslim', () => {
+    expect(oner('kesim + ölçü').islem).toBe('Porselen Kron / Köprü — Preparasyon (Diş Kesimi)');
+    expect(oner('ölçü', zirkon.slice(0, 1))).toMatchObject({ islem: 'Zirkon Kron / Köprü — Ölçü', disler: [15, 14] });
+    const hbp = [rec('Hareketli Bölümlü Protez (HBP) — Dişli Prova', 'Üst Çene', '2026-12-10')];
+    expect(oner('kuron teslim', hbp).islem).toBe('Porselen Kron / Köprü — Glaze / Bitim ve Simantasyon (Teslim)');
+    expect(oner('teslim', hbp).islem).toBe('Hareketli Bölümlü Protez (HBP) — Protez Uyumlama ve Teslim');
+  });
+
+  describe('simantasyon', () => {
+    const IMP_RESIM = 'İmplant Üstü Protez Resimantasyonu / Vidalama';
+    const SABIT_RESIM = 'Diş Destekli Sabit Protez Resimantasyonu';
+    const teslim = (malzeme, asama, disler, tarih = '2026-12-16', ek = {}) =>
+      rec(`${malzeme} — ${asama}`, disler, tarih, { teslimDurumu: 'Teslim Edildi', ...ek });
+    const impTeslim = [teslim('İmplant Üstü Porselen', 'Simantasyon / Vidalama ve Teslim', '14, 15')];
+    const kronTeslim = [teslim('Zirkon Kron / Köprü', 'Glaze / Bitim ve Simantasyon (Teslim)', '24, 25')];
+    const sim = (records, metin = 'simantasyon', tarih = '2026-12-23') => macrodentalIslemOner(metin, { records, tarih });
+
+    it('teslim edilmiş protezde türüne göre resimantasyon, dişleriyle', () => {
+      expect(sim(impTeslim)).toMatchObject({ islem: IMP_RESIM, disler: [14, 15] });
+      expect(sim(kronTeslim, 'SİMANTE')).toMatchObject({ islem: SABIT_RESIM, disler: [24, 25] });
+      expect(sim(kronTeslim, 'kaplaması düşmüş')).toMatchObject({ islem: SABIT_RESIM, disler: [24, 25] });
+      expect(SECILEBILIR.has(IMP_RESIM) && SECILEBILIR.has(SABIT_RESIM)).toBe(true);
+    });
+    it('randevudan sonra (ya da o gün) teslim edilen protez düşmüş sayılmaz', () => {
+      expect(sim(impTeslim, 'simantasyon', '2026-12-16').islem).toBe('');
+    });
+    it('bitmek üzere olan protezde teslimdir', () => {
+      const prova = [...zirkon, rec('Zirkon Kron / Köprü — Zirkonya Altyapı Provası', '14, 15', '2026-12-09')];
+      expect(sim([...impTeslim.map((r) => ({ ...r, disNo: '46' })), ...prova]).islem).toBe(
+        'Zirkon Kron / Köprü — Glaze / Bitim ve Simantasyon (Teslim)'
+      );
+    });
+    it('iki türden teslim varsa ya da protez başka klinikteyse seçmez', () => {
+      expect(sim([...impTeslim, ...kronTeslim]).islem).toBe('');
+      expect(sim([teslim('Porselen Kron / Köprü', 'Glaze / Bitim ve Simantasyon (Teslim)', '24', '2026-11-01', { not: '[Anamnez]' })]).islem).toBe('');
+      expect(sim([])).toMatchObject({ islem: '' });
+    });
+  });
+
   it('iki vaka aynı aşamadaysa seçmez', () => {
     const iki = [...zirkon,
       rec('Porselen Kron / Köprü — Preparasyon (Diş Kesimi)', '34, 35', '2026-11-02'),

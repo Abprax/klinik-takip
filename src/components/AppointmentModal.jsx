@@ -200,7 +200,11 @@ export default function AppointmentModal({
   useEffect(() => {
     if (!open || !kayitHastasi || elleSecildi.current) return;
     if (!isHamMacrodentalRandevu(editingAppt, tarife) || kayitHastasi !== String(editingAppt.hasta || '').trim()) return;
-    const oneri = macrodentalIslemOner(editingAppt.islem, { records: patientRecords, tarife });
+    const oneri = macrodentalIslemOner(editingAppt.islem, {
+      records: patientRecords,
+      tarife,
+      tarih: editingAppt.tarih,
+    });
     setMacroOneri(oneri);
     if (!oneri.islem) return;
     setIslem(oneri.islem);
