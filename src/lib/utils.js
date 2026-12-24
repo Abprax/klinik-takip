@@ -209,6 +209,9 @@ export function isUzmanHekim(doc) {
   return Boolean(uzmanlik) && uzmanlik !== 'Genel Diş Hekimi';
 }
 
+/** Sorumlu doktor yalnızca genel diş hekimi olabilir (veritabanı tetikleyicisi de aynı kuralı uygular). */
+export const sorumluOlabilenler = (doctors) => (doctors || []).filter((d) => !isUzmanHekim(d));
+
 /** Hekim o gün klinikte mi? Uzman hekim ancak o güne vardiyası veya randevusu varsa sayılır. */
 export function isHekimGunde(doc, vardiyaTipi, randevuVar) {
   if (randevuVar) return true;

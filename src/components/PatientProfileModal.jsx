@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { UserRound, X } from 'lucide-react';
 import DoctorSelect from './DoctorSelect';
 import PhoneInput from './PhoneInput';
+import { sorumluOlabilenler } from '../lib/utils';
 import { formatTurkishPhoneInput } from '../lib/whatsappReminderUtils';
 
 export default function PatientProfileModal({
@@ -183,7 +184,7 @@ export default function PatientProfileModal({
             label="Sorumlu Doktor"
             value={doktorId}
             onChange={setDoktorId}
-            doctors={doctors}
+            doctors={sorumluOlabilenler(doctors)}
             emptyLabel="Doktor Atanmadı"
           />
 

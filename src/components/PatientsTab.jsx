@@ -47,6 +47,7 @@ import {
   parseNoteMetadata,
   parseRecordTeeth,
   parseTimeRange,
+  sorumluOlabilenler,
   sortTeethFdi,
   timeToMinutes,
   toIsoDateLocal,
@@ -772,7 +773,7 @@ export default function PatientsTab({
                 className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-sm font-semibold text-slate-800 outline-none focus:border-teal-500"
               >
                 <option value="">Doktor Atanmadı</option>
-                {doctors.map((doc) => (
+                {sorumluOlabilenler(doctors).map((doc) => (
                   <option key={doc.id} value={doc.id}>
                     {formatDoctorName(doc)}
                   </option>
@@ -1535,7 +1536,7 @@ export default function PatientsTab({
                 label=""
                 value={doctorFilter}
                 onChange={setDoctorFilter}
-                doctors={doctors}
+                doctors={sorumluOlabilenler(doctors)}
                 includeAllOption
                 allLabel="Tüm Hekimler"
                 onlyActive={false}

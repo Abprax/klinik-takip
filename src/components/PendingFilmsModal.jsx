@@ -14,7 +14,7 @@ import {
 import { FILM_TYPES } from '../lib/constants';
 import { approvePendingFilm, approvePendingFilmsBulk, rejectPendingFilm } from '../lib/api';
 import { normalizeTurkishForMatch } from '../lib/patientNameMatcher';
-import { formatDateTimeTR, toIsoDateLocal } from '../lib/utils';
+import { formatDateTimeTR, sorumluOlabilenler, toIsoDateLocal } from '../lib/utils';
 import AutocompleteInput from './AutocompleteInput';
 import DoctorSelect from './DoctorSelect';
 import PhoneInput from './PhoneInput';
@@ -388,7 +388,11 @@ export default function PendingFilmsModal({
               <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 border border-slate-200">
                 <button
                   type="button"
-                  onClick={() => setMode('new')}
+                  onClick={() => {
+                    setMode('new');
+                    // Film hekimi olarak uzman seçiliyse yeni hastanın sorumlusu olarak taşınmaz
+                    if (!sorumluOlabilenler(doctors).some((d) => d.id === doktorId)) setDoktorId('');
+                  }}
                   className={`py-2 px-3 rounded-lg text-sm font-bold inline-flex items-center justify-center gap-1.5 transition ${
                     mode === 'new'
                       ? 'bg-white text-teal-700 shadow-xs'
@@ -452,7 +456,7 @@ export default function PendingFilmsModal({
                       label="Sorumlu Hekim (Manuel)"
                       value={doktorId}
                       onChange={setDoktorId}
-                      doctors={doctors}
+                      doctors={sorumluOlabilenler(doctors)}
                       emptyLabel="Hekim Seçilmedi"
                     />
                   </div>
