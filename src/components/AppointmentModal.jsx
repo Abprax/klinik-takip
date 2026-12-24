@@ -9,7 +9,7 @@ import {
   TOMOGRAFI_REFERRAL_NOTE,
 } from '../lib/procedureCatalog';
 import { getPatientDetail } from '../lib/api';
-import { findCerrahiItem, isIyilesmeBasligi } from '../lib/cerrahi';
+import { dikisSorulur, findCerrahiItem, isIyilesmeBasligi } from '../lib/cerrahi';
 import { isHamMacrodentalRandevu, MACRODENTAL_ETIKET, macrodentalIslemOner } from '../lib/macrodentalIslem';
 import {
   addMinutesToTime,
@@ -348,6 +348,7 @@ export default function AppointmentModal({
   const islemMeta = islem ? detectProcedureMeta(islem, tarife) : null;
   const asksDeliveryAfterSave =
     completingNow && Boolean(islemMeta && (islemMeta.deliveryFollowUp || islemMeta.isDeliveryStage));
+  const asksDikisAfterSave = completingNow && dikisSorulur(islem);
   const askLab = completingNow && !asksDeliveryAfterSave && hasLabAutomation(islem);
 
   const handleSubmit = () => {
@@ -672,6 +673,12 @@ export default function AppointmentModal({
           {asksDeliveryAfterSave && (
             <div className="rounded-xl border border-violet-200 bg-violet-50/60 px-3 py-2 text-sm font-semibold text-violet-900">
               Kaydedince teslim / lab soruları (teslim edildi mi, laba gidiyor mu) ayrıca sorulacak.
+            </div>
+          )}
+
+          {asksDikisAfterSave && (
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 px-3 py-2 text-sm font-semibold text-indigo-900">
+              Kaydedince dikiş atılıp atılmadığı ayrıca sorulacak.
             </div>
           )}
 

@@ -220,6 +220,29 @@ try {
   assert.equal(yeniden([desiman, tekrarBaslik, rec('2026-01-10', I.implant, '46')]).asama, 'takip');
   // Başka dişte ilk kez açılan başlık takip edilmeye devam eder
   assert.ok(g(yeniden([rec('2026-01-10', `${pr}İyileşme Başlığı (Gingiva Former) Açma / Takma`, '46')]), 'baslik'));
+  // "Dikiş atıldı mı?" yanıtı: Hayır → dikiş hatırlatması yok; Evet → "Sütür Atma" kaydıyla 7-10 gün
+  {
+    const yok = { not: '[Marka: OMNIcon] Dikiş atılmadı' };
+    const dikissiz = d([rec('2026-01-10', I.implant, '36', yok)], '2026-01-17');
+    assert.deepEqual([g(dikissiz, 'dikis'), dikissiz.ameliyatlar[0].dikisYok], [undefined, true]);
+    assert.ok(!T.cerrahiBilgiMetni({ item: dikissiz }).includes('Dikiş'));
+    const b = rec('2026-01-10', `${pr}İyileşme Başlığı (Gingiva Former) Açma / Takma`, '36');
+    const s = rec('2026-01-10', 'Sütür Atma', '36', { doktorId: 'baska' });
+    // Dikişli başlık: dikiş alımı ve ölçü ayrı iş; ölçü randevusu varken dikiş randevulu görünür
+    const ikisi = d([b, s], '2026-01-17');
+    assert.deepEqual(ikisi.gorevler.map((x) => [x.tur, x.tarih, x.son]), [['dikis', '2026-01-17', '2026-01-20'], ['baslik', '2026-01-17', '2026-01-20']]);
+    const olcu = (tarih) => ({ hasta: 'Ayşe Işık', tarih, baslangicSaati: '10:00', durum: 'Planlandı', islem: `${pr}Ölçü Postu ile Ölçü (1. Ölçü)`, disNo: '36' });
+    assert.equal(g(d([b, s], '2026-01-17', { appointments: [olcu('2026-01-19')] }), 'dikis').randevu.tarih, '2026-01-19');
+    assert.equal(g(d([b, s], '2026-01-17', { appointments: [olcu('2026-02-19')] }), 'dikis').randevu, null);
+    // Ölçüye gelen hastanın dikişi de alınmıştır; erken yapılan ölçü dikişi kapatmaz
+    const olcuKaydi = (tarih) => rec(tarih, `${pr}Ölçü Postu ile Ölçü (1. Ölçü)`, '36');
+    assert.equal(g(d([b, s, olcuKaydi('2026-01-18')], '2026-01-18'), 'dikis'), undefined);
+    assert.ok(g(d([b, s, olcuKaydi('2026-01-12')], '2026-01-18'), 'dikis'));
+    assert.equal(g(d([b, s, rec('2026-01-18', I.dikisAlma)], '2026-01-18'), 'dikis'), undefined);
+    // Dikişsiz başlıkta yalnızca ölçü işi kalır
+    assert.deepEqual(d([{ ...b, not: 'Dikiş atılmadı' }], '2026-01-17').gorevler.map((x) => x.tur), ['baslik']);
+    assert.deepEqual([I.implant, I.immediat, b.islem, I.greft, 'Çekim'].map(C.dikisSorulur), [true, true, true, false, false]);
+  }
   // İlk açılış (öncesinde protez işlemi yok) takip edilir
   assert.ok(g(d([protezli[0]], '2025-06-08'), 'baslik'));
 

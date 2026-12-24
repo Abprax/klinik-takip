@@ -4,7 +4,7 @@ import { MONTHS_TR } from './lib/constants';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { APP_VERSION, checkForAppUpdate, isNativeUpdatable } from './lib/updater';
 import { DEFAULT_UI_ZOOM, applyUiZoom, readUiZoom, saveUiZoom, stepUiZoom } from './lib/uiZoom';
-import { cerrahiHastalari, cerrahiRandevuTaslagi, findCerrahiItem, hesaplaCerrahiDurum, isAmeliyatRandevusu } from './lib/cerrahi';
+import { cerrahiHastalari, cerrahiRandevuTaslagi, dikisSorulur, findCerrahiItem, hesaplaCerrahiDurum, isAmeliyatRandevusu } from './lib/cerrahi';
 import { isHamMacrodentalRandevu, macrodentalIslemOner } from './lib/macrodentalIslem';
 import { findOrtoItem, isOrtoKategori, ORTO_CENELER, ortoVarsayilanIslem } from './lib/orto';
 import { detectProcedureMeta, getDeliveryFollowUpIslem, getOrtoPrimOrani } from './lib/procedureCatalog';
@@ -95,6 +95,7 @@ import DentinDeliveryChoice, {
   TESLIM_EDILDI,
 } from './components/DentinDeliveryChoice';
 import TeslimFormuChoice, { getTeslimFormuError } from './components/TeslimFormuChoice';
+import DikisChoice, { EMPTY_DIKIS, getDikisError } from './components/DikisChoice';
 import SimanChoice, { EMPTY_SIMAN, buildSimanText, getSimanError } from './components/SimanChoice';
 import WhatsAppRemindersModal from './components/WhatsAppRemindersModal';
 import TeklifHaberVerModal from './components/TeklifHaberVerModal';
@@ -1309,7 +1310,7 @@ export default function App() {
     const viaArrivalPrompt =
       payload.durum === 'Tamamlandı' &&
       prevDurum !== 'Tamamlandı' &&
-      Boolean(islemMeta.deliveryFollowUp || islemMeta.isDeliveryStage);
+      Boolean(islemMeta.deliveryFollowUp || islemMeta.isDeliveryStage || dikisSorulur(payload.islem));
     const savePayload = viaArrivalPrompt ? { ...payload, durum: 'Planlandı', labAction: '' } : payload;
     setApptModalState((s) => ({ ...s, open: false }));
     showLoading('Randevu kaydediliyor...');
@@ -1387,7 +1388,8 @@ export default function App() {
     (arrivalPrompt?.dentin ? getDentinDeliveryError(arrivalPrompt.dentin) : '') ||
     arrivalRptError ||
     (arrivalShowTeslimFormu ? getTeslimFormuError(arrivalPrompt.teslimFormu) : '') ||
-    (arrivalShowSiman ? getSimanError(arrivalPrompt.siman) : '');
+    (arrivalShowSiman ? getSimanError(arrivalPrompt.siman) : '') ||
+    (arrivalPrompt?.needsDikis ? getDikisError(arrivalPrompt.dikis) : '');
   const arrivalPrimless = arrivalPrompt
     ? arrivalPrompt.primless || Boolean(arrivalPrompt.dentin && arrivalPrompt.dentin.teslim !== TESLIM_EDILDI)
     : true;
@@ -1401,6 +1403,7 @@ export default function App() {
         labAction,
         teslimFormu: arrivalShowTeslimFormu ? arrivalPrompt?.teslimFormu || '' : '',
         simantasyonDurumu: arrivalShowSiman ? buildSimanText(arrivalPrompt?.siman) : '',
+        dikis: arrivalPrompt?.needsDikis ? arrivalPrompt.dikis : null,
       });
       setScheduleAppointments((prev) =>
         prev.map((a) => (a.id === appt.id ? { ...a, durum: 'Tamamlandı' } : a))
@@ -1408,7 +1411,7 @@ export default function App() {
       setPatientsLoaded(false);
       await loadAppData(year, month);
       loadTodayDashboard({ silent: true });
-      showToast(res.message || 'İşlem kaydedildi.', res.lab?.error ? 'error' : 'success');
+      showToast(res.message || 'İşlem kaydedildi.', res.lab?.error || res.dikisHata ? 'error' : 'success');
       refreshChangeRequestCount();
       await refreshOpenPatientDetail();
     } catch (err) {
@@ -1617,7 +1620,8 @@ export default function App() {
     }
 
     const primless = hasPrimsizTag(appt.not) || rawUnit === 0;
-    if (primless && !needsLabQuestion && !isDeliveryStage && !needsSiman) {
+    const needsDikis = dikisSorulur(appt.islem);
+    if (primless && !needsLabQuestion && !isDeliveryStage && !needsSiman && !needsDikis) {
       executeAppointmentArrival(appt, false);
       return;
     }
@@ -1632,6 +1636,8 @@ export default function App() {
       teslimFormu: '',
       needsSiman,
       siman: { ...EMPTY_SIMAN },
+      needsDikis,
+      dikis: EMPTY_DIKIS,
     });
   };
 
@@ -2491,6 +2497,16 @@ export default function App() {
               <SimanChoice
                 value={arrivalPrompt.siman}
                 onChange={(v) => setArrivalPrompt((s) => (s ? { ...s, siman: v } : s))}
+                compact
+              />
+            )}
+            {arrivalPrompt.needsDikis && (
+              <DikisChoice
+                id="randevuDikisDoktor"
+                value={arrivalPrompt.dikis}
+                onChange={(v) => setArrivalPrompt((s) => (s ? { ...s, dikis: v } : s))}
+                doctors={doctors}
+                varsayilanDoktorId={arrivalPrompt.appt.doktorId || ''}
                 compact
               />
             )}

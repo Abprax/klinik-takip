@@ -65,6 +65,10 @@ import {
   isCerrahUzmanlik,
   isImplantUstuSonrasi,
   isIyilesmeBasligi,
+  isSutur,
+  DIKIS_ATILMADI,
+  dikisSorulur,
+  SUTUR_ISLEM,
   ekIslemAdedi,
   ondalikSayi,
 } from './cerrahi';
@@ -2185,7 +2189,10 @@ async function syncRecordToAppointment(rec, durationMinutes = 30) {
     .select('*')
     .eq('tarih', rec.tarih);
 
-  const appts = dayAppts || [];
+  // Ameliyatla birlikte eklenen dikiş kaydı aynı saattedir: düzenlenince ameliyat randevusuna dokunmaz
+  const suturDuzenleme = rec.isUpdate && isSutur(rec.islem);
+  const appts = (dayAppts || []).filter((a) => !suturDuzenleme || isSutur(a.islem));
+  if (suturDuzenleme && appts.length === 0) return;
 
   if (!rec.saat) {
     // Saatsiz kayıt randevu oluşturmaz; yalnızca önceden saati olan kaydın randevusu silinir
@@ -2446,6 +2453,36 @@ async function randevuDislerineEkle(rec) {
     .eq('id', match.id);
 }
 
+/** "Dikiş atıldı mı?" → Hayır: işlemin notuna yazılır */
+const dikisNotu = (not, dikis) =>
+  dikis?.answer === 'Hayır' ? [String(not || '').trim(), DIKIS_ATILMADI].filter(Boolean).join(' · ') : String(not || '').trim();
+
+/**
+ * "Dikiş atıldı mı?" → Evet: işlemin hemen arkasına, aynı saatle, dikişi atan hekim adına "Sütür Atma" kaydı.
+ * Ana işlem zaten yazıldığı için hata fırlatmaz (tekrar kaydedilip işlem çiftlenmesin); hata metni döner.
+ */
+async function suturKaydiEkle({ dikis, tarih, saat, hasta, disNo }) {
+  if (dikis?.answer !== 'Evet') return '';
+  const { error } = await supabase.from('kayitlar').insert({
+    tarih,
+    saat: saat || '',
+    hasta,
+    doktor_id: dikis.doktorId || null,
+    dis_no: disNo || '',
+    islem: SUTUR_ISLEM,
+    kategori: detectProcedureMeta(SUTUR_ISLEM).kategori,
+    adet: 1,
+    birim_prim: 0,
+    toplam_prim: 0,
+    birim_ucret: 0,
+    toplam_ucret: 0,
+    not_text: '',
+    teslim_durumu: '',
+    simantasyon_durumu: '',
+  });
+  return error ? `Dikiş kaydı eklenemedi, Hızlı Ekle'den "${SUTUR_ISLEM}" girin (${error.message}).` : '';
+}
+
 export async function addRecord(payload) {
   const isUnknownDate = String(payload?.tarih || '').trim() === 'Belirsiz';
   const tarih = isUnknownDate ? 'Belirsiz' : String(payload?.tarih || '').trim();
@@ -2493,6 +2530,10 @@ export async function addRecord(payload) {
   if (!hasta) throw new Error('Hasta Adı veya Protokol No boş bırakılamaz.');
   if (!islem) throw new Error('Lütfen bir işlem seçiniz.');
   if (!adet || adet < 1 || !Number.isFinite(adet)) throw new Error('Adet en az 1 olmalıdır.');
+
+  const dikis = !anamnez && !arsiv && !isUnknownDate && dikisSorulur(islem) ? payload?.dikis : null;
+  if (dikis?.answer === 'Evet' && !dikis.doktorId) throw new Error('Dikişi atan hekimi seçiniz.');
+  not = dikisNotu(not, dikis);
 
   await assertKanalAraSeansAyniGun({ hasta, tarih, disNo, islem, anamnez });
 
@@ -2603,6 +2644,7 @@ export async function addRecord(payload) {
     // Arşiv kaydı randevu listesine işlenmez
   } else if (!birlesen) await syncRecordToAppointment({ ...savedRecord, randevuAdet: payload?.randevuAdet }, 30);
   else if (!anamnez) await randevuDislerineEkle(savedRecord);
+  const dikisHata = await suturKaydiEkle({ dikis, tarih, saat: savedRecord.saat, hasta, disNo });
   let followUpRecord = null;
   if (followUpIslem) {
     followUpRecord = await insertDeliveryFollowUpRecord({
@@ -2671,6 +2713,7 @@ export async function addRecord(payload) {
     primOnayaDustu(birlesen ? 0 : toplamPrim, savedRecord?.toplamPrim) || Boolean(followUpRecord?.primOnayda);
   const msg = [
     baseMsg,
+    dikisHata || (dikis?.answer === 'Evet' ? 'Dikiş kaydı eklendi.' : ''),
     primOnayda ? PRIM_ONAY_MESAJI : '',
     labResult?.message,
     kanalAdim?.message,
@@ -2682,6 +2725,7 @@ export async function addRecord(payload) {
   return {
     success: true,
     message: msg,
+    dikisHata,
     teklifKabul,
     record: savedRecord,
     followUpRecord,
@@ -4560,7 +4604,7 @@ export async function deleteTreatmentPlanItem(id) {
 
 export async function completeTreatmentPlanItem(
   planItem,
-  { doktorId, tarih, teslimDurumu: dentinTeslim = '', labAction = '', teslimFormu = '' } = {}
+  { doktorId, tarih, teslimDurumu: dentinTeslim = '', labAction = '', teslimFormu = '', dikis = null } = {}
 ) {
   if (!planItem?.id) throw new Error('Plan kalemi bulunamadı.');
   // Ekran eski kalmış olabilir: başka yoldan tamamlanmış kalem için ikinci kayıt (ve prim) açılmaz
@@ -4615,6 +4659,7 @@ export async function completeTreatmentPlanItem(
     teslimDurumu,
     teslimFormu,
     labAction: meta.deliveryFollowUp ? labAction : '',
+    dikis,
     skipPlanSync: true,
   });
 
@@ -5544,6 +5589,15 @@ export async function saveAppointment(payload) {
             islem,
             kategori: detectProcedureMeta(islem, tarifeList).kategori,
           };
+          // Ameliyatla eklenen dikiş kaydı randevuyla taşınır; işlemi, dişi ve dikişi atan hekim değişmez
+          if (isSutur(r.islem) && !isSutur(oldAppt.islem)) {
+            const { error: suturErr } = await supabase
+              .from('kayitlar')
+              .update({ tarih, saat: newSaatRange, hasta })
+              .eq('id', r.id);
+            if (suturErr) throw suturErr;
+            continue;
+          }
           const islemChanged =
             String(r.islem || '').trim().toLocaleLowerCase('tr-TR') !== newIslemLower;
 
@@ -5702,8 +5756,9 @@ export async function saveAppointment(payload) {
 
 export async function completeAppointmentWithPrim(
   appt,
-  { withPrim, labAction = '', teslimFormu = '', simantasyonDurumu = '' }
+  { withPrim, labAction = '', teslimFormu = '', simantasyonDurumu = '', dikis: dikisYaniti = null }
 ) {
+  const dikis = dikisSorulur(appt?.islem) ? dikisYaniti : null;
   const simText = String(simantasyonDurumu || '').trim();
   if (!appt || !appt.id) throw new Error('Randevu bilgisi eksik.');
   const isRpt = isLabActionNotDelivered(labAction);
@@ -5786,7 +5841,7 @@ export async function completeAppointmentWithPrim(
       not_text:
         teslimDurumu === 'Teslim Edildi' && teslimFormu
           ? setTeslimFormuTag(setAdetTag(stripPrimsizTag(appt.not)), teslimFormu)
-          : setAdetTag(stripPrimsizTag(appt.not)),
+          : dikisNotu(setAdetTag(stripPrimsizTag(appt.not)), dikis),
       teslim_durumu: teslimDurumu,
       // Dentin provasında siman bilgisi otomatik eklenen teslim kaydına yazılır
       simantasyon_durumu: deliveryFollowUp ? '' : simText,
@@ -5836,6 +5891,9 @@ export async function completeAppointmentWithPrim(
   const followUpPrim = Number(followUpRecord?.toplamPrim) || 0;
 
   await ensurePatientExists(appt.hasta, { doktorId: appt.doktorId || '' });
+  const dikisHata = alreadyExists
+    ? ''
+    : await suturKaydiEkle({ dikis, tarih: appt.tarih, saat: saatRange, hasta: appt.hasta, disNo: appt.disNo });
   const labResult = alreadyExists
     ? null
     : await applyLabAutomationSafe({
@@ -5877,6 +5935,7 @@ export async function completeAppointmentWithPrim(
         : null;
   }
   const ekMesajlar = [
+    dikisHata || (!alreadyExists && dikis?.answer === 'Evet' ? 'Dikiş kaydı eklendi.' : ''),
     labResult?.message,
     kanalAdim?.message,
     planSync?.message,
@@ -5897,6 +5956,7 @@ export async function completeAppointmentWithPrim(
     success: true,
     toplamPrim: (primOnayda ? 0 : toplamPrim) + followUpPrim,
     message: ekMesajlar ? `${baseMsg} ${ekMesajlar}` : baseMsg,
+    dikisHata,
     lab: labResult,
     planSync,
     teklifKabul,
@@ -5966,7 +6026,9 @@ async function deleteAppointmentLinkedRecords(oldAppt, excludeApptId = '') {
   const hasSibling = (siblingAppts || []).some(
     (a) => String(a.id) !== String(excludeApptId) && lower(a.hasta) === oldHastaLower
   );
-  const toDelete = sameIslem.length > 0 ? sameIslem : hasSibling ? [] : slotRecs;
+  // İşlemin arkasına eklenen dikiş kaydı da randevuyla birlikte silinir
+  const dikisleri = dikisSorulur(oldAppt.islem) && !hasSibling ? slotRecs.filter((r) => isSutur(r.islem)) : [];
+  const toDelete = sameIslem.length > 0 ? [...sameIslem, ...dikisleri] : hasSibling ? [] : slotRecs;
   if (toDelete.length === 0) return 0;
 
   const ids = toDelete.map((r) => r.id);
@@ -9137,12 +9199,15 @@ export async function saveAmeliyat({
   ekIslemler = [],
   not = '',
   gecmis = false,
+  dikis = null,
 }) {
   if (gecmis) tarih = 'Belirsiz';
   else {
     if (!ISO_DATE_RE.test(tarih || '')) throw new Error('Geçerli bir tarih seçiniz.');
     if (tarih > toIsoDateLocal(new Date())) throw new Error('İleri tarihli ameliyat işlenemez; randevu oluşturun.');
     if (!doktorId) throw new Error('Ameliyatı yapan hekimi seçiniz.');
+    if (!['Evet', 'Hayır'].includes(dikis?.answer)) throw new Error('"Dikiş atıldı mı?" sorusunu yanıtlayınız.');
+    if (dikis.answer === 'Evet' && !dikis.doktorId) throw new Error('Dikişi atan hekimi seçiniz.');
   }
   const bosDis = ekIslemler.find((e) => e.islem === CERRAHI_ISLEM.sokum && !String(e.disNo || '').trim());
   if (bosDis) throw new Error('Sökülen implantın dişini seçiniz.');
@@ -9188,6 +9253,7 @@ export async function saveAmeliyat({
   ];
 
   let yazilan = 0;
+  let kayitSaati = saat;
   try {
     for (const is of isler) {
       const res = await addRecord({
@@ -9204,18 +9270,24 @@ export async function saveAmeliyat({
         primsiz: hasPrimsizTag(randevu?.not) || isPrimsizCerrahi(is.islem),
         anamnez: gecmis,
         not: buildNoteWithTags({
-          not: [yazilan === 0 ? not : '', is.ekNot].filter(Boolean).join(' · '),
+          not: dikisNotu([yazilan === 0 ? not : '', is.ekNot].filter(Boolean).join(' · '), gecmis ? null : dikis),
           implantBrand: is.marka || '',
           isTarihBelirsiz: gecmis,
         }),
       });
       yazilan += 1;
+      kayitSaati = kayitSaati || res.record.saat;
       if (is.liste) {
         const { error } = await supabase
           .from('implantlar')
           .upsert(is.liste.map((i) => ({ ...implantOlcuRow(i), kayit_id: res.record.id })), { onConflict: 'kayit_id,dis_no' });
         if (error) throw new Error(`implant ölçüleri yazılamadı, "Ölçüleri Gir" ile tamamlayın (${error.message})`);
       }
+    }
+    if (!gecmis) {
+      const disNo = [...new Set(isler.flatMap((i) => parseRecordTeeth(i.disNo)))].join(', ');
+      const dikisHata = await suturKaydiEkle({ dikis, tarih, saat: kayitSaati, hasta: item.hasta, disNo });
+      if (dikisHata) throw new Error(dikisHata);
     }
     await implantRefleriniOgren(implantlar);
     if (gecmis) return { success: true, message: `${item.hasta}: geçmiş işlem kaydedildi.` };

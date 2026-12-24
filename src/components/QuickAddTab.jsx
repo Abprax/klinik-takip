@@ -45,10 +45,12 @@ import {
   toIsoDateLocal,
 } from '../lib/utils';
 import { addPayment, addRecord, getPatientDetail } from '../lib/api';
+import { dikisSorulur } from '../lib/cerrahi';
 import { buildProtezVakalari, hareketliCeneGerekli } from '../lib/protezVakalari';
 import ActiveProtezQuickBar from './ActiveProtezQuickBar';
 import AutocompleteInput from './AutocompleteInput';
 import DoctorSelect from './DoctorSelect';
+import DikisChoice, { EMPTY_DIKIS, getDikisError } from './DikisChoice';
 import Odontogram from './Odontogram';
 import { hareketliProtezCizimi } from './ProtezVakalariPanel';
 import { IslemSaglikUyarisi } from './SaglikUyari';
@@ -104,6 +106,7 @@ export default function QuickAddTab({
 
   const [teslimAnswer, setTeslimAnswer] = useState('');
   const [teslimFormu, setTeslimFormu] = useState('');
+  const [dikis, setDikis] = useState(EMPTY_DIKIS);
   const [labAction, setLabAction] = useState('done');
   const [simantasyonAnswer, setSimantasyonAnswer] = useState('');
   const [simScope, setSimScope] = useState('');
@@ -372,6 +375,7 @@ export default function QuickAddTab({
       }
     }
     setSelectedIslem(islemAdi);
+    if (!dikisSorulur(islemAdi)) setDikis(EMPTY_DIKIS);
     setLabAction(arsiv ? 'none' : 'done');
     if (!islemAdi) {
       setBirimUcret(0);
@@ -516,6 +520,9 @@ export default function QuickAddTab({
     !arsiv &&
     teslimAnswer === 'Teslim Edildi';
 
+  // İmplant ve iyileşme başlığında dikiş sorulur; "Evet"te Sütür Atma kaydı işlemin arkasına eklenir
+  const showDikis = dikisSorulur(selectedIslem) && !anamnez && !arsiv && !tarihBelirsiz;
+
   // Dentin provasında teslim yanıtı, ücreti otomatik eklenecek teslim kaydının ücretine çevirir
   const applyTeslimAnswer = (ans) => {
     setTeslimAnswer(ans);
@@ -541,7 +548,8 @@ export default function QuickAddTab({
     (procMeta.asksDelivery && !anamnez ? 1 : 0) +
     (showSimanQuestion && !anamnez ? 1 : 0) +
     (showTeslimFormu ? 1 : 0) +
-    (showLabQuestion ? 1 : 0);
+    (showLabQuestion ? 1 : 0) +
+    (showDikis ? 1 : 0);
   const conditionalCount = conditionalQuestionCount + (isKanalUstu ? 1 : 0);
 
   const previewUnitPrim = useMemo(() => {
@@ -661,6 +669,11 @@ export default function QuickAddTab({
       return;
     }
 
+    if (showDikis && getDikisError(dikis)) {
+      showToast(getDikisError(dikis), 'error');
+      return;
+    }
+
     let simText = '';
     if (showSimanQuestion && simantasyonAnswer === 'Evet') {
       const scopeVal = simScope || 'Belirsiz';
@@ -708,6 +721,7 @@ export default function QuickAddTab({
         teslimDurumu: procMeta.asksDelivery ? teslimAnswer : '',
         teslimFormu: showTeslimFormu ? teslimFormu : '',
         simantasyonDurumu: simText,
+        dikis: showDikis ? dikis : null,
         labAction: isArsivKayit
           ? ''
           : isDentinFlow
@@ -732,7 +746,7 @@ export default function QuickAddTab({
         });
       }
 
-      showToast(res.message || 'İşlem kaydedildi.', res.lab?.error ? 'error' : 'success');
+      showToast(res.message || 'İşlem kaydedildi.', res.lab?.error || res.dikisHata ? 'error' : 'success');
 
       // Reset form fields while preserving date & doctor
       if (!lockedPatient) setHasta('');
@@ -756,6 +770,7 @@ export default function QuickAddTab({
       setImplantBrand('');
       setTeslimAnswer('');
       setTeslimFormu('');
+      setDikis(EMPTY_DIKIS);
       setLabAction(keepArsiv ? 'none' : 'done');
       setSimantasyonAnswer('');
       setSimScope('');
@@ -1229,6 +1244,10 @@ export default function QuickAddTab({
                 ))}
               </div>
             </div>
+          )}
+
+          {showDikis && (
+            <DikisChoice id="hizliDikisDoktor" value={dikis} onChange={setDikis} doctors={doctors} varsayilanDoktorId={doktorId} />
           )}
 
           {showTeslimFormu && <TeslimFormuChoice value={teslimFormu} onChange={setTeslimFormu} />}

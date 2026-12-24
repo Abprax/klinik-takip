@@ -43,6 +43,8 @@ import DentinDeliveryChoice, {
 } from './DentinDeliveryChoice';
 import TeslimFormuChoice, { getTeslimFormuError } from './TeslimFormuChoice';
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
+import DikisChoice, { EMPTY_DIKIS, getDikisError } from './DikisChoice';
+import { dikisSorulur } from '../lib/cerrahi';
 import { KanalUstuDolguBanner } from './SharedUI';
 import TreatmentPlanBrushModal from './TreatmentPlanBrushModal';
 import UnifiedProcedurePicker from './UnifiedProcedurePicker';
@@ -257,15 +259,18 @@ export default function TreatmentPlanPanel({
     }
   };
 
-  // prompt: { value (dentin yanıtı), teslimFormu } — dentin provası ve teslim aşamalarında pencereden gelir
+  // prompt: { value (dentin yanıtı), teslimFormu, dikis } — dentin provası, teslim ve dikiş sorulan işlemlerde pencereden gelir
   const handleComplete = async (item, prompt = null) => {
     const followUpIslem = getDeliveryFollowUpIslem(item.islem);
     const isDelivery = !followUpIslem && detectProcedureMeta(item.islem).isDeliveryStage;
-    if ((followUpIslem || isDelivery) && !prompt) {
+    const asksDikis = dikisSorulur(item.islem);
+    if ((followUpIslem || isDelivery || asksDikis) && !prompt) {
       setDentinPrompt({
         item,
         followUpIslem,
         isDelivery,
+        asksDikis,
+        dikis: EMPTY_DIKIS,
         value: followUpIslem ? { teslim: '', labAction: '' } : null,
         teslimFormu: '',
       });
@@ -280,12 +285,13 @@ export default function TreatmentPlanPanel({
         teslimDurumu: dentinValue?.teslim || '',
         labAction: dentinValue ? resolveDentinLabAction(dentinValue) : '',
         teslimFormu: prompt?.teslimFormu || '',
+        dikis: prompt?.dikis || null,
       });
       showToast(
         res?.message && res.message !== 'İşlem başarıyla kaydedildi.'
           ? res.message
           : `"${item.islem}" yapılan işlemlere aktarıldı.`,
-        'success'
+        res?.dikisHata ? 'error' : 'success'
       );
       await onChanged?.();
     } catch (err) {
@@ -490,7 +496,8 @@ export default function TreatmentPlanPanel({
   );
   const dentinPromptError = dentinPrompt
     ? (dentinPrompt.value ? getDentinDeliveryError(dentinPrompt.value, dentinPrompt.followUpIslem) : '') ||
-      (promptShowsTeslimFormu ? getTeslimFormuError(dentinPrompt.teslimFormu) : '')
+      (promptShowsTeslimFormu ? getTeslimFormuError(dentinPrompt.teslimFormu) : '') ||
+      (dentinPrompt.asksDikis ? getDikisError(dentinPrompt.dikis) : '')
     : '';
 
   return (
@@ -517,6 +524,16 @@ export default function TreatmentPlanPanel({
                 compact
               />
             )}
+            {dentinPrompt.asksDikis && (
+              <DikisChoice
+                id="planDikisDoktor"
+                value={dentinPrompt.dikis}
+                onChange={(v) => setDentinPrompt((s) => (s ? { ...s, dikis: v } : s))}
+                doctors={doctors}
+                varsayilanDoktorId={dentinPrompt.item.doktorId || defaultDoktorId}
+                compact
+              />
+            )}
             <div className="flex flex-col sm:flex-row justify-end gap-2">
               <button
                 type="button"
@@ -532,6 +549,7 @@ export default function TreatmentPlanPanel({
                   handleComplete(dentinPrompt.item, {
                     value: dentinPrompt.value,
                     teslimFormu: promptShowsTeslimFormu ? dentinPrompt.teslimFormu : '',
+                    dikis: dentinPrompt.asksDikis ? dentinPrompt.dikis : null,
                   })
                 }
                 className="px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl disabled:opacity-50 disabled:cursor-not-allowed"

@@ -65,6 +65,14 @@ const DIKISLI = kume([
   'Alveoloplasti / Kemik Düzeltme',
 ]);
 
+export const SUTUR_ISLEM = 'Sütür Atma';
+export const isSutur = (islem) => trLower(islem) === trLower(SUTUR_ISLEM);
+/** "Dikiş atıldı mı?" sorusuna Hayır denince işlemin notuna yazılır; dikiş hatırlatması çıkmaz */
+export const DIKIS_ATILMADI = 'Dikiş atılmadı';
+const dikisAtilmadi = (r) => trLower(r.not).includes(trLower(DIKIS_ATILMADI));
+/** Kaydedilirken "Dikiş atıldı mı?" sorulan işlemler: implant, immediat implant, iyileşme başlığı */
+export const dikisSorulur = (islem) => isImplantPlacementProcedure(islem) || isIyilesmeBasligi(islem);
+
 export const isCerrahiAmeliyat = (islem) => AMELIYAT.has(trLower(islem));
 export const isGreftIslemi = (islem) => GREFT.has(trLower(islem));
 export const isCerrahUzmanlik = (uzmanlik) => trLower(uzmanlik) === trLower(CERRAHI_UZMANLIK);
@@ -175,6 +183,8 @@ export function hesaplaCerrahiDurum({
     );
   const alimlar = kayitlar.filter((r) => r.ad.startsWith('alveolit pansumanı')).map((r) => r.tarih);
   const kontroller = kayitlar.filter((r) => r.ad === trLower(CERRAHI_ISLEM.kontrol)).map((r) => r.tarih);
+  const suturler = kayitlar.filter((r) => r.ad.startsWith('sütür atma'));
+  const suturGunleri = new Set(suturler.map((r) => r.tarih));
 
   // Takipten çıkarılan hastada ancak o günden sonraki ameliyatlar yeni takip başlatır
   const kapanis = kart && ['bitti', 'birakti'].includes(kart.asama) ? kart.asamaTarihi || '' : '';
@@ -242,6 +252,7 @@ export function hesaplaCerrahiDurum({
         doktorId: gun.find((r) => r.doktorId)?.doktorId || '',
         islemler: gun.map((r) => ({ id: r.id, islem: r.islem, disNo: r.disNo || '', not: r.meta.cleanNote })),
         implantlar: implantlar.filter((i) => i.tarih === tarih && !i.eski),
+        dikisYok: !suturGunleri.has(tarih) && gun.some(dikisAtilmadi),
         bilgi: bilgiTakibi ? bilgiDurumu(tarih, bilgiler, bilgiLoglari) : null,
       };
     })
@@ -266,24 +277,37 @@ export function hesaplaCerrahiDurum({
       // Greft sonrası 4,5 - 6 ay arası: bakılabilir ama genelde 6 ay beklenir
       erken: Boolean(g.hedef) && kalanGun <= 0 && g.hedef > todayIso,
       durum: kalanGun > g.haber ? 'bekliyor' : kalanGun > 0 ? 'yaklasan' : sonGun >= 0 ? 'zamani' : 'gecmis',
-      randevu: planli.find((a) => a.tarih <= sinir) || null,
+      // Dikişli başlıkta ölçü randevusunda dikiş de alınır
+      randevu: (g.olcuRandevusu ? planliTumu : planli).find((a) => a.tarih <= sinir) || null,
     });
   };
 
   // Dikiş ve iyileşme başlığı: 7-10 gün. Dikiş, dikiş alımı işlenince; başlık, ölçü aşamasına geçilince kapanır.
+  // Başlık günü "Sütür Atma" da girildiyse dikiş alımı ve ölçü ayrı işlerdir; girilmediyse tek iş (ölçü) sayılır.
   const dikisTarihleri = new Map();
+  const ilkBasliklar = basliklar.filter((r) => !yenidenAcilis(r));
   const dikisEkle = (r, tur) => {
-    const g = dikisTarihleri.get(r.tarih) || { tur, dis: new Set() };
-    if (tur === 'baslik') g.tur = tur;
+    const key = `${r.tarih}|${tur}`;
+    const g = dikisTarihleri.get(key) || { tur, tarih: r.tarih, dis: new Set() };
     r.dis.forEach((d) => g.dis.add(d));
-    dikisTarihleri.set(r.tarih, g);
+    dikisTarihleri.set(key, g);
   };
-  kayitlar.filter((r) => DIKISLI.has(r.ad) || r.ad.startsWith('sütür atma')).forEach((r) => dikisEkle(r, 'dikis'));
-  basliklar.filter((r) => !yenidenAcilis(r)).forEach((r) => dikisEkle(r, 'baslik'));
-  dikisTarihleri.forEach((g, tarih) => {
+  [...kayitlar.filter((r) => DIKISLI.has(r.ad) && !dikisAtilmadi(r)), ...suturler].forEach((r) =>
+    dikisEkle(r, !suturGunleri.has(r.tarih) && ilkBasliklar.some((b) => b.tarih === r.tarih) ? 'baslik' : 'dikis')
+  );
+  ilkBasliklar.forEach((r) => dikisEkle(r, 'baslik'));
+  dikisTarihleri.forEach((g) => {
+    const { tarih } = g;
+    const baslikliDikis = g.tur === 'dikis' && basliklar.some((b) => b.tarih === tarih);
     const gecen = gunFarki(tarih, todayIso);
     if (!acik(tarih) || gecen > (g.tur === 'baslik' ? BASLIK_UNUTULDU : DIKIS_UNUTULDU)) return;
     if (g.tur === 'dikis' && alimlar.some((a) => gunFarki(tarih, a) >= PANSUMAN_GUN)) return;
+    // Ölçü / prova için gelen hastanın dikişi de alınmıştır
+    if (
+      baslikliDikis &&
+      ustYapilar.some((u) => !basliklar.includes(u) && gunFarki(tarih, u.tarih) >= PANSUMAN_GUN && kesisir(u.dis, [...g.dis]))
+    )
+      return;
     if (
       g.tur === 'baslik' &&
       (protezRandevusuVar([...g.dis]) || ustYapilar.some((u) => u.tarih > tarih && !basliklar.includes(u)))
@@ -292,6 +316,7 @@ export function hesaplaCerrahiDurum({
     ekle({
       tur: g.tur,
       kaynak: tarih,
+      olcuRandevusu: baslikliDikis,
       dis: [...g.dis].join(', '),
       tarih: gunEkle(tarih, DIKIS_MIN),
       son: gunEkle(tarih, DIKIS_MAX),

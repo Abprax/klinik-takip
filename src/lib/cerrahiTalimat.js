@@ -52,8 +52,8 @@ export function cerrahiBilgiMetni({ item, ameliyatTarihi = '', klinik = 'Kliniğ
       'Hekiminizin yazdığı ilaçları tarif edildiği şekilde kullanın, kendi kendinize bırakmayın. Düzenli kullandığınız ilaçları hekiminize danışmadan kesmeyin.',
       'Yumuşak ve ılık gıdalarla beslenin, diğer tarafla çiğneyin.',
       'Sigara ve alkol kullanmayın. Sigara iyileşmeyi geciktirir ve işlemin başarısını düşürür.',
-      'Dişlerinizi fırçalamaya devam edin, yalnızca dikişli bölgeye dokunmayın. Gargara verildiyse ertesi günden itibaren kullanın.',
-      'Dikişlerle ve yara yeriyle dilinizle veya elinizle oynamayın.',
+      'Dişlerinizi fırçalamaya devam edin, yalnızca işlem yapılan bölgeye dokunmayın. Gargara verildiyse ertesi günden itibaren kullanın.',
+      `${ameliyat.dikisYok ? 'Yara yeriyle' : 'Dikişlerle ve yara yeriyle'} dilinizle veya elinizle oynamayın.`,
       'Şişlik ve morluk 2-3 gün artabilir, sonra azalır. Bu beklenen bir durumdur.',
       'Takıp çıkarılan proteziniz varsa hekiminiz izin vermeden takmayın.',
       ...(greftVar ? ['Kemik grefti yapıldığı için ağzınıza az miktarda kum gibi tanecik gelmesi normaldir.'] : []),
@@ -71,12 +71,20 @@ export function cerrahiBilgiMetni({ item, ameliyatTarihi = '', klinik = 'Kliniğ
       : []),
 
     `RANDEVULARINIZ\n${madde([
-      dikisRandevu
-        ? `Dikiş alımı: ${randevuMetni(dikisRandevu)}`
-        : `Dikiş alımı: ${formatDateTR(dikisBas)} - ${formatDateTR(gunEkle(tarih, 10))} arasında`,
+      ...(ameliyat.dikisYok
+        ? implantVar || greftVar
+          ? []
+          : ['Kontrol: hekiminizin belirttiği tarihte']
+        : [
+            dikisRandevu
+              ? `Dikiş alımı: ${randevuMetni(dikisRandevu)}`
+              : `Dikiş alımı: ${formatDateTR(dikisBas)} - ${formatDateTR(gunEkle(tarih, 10))} arasında`,
+          ]),
       ...(implantVar || greftVar
         ? [
-            `Aylık kontrol: dikişten sonra ayda bir, ilki ${formatDateTR(aralikEkle(dikisBas, '1a'))} civarında`,
+            ameliyat.dikisYok
+              ? `Aylık kontrol: ayda bir, ilki ${formatDateTR(aralikEkle(tarih, '1a'))} civarında`
+              : `Aylık kontrol: dikişten sonra ayda bir, ilki ${formatDateTR(aralikEkle(dikisBas, '1a'))} civarında`,
             implantVar
               ? `Üst yapı (implantın üstündeki diş) aşaması: yaklaşık ${formatDateTR(sure.hedef)}`
               : `İmplant için değerlendirme: yaklaşık ${formatDateTR(sure.hedef)}`,

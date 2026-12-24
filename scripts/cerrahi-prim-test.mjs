@@ -102,7 +102,7 @@ try {
   // Ameliyat kayıtları
   const isle = async (hasta, x) => {
     const bas = (db.kayitlar || []).length;
-    await A.saveAmeliyat({ item: { hasta }, tarih: '2026-01-10', doktorId: 'cerrah', ...x });
+    await A.saveAmeliyat({ item: { hasta }, tarih: '2026-01-10', doktorId: 'cerrah', dikis: { answer: 'Evet', doktorId: 'hekim2' }, ...x });
     return db.kayitlar.slice(bas);
   };
   const toplam = (rows, alan) => rows.reduce((s, r) => s + r[alan], 0);
@@ -118,9 +118,18 @@ try {
     ],
   });
   assert.equal(toplam(birlikte, 'toplam_prim'), 4000);
+  // Dikişi atan hekim adına, ameliyatın hemen arkasına tek ve primsiz "Sütür Atma"
+  const sutur = birlikte.at(-1);
+  assert.deepEqual(
+    [sutur.islem, sutur.doktor_id, sutur.dis_no, sutur.toplam_prim, sutur.toplam_ucret, birlikte.filter((r) => r.islem === 'Sütür Atma').length],
+    ['Sütür Atma', 'hekim2', '16, 17, 26', 0, 0, 1]
+  );
+  const dikissiz = await isle('Dikişsiz Hasta', { implantlar: [imp('16')], dikis: { answer: 'Hayır', doktorId: '' } });
+  assert.deepEqual(dikissiz.map((r) => [r.islem, r.not_text]), [[I.implant, 'Dikiş atılmadı.']]);
+  await assert.rejects(isle('Dikişsiz Hasta', { implantlar: [imp('17')], dikis: null }), /Dikiş atıldı mı/);
   const bul = (islem) => birlikte.find((r) => r.islem === islem);
   const greft = bul(I.greft);
-  assert.deepEqual([greft.adet, greft.birim_ucret, greft.toplam_prim, greft.not_text], [1, 5000, 0, 'Kemik tozu: 0,5 cc']);
+  assert.deepEqual([greft.adet, greft.birim_ucret, greft.toplam_prim, greft.not_text], [1, 5000, 0, 'Kemik tozu: 0,5 cc.']);
   assert.deepEqual([bul('Membran').adet, bul('Membran').toplam_ucret, bul('Membran').toplam_prim], [3, 10000, 0]);
   assert.deepEqual([bul(I.kapaliSinus).toplam_prim, bul(I.kapaliSinus).toplam_ucret], [0, 8000]);
 
@@ -138,7 +147,7 @@ try {
     ekIslemler: [{ islem: I.greft, disNo: '16', cc: '1', ucret: 10000 }],
   });
   assert.deepEqual([toplam(gecmis, 'toplam_prim'), toplam(gecmis, 'toplam_ucret')], [0, 0]);
-  assert.ok(!gecmis.some((r) => /cc/.test(r.not_text)));
+  assert.ok(!gecmis.some((r) => /cc/.test(r.not_text) || r.islem === 'Sütür Atma'));
 
   // Randevudaki [Adet: N], yapılan toplam implant sayısıyla güncellenir (markalar farklı olsa da)
   const randevu = { tarih: '2026-01-10', baslangic_saati: '14:00', bitis_saati: '14:30', hasta: 'Beş Hasta', doktor_id: 'cerrah', dis_no: '', islem: I.implant, durum: 'Planlandı', not_text: '[Adet: 2] aç gelsin' };
@@ -157,6 +166,30 @@ try {
   );
   const alti = db.kayitlar.at(-1);
   assert.deepEqual([alti.hasta, alti.adet, alti.toplam_prim, alti.not_text], ['Altı Hasta', 2, 2000, 'aç gelsin']);
+
+  // İyileşme başlığı randevusu: dikiş kaydı randevuyla taşınır ve silinir, ama işlemi / hekimi değişmez
+  const baslik = 'İmplant Üstü Porselen — İyileşme Başlığı (Gingiva Former) Açma / Takma';
+  const r7 = { id: 'r7', tarih: '2026-01-10', baslangicSaati: '15:00', bitisSaati: '15:30', hasta: 'Yedi Hasta', doktorId: 'cerrah', disNo: '36', islem: baslik, not: '' };
+  db.randevular.push({ ...randevu, id: 'r7', hasta: r7.hasta, islem: baslik, dis_no: '36', baslangic_saati: '15:00', bitis_saati: '15:30', not_text: '' });
+  await A.completeAppointmentWithPrim(r7, { withPrim: true, dikis: { answer: 'Evet', doktorId: 'hekim2' } });
+  const yedi = () => db.kayitlar.filter((r) => r.hasta === 'Yedi Hasta' && r.tarih !== 'Belirsiz').map((r) => [r.islem, r.doktor_id, r.tarih, r.saat]);
+  assert.deepEqual(yedi(), [[baslik, 'cerrah', '2026-01-10', '15:00 - 15:30'], ['Sütür Atma', 'hekim2', '2026-01-10', '15:00 - 15:30']]);
+  await A.saveAppointment({ ...r7, tarih: '2026-01-09', baslangicSaati: '16:00', bitisSaati: '16:30', durum: 'Tamamlandı' });
+  assert.deepEqual(yedi(), [[baslik, 'cerrah', '2026-01-09', '16:00 - 16:30'], ['Sütür Atma', 'hekim2', '2026-01-09', '16:00 - 16:30']]);
+  assert.equal(db.randevular.filter((r) => r.hasta === 'Yedi Hasta').length, 1);
+  await A.deleteAppointment('r7');
+  assert.deepEqual(yedi(), []);
+
+  // Hızlı Ekle: dikiş sorulmayan işlemde yanıt gönderilse de kayıt açılmaz
+  const ekle = (hasta, islem) =>
+    A.addRecord({ tarih: '2026-01-10', saat: '10:00 - 10:30', hasta, doktorId: 'cerrah', disNo: '36', islem, adet: 1, dikis: { answer: 'Evet', doktorId: 'hekim2' } });
+  await ekle('Sekiz Hasta', I.immediat);
+  await ekle('Dokuz Hasta', 'Çekim');
+  assert.deepEqual(
+    db.kayitlar.filter((r) => ['Sekiz Hasta', 'Dokuz Hasta'].includes(r.hasta)).map((r) => r.islem),
+    [I.immediat, 'Sütür Atma', 'Çekim']
+  );
+  assert.deepEqual(db.randevular.filter((r) => r.hasta === 'Sekiz Hasta').map((r) => r.islem), [I.immediat]);
 } finally {
   await vite.close();
 }
