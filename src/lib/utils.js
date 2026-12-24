@@ -1648,7 +1648,7 @@ export function computePatientOdontogram(records) {
     const historyLine = `${dateLabel} — ${r.islem}${brandSuffix}${teslim ? ` (${teslim})` : ''}`;
 
     // Söküm: önceki kron / köprü gruplarından bu dişler çıkarılır (köprünün kalan üyeleri durur);
-    // implant sökümünde diş yeri boş (çekilmiş) olarak işaretlenir.
+    // implant sökümünde diş yeri boş kalır.
     const isCrownRemoval = isKronKopruSokumu(r.islem);
     const isImplantRemoval = isImplantSokumu(r.islem);
     // Desimantasyon: implant üstü protez abutment ile birlikte çıktı, ağızda yalnızca implant kaldı
@@ -1687,7 +1687,8 @@ export function computePatientOdontogram(records) {
           st.implantBrand = '';
           st.implantDate = '';
           st.extracted = true;
-          st.extractedSource = isAnamnez ? 'anamnez' : 'klinik';
+          // Doğal diş implanttan önce çekilmişti: soluk diş + X değil, boş yuva çizilir
+          st.extractedSource = 'anamnez';
         }
       });
       return;

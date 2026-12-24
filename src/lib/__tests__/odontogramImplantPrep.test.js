@@ -166,3 +166,26 @@ describe('odontogram: implant üstü protez çıktı / yeniden takıldı', () =>
     expect(computePatientOdontogram([desim()])[12]).toMatchObject({ implant: true, crown: '' });
   });
 });
+
+describe('odontogram: implant sökümü', () => {
+  const SOKUM = 'İmplant Sökümü';
+  const anamnez = { not: '[Anamnez] [Tarih Belirsiz]' };
+
+  it('sökülen implantın yeri boş yuva olur, çekilmiş diş (X) çizilmez', () => {
+    const map = computePatientOdontogram([
+      rec('Çekim', '45, 47', '2026-12-15', anamnez),
+      rec(IMPL, '45, 47', '2026-12-15', anamnez),
+      rec(SOKUM, '45', '2026-12-19'),
+    ]);
+    expect(map[45]).toMatchObject({ implant: false, extracted: true, extractedSource: 'anamnez' });
+    expect(map[45].history.at(-1)).toContain(SOKUM);
+    expect(map[47]).toMatchObject({ implant: true, extracted: false });
+  });
+
+  it('diş klinikte çekilmiş olsa da implant sökülünce yer boştur; yeni implant yeniden çizilir', () => {
+    const kayitlar = [rec('Çekim', '45', '2026-01-01'), rec(IMPL, '45', '2026-02-01'), rec(SOKUM, '45', '2026-06-01')];
+    expect(computePatientOdontogram(kayitlar.slice(0, 1))[45].extractedSource).toBe('klinik');
+    expect(computePatientOdontogram(kayitlar)[45].extractedSource).toBe('anamnez');
+    expect(computePatientOdontogram([...kayitlar, rec(IMPL, '45', '2026-10-01')])[45]).toMatchObject({ implant: true, extracted: false });
+  });
+});

@@ -912,7 +912,7 @@ export function OdontogramLegend({ size = 'default', showPlanned = true }) {
       <span className="inline-flex items-center gap-1.5" title="Klinikte çekilen diş: soluk diş üzerinde X">
         <span className="text-sm font-extrabold text-rose-600">X</span> Klinik Çekimi
       </span>
-      <span className="inline-flex items-center gap-1.5" title="Klinikten önce çekilmiş (anamnez) diş: hiç çizilmez">
+      <span className="inline-flex items-center gap-1.5" title="Klinikten önce çekilmiş (anamnez) diş ya da implantı sökülmüş diş yeri: hiç çizilmez">
         <span className="w-3.5 h-3.5 rounded-sm border border-dashed border-slate-300 bg-slate-50 inline-block" /> Anamnez Eksik Diş
       </span>
       <span className="inline-flex items-center gap-1.5">
