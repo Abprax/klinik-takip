@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import App from './App';
 import { applyTheme, readTheme, watchSystemTheme } from './lib/theme';
 import { applyUiZoom, readUiZoom } from './lib/uiZoom';
+import { surumYenileniyor, surumYenilemeyiBaslat } from './lib/surumYenile';
 import './index.css';
 
 // Apply the saved UI zoom and theme before React mounts so there is no "flash".
@@ -10,16 +11,7 @@ applyUiZoom(readUiZoom());
 applyTheme(readTheme());
 watchSystemTheme();
 
-// Sekmeler ayrı parçalar halinde yüklenir. Yeni sürüm yayınlandıktan sonra açık kalan eski sayfa
-// artık var olmayan bir parçayı isterse sayfa bir kez yenilenir (sonsuz döngüye karşı 30 sn kilit).
-window.addEventListener('vite:preloadError', (event) => {
-  const KEY = 'klinik_takip_chunk_reload_at';
-  const son = Number(sessionStorage.getItem(KEY)) || 0;
-  if (Date.now() - son < 30000) return;
-  event.preventDefault();
-  sessionStorage.setItem(KEY, String(Date.now()));
-  window.location.reload();
-});
+surumYenilemeyiBaslat();
 
 class ErrorBoundary extends Component {
   constructor(props) {
@@ -33,6 +25,13 @@ class ErrorBoundary extends Component {
 
   render() {
     if (this.state.hasError) {
+      if (surumYenileniyor()) {
+        return (
+          <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4 text-sm text-slate-600">
+            Yeni sürüm yükleniyor…
+          </div>
+        );
+      }
       return (
         <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
           <div className="max-w-md w-full bg-white border border-rose-200 rounded-2xl p-6 shadow-sm space-y-3">
