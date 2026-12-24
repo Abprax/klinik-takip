@@ -3,6 +3,7 @@ import { ClipboardList, FileSpreadsheet, ListPlus, RefreshCw, Search, Syringe, U
 import {
   CERRAHI_RANDEVU_ISLEM_GRUPLARI,
   cerrahiAsama,
+  cerrahiHastalari,
   cerrahiRandevuIslemGrubu,
   defterEtiketi,
   GOREV_TURLERI,
@@ -59,7 +60,7 @@ export default function CerrahiTab({
   const [excelAcik, setExcelAcik] = useState(false);
   const [listeAcik, setListeAcik] = useState(false);
   const [islemGrubu, setIslemGrubu] = useState('tumu');
-  const items = useMemo(() => cerrahiData?.items || [], [cerrahiData]);
+  const items = useMemo(() => cerrahiHastalari(cerrahiData?.items), [cerrahiData]);
   const randevulular = useMemo(() => cerrahiData?.randevuluHastalar || [], [cerrahiData]);
   const yazabilir = !isDoctor && cerrahiData?.tabloHazir;
   const cari = useMemo(() => hastaHaritasi(patientsOverview), [patientsOverview]);

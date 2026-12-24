@@ -29,7 +29,7 @@ import {
   savePatientProfile,
 } from '../lib/api';
 import { odemeDurumuMetni, odemeGecikmeMetni } from './OdemeTakipKarti';
-import { cerrahiAsama, disImplantOzetleri, findCerrahiItem } from '../lib/cerrahi';
+import { cerrahiAsama, cerrahiHastalari, disImplantOzetleri, findCerrahiItem } from '../lib/cerrahi';
 import { exportWorkbookToExcel } from '../lib/excelExport';
 import { findOrtoItem } from '../lib/orto';
 import { evreMetni } from '../lib/ortoDonem';
@@ -372,7 +372,7 @@ export default function PatientsTab({
     [ortoData]
   );
   const cerrahiByName = useMemo(
-    () => new Map((cerrahiData?.items || []).map((i) => [i.hasta.trim().toLocaleLowerCase('tr-TR'), i])),
+    () => new Map(cerrahiHastalari(cerrahiData?.items).map((i) => [i.hasta.trim().toLocaleLowerCase('tr-TR'), i])),
     [cerrahiData]
   );
 

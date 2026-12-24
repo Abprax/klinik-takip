@@ -62,8 +62,8 @@ export default function CerrahiPanel({ item, klinikAdi, tabloHazir = true, onAct
     <section className="bg-white border border-indigo-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-base sm:text-lg font-bold text-slate-900">Cerrahi</h3>
-          <CerrahiAsamaBadge asama={item.asama} />
+          <h3 className="text-base sm:text-lg font-bold text-slate-900">{item.cerrahiHastasi ? 'Cerrahi' : 'İmplantlar'}</h3>
+          {item.cerrahiHastasi && <CerrahiAsamaBadge asama={item.asama} />}
           {item.bekleyenAsama && item.randevu && (
             <span className="text-sm font-semibold text-emerald-800 tabular-nums">
               Randevu {formatDateTR(item.randevu.tarih)} {item.randevu.baslangicSaati}

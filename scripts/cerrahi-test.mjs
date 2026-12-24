@@ -104,6 +104,18 @@ try {
     [belirsizTarih.implantlar.map((i) => i.dis), belirsizTarih.olcuEksik, belirsizTarih.gorevler.length, belirsizTarih.takipEdilir],
     [['15', '16', '45'], 3, 0, true]
   );
+  // Yalnızca önceden yapılmış implantı olan hasta cerrahi hastası sayılmaz (implantları hasta kartında kalır)
+  const anBaslik = rec('Belirsiz', 'İmplant Üstü Porselen — İyileşme Başlığı (Gingiva Former) Açma / Takma', '36', { not: '[Tarih Belirsiz]' });
+  const anImplant = rec('2026-01-10', I.implant, '36', { not: '[Anamnez]' });
+  assert.deepEqual(
+    [
+      belirsizTarih,
+      d([anImplant], '2026-02-01', { kart: { id: 'c', asama: 'hazir', asamaTarihi: '' } }),
+      d([anImplant, anBaslik], '2026-02-01'),
+      d([rec('2024-01-10', I.implant, '36'), rec('2024-06-10', 'İmplant Üstü Porselen — Simantasyon / Vidalama ve Teslim', '36')], '2026-02-01'),
+    ].map((x) => x.cerrahiHastasi),
+    [false, true, true, true]
+  );
   assert.ok(belirsizTarih.implantlar.every((i) => i.eski && i.ustYapida && i.tarih === '' && i.protez === 'takildi'));
   // Protez durumu dişin son protez işlemine göre
   const pd = (ek) => d([rec('2026-01-10', I.implant, '36'), ...ek], '2026-12-12').implantlar[0].protez;

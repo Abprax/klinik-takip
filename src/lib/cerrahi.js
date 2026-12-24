@@ -432,6 +432,8 @@ export function hesaplaCerrahiDurum({
     // Bugün / yakında ilgilenilmesi gereken ve randevusu olmayan işler
     acilGorevler: gorevler.filter((g) => g.durum !== 'bekliyor' && !g.randevu),
     takipEdilir: Boolean(kart) || gorevler.length > 0 || implantlar.length > 0,
+    // Yalnızca önceden yapılmış (anamnez) implantı olan hasta, ölçü girilebilsin diye takipEdilir ama cerrahi hastası değildir
+    cerrahiHastasi: Boolean(kart) || gorevler.length > 0 || implantlar.some((i) => !i.eski),
   };
 }
 
@@ -509,6 +511,9 @@ export function buildCerrahiListe({
         a.hasta.localeCompare(b.hasta, 'tr-TR')
     );
 }
+
+/** Cerrahi listesi, filtre ve sayımlar için: yalnızca anamnez implantı olanlar hariç */
+export const cerrahiHastalari = (items) => (items || []).filter((i) => i.cerrahiHastasi);
 
 /** Randevusu olan liste hastaları + kartı / takibi olmayan ama cerrahi randevusu bulunanlar */
 export function cerrahiRandevuluListe({ items = [], appointments = [], hastalar = [], todayIso }) {

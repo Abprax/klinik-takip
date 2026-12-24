@@ -4,7 +4,7 @@ import { MONTHS_TR } from './lib/constants';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { APP_VERSION, checkForAppUpdate, isNativeUpdatable } from './lib/updater';
 import { DEFAULT_UI_ZOOM, applyUiZoom, readUiZoom, saveUiZoom, stepUiZoom } from './lib/uiZoom';
-import { cerrahiRandevuTaslagi, findCerrahiItem, hesaplaCerrahiDurum, isAmeliyatRandevusu } from './lib/cerrahi';
+import { cerrahiHastalari, cerrahiRandevuTaslagi, findCerrahiItem, hesaplaCerrahiDurum, isAmeliyatRandevusu } from './lib/cerrahi';
 import { isHamMacrodentalRandevu, macrodentalIslemOner } from './lib/macrodentalIslem';
 import { findOrtoItem, isOrtoKategori, ORTO_CENELER, ortoVarsayilanIslem } from './lib/orto';
 import { detectProcedureMeta, getDeliveryFollowUpIslem, getOrtoPrimOrani } from './lib/procedureCatalog';
@@ -1895,7 +1895,7 @@ export default function App() {
                   <OdemeTakipKarti
                     patients={odemeHastalari}
                     ortoItems={ortoData?.items || []}
-                    cerrahiItems={cerrahiData?.items || []}
+                    cerrahiItems={cerrahiHastalari(cerrahiData?.items)}
                     onOpenPatient={ozettenHastaAc}
                   />
                 )}
