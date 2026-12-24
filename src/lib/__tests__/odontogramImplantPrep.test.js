@@ -113,3 +113,56 @@ describe('odontogram: prep ve geçici protez', () => {
     expect(map[15].crown).toBe('temp');
   });
 });
+
+describe('odontogram: implant üstü protez çıktı / yeniden takıldı', () => {
+  const DESIM = 'İmplant Üstü Protez Desimantasyonu (Abutment ile Çıktı)';
+  const RESIM = 'İmplant Üstü Protez Resimantasyonu / Vidalama';
+  const BASLIK = `${IMPL_PREFIX} — İyileşme Başlığı (Gingiva Former) Açma / Takma`;
+  const anamnez = { not: '[Anamnez] [Tarih Belirsiz]', saat: '' };
+  const eski = () => [
+    rec('Çekim', '12, 23', '2026-12-14', anamnez),
+    rec(IMPL, '12, 23', '2026-12-14', anamnez),
+    rec(IMPL_PREFIX, '12', '2026-12-14', { ...anamnez, teslimDurumu: 'Teslim Edildi' }),
+    rec(IMPL_PREFIX, '23', '2026-12-14', { ...anamnez, teslimDurumu: 'Teslim Edildi' }),
+  ];
+  const desim = () => rec(DESIM, '12', '2026-12-14', { saat: '14:15 - 14:45' });
+  const baslik = () => rec(BASLIK, '12', '2026-12-14', { saat: '15:00 - 15:30' });
+
+  it('abutment ile çıktı: kron ve abutment yok, implant duruyor; diğer implant etkilenmez', () => {
+    const map = computePatientOdontogram([...eski(), desim()]);
+    expect(map[12]).toMatchObject({ implant: true, implantStage: '', crown: '', extracted: false });
+    expect(map[23]).toMatchObject({ implant: true, crown: 'delivered' });
+  });
+
+  it('ardından iyileşme başlığı: şemada başlık görünür', () => {
+    const map = computePatientOdontogram([...eski(), desim(), baslik()]);
+    expect(map[12]).toMatchObject({ implant: true, implantStage: 'healing', crown: '' });
+  });
+
+  it('resimantasyon: protez abutment ile geri gelir (teslim durumu boş olsa da)', () => {
+    for (const teslimDurumu of ['Teslim Edildi', '']) {
+      const map = computePatientOdontogram([...eski(), desim(), baslik(), rec(RESIM, '12', '2026-12-24', { teslimDurumu })]);
+      expect(map[12]).toMatchObject({ implant: true, implantStage: 'abutment', crown: 'delivered' });
+    }
+  });
+
+  it('resimantasyon yapılamadıysa (beklemede) iyileşme başlığı kalır', () => {
+    const map = computePatientOdontogram([
+      ...eski(), desim(), baslik(),
+      rec(RESIM, '12', '2026-12-24', { teslimDurumu: 'Teslim Edilmedi (Beklemede)' }),
+    ]);
+    expect(map[12]).toMatchObject({ implantStage: 'healing', crown: '' });
+  });
+
+  it('köprü çıkınca gövde boşluk olur; öncesi girilmemiş tek dişte implant gösterilir', () => {
+    const map = computePatientOdontogram([
+      rec('Çekim', '14, 15, 16', '2026-01-01'),
+      rec(IMPL, '14, 16', '2026-02-01'),
+      rec(`${IMPL_PREFIX} — Simantasyon / Vidalama ve Teslim`, '14, 15, 16', '2026-06-01', { teslimDurumu: 'Teslim Edildi' }),
+      rec(DESIM, '14, 15, 16', '2026-07-01'),
+    ]);
+    expect(map[14]).toMatchObject({ implant: true, crown: '' });
+    expect(map[15]).toMatchObject({ implant: false, extracted: true, crown: '', pontic: false });
+    expect(computePatientOdontogram([desim()])[12]).toMatchObject({ implant: true, crown: '' });
+  });
+});

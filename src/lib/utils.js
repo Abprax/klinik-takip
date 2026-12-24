@@ -1648,7 +1648,9 @@ export function computePatientOdontogram(records) {
     // implant sökümünde diş yeri boş (çekilmiş) olarak işaretlenir.
     const isCrownRemoval = isKronKopruSokumu(r.islem);
     const isImplantRemoval = isImplantSokumu(r.islem);
-    if (isCrownRemoval || isImplantRemoval) {
+    // Desimantasyon: implant üstü protez abutment ile birlikte çıktı, ağızda yalnızca implant kaldı
+    const isImplantDesimantasyon = proc.startsWith('implant üstü') && proc.includes('desimantasyon');
+    if (isCrownRemoval || isImplantRemoval || isImplantDesimantasyon) {
       const removed = new Set(teeth);
       for (let i = bridgeGroups.length - 1; i >= 0; i -= 1) {
         const g = bridgeGroups[i];
@@ -1666,6 +1668,15 @@ export function computePatientOdontogram(records) {
         st.bridgeLeft = false;
         st.bridgeRight = false;
         if (isCrownRemoval && !st.implant && !st.extracted) st.prepared = true;
+        if (isImplantDesimantasyon) {
+          st.implantStage = '';
+          // Tek diş çıktıysa altında implant vardır (öncesi girilmemiş olsa da); köprüde gövde olabilir
+          if (teeth.length === 1) {
+            st.implant = true;
+            st.extracted = false;
+            st.extractedSource = '';
+          }
+        }
         if (isImplantRemoval) {
           st.implant = false;
           st.implantStage = '';
@@ -1702,9 +1713,16 @@ export function computePatientOdontogram(records) {
       const isPrepStage = isFixedProsthetic && proc.includes('preparasyon');
       const isTempStage = isFixedProsthetic && proc.includes('geçici');
       const isOlcuOrMockup = isFixedProsthetic && (proc.endsWith('— ölçü') || proc.includes('mock-up'));
+      // Resimantasyon bitmiş protezi geri takar; takılamadıysa (beklemede) ağızdaki durum değişmez
+      const isResimantasyon = proc.includes('resimantasyon');
+      if (isResimantasyon && teslim === 'Teslim Edilmedi (Beklemede)') {
+        teeth.forEach((num) => ensureToothMapEntry(map, num).history.push(historyLine));
+        return;
+      }
       const isDelivered =
         teslim === 'Teslim Edildi' ||
         isAnamnez ||
+        isResimantasyon ||
         proc === 'zirkon' ||
         proc === 'porselen' ||
         proc === 'e-max / tam seramik';

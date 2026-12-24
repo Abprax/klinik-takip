@@ -592,6 +592,23 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
     .filter(Boolean)
     .sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
 
+  // Protez abutment ile çıktıktan sonra takılan iyileşme başlığı yeni protezin ilk adımı değildir: soket
+  // kapanmasın diye konur, aynı protez geri takılır. "Sonrası" olayı sayılır.
+  const protezDisarida = (x) => {
+    const son = recs
+      .filter((o) => {
+        if (!o.tarih || o.anamnez || o.tarih > x.tarih || o.cls.aile !== 'implant' || !overlaps(o.teeth, x.teeth)) return false;
+        return (o.cls.kind === 'sonrasi' && trLower(o.rec.islem).includes('simantasyonu')) || o.cls.stageKey === 'teslim';
+      })
+      .at(-1);
+    return Boolean(son) && trLower(son.rec.islem).includes('desimantasyon');
+  };
+  for (const x of recs) {
+    if (x.cls.kind === 'asama' && x.cls.aile === 'implant' && x.cls.stageKey === 'iyilesme' && x.tarih && !x.anamnez && protezDisarida(x)) {
+      x.cls = { ...x.cls, kind: 'sonrasi' };
+    }
+  }
+
   const vakalar = [];
   const newVaka = (aile, material, teeth) => {
     const v = {
