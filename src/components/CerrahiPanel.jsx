@@ -10,7 +10,10 @@ const GIRILMEDI = <span className="text-amber-700">girilmedi</span>;
 
 function ImplantTablosu({ implantlar, eski = false }) {
   const PROTEZ = { takildi: 'Protez takıldı', cikti: 'Protez çıktı', devam: 'Üst yapı devam ediyor' };
-  const durum = (i) => (i.sokuldu ? 'Söküldü' : PROTEZ[i.protez] || (eski ? '—' : 'İyileşiyor'));
+  const durum = (i) =>
+    i.sokuldu
+      ? 'Söküldü'
+      : PROTEZ[i.protez] || (eski ? '—' : i.baslik ? 'İyileşiyor · başlık takılı' : 'İyileşiyor');
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm text-left">
@@ -138,6 +141,11 @@ export default function CerrahiPanel({ item, klinikAdi, tabloHazir = true, onAct
                       : g.greftli
                       ? `Greftli: en erken ${formatDateTR(g.tarih)}, genelde ${formatDateTR(g.hedef)}`
                       : 'En az 3 ay'}
+                    {g.hepsiBaslikli
+                      ? ' · Başlık takılı, doğrudan 1. ölçü'
+                      : g.baslikli && g.basliksizDis
+                      ? ` · Başlık açılacak: ${g.basliksizDis}`
+                      : ''}
                   </span>
                 )}
               </div>

@@ -111,6 +111,8 @@ export default function ToothDetailModal({
                     ? [['Durum', 'Söküldü']]
                     : PROTEZ_DURUMU[olcu?.protez]
                     ? [['Protez', PROTEZ_DURUMU[olcu.protez]]]
+                    : olcu?.baslik
+                    ? [['Durum', 'İyileşme başlığı takılı']]
                     : []),
                 ];
                 return (

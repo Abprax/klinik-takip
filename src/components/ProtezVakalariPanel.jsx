@@ -286,7 +286,11 @@ function implantBilgisi(list) {
     if (!k) return;
     gruplar.set(k, [...(gruplar.get(k) || []), i.dis]);
   });
-  return [...gruplar].map(([k, d]) => `${sortTeethFdi(d.map(Number)).join(', ')}: ${k}`).join(' · ');
+  const baslikli = sortTeethFdi(list.filter((i) => i.baslik).map((i) => Number(i.dis)));
+  return [
+    ...[...gruplar].map(([k, d]) => `${sortTeethFdi(d.map(Number)).join(', ')}: ${k}`),
+    ...(baslikli.length ? [`${baslikli.join(', ')}: iyileşme başlığı ameliyatta takıldı`] : []),
+  ].join(' · ');
 }
 
 function EventRow({ e, aile = '', vakaTeeth = [], vakaBolge = '', onConvert = null, onTarih = null, implantlar = [] }) {

@@ -8917,6 +8917,7 @@ export async function getCerrahiData() {
       boy: o.boy === null ? null : Number(o.boy),
       ref: o.ref || '',
       lot: o.lot || '',
+      baslik: Boolean(o.iyilesme_basligi),
     })),
     records: [...records.values()],
     appointments,
@@ -9091,6 +9092,7 @@ function implantOlcuRow(i) {
     boy: sayi(i.boy, 'boy', 70),
     lot: String(i.lot || '').trim(),
     ref: refDuzelt(i.ref),
+    iyilesme_basligi: Boolean(i.baslik),
     updated_at: new Date().toISOString(),
   };
 }
@@ -9117,7 +9119,7 @@ async function implantRefleriniOgren(implantlar) {
   }
 }
 
-// implantlar: [{ kayitId, dis, marka, cap, boy, ref, lot }]
+// implantlar: [{ kayitId, dis, marka, cap, boy, ref, lot, baslik }]
 export async function saveImplantOlculeri(implantlar) {
   const rows = implantlar.map((i) => ({ ...implantOlcuRow(i), kayit_id: i.kayitId }));
   const { error } = await supabase.from('implantlar').upsert(rows, { onConflict: 'kayit_id,dis_no' });

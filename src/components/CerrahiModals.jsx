@@ -372,7 +372,7 @@ function RefInput({ satir, katalog, onChange }) {
   );
 }
 
-function ImplantSatirlari({ satirlar, onChange, onSil = null, immediatSecimi = false, kullanilan, katalog }) {
+function ImplantSatirlari({ satirlar, onChange, onSil = null, immediatSecimi = false, baslikSecimi = true, kullanilan, katalog }) {
   const degistir = (idx, patch) =>
     onChange(satirlar.map((s, i) => (i === idx ? satirEslestir(katalog, s, patch) : s)));
   return (
@@ -398,6 +398,21 @@ function ImplantSatirlari({ satirlar, onChange, onSil = null, immediatSecimi = f
                     className="w-4 h-4 accent-indigo-600"
                   />
                   Aynı seansta çekim + implant
+                </label>
+              )}
+              {baslikSecimi && !s.eski && !s.sokuldu && !s.ustYapida && (
+                <label
+                  className="inline-flex items-center gap-1.5 text-slate-700 cursor-pointer"
+                  title={s.baslikKaydi ? 'Aynı güne ayrı iyileşme başlığı işlemi girilmiş; kaldırmak için o kaydı silin.' : undefined}
+                >
+                  <input
+                    type="checkbox"
+                    checked={Boolean(s.baslik)}
+                    disabled={Boolean(s.baslikKaydi)}
+                    onChange={(e) => degistir(idx, { baslik: e.target.checked })}
+                    className="w-4 h-4 accent-indigo-600"
+                  />
+                  İyileşme başlığı takıldı
                 </label>
               )}
               {ust && (ust.marka || ust.cap || ust.boy) && (
@@ -506,6 +521,7 @@ function ameliyatForm(item, randevu, cerrahId) {
     ref: '',
     lot: '',
     immediat: randevu?.islem === CERRAHI_ISLEM.immediat,
+    baslik: false,
   });
   return {
     tarih: randevu?.tarih && randevu.tarih < bugun ? randevu.tarih : bugun,
@@ -647,6 +663,8 @@ function AmeliyatModal({ item, randevu, items, katalog, tarife = [], doctors, ce
   const gonderilecek = () => ({
     ...f,
     not: f.not.trim(),
+    // Geçmiş kayıtta takip olmadığı için başlık sorulmaz
+    implantlar: f.gecmis ? f.implantlar.map((i) => ({ ...i, baslik: false })) : f.implantlar,
     ekIslemler: f.ekIslemler.map((e) => {
       // Ekranda görünen adet ve bedel kaydedilir
       if (e.islem !== CERRAHI_ISLEM.sokum) {
@@ -670,7 +688,7 @@ function AmeliyatModal({ item, randevu, items, katalog, tarife = [], doctors, ce
         ? f.implantlar.filter((i) => i.dis !== dis)
         : [
             ...f.implantlar,
-            { dis, marka: f.implantlar.at(-1)?.marka || item.marka || '', cap: '', boy: '', ref: '', lot: '', immediat: false },
+            { dis, marka: f.implantlar.at(-1)?.marka || item.marka || '', cap: '', boy: '', ref: '', lot: '', immediat: false, baslik: false },
           ],
     });
   // Ek işlemin dişleri tıklanarak seçilir: bu ameliyatın yeni implantları + hastadaki implantlar
@@ -812,6 +830,7 @@ function AmeliyatModal({ item, randevu, items, katalog, tarife = [], doctors, ce
           onChange={(implantlar) => set({ implantlar })}
           onSil={disToggle}
           immediatSecimi
+          baslikSecimi={!f.gecmis}
           kullanilan={kullanilan}
           katalog={katalog}
         />

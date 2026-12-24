@@ -182,6 +182,9 @@ create policy implant_katalog_sil on public.implant_katalog for delete to authen
 revoke all on public.implant_katalog from anon, authenticated;
 grant select, insert, update, delete on public.implant_katalog to authenticated, service_role;
 
+-- İmplantla aynı seansta takılan iyileşme başlığı (ayrı işlem, ücret ve prim değildir; iyileşme süresi değişmez)
+alter table public.implantlar add column if not exists iyilesme_basligi boolean not null default false;
+
 -- Aynı ameliyatın formu köprüyle ikinci kez gönderilemez
 create unique index if not exists idx_wa_cerrahi_bilgi_unique
   on public.wa_hatirlatma_loglari (user_id, hasta, randevu_tarihi)
