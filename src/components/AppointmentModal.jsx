@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { Plus, X } from 'lucide-react';
 import { ARCH_AND_QUADRANT_LABELS, SCHEDULE_TIME_SLOTS } from '../lib/constants';
 import {
   detectProcedureMeta,
@@ -8,9 +8,10 @@ import {
   isPlainCekimProcedure,
   TOMOGRAFI_REFERRAL_NOTE,
 } from '../lib/procedureCatalog';
-import { getPatientDetail } from '../lib/api';
+import { getPatientDetail, getPlanliKardesRandevular } from '../lib/api';
 import { dikisSorulur, findCerrahiItem, isIyilesmeBasligi } from '../lib/cerrahi';
 import { isHamMacrodentalRandevu, MACRODENTAL_ETIKET, macrodentalIslemOner } from '../lib/macrodentalIslem';
+import { ayniIslem } from '../lib/randevuIslemleri';
 import {
   addMinutesToTime,
   applyBridgeAndCantileverGroup,
@@ -36,6 +37,34 @@ import UnifiedProcedurePicker from './UnifiedProcedurePicker';
 import LabActionChoice, { hasLabAutomation } from './LabActionChoice';
 import { getRptStageError } from '../lib/labFlows';
 import { getIslemUyarilari, isBulasiciEtiket } from '../lib/saglikUyari';
+
+const BOS_TASLAK = {
+  id: '',
+  islem: '',
+  disNo: '',
+  adet: null,
+  implantBrand: '',
+  tarihBelirsiz: false,
+  primsiz: false,
+  not: '',
+};
+
+function randevudanTaslak(appt) {
+  const meta = parseNoteMetadata(appt.not);
+  return {
+    id: appt.id || '',
+    islem: appt.islem || '',
+    disNo: appt.disNo || '',
+    adet: meta.adet || null,
+    implantBrand: meta.implantBrand || '',
+    tarihBelirsiz: meta.isTarihBelirsiz,
+    primsiz: meta.isPrimsiz,
+    not: meta.cleanNote,
+  };
+}
+
+const seciliDisSayisi = (disNo) =>
+  ARCH_AND_QUADRANT_LABELS.includes(String(disNo || '').trim()) ? 0 : parseRecordTeeth(disNo).length;
 
 export default function AppointmentModal({
   open,
@@ -83,6 +112,12 @@ export default function AppointmentModal({
   const [kayitHastasi, setKayitHastasi] = useState('');
   const [macroOneri, setMacroOneri] = useState(null);
   const elleSecildi = useRef(false);
+  // Randevudaki işlemler. Açık olan işlemin (aktif) alanları yukarıdaki state'lerdedir; başka işleme
+  // geçerken listeye yazılır. Gün, saat, hekim, hasta ve durum bütün işlemlerde ortaktır.
+  const [taslaklar, setTaslaklar] = useState([BOS_TASLAK]);
+  const [aktif, setAktif] = useState(0);
+  const [silinecekler, setSilinecekler] = useState([]);
+  const [kardesYukleniyor, setKardesYukleniyor] = useState(false);
   // Seçili hastanın sağlık bilgisi (bulaşıcı hastalık ve işlem uyarıları için)
   const patientSaglik = useHastaSaglik(hasta, { enabled: open });
 
@@ -101,7 +136,12 @@ export default function AppointmentModal({
     setKayitHastasi('');
     setMacroOneri(null);
     elleSecildi.current = false;
+    setTaslaklar([editingAppt ? randevudanTaslak(editingAppt) : BOS_TASLAK]);
+    setAktif(0);
+    setSilinecekler([]);
+    setKardesYukleniyor(false);
     if (!open) return;
+    let iptal = false;
     setFormError('');
     setGomuluBilgi('');
     setLabAction('done');
@@ -145,6 +185,25 @@ export default function AppointmentModal({
       setPatientRecords([]);
       setPatientRecordsLoading(false);
     }
+    // Aynı randevunun öteki planlı işlemleri de pencereye gelir; hepsi birlikte taşınır ve kaydedilir
+    if (editingAppt?.id && editingAppt.durum === 'Planlandı') {
+      setKardesYukleniyor(true);
+      getPlanliKardesRandevular(editingAppt)
+        .then((liste) => {
+          if (!iptal) setTaslaklar((prev) => [...prev, ...liste.map(randevudanTaslak)]);
+        })
+        .catch((err) => {
+          if (!iptal) {
+            setFormError(`Randevunun diğer işlemleri okunamadı, yalnızca bu işlem düzenlenir. (${err.message || err})`);
+          }
+        })
+        .finally(() => {
+          if (!iptal) setKardesYukleniyor(false);
+        });
+    }
+    return () => {
+      iptal = true;
+    };
   }, [open, editingAppt, defaultDate, defaultStart, defaultDoktorId, defaultHasta, defaultIslem, defaultDisNo, defaultDurum, doctors]);
 
   useEffect(() => {
@@ -339,64 +398,161 @@ export default function AppointmentModal({
   const isImplantPlace = isImplantPlacementProcedure(islem);
   const adetSorulur = isImplantPlace || isIyilesmeBasligi(islem);
   // Yeni implant randevusunda sayı, hastanın cerrahi kartındaki plandan önerilir
-  const planlananAdet = isImplantPlace && !editingAppt ? findCerrahiItem(cerrahiItems, hasta)?.implantSayisi || '' : '';
+  const planlananAdet = isImplantPlace && !taslaklar[aktif]?.id ? findCerrahiItem(cerrahiItems, hasta)?.implantSayisi || '' : '';
   const gorunenAdet = adet ?? (selectedTeeth.length || planlananAdet);
   // Randevu bu kayıtta "Tamamlandı"ya çekiliyorsa protez aşaması laba işlenir
   const completingNow = durum === 'Tamamlandı' && editingAppt?.durum !== 'Tamamlandı';
   // Dentin provası / teslim aşaması: "teslim edildi mi, laba mı gidiyor, teslim formu" soruları
   // kayıttan sonra "Geldi" penceresinde sorulur (App.handleSaveAppointment)
   const islemMeta = islem ? detectProcedureMeta(islem, tarife) : null;
+  const cokIslem = taslaklar.length > 1;
   const asksDeliveryAfterSave =
-    completingNow && Boolean(islemMeta && (islemMeta.deliveryFollowUp || islemMeta.isDeliveryStage));
-  const asksDikisAfterSave = completingNow && dikisSorulur(islem);
-  const askLab = completingNow && !asksDeliveryAfterSave && hasLabAutomation(islem);
+    completingNow && !cokIslem && Boolean(islemMeta && (islemMeta.deliveryFollowUp || islemMeta.isDeliveryStage));
+  const asksDikisAfterSave = completingNow && !cokIslem && dikisSorulur(islem);
+  const askLab = completingNow && !cokIslem && !asksDeliveryAfterSave && hasLabAutomation(islem);
+
+  const tumTaslaklar = () =>
+    taslaklar.map((t, i) =>
+      i === aktif
+        ? { ...t, islem: islem.trim(), disNo: disNo.trim(), adet, implantBrand, tarihBelirsiz, primsiz, not }
+        : t
+    );
+  const bosTaslak = (t) => !t.id && !t.islem;
+
+  const taslagiAc = (liste, i) => {
+    const t = liste[i];
+    // Elle geçiş yapıldıktan sonra MacroDental önerisi alanların üzerine yazmaz
+    elleSecildi.current = true;
+    setTaslaklar(liste);
+    setAktif(i);
+    setIslem(t.islem);
+    setDisNo(t.disNo);
+    syncFromDisNo(t.disNo);
+    setAdet(t.adet);
+    setImplantBrand(t.implantBrand);
+    setTarihBelirsiz(t.tarihBelirsiz);
+    setPrimsiz(t.primsiz);
+    setNot(t.not);
+    setGomuluBilgi('');
+    setFormError('');
+  };
+
+  // Açık işlemden çıkmadan / kaydetmeden önceki denetim
+  const aktifHata = () => {
+    const liste = tumTaslaklar();
+    const t = liste[aktif];
+    if (bosTaslak(t) && liste.length > 1) return '';
+    if (!t.islem) return 'Yapılacak işlemi listeden seçin.';
+    if (liste.some((d, i) => i !== aktif && ayniIslem(d.islem, t.islem) && !(d.id && t.id))) {
+      return `“${t.islem}” bu randevuda zaten var. Aynı işlemin bütün dişlerini tek işlemde seçin.`;
+    }
+    if (isKanalUstu && durum !== 'Gelmedi' && durum !== 'İptal' && !patientRecordsLoading) {
+      return (
+        getKanalUstuDolguValidationError(kanalUstuEval, { allowMixedPrim: durum !== 'Tamamlandı' || primsiz }) || ''
+      );
+    }
+    return '';
+  };
+
+  const islemeGec = (i) => {
+    if (i === aktif) return;
+    const hata = aktifHata();
+    if (hata) {
+      setFormError(hata);
+      return;
+    }
+    const liste = tumTaslaklar();
+    const hedef = liste[i];
+    const dolu = liste.filter((t) => t === hedef || !bosTaslak(t));
+    taslagiAc(dolu, dolu.indexOf(hedef));
+  };
+
+  const yeniIslemEkle = () => {
+    const hata = aktifHata() || (islem ? '' : 'Önce bu işlemi listeden seçin.');
+    if (hata) {
+      setFormError(hata);
+      return;
+    }
+    const liste = [...tumTaslaklar(), BOS_TASLAK];
+    taslagiAc(liste, liste.length - 1);
+  };
+
+  const islemiCikar = (i) => {
+    const liste = tumTaslaklar();
+    const cikan = liste[i];
+    const kalan = liste.filter((_, k) => k !== i);
+    if (cikan.id) setSilinecekler((prev) => [...prev, cikan.id]);
+    if (i === aktif) taslagiAc(kalan, Math.max(0, i - 1));
+    else {
+      setTaslaklar(kalan);
+      if (i < aktif) setAktif(aktif - 1);
+    }
+  };
+
+  // MacroDental metnindeki öteki işlemlerden uygulamada karşılığı olup randevuya henüz eklenmemiş olanlar
+  const macroEklenebilir = (macroOneri?.digerleri || [])
+    .map((d) => macrodentalIslemOner(d, { tarife }).islem)
+    .filter((ad) => ad && !ayniIslem(ad, islem) && !taslaklar.some((t, i) => i !== aktif && ayniIslem(t.islem, ad)));
+
+  const taslakNotu = (t, liste) => {
+    let metin = t.not;
+    if (editingAppt?.id && t.id === editingAppt.id) {
+      // Metinde birden çok işlem yazıyorsa seçilmeyenler kaybolmasın diye özgün metin nota eklenir
+      const macroMetni = `MacroDental: ${editingAppt.islem}`;
+      const secilmeyen = (macroOneri?.digerleri || []).some((d) => {
+        const ad = macrodentalIslemOner(d, { tarife }).islem;
+        return !ad || !liste.some((x) => ayniIslem(x.islem, ad));
+      });
+      if (secilmeyen && t.islem !== editingAppt.islem && !metin.includes(macroMetni)) {
+        metin = metin.includes(MACRODENTAL_ETIKET)
+          ? metin.replace(MACRODENTAL_ETIKET, `${macroMetni} ${MACRODENTAL_ETIKET}`)
+          : `${metin} ${macroMetni}`.trim();
+      }
+    } else if (String(editingAppt?.not || '').includes(MACRODENTAL_ETIKET) && !metin.includes(MACRODENTAL_ETIKET)) {
+      // Etiketsiz satırı eşitleme "elle girilmiş" sayar ve o saate MacroDental randevusu eklemez
+      metin = `${metin} ${MACRODENTAL_ETIKET}`.trim();
+    }
+    const implant = isImplantPlacementProcedure(t.islem);
+    const disSayisi = seciliDisSayisi(t.disNo);
+    const plan = implant && !t.id ? findCerrahiItem(cerrahiItems, hasta)?.implantSayisi || '' : '';
+    const sayi = Number(t.adet ?? (disSayisi || plan)) || 0;
+    return buildNoteWithTags({
+      not: metin,
+      isPrimsiz: t.primsiz,
+      implantBrand: implant ? t.implantBrand : '',
+      isTarihBelirsiz: implant ? t.tarihBelirsiz : false,
+      // Sayı seçili dişlerle aynıysa etikete gerek yoktur
+      adet: (implant || isIyilesmeBasligi(t.islem)) && sayi !== disSayisi ? sayi : 0,
+    });
+  };
 
   const handleSubmit = () => {
     setFormError('');
-    if (isKanalUstu && durum !== 'Gelmedi' && durum !== 'İptal' && !patientRecordsLoading) {
-      const kanalErr = getKanalUstuDolguValidationError(kanalUstuEval, {
-        allowMixedPrim: durum !== 'Tamamlandı' || primsiz,
-      });
-      if (kanalErr) {
-        setFormError(kanalErr);
-        return;
-      }
+    const hata = aktifHata() || (askLab ? getRptStageError(islem, labAction) : '');
+    if (hata) {
+      setFormError(hata);
+      return;
     }
-    if (askLab) {
-      const rptErr = getRptStageError(islem, labAction);
-      if (rptErr) {
-        setFormError(rptErr);
-        return;
-      }
-    }
-    // Metinde birden çok işlem yazıyorsa seçilmeyenler kaybolmasın diye özgün metin nota eklenir
-    const macroMetni = `MacroDental: ${editingAppt?.islem}`;
-    const macroNot =
-      macroOneri?.digerleri.length && islem !== editingAppt?.islem && !not.includes(macroMetni)
-        ? not.includes(MACRODENTAL_ETIKET)
-          ? not.replace(MACRODENTAL_ETIKET, `${macroMetni} ${MACRODENTAL_ETIKET}`)
-          : `${not} ${macroMetni}`.trim()
-        : not;
-    const finalNot = buildNoteWithTags({
-      not: macroNot,
-      isPrimsiz: primsiz,
-      implantBrand: isImplantPlace ? implantBrand : '',
-      isTarihBelirsiz: isImplantPlace ? tarihBelirsiz : false,
-      // Sayı seçili dişlerle aynıysa etikete gerek yoktur
-      adet: adetSorulur && Number(gorunenAdet) !== selectedTeeth.length ? Number(gorunenAdet) || 0 : 0,
-    });
+    const liste = tumTaslaklar().filter((t) => !bosTaslak(t));
+    const ana = liste.find((t) => t.id && t.id === editingAppt?.id) || liste[0];
+    const satir = (t) => ({ id: t.id, islem: t.islem, disNo: t.disNo, not: taslakNotu(t, liste) });
+    // Açılan randevunun kendi işlemi çıkarıldıysa satırı silinmez, kalan işlem o satıra yazılır:
+    // satırın MacroDental bağı kopmaz, eşitleme çıkarılan işlemi yeniden eklemez
+    const anaCikti = Boolean(editingAppt?.id) && silinecekler.includes(editingAppt.id);
     onSave({
-      id: editingAppt?.id || '',
+      ...satir(ana),
+      ...(anaCikti ? { id: editingAppt.id } : {}),
       tarih,
       baslangicSaati,
       bitisSaati,
       hasta: hasta.trim(),
       doktorId,
-      disNo: disNo.trim(),
-      islem: islem.trim(),
       durum,
-      not: finalNot,
       labAction: askLab ? labAction : '',
+      ekIslemler: liste.filter((t) => t !== ana).map(satir),
+      silinecekler: anaCikti
+        ? [...silinecekler.filter((x) => x !== editingAppt.id), ...(ana.id ? [ana.id] : [])]
+        : silinecekler,
     });
   };
 
@@ -455,7 +611,7 @@ export default function AppointmentModal({
           </div>
         )}
 
-        {macroOneri && (
+        {macroOneri && taslaklar[aktif]?.id === editingAppt?.id && (
           <div
             className={`shrink-0 rounded-xl border px-3.5 py-2 text-sm font-semibold ${
               macroOneri.islem ? 'bg-sky-50 border-sky-200 text-sky-900' : 'bg-amber-50 border-amber-200 text-amber-900'
@@ -467,6 +623,17 @@ export default function AppointmentModal({
               : `${macroOneri.neden} İşlemi listeden seçin.`}
             {macroOneri.varsayilanMalzeme && ` Malzeme “${macroOneri.varsayilanMalzeme}” varsayıldı, kontrol edin.`}
             {macroOneri.digerleri.length > 0 && ` Metinde ayrıca: ${macroOneri.digerleri.join(', ')}.`}
+            {macroEklenebilir.map((ad) => (
+              <button
+                key={ad}
+                type="button"
+                onClick={() => setTaslaklar((prev) => [...prev, { ...BOS_TASLAK, islem: ad }])}
+                className="ml-2 inline-flex items-center gap-1 rounded-lg border border-sky-300 bg-white px-2 py-0.5 text-xs font-bold text-sky-800 hover:bg-sky-100"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                {ad} ekle
+              </button>
+            ))}
           </div>
         )}
 
@@ -583,6 +750,54 @@ export default function AppointmentModal({
             <SaglikKutusu saglik={digerSaglik} uyarilar={digerUyarilar} title="Hasta Sağlık Uyarısı" />
           </div>
         )}
+
+        {/* RANDEVUDAKİ İŞLEMLER — birden çok işlem aynı saate birlikte kaydedilir */}
+        <div className="shrink-0 flex flex-wrap items-center gap-2">
+          {cokIslem && <span className="text-sm font-semibold text-slate-600">Bu randevudaki işlemler:</span>}
+          {cokIslem &&
+            tumTaslaklar().map((t, i) => (
+              <span
+                key={t.id || `yeni-${i}`}
+                className={`inline-flex items-center max-w-full rounded-xl border text-sm font-semibold ${
+                  i === aktif
+                    ? 'border-teal-600 bg-teal-600 text-white'
+                    : 'border-slate-200 bg-white text-slate-700 hover:border-teal-400'
+                }`}
+              >
+                <button
+                  type="button"
+                  aria-pressed={i === aktif}
+                  onClick={() => islemeGec(i)}
+                  className="min-w-0 truncate py-1.5 pl-3 pr-1.5"
+                >
+                  {i + 1}. {t.islem || 'İşlem seçin'}
+                  {t.disNo ? ` · ${t.disNo}` : ''}
+                </button>
+                {!(t.id && editingAppt?.durum === 'Tamamlandı') && (
+                  <button
+                    type="button"
+                    title="İşlemi randevudan çıkar"
+                    aria-label={`${t.islem || 'Boş işlem'}: randevudan çıkar`}
+                    onClick={() => islemiCikar(i)}
+                    className={`shrink-0 p-1 mr-1 rounded-lg ${i === aktif ? 'hover:bg-teal-700' : 'text-slate-400 hover:bg-rose-50 hover:text-rose-600'}`}
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </span>
+            ))}
+          <button
+            type="button"
+            onClick={yeniIslemEkle}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-teal-400 bg-teal-50/50 px-3 py-1.5 text-sm font-semibold text-teal-800 hover:bg-teal-100 transition"
+          >
+            <Plus className="w-4 h-4" />
+            Başka işlem ekle
+          </button>
+          {cokIslem && durum === 'Tamamlandı' && (
+            <span className="text-sm font-semibold text-violet-900">Kaydedince işlemler sırayla sorulacak.</span>
+          )}
+        </div>
 
         {/* ÇALIŞMA ALANI — xl+: SOL tam boy detaylı işlem listesi (5/12) | SAĞ odontogram + diğer alanlar (7/12) */}
         <div className="grid grid-cols-1 xl:grid-cols-12 xl:grid-rows-1 gap-4 2xl:gap-5 xl:flex-1 xl:min-h-0">
@@ -765,9 +980,10 @@ export default function AppointmentModal({
           <button
             type="button"
             onClick={handleSubmit}
-            className="px-6 py-2.5 text-sm sm:text-base font-semibold text-white bg-teal-600 hover:bg-teal-700 rounded-xl transition"
+            disabled={kardesYukleniyor}
+            className="px-6 py-2.5 text-sm sm:text-base font-semibold text-white bg-teal-600 hover:bg-teal-700 rounded-xl transition disabled:opacity-50"
           >
-            Kaydet
+            {cokIslem ? `Kaydet (${taslaklar.length} işlem)` : 'Kaydet'}
           </button>
         </div>
       </div>

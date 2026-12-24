@@ -75,6 +75,7 @@ import {
 import { katalogBirlestir, ogrenilecekler, refDuzelt } from './implantKatalog';
 import { hesaplaOdemeDurumu, tahsilatToplami } from './odemeTakip';
 import { cakisanRandevular } from './randevuCakisma';
+import { ayniIslem, kaydinRandevusu, planliKardesler, randevuKayitlari } from './randevuIslemleri';
 import {
   buildDonusumAdimlari,
   classifyProtezIslem,
@@ -2198,12 +2199,16 @@ async function syncRecordToAppointment(rec, durationMinutes = 30) {
     // Saatsiz kayıt randevu oluşturmaz; yalnızca önceden saati olan kaydın randevusu silinir
     if (rec.isUpdate && rec.oldSaat) {
       const oldRange = parseTimeRange(rec.oldSaat || '');
-      const toDelete = [...appts].reverse().find((a) => {
+      const adaylar = [...appts].reverse().filter((a) => {
         const dh = String(a.hasta || '').trim().toLocaleLowerCase('tr-TR');
         const ds = String(a.baslangic_saati || '').trim();
         const dStatus = String(a.durum || '').trim();
         return dh === hastaLower && dStatus === 'Tamamlandı' && (!oldRange.start || ds === oldRange.start);
       });
+      // Aynı saatte başka işlem de varsa yalnızca bu kaydın satırı silinir
+      const toDelete =
+        adaylar.find((a) => ayniIslem(a.islem, rec.oldIslem || rec.islem)) ||
+        (adaylar.length === 1 ? adaylar[0] : undefined);
       if (toDelete) {
         await supabase.from('randevular').delete().eq('id', toDelete.id);
       }
@@ -2217,7 +2222,6 @@ async function syncRecordToAppointment(rec, durationMinutes = 30) {
   const end = range.end || addMinutesToTime(start, durationMinutes);
   const oldParsed = parseTimeRange(rec.oldSaat || '');
 
-  const islemLower = String(rec.islem || '').trim().toLocaleLowerCase('tr-TR');
   const patientAppts = appts.filter(
     (a) => String(a.hasta || '').trim().toLocaleLowerCase('tr-TR') === hastaLower
   );
@@ -2225,18 +2229,7 @@ async function syncRecordToAppointment(rec, durationMinutes = 30) {
     const rs = String(a.baslangic_saati || '').trim();
     return rs === start || !rs || (oldParsed.start && rs === oldParsed.start);
   };
-  let match;
-  if (rec.isUpdate) {
-    match = patientAppts.find(slotMatches);
-  } else {
-    // Yeni işlem: aynı işlemli randevu > tamamlanmamış (planlı) randevu. Aynı saatte başka
-    // bir işlemle zaten tamamlanmış randevunun üzerine yazılmaz; ayrı satır eklenir.
-    match =
-      patientAppts.find(
-        (a) => slotMatches(a) && String(a.islem || '').trim().toLocaleLowerCase('tr-TR') === islemLower
-      ) ||
-      patientAppts.find((a) => slotMatches(a) && String(a.durum || '').trim() !== 'Tamamlandı');
-  }
+  const match = kaydinRandevusu(rec, patientAppts.filter(slotMatches));
 
   // Diş seçilmeden planlanan implant / başlık sayısı, yapılan sayıyla güncellenir
   const adetli = isImplantPlacementProcedure(rec.islem) || isIyilesmeBasligi(rec.islem);
@@ -2642,8 +2635,12 @@ export async function addRecord(payload) {
   await ensurePatientExists(hasta, { doktorId: doktorId || '' });
   if (arsiv) {
     // Arşiv kaydı randevu listesine işlenmez
-  } else if (!birlesen) await syncRecordToAppointment({ ...savedRecord, randevuAdet: payload?.randevuAdet }, 30);
-  else if (!anamnez) await randevuDislerineEkle(savedRecord);
+  } else if (!birlesen) {
+    await syncRecordToAppointment(
+      { ...savedRecord, randevuAdet: payload?.randevuAdet, randevuId: payload?.randevuId },
+      30
+    );
+  } else if (!anamnez) await randevuDislerineEkle(savedRecord);
   const dikisHata = await suturKaydiEkle({ dikis, tarih, saat: savedRecord.saat, hasta, disNo });
   let followUpRecord = null;
   if (followUpIslem) {
@@ -3081,7 +3078,7 @@ async function insertDeliveryFollowUpRecord({
     .single();
   if (error) throw error;
   const rec = mapRecordRow(data);
-  if (!arsiv) await syncRecordToAppointment(rec, 30);
+  if (!arsiv) await syncRecordToAppointment({ ...rec, yalnizAyniIslem: true }, 30);
   return { ...rec, primOnayda: primOnayaDustu(unitPrim, rec.toplamPrim) };
 }
 
@@ -3555,6 +3552,7 @@ export async function updateRecord(payload) {
   const updatedRecord = {
     ...mapRecordRow(updated),
     oldSaat: existingSaat,
+    oldIslem: oldRow?.islem || '',
     isUpdate: true,
   };
   await syncRecordToAppointment(updatedRecord);
@@ -5546,21 +5544,29 @@ export async function saveAppointment(payload) {
     if (oldAppt) {
       const oldHastaLower = String(oldAppt.hasta || '').trim().toLocaleLowerCase('tr-TR');
       const oldStart = String(oldAppt.baslangic_saati || '').trim();
-      const oldEnd = String(oldAppt.bitis_saati || '').trim();
       const newSaatRange = bitis ? `${baslangic} - ${bitis}` : baslangic;
 
-      const { data: candRecs, error: candErr } = await supabase
-        .from('kayitlar')
-        .select('id, hasta, saat, islem, adet, birim_prim, not_text, teslim_durumu')
-        .eq('tarih', oldAppt.tarih);
+      const [{ data: candRecs, error: candErr }, { data: slotAppts, error: slotErr }] = await Promise.all([
+        supabase
+          .from('kayitlar')
+          .select('id, hasta, saat, islem, adet, birim_prim, not_text, teslim_durumu')
+          .eq('tarih', oldAppt.tarih),
+        supabase
+          .from('randevular')
+          .select('id, hasta')
+          .eq('tarih', oldAppt.tarih)
+          .eq('baslangic_saati', oldStart),
+      ]);
       if (candErr) throw candErr;
+      if (slotErr) throw slotErr;
 
-      const matchingRecs = (candRecs || []).filter((r) => {
-        if (String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') !== oldHastaLower) return false;
-        const p = parseTimeRange(r.saat || '');
-        if (!p.start) return false;
-        if (oldEnd && p.end) return p.start === oldStart && p.end === oldEnd;
-        return p.start === oldStart;
+      // Aynı randevunun öteki işlemlerinin kayıtları bu düzenlemeden etkilenmez
+      const matchingRecs = randevuKayitlari(oldAppt, candRecs || [], {
+        kardesVar: (slotAppts || []).some(
+          (a) => String(a.id) !== id && String(a.hasta || '').trim().toLocaleLowerCase('tr-TR') === oldHastaLower
+        ),
+        tamamlanmis: wasCompleted,
+        dikisSorulan: dikisSorulur(oldAppt.islem),
       });
 
       if (matchingRecs.length > 0) {
@@ -5751,6 +5757,58 @@ export async function saveAppointment(payload) {
     undoneRecCount,
     labUndo,
     lab: labResult,
+  };
+}
+
+/** Aynı randevunun (gün, saat, hasta, hekim) henüz yapılmamış öteki işlemleri. */
+export async function getPlanliKardesRandevular(appt) {
+  if (!appt?.tarih || !appt?.baslangicSaati) return [];
+  const { data, error } = await supabase
+    .from('randevular')
+    .select('*')
+    .eq('tarih', appt.tarih)
+    .eq('baslangic_saati', appt.baslangicSaati)
+    .order('created_at')
+    .order('id');
+  if (error) throw error;
+  return planliKardesler(appt, (data || []).map(mapAppointmentRow));
+}
+
+/**
+ * Bir randevuyu bütün işlemleriyle kaydeder. payload: saveAppointment alanları +
+ *   ekIslemler: [{ id, islem, disNo, not }] (id boşsa yeni satır) · silinecekler: [randevu id]
+ * Ek işlemler "Tamamlandı" yazılmaz: yapılıp yapılmadıkları tek tek sorulur (prim ve lab soruları işleme özeldir).
+ */
+export async function saveAppointmentWithExtras({ ekIslemler = [], silinecekler = [], ...payload }) {
+  const res = await saveAppointment(payload);
+  const hatalar = [];
+  for (const ek of ekIslemler) {
+    try {
+      await saveAppointment({
+        ...payload,
+        id: ek.id || '',
+        islem: ek.islem,
+        disNo: ek.disNo,
+        not: ek.not,
+        durum: payload.durum === 'Tamamlandı' ? 'Planlandı' : payload.durum,
+        labAction: '',
+      });
+    } catch (err) {
+      hatalar.push(`"${ek.islem}" kaydedilemedi: ${err.message || err}`);
+    }
+  }
+  for (const id of silinecekler) {
+    try {
+      await deleteAppointment(id);
+    } catch (err) {
+      hatalar.push(`Çıkarılan işlem silinemedi: ${err.message || err}`);
+    }
+  }
+  return {
+    ...res,
+    message:
+      ekIslemler.length > 0 && hatalar.length === 0 ? `${res.message} (${ekIslemler.length + 1} işlem)` : res.message,
+    ekHata: hatalar.join(' '),
   };
 }
 
@@ -5968,7 +6026,7 @@ export async function deleteAppointment(id) {
 
   const { data: oldAppt } = await supabase
     .from('randevular')
-    .select('tarih, baslangic_saati, bitis_saati, hasta, islem')
+    .select('tarih, baslangic_saati, bitis_saati, hasta, islem, durum')
     .eq('id', id)
     .single();
 
@@ -5999,9 +6057,7 @@ export async function deleteAppointment(id) {
 async function deleteAppointmentLinkedRecords(oldAppt, excludeApptId = '') {
   const lower = (v) => String(v || '').trim().toLocaleLowerCase('tr-TR');
   const oldHastaLower = lower(oldAppt.hasta);
-  const oldIslemLower = lower(oldAppt.islem);
   const oldStart = String(oldAppt.baslangic_saati || '').trim();
-  const oldEnd = String(oldAppt.bitis_saati || '').trim();
 
   const [{ data: candRecs, error: candErr }, { data: siblingAppts }] = await Promise.all([
     supabase.from('kayitlar').select('id, hasta, saat, islem').eq('tarih', oldAppt.tarih),
@@ -6013,22 +6069,13 @@ async function deleteAppointmentLinkedRecords(oldAppt, excludeApptId = '') {
   ]);
   if (candErr) throw candErr;
 
-  const slotRecs = (candRecs || []).filter((r) => {
-    if (lower(r.hasta) !== oldHastaLower) return false;
-    const p = parseTimeRange(r.saat || '');
-    if (!p.start || p.start !== oldStart) return false;
-    if (oldEnd && p.end) return p.end === oldEnd;
-    return true;
+  const toDelete = randevuKayitlari(oldAppt, candRecs || [], {
+    kardesVar: (siblingAppts || []).some(
+      (a) => String(a.id) !== String(excludeApptId) && lower(a.hasta) === oldHastaLower
+    ),
+    tamamlanmis: oldAppt.durum === 'Tamamlandı',
+    dikisSorulan: dikisSorulur(oldAppt.islem),
   });
-  const sameIslem = slotRecs.filter((r) => lower(r.islem) === oldIslemLower);
-  // Aynı saatte aynı hastanın başka bir randevusu yoksa, işlemi sonradan değiştirilmiş
-  // kayıtlar da bu randevuya aittir.
-  const hasSibling = (siblingAppts || []).some(
-    (a) => String(a.id) !== String(excludeApptId) && lower(a.hasta) === oldHastaLower
-  );
-  // İşlemin arkasına eklenen dikiş kaydı da randevuyla birlikte silinir
-  const dikisleri = dikisSorulur(oldAppt.islem) && !hasSibling ? slotRecs.filter((r) => isSutur(r.islem)) : [];
-  const toDelete = sameIslem.length > 0 ? [...sameIslem, ...dikisleri] : hasSibling ? [] : slotRecs;
   if (toDelete.length === 0) return 0;
 
   const ids = toDelete.map((r) => r.id);
@@ -8662,6 +8709,7 @@ export async function saveOrtoSeans({
     doktorId: item.doktorId || randevu?.doktor_id || '',
     disNo: ORTO_CENELER.find((c) => c.id === cene)?.bolge || '',
     islem,
+    randevuId: randevu?.id,
     adet: 1,
     // Baştan fiyat anlaşıldıysa seans borca eklenmez; anlaşma yoksa tarife ücreti yazılır.
     ...(item.anlasilan > 0 ? { birimUcret: 0 } : {}),
@@ -9266,6 +9314,7 @@ export async function saveAmeliyat({
         adet: is.adet,
         birimUcret: is.birimUcret,
         // Markası farklı implantlar ayrı kayıttır; randevuda toplam sayı görünür
+        randevuId: randevu?.id,
         randevuAdet: is.liste ? implantlar.filter((i) => Boolean(i.immediat) === (is.islem === CERRAHI_ISLEM.immediat)).length : 0,
         primsiz: hasPrimsizTag(randevu?.not) || isPrimsizCerrahi(is.islem),
         anamnez: gecmis,
@@ -9966,7 +10015,18 @@ export async function getUpcomingAppointmentReminders({ daysAhead = 3 } = {}) {
     }
   }
 
-  const items = appointments.map((appointment) => {
+  // Aynı randevunun işlemleri tek satırda gösterilir: hastaya randevu başına tek mesaj gider
+  const gruplar = new Map();
+  appointments.forEach((a) => {
+    const key = [a.tarih, a.baslangicSaati, String(a.hasta || '').trim().toLocaleLowerCase('tr-TR')].join('|');
+    if (!gruplar.has(key)) gruplar.set(key, []);
+    gruplar.get(key).push(a);
+  });
+
+  const items = [...gruplar.values()].map((grup) => {
+    const kayitli = (a) => logsByKey.get(waApptKey(a.id, a.tarih, a.baslangicSaati)) || [];
+    const temsilci = grup.find((a) => kayitli(a).length > 0) || grup[0];
+    const appointment = { ...temsilci, islem: grup.map((a) => a.islem).filter(Boolean).join(' + ') };
     const doctorName = doctorById.get(appointment.doktorId) || '';
     const pick = phoneByName.get(String(appointment.hasta || '').trim().toLocaleLowerCase('tr-TR'));
     const phoneRaw = pick?.raw || '';
@@ -9974,7 +10034,7 @@ export async function getUpcomingAppointmentReminders({ daysAhead = 3 } = {}) {
     // Hatırlatma iletişim kişisine gidiyorsa listede belirtilir (örn. "Kızı Ayşe").
     const iletisimKisi = pick?.iletisim ? pick.kisi || 'İletişim kişisi' : '';
 
-    const logs = logsByKey.get(waApptKey(appointment.id, appointment.tarih, appointment.baslangicSaati)) || [];
+    const logs = grup.flatMap(kayitli);
     let latestLog = null;
     for (const status of WA_STATUS_PRIORITY) {
       const found = logs.find((l) => l.durum === status);

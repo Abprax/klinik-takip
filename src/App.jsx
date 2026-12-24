@@ -63,6 +63,8 @@ import {
   markLabGitti,
   reviseRecord,
   saveAppointment,
+  saveAppointmentWithExtras,
+  getPlanliKardesRandevular,
   saveCerrahiKart,
   saveShift,
   updateRecord,
@@ -756,7 +758,18 @@ export default function App() {
     try {
       const meta = await getScheduleReminderMeta((appointments || []).map((a) => a.id));
       setWaReminderSummary(meta.summary);
-      setWaReminderStatusByAppt(meta.statusByAppt || {});
+      const durumlar = { ...(meta.statusByAppt || {}) };
+      // Hatırlatma randevu başına bir kez gider: aynı randevunun öteki işlemleri de aynı durumu gösterir
+      const anahtar = (a) => `${a.id}|${a.tarih}|${a.baslangicSaati}`;
+      const randevuKey = (a) => `${a.hasta}|${a.tarih}|${a.baslangicSaati}`;
+      const randevuDurumu = new Map(
+        (appointments || []).filter((a) => durumlar[anahtar(a)]).map((a) => [randevuKey(a), durumlar[anahtar(a)]])
+      );
+      (appointments || []).forEach((a) => {
+        const d = durumlar[anahtar(a)] || randevuDurumu.get(randevuKey(a));
+        if (d) durumlar[anahtar(a)] = d;
+      });
+      setWaReminderStatusByAppt(durumlar);
     } catch {
       // WhatsApp hatırlatma bilgisi çizelgeyi asla bozmamalı.
     }
@@ -1310,13 +1323,21 @@ export default function App() {
     const viaArrivalPrompt =
       payload.durum === 'Tamamlandı' &&
       prevDurum !== 'Tamamlandı' &&
-      Boolean(islemMeta.deliveryFollowUp || islemMeta.isDeliveryStage || dikisSorulur(payload.islem));
+      Boolean(
+        payload.ekIslemler?.length ||
+          // Çıkarılan satırlar, işlem kaydı oluşmadan önce silinir
+          payload.silinecekler?.length ||
+          islemMeta.deliveryFollowUp ||
+          islemMeta.isDeliveryStage ||
+          dikisSorulur(payload.islem)
+      );
     const savePayload = viaArrivalPrompt ? { ...payload, durum: 'Planlandı', labAction: '' } : payload;
     setApptModalState((s) => ({ ...s, open: false }));
     showLoading('Randevu kaydediliyor...');
     try {
-      const res = await saveAppointment(savePayload);
-      if (!viaArrivalPrompt) showToast(res.message || 'Randevu kaydedildi.', 'success');
+      const res = await saveAppointmentWithExtras(savePayload);
+      if (res.ekHata) showToast(res.ekHata, 'error');
+      else if (!viaArrivalPrompt) showToast(res.message || 'Randevu kaydedildi.', 'success');
       await loadSchedule(scheduleView, scheduleDate);
       setPatientsLoaded(false);
       await loadAppData(year, month);
@@ -1325,6 +1346,8 @@ export default function App() {
       if (viaArrivalPrompt && res?.id) {
         hideLoading();
         await handleAppointmentArrived({ ...savePayload, id: res.id });
+      } else if (payload.durum === 'Tamamlandı') {
+        await kardesIslemSor({ ...payload, id: res?.id });
       }
     } catch (err) {
       showToast(err.message || 'Randevu kaydedilemedi.', 'error');
@@ -1333,14 +1356,40 @@ export default function App() {
     }
   };
 
+  // Randevuda birden çok işlem varsa biri tamamlanınca ötekiler sırayla sorulur; "Hayır" denen planlı kalır
+  const kardesIslemSor = async (appt, sorulan = []) => {
+    let sonraki;
+    try {
+      sonraki = (await getPlanliKardesRandevular(appt)).find((a) => !sorulan.includes(a.id));
+    } catch {
+      return; // Öteki işlemler çizelgede planlı durur, oradan tamamlanabilir
+    }
+    if (!sonraki) return;
+    setConfirmState({
+      open: true,
+      title: 'Randevudaki diğer işlem',
+      message: `${sonraki.hasta}: "${sonraki.islem}"${sonraki.disNo ? ` (Diş: ${sonraki.disNo})` : ''} da yapıldı mı?`,
+      confirmLabel: 'Evet, yapıldı',
+      cancelLabel: 'Hayır, planlı kalsın',
+      olumlu: true,
+      onConfirm: () => {
+        setConfirmState((s) => ({ ...s, open: false }));
+        handleAppointmentArrived(sonraki);
+      },
+      onCancel: () => kardesIslemSor(appt, [...sorulan, sonraki.id]),
+    });
+  };
+
   const handleMarkNoShow = async (appt) => {
     if (isDoctor && denyIfNotOwn(appt?.doktorId, 'randevu')) return;
     showLoading('Durum güncelleniyor...');
     try {
+      // Hasta gelmediyse randevunun bütün işlemleri "Gelmedi" olur
+      const kardesler = await getPlanliKardesRandevular(appt);
       const res = await saveAppointment({ ...appt, durum: 'Gelmedi' });
-      setScheduleAppointments((prev) =>
-        prev.map((a) => (a.id === appt.id ? { ...a, durum: 'Gelmedi' } : a))
-      );
+      for (const k of kardesler) await saveAppointment({ ...k, durum: 'Gelmedi' });
+      const idler = new Set([appt.id, ...kardesler.map((k) => k.id)]);
+      setScheduleAppointments((prev) => prev.map((a) => (idler.has(a.id) ? { ...a, durum: 'Gelmedi' } : a)));
       const undone = res?.undoneRecCount > 0 || res?.labUndo?.deletedCount > 0 || res?.labUndo?.reopenedCount > 0;
       if (undone) {
         setPatientsLoaded(false);
@@ -1414,6 +1463,7 @@ export default function App() {
       showToast(res.message || 'İşlem kaydedildi.', res.lab?.error || res.dikisHata ? 'error' : 'success');
       refreshChangeRequestCount();
       await refreshOpenPatientDetail();
+      await kardesIslemSor(appt);
     } catch (err) {
       showToast(err.message || 'İşlem kaydedilemedi.', 'error');
     } finally {
@@ -1509,10 +1559,12 @@ export default function App() {
 
   // Ameliyat kaydedilince hastaya verilecek bilgilendirme metni açılır
   const handleAmeliyatSaved = async (hasta, tarih) => {
+    const randevu = cerrahiModal?.randevu;
     setCerrahiModal(null);
     await refreshAfterOrto();
     const item = findCerrahiItem((await loadCerrahi())?.items, hasta);
     if (item?.ameliyatlar.length) setCerrahiModal({ tur: 'bilgi', item, tarih });
+    if (randevu) await kardesIslemSor(randevu);
   };
 
   const handleAskRemoveOrtoKart = (item) => {
@@ -2297,7 +2349,11 @@ export default function App() {
         randevu={ortoSeans.randevu}
         donemHazir={ortoData?.donemHazir}
         onClose={() => setOrtoSeans({ item: null, randevu: null })}
-        onSaved={refreshAfterOrto}
+        onSaved={async () => {
+          const { randevu } = ortoSeans;
+          await refreshAfterOrto();
+          if (randevu) await kardesIslemSor(randevu);
+        }}
         showToast={showToast}
       />
 
@@ -2577,7 +2633,12 @@ export default function App() {
         message={confirmState.message}
         confirmLabel={confirmState.confirmLabel}
         onConfirm={confirmState.onConfirm}
-        onCancel={() => setConfirmState((s) => ({ ...s, open: false }))}
+        cancelLabel={confirmState.cancelLabel}
+        olumlu={confirmState.olumlu}
+        onCancel={() => {
+          setConfirmState((s) => ({ ...s, open: false }));
+          confirmState.onCancel?.();
+        }}
       />
 
       <ChangeRequestsModal

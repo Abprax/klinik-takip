@@ -218,13 +218,24 @@ export function KanalUstuDolguBanner({
   );
 }
 
-export function ConfirmModal({ open, title, message, confirmLabel = 'Evet, Sil', onConfirm, onCancel }) {
+export function ConfirmModal({
+  open,
+  title,
+  message,
+  confirmLabel = 'Evet, Sil',
+  cancelLabel = 'Vazgeç',
+  olumlu = false,
+  onConfirm,
+  onCancel,
+}) {
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4">
       <div className="bg-white rounded-2xl shadow-xl max-w-sm w-full p-5 border border-slate-100">
         <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+          <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
+              olumlu ? 'bg-emerald-50 text-emerald-600' : 'bg-rose-50 text-rose-600'
+            }`}>
             <AlertCircle className="w-5 h-5" />
           </div>
           <div>
@@ -238,12 +249,14 @@ export function ConfirmModal({ open, title, message, confirmLabel = 'Evet, Sil',
             onClick={onCancel}
             className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition"
           >
-            Vazgeç
+            {cancelLabel}
           </button>
           <button
             type="button"
             onClick={onConfirm}
-            className="px-4 py-2 text-sm font-medium text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition"
+            className={`px-4 py-2 text-sm font-medium text-white rounded-xl transition ${
+              olumlu ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'
+            }`}
           >
             {confirmLabel}
           </button>
