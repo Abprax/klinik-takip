@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { Bell, CheckCircle2, Scissors, Smile, Users, Wallet, X } from 'lucide-react';
+import { Bell, CheckCircle2, ClipboardPen, Scissors, Smile, Users, Wallet, X } from 'lucide-react';
 import { MONTHS_TR } from './lib/constants';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { APP_VERSION, checkForAppUpdate, isNativeUpdatable } from './lib/updater';
@@ -108,6 +108,7 @@ import WhatsAppZipImportModal from './components/WhatsAppZipImportModal';
 const BorclarTab = lazy(() => import('./components/BorclarTab'));
 const CerrahiTab = lazy(() => import('./components/CerrahiTab'));
 const DoctorsTab = lazy(() => import('./components/DoctorsTab'));
+const EksikBilgilerTab = lazy(() => import('./components/EksikBilgilerTab'));
 const LabTab = lazy(() => import('./components/LabTab'));
 const NotesTab = lazy(() => import('./components/NotesTab'));
 const OrtoTab = lazy(() => import('./components/OrtoTab'));
@@ -153,6 +154,7 @@ const TAB_TO_PATH = {
   orto: '/ortodonti',
   cerrahi: '/cerrahi',
   borclar: '/borclar',
+  eksik: '/eksik-bilgiler',
   randevu: '/randevu-vardiya',
   rapor: '/aylik-kayitlar',
   filmler: '/hasta-filmleri',
@@ -168,8 +170,9 @@ const HASTA_ALT_SEKMELERI = [
   { id: 'orto', label: 'Ortodonti', Icon: Smile },
   { id: 'cerrahi', label: 'Cerrahi', Icon: Scissors },
   { id: 'borclar', label: 'Borçlar', Icon: Wallet, yonetici: true },
+  { id: 'eksik', label: 'Eksik Bilgiler', Icon: ClipboardPen },
 ];
-const HASTA_LISTELERI = ['orto', 'cerrahi', 'borclar'];
+const HASTA_LISTELERI = ['orto', 'cerrahi', 'borclar', 'eksik'];
 
 const PATH_TO_TAB = {
   '/': 'bugun',
@@ -181,6 +184,7 @@ const PATH_TO_TAB = {
   '/ortodonti': 'orto',
   '/cerrahi': 'cerrahi',
   '/borclar': 'borclar',
+  '/eksik-bilgiler': 'eksik',
   '/randevu-vardiya': 'randevu',
   '/aylik-kayitlar': 'rapor',
   '/hasta-filmleri': 'filmler',
@@ -191,7 +195,7 @@ const PATH_TO_TAB = {
 };
 
 // Doktor hesabının erişebildiği sekmeler (Tarife ve klinik geneli Rapor yöneticiye aittir)
-const DOCTOR_TABS = ['bugun', 'ekle', 'doktorlar', 'hastalar', 'orto', 'cerrahi', 'randevu', 'filmler', 'lab', 'recete', 'notlar'];
+const DOCTOR_TABS = ['bugun', 'ekle', 'doktorlar', 'hastalar', 'orto', 'cerrahi', 'eksik', 'randevu', 'filmler', 'lab', 'recete', 'notlar'];
 const DOCTOR_TAB_LABELS = { doktorlar: { desktopLabel: 'Hakedişim', mobileLabel: 'Hakediş' } };
 
 function parseRouteFromLocation() {
@@ -2033,6 +2037,23 @@ export default function App() {
             }}
             onHastaDegisti={() => setPatientsLoaded(false)}
             showToast={showToast}
+          />
+        )}
+
+        {visibleTab === 'eksik' && (
+          <EksikBilgilerTab
+            doctors={doctors}
+            showToast={showToast}
+            onChanged={() => {
+              setPatientsLoaded(false);
+              // Son satır, Tüm Hastalar'a geçildikten sonra kaydolduysa açık liste yenilenir.
+              if (window.location.pathname === TAB_TO_PATH.hastalar) loadPatientsOverview({ silent: true });
+            }}
+            onOpenPatient={(hastaAdi) => {
+              handleSwitchTab('hastalar');
+              acilanListeRef.current = 'eksik';
+              handleOpenPatientDetail(hastaAdi);
+            }}
           />
         )}
 
