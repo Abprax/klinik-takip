@@ -77,6 +77,7 @@ const SOKUM_PEKISTIRME_ISLEMLERI = new Set([
 const BASLANGIC_ISLEMLERI = new Set([ORTO_ISLEM.metal, ORTO_ISLEM.estetik, ORTO_ISLEM.plak]);
 // Muayene ve kopan braket tamiri aylık kontrol yerine geçmez, sonraki kontrolü ötelemez.
 const KONTROL_SAYILMAYAN = new Set([ORTO_ISLEM.muayene, ORTO_ISLEM.tamir]);
+const KONTROL_ISLEMLERI = new Set([ORTO_ISLEM.kontrol, ORTO_ISLEM.tamir]);
 const ISLEMDEN_TUR = {
   [ORTO_ISLEM.metal]: 'metal',
   [ORTO_ISLEM.estetik]: 'estetik',
@@ -243,6 +244,139 @@ export function isOrtoKategori(kategori) {
   return trLower(kategori) === trLower(ORTO_KATEGORI);
 }
 
+const anamnezKaydi = (r) => String(r.not || '').includes('[Anamnez]');
+
+/**
+ * Kartı olmayan hastanın aşaması, yalnızca kanıttan: işlem kayıtları, yoksa randevuları.
+ * Anlaşılamıyorsa "" döner (tahmin edilmez).
+ */
+export function ortoKayittanAsama(records = [], appointments = []) {
+  const islemler = new Set(records.map((r) => r.islem));
+  const varMi = (set) => [...set].some((i) => islemler.has(i));
+  if (varMi(BASLANGIC_ISLEMLERI)) {
+    // Bir çenesi sökülen, diğeri süren hasta aktiftir
+    const son = (cene, test) =>
+      records
+        .filter((r) => {
+          const c = ortoKayitCeneleri(r.disNo);
+          return test(r.islem) && (!c.length || c.includes(cene));
+        })
+        .map((r) => r.tarih)
+        .sort()
+        .pop() || '';
+    const suren = ['ust', 'alt'].some((c) => {
+      const basla = son(c, (i) => BASLANGIC_ISLEMLERI.has(i));
+      return basla && son(c, (i) => i === ORTO_ISLEM.sokum || i === ORTO_ISLEM.essixTeslim) < basla;
+    });
+    return suren ? 'aktif' : 'pekistirme';
+  }
+  if (varMi(SOKUM_PEKISTIRME_ISLEMLERI)) return 'pekistirme';
+  if (varMi(KONTROL_ISLEMLERI)) return 'aktif';
+  if (islemler.has(ORTO_ISLEM.plakOlcu)) return 'hazir';
+  const randevular = new Set(appointments.map((a) => ortoRandevuIslemGrubu(a.ortoIslem || a.islem)));
+  if (randevular.has('kontrol') || randevular.has('tamir')) return 'aktif';
+  if (randevular.has('baslangic')) return 'hazir';
+  return islemler.has(ORTO_ISLEM.muayene) || randevular.has('muayene') ? 'ilk_muayene' : '';
+}
+
+/**
+ * Orto işlemi ya da randevusu olup kartı açılmamış hastalar için kendiliğinden kart. Veritabanına yazılmaz,
+ * her yüklemede yeniden türetilir; ilk seansta ya da bilgileri tamamlanınca gerçek karta dönüşür.
+ */
+function otomatikOrtoKartlari({ kartli, records, izRandevulari, hastalar, doktorId, primYuzde, haric, todayIso }) {
+  const izler = new Map();
+  const ekle = (rows, alan) =>
+    rows.forEach((r) => {
+      const key = trLower(r.hasta);
+      if (!key || kartli.has(key) || haric(r.hasta)) return;
+      if (!izler.has(key)) izler.set(key, { hasta: String(r.hasta).trim(), records: [], appointments: [] });
+      izler.get(key)[alan].push(r);
+    });
+  ekle(records.filter((r) => isOrtoKategori(r.kategori) && !anamnezKaydi(r) && r.tarih <= todayIso), 'records');
+  ekle(izRandevulari, 'appointments');
+  const profiller = new Map(hastalar.map((h) => [trLower(h.hasta), h]));
+  return [...izler.entries()].map(([key, iz]) => {
+    const profil = profiller.get(key);
+    const asama = ortoKayittanAsama(iz.records, iz.appointments);
+    return {
+      id: `otomatik:${key}`,
+      otomatik: true,
+      asamaBelirsiz: !asama,
+      kanit: iz,
+      hastaId: profil?.id || '',
+      hasta: profil?.hasta || iz.hasta,
+      telefon: profil?.telefon || '',
+      doktorId,
+      asama: asama || 'ilk_muayene',
+      tedaviTuru: '',
+      cene: '',
+      pekistirmeUst: '',
+      pekistirmeAlt: '',
+      pekistirmeUstTarih: '',
+      pekistirmeAltTarih: '',
+      pekistirmeBaslangic: '',
+      baslangicTarihi: '',
+      sonKontrol: '',
+      sonrakiKontrol: '',
+      sonrakiKontrolBaz: '',
+      kontrolAraligi: varsayilanAralik('', asama),
+      primYuzde,
+      not: '',
+    };
+  });
+}
+
+/** Seans penceresinde "takılı olan" seçenekleri: tedavi ya da pekiştirme */
+export const ORTO_TAKILI = [
+  ...ORTO_TURLER,
+  { id: 'tel', label: 'Lingual Retainer' },
+  { id: 'essix', label: 'Essix Plak' },
+];
+const TEDAVI_TURLERI = new Set(ORTO_TURLER.map((t) => t.id));
+
+/** Seansta öğrenilen süren tedaviler, çene çene (söküm hangi çenede tel kaldığını buradan bilir) */
+export const ortoCevapDonemleri = (cevap = {}) =>
+  ['ust', 'alt']
+    .filter((cene) => TEDAVI_TURLERI.has(cevap[cene]))
+    .map((cene) => ({ key: `cevap:${cene}`, cene, tur: cevap[cene], acik: true }));
+
+/**
+ * Seansta tamamlanan eksik bilgilerden karta yazılacak alanlar (yalnızca değişenler).
+ * cevap: { ust, alt, baslangic }; boş cevap hiçbir şeyi değiştirmez. seans: { islem, tarih, disNo }.
+ */
+export function ortoEksikYama(item, cevap = {}, seans = {}) {
+  const { ust = '', alt = '', baslangic = '' } = cevap;
+  const tedavi = (t) => (TEDAVI_TURLERI.has(t) ? t : '');
+  const tUst = tedavi(ust);
+  const tAlt = tedavi(alt);
+  const yama = {};
+  if (item.otomatik) {
+    // Söküm aşamayı kendi işler ("Pekiştirme aşamasına al"); öteki işlemler kanıta eklenir
+    const { records, appointments } = item.kanit;
+    const sokum = seans.islem === ORTO_ISLEM.sokum;
+    yama.asama =
+      ortoKayittanAsama(seans.islem && !sokum ? [...records, seans] : records, appointments) ||
+      (sokum ? 'aktif' : 'ilk_muayene');
+    if (sokum && yama.asama === 'ilk_muayene') yama.asama = 'aktif';
+    yama.kontrolAraligi = varsayilanAralik('', yama.asama);
+  }
+  if (baslangic) yama.baslangicTarihi = baslangic;
+  if (tUst || tAlt) {
+    yama.asama = 'aktif';
+    yama.tedaviTuru = tUst || tAlt;
+    yama.cene = tUst && tAlt ? 'cift' : tUst ? 'ust' : 'alt';
+    if (item.otomatik || item.kontrolAraligi === varsayilanAralik('', item.asama)) {
+      yama.kontrolAraligi = varsayilanAralik(yama.tedaviTuru);
+    }
+  } else if (ust || alt) {
+    yama.asama = 'pekistirme';
+    yama.kontrolAraligi = varsayilanAralik('', 'pekistirme');
+  }
+  if (ust && !tUst) Object.assign(yama, { pekistirmeUst: ust, pekistirmeUstTarih: seans.tarih });
+  if (alt && !tAlt) Object.assign(yama, { pekistirmeAlt: alt, pekistirmeAltTarih: seans.tarih });
+  return yama;
+}
+
 /**
  * Orto kartı + o hastanın kayıtlarından güncel durumu çıkarır.
  * Son kontrol kayıtlardan okunur; böylece bir kayıt silinir / düzeltilirse takip tarihi de düzelir.
@@ -251,7 +385,7 @@ export function isOrtoKategori(kategori) {
 export function hesaplaOrtoDurum({ kart, records = [], appointments = [], payments = [], todayIso }) {
   const gecerli = records.filter(
     (r) =>
-      ISO.test(r.tarih || '') && r.tarih <= todayIso && !String(r.not || '').includes('[Anamnez]')
+      ISO.test(r.tarih || '') && r.tarih <= todayIso && !anamnezKaydi(r)
   );
   const baslangiclar = gecerli
     .filter((r) => BASLANGIC_ISLEMLERI.has(r.islem))
@@ -390,8 +524,19 @@ export function hesaplaOrtoDurum({ kart, records = [], appointments = [], paymen
 
 const TAKIP_SIRA = { gecmis: 0, belirsiz: 1, yaklasan: 2, normal: 4, randevulu: 5, '': 6 };
 
-/** Tüm orto kartları için durum listesi (en acil en üstte), kartı açılmamış orto hastaları ve randevulular. */
-export function buildOrtoListe({ kartlar = [], records = [], appointments = [], payments = [], todayIso }) {
+/** Tüm orto hastaları için durum listesi (en acil en üstte; kartı olmayanlar otomatik kartla) ve randevulular. */
+export function buildOrtoListe({
+  kartlar: kayitliKartlar = [],
+  records = [],
+  appointments = [],
+  payments = [],
+  izRandevulari = appointments, // geçmiş, iptal ve gelinmeyenler dahil bütün orto randevuları
+  hastalar = [],
+  doktorId = '',
+  primYuzde = null,
+  haric = () => false,
+  todayIso,
+}) {
   const grupla = (rows) => {
     const map = new Map();
     rows.forEach((r) => {
@@ -405,6 +550,19 @@ export function buildOrtoListe({ kartlar = [], records = [], appointments = [], 
   const apt = grupla(appointments);
   const pay = grupla(payments);
 
+  const kartlar = [
+    ...kayitliKartlar,
+    ...otomatikOrtoKartlari({
+      kartli: new Set(kayitliKartlar.map((k) => trLower(k.hasta))),
+      records,
+      izRandevulari,
+      hastalar,
+      doktorId,
+      primYuzde,
+      haric,
+      todayIso,
+    }),
+  ];
   const items = kartlar
     .map((kart) => {
       const key = trLower(kart.hasta);
@@ -424,13 +582,7 @@ export function buildOrtoListe({ kartlar = [], records = [], appointments = [], 
     );
 
   const kartli = new Set(kartlar.map((k) => trLower(k.hasta)));
-  const kartsiz = new Map();
-  [...records, ...appointments].forEach((r) => {
-    const key = trLower(r.hasta);
-    if (key && isOrtoKategori(r.kategori) && !kartli.has(key) && !kartsiz.has(key)) kartsiz.set(key, r.hasta);
-  });
-
-  // Muayene gibi orto kategorisinde olmayan randevular da sayılır: çağıran yalnızca orto randevularını verir
+  // Otomatik kart açılmayanlar (kayıtsız dış hasta) yalnızca randevulularda görünür
   const kartsizRandevulu = [...apt.entries()]
     .filter(([key]) => key && !kartli.has(key))
     .map(([key, rows]) => {
@@ -441,7 +593,6 @@ export function buildOrtoListe({ kartlar = [], records = [], appointments = [], 
 
   return {
     items,
-    kartsizHastalar: Array.from(kartsiz.values()).sort((a, b) => a.localeCompare(b, 'tr-TR')),
     randevuluHastalar,
   };
 }

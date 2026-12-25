@@ -104,14 +104,14 @@ assert.equal(d({ kart: kart(), records: [sokum(ust), sokum(alt)] }).sokumVar, tr
 assert.equal(d({ kart: kart(), records: [sokum('')] }).sokumVar, true);
 assert.equal(d({ kart: kart({ cene: 'ust' }), records: [sokum(ust)] }).sokumVar, true);
 
-// Liste: Türkçe büyük/küçük harf eşleşmesi, sıralama, kartsız hasta
+// Liste: Türkçe büyük/küçük harf eşleşmesi, sıralama, kartı olmayan hastaya otomatik kart
 const liste = buildOrtoListe({
   todayIso: today,
   kartlar: [kart({ hasta: 'B', sonKontrol: '2026-12-01' }), kart({ sonKontrol: '2026-10-01' })],
   records: [{ ...rec('2026-11-20'), hasta: 'AYŞE IŞIK' }, { ...rec('2026-11-20'), hasta: 'Can' }],
 });
 assert.equal(liste.items.find((i) => i.hasta === 'Ayşe Işık').sonKontrol, '2026-11-20');
-assert.deepEqual(liste.kartsizHastalar, ['Can']);
+assert.deepEqual(liste.items.filter((i) => i.otomatik).map((i) => [i.hasta, i.asama, i.sonKontrol]), [['Can', 'aktif', '2026-11-20']]);
 
 // Ödeme kartı hesapları: src/lib/__tests__/paymentCard.test.js (npm test)
 console.log('✓ Orto testleri geçti');

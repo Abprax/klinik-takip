@@ -270,11 +270,42 @@ export const evreSuresi = (e) => (e.id === 'plak' ? (e.gun === null ? '' : e.gun
 export const evreMetni = (item) =>
   item.evreler?.length
     ? item.evreler.map((e) => [EVRE_KISA[e.id], evreSuresi(e)].filter(Boolean).join(' ')).join(' + ')
+    : item.asamaBelirsiz
+    ? 'Aşama Belirsiz'
     : ortoAsama(item.asama).label;
 
 /** Plak tedavisinde kaçıncı plakta: "8/24. plak" / "" */
 export const plakMetni = (d) =>
   d.tur === 'plak' && d.plakNo ? `${d.plakNo}${d.plakToplam ? `/${d.plakToplam}` : ''}. plak` : '';
+
+export const ORTO_EKSIK_LABEL = { asama: 'aşama', tedavi: 'takılı tedavi', cene: 'çene', baslangic: 'başlangıç' };
+
+/**
+ * Tedavisi süren hastada bilinmeyen kart bilgileri; seans penceresi yalnızca bunları sorar.
+ * Anlaşılan ücret sayılmaz: kontrol başına ödeyen hasta olabilir.
+ */
+function ortoEksikleri({ item, donemler, manuel, records }) {
+  if (item.asamaBelirsiz) return ['asama', 'tedavi', 'baslangic'];
+  if (item.asama === 'pekistirme') {
+    const biliniyor =
+      donemler.some((d) => d.acik) ||
+      item.pekistirmeUst ||
+      item.pekistirmeAlt ||
+      records.some((r) => r.islem === ORTO_ISLEM.pekistirme);
+    return biliniyor ? [] : ['tedavi'];
+  }
+  if (item.asama !== 'aktif') return [];
+  const eksik = [];
+  // Braket kaydında çene yazmıyorsa dönem iki çeneye birden yazılır; doğrusu sorulur
+  const cenesiz =
+    !item.cene &&
+    !manuel.some((d) => !d.planli) &&
+    records.some((r) => BASLANGIC_TURU[r.islem] && ortoKayitCeneleri(r.disNo).length === 0);
+  if (donemler.length === 0) eksik.push('tedavi');
+  else if (cenesiz) eksik.push('cene');
+  if (!item.baslangic) eksik.push('baslangic');
+  return eksik;
+}
 
 /**
  * Orto kartının hesaplanmış durumuna (hesaplaOrtoDurum) tedavi dönemlerini, kontrol geçmişini ve
@@ -300,7 +331,13 @@ export function ortoGecmisiEkle({ item, manuel = [], records = [], gelinmeyen = 
   const planliGoster = donemler.length === 0 ? planli : [];
 
   const bekleyen = plakBekleyenler({ item, donemler, records: gecerli, todayIso });
-  const evreler = evreleriBul({ item, donemler, bekleyen, todayIso });
+  const eksikler = ortoEksikleri({ item, donemler, manuel, records: gecerli });
+  // Çenesi bilinmeyen tedavi "Üst + Alt" diye gösterilmez, yalnızca türü yazılır
+  const aktifMetin = (liste) =>
+    eksikler.includes('cene') ? [...new Set(liste.map((d) => donemTurLabel(d.tur)))].join(' + ') : donemOzeti(liste);
+  const evreler = evreleriBul({ item, donemler, bekleyen, todayIso }).map((e) =>
+    e.id === 'aktif' ? { ...e, ozet: aktifMetin(acikAktif) } : e
+  );
 
   const tedavi = (tarih, disNo, islem) => {
     const c = ortoKayitCeneleri(disNo);
@@ -353,12 +390,13 @@ export function ortoGecmisiEkle({ item, manuel = [], records = [], gelinmeyen = 
     ...item,
     donemler,
     planliDonemler: planliGoster,
-    aktifOzet: donemOzeti(acikAktif),
+    aktifOzet: aktifMetin(acikAktif),
     pekistirmeOzet: donemOzeti(acik.filter((d) => pekistirmeDonemi(d.tur))),
     acikOzet: donemOzeti(acik),
     acikGruplar: [...new Set(acik.map((d) => turOf(d.tur).grup))].sort(),
-    tedaviOzet: donemOzeti(acikAktif.length ? acikAktif : acik) || donemOzeti(planliGoster),
+    tedaviOzet: (acikAktif.length ? aktifMetin(acikAktif) : donemOzeti(acik)) || donemOzeti(planliGoster),
     evreler,
+    eksikler,
     plakBekleyenler: bekleyen,
     plakBekliyor: bekleyen.length > 0,
     // Bütün çenelerin aktif tedavisi bitti ama hasta hâlâ Aktif aşamada

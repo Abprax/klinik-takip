@@ -1635,7 +1635,7 @@ export default function App() {
     setConfirmState({
       open: true,
       title: 'Orto Kartını Kaldır',
-      message: `"${item.hasta}" orto takibinden çıkarılsın mı? Hastanın işlem, randevu ve ödeme kayıtları silinmez. Tedavisi biten veya bırakan hastada kartı kaldırmak yerine aşamayı "Bitti" ya da "Bıraktı" yapabilirsiniz.`,
+      message: `"${item.hasta}" orto takibinden çıkarılsın mı? Hastanın işlem, randevu ve ödeme kayıtları silinmez. Orto işlemi veya randevusu olan hasta, bilgileri silinmiş olarak listeye kendiliğinden geri gelir; takipten çıkarmak için aşamayı "Bitti" ya da "Bıraktı" yapın.`,
       onConfirm: async () => {
         setConfirmState((s) => ({ ...s, open: false }));
         showLoading('Orto kartı kaldırılıyor...');
@@ -2069,7 +2069,7 @@ export default function App() {
               acilanListeRef.current = 'orto';
               handleOpenPatientDetail(hastaAdi);
             }}
-            onNewKart={(hasta) => setOrtoKart({ open: true, item: null, hasta: hasta || '' })}
+            onNewKart={(hasta, item = null) => setOrtoKart({ open: true, item, hasta: hasta || '' })}
             onRandevu={handleOrtoRandevu}
             onSeans={(item) => setOrtoSeans({ item, randevu: null })}
           />
@@ -2445,7 +2445,7 @@ export default function App() {
         open={ortoKart.open}
         item={ortoKart.item}
         hasta={ortoKart.hasta}
-        ortoItems={ortoData?.items || []}
+        ortoItems={(ortoData?.items || []).filter((i) => !i.otomatik)}
         patients={patients}
         doctors={doctors}
         defaultPrimYuzde={getOrtoPrimOrani(tarife)}

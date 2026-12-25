@@ -1,6 +1,6 @@
 import { CalendarPlus, ClipboardCheck, MessageCircle, X } from 'lucide-react';
 import { ortoAsama, ortoKontrolMesaji } from '../lib/orto';
-import { EVRE_KISA, evreMetni, evreSuresi, PLAK_TESLIM_GUN } from '../lib/ortoDonem';
+import { EVRE_KISA, evreMetni, ORTO_EKSIK_LABEL, evreSuresi, PLAK_TESLIM_GUN } from '../lib/ortoDonem';
 import { formatDateTR } from '../lib/utils';
 import { buildWaMeUrl, normalizeTurkishPhoneToE164 } from '../lib/whatsappReminderUtils';
 
@@ -39,6 +39,16 @@ export function GrupRozeti({ grup, children }) {
   return <span className={`inline-flex px-2 py-0.5 rounded-md border text-xs font-bold ${ORTO_GRUPLARI[grup].cls}`}>{children || ORTO_GRUPLARI[grup].label}</span>;
 }
 
+/** Kartta bilinmeyenler: "Bilgi Eksik: takılı tedavi, başlangıç". Hasta geldiğinde seans penceresi sorar. */
+export function EksikRozeti({ item }) {
+  if (!item.eksikler?.length) return null;
+  return (
+    <span className="inline-flex px-2 py-0.5 rounded-md border text-xs font-bold bg-amber-50 text-amber-900 border-amber-200">
+      Bilgi Eksik: {item.eksikler.map((e) => ORTO_EKSIK_LABEL[e]).join(', ')}
+    </span>
+  );
+}
+
 const EVRE_CLS = { aktif: 'bg-violet-600', plak: 'bg-amber-600', pekistirme: 'bg-teal-600' };
 
 /** Hastanın evresi: "[Aktif Tedavi · 15. ay] Alt: Şeffaf Plak"; iki evredeyse alt alta. Evre yoksa kart aşaması. */
@@ -47,7 +57,11 @@ export function EvreRozetleri({ item, ozet = true, yatay = false }) {
   if (!item.evreler?.length) {
     return (
       <span className="inline-flex flex-wrap items-center gap-1.5">
-        <AsamaBadge asama={item.asama} />
+        {item.asamaBelirsiz ? (
+          <span className={`${ROZET} bg-slate-100 text-slate-600 border-slate-200`}>{evreMetni(item)}</span>
+        ) : (
+          <AsamaBadge asama={item.asama} />
+        )}
         {ozet && item.tedaviOzet && <span className="text-sm text-slate-600">Planlanan: {item.tedaviOzet}</span>}
       </span>
     );

@@ -7,9 +7,13 @@ import {
   ORTO_CENELER,
   ORTO_ISLEM,
   ORTO_PEKISTIRME_ISLEMDEN,
+  ORTO_TAKILI,
   ortoCeneLabel,
+  ortoCevapDonemleri,
+  ortoEksikYama,
   ortoPekistirmeLabel,
   ortoVarsayilanIslem,
+  ortoTurLabel,
   varsayilanAralik,
 } from '../lib/orto';
 import { acikCene, CENELER, donemTurLabel, pekistirmeDonemi, seansNotuBirlestir, telDonemi } from '../lib/ortoDonem';
@@ -85,6 +89,7 @@ export default function OrtoSeansModal({ item, randevu = null, donemHazir = fals
       odemeTarihi: bugunIso,
       not: '',
       sonrakiNot: '',
+      eksik: { ust: '', alt: '', baslangic: '' }, // kartta bilinmeyip şimdi öğrenilenler
       donem: {}, // çene → { plakNo } (yalnızca değiştirilenler)
     });
     // Yalnızca pencere açılırken doldurulur; arka plan yenilemesi yazılanları silmemeli.
@@ -102,7 +107,21 @@ export default function OrtoSeansModal({ item, randevu = null, donemHazir = fals
   const sokum = f.islem === ORTO_ISLEM.sokum;
   // Tek çene sökülüp diğer çenede tel duruyorsa hasta aktif kalır; o çene ayrıca pekiştirmeye girer.
   const seciliCeneler = tekCene(f.cene) ? [f.cene] : ['ust', 'alt'];
-  const suren = (item.donemler || []).filter((d) => d.acik && !pekistirmeDonemi(d.tur));
+  // Kartta bilinmeyenler sorulur. Takma işleminde tedavi ve çene işlemin kendisinden gelir; muayenede sorulmaz.
+  const eksikler = item.eksikler || [];
+  const eksikSorulur = eksikler.length > 0 && !DONUS_TURU[f.islem] && f.islem !== ORTO_ISLEM.muayene;
+  const takiliSorulur = eksikler.includes('tedavi') || eksikler.includes('cene');
+  const eksikBilgi = eksikSorulur ? f.eksik : {};
+  const kartYamasi = ortoEksikYama(item, eksikBilgi, { islem: f.islem, tarih: f.tarih });
+  const eksikSet = (patch) => {
+    const eksik = { ...f.eksik, ...patch };
+    // Kontrol ve söküm, takılı tedavinin çenesine yazılır
+    const yama = ortoEksikYama(item, eksik, { islem: f.islem, tarih: f.tarih });
+    const ceneye = f.islem === ORTO_ISLEM.kontrol || f.islem === ORTO_ISLEM.sokum;
+    set({ eksik, ...(ceneye && yama.cene ? { cene: yama.cene } : {}) });
+  };
+  const ogrenilen = ortoCevapDonemleri(eksikBilgi);
+  const suren = ogrenilen.length ? ogrenilen : (item.donemler || []).filter((d) => d.acik && !pekistirmeDonemi(d.tur));
   // Bu işlemle biten tedaviler: söküm teli, Essix teslimi çenedeki tedaviyi, sabit tel plak tedavisini bitirir
   const biten = suren.filter(
     (d) =>
@@ -113,11 +132,11 @@ export default function OrtoSeansModal({ item, randevu = null, donemHazir = fals
   );
   const kalanlar = suren.filter((d) => !biten.includes(d));
   const digerleriBitti = kalanlar.length === 0;
-  const bitirebilir = sokum || (item.asama === 'aktif' && biten.length > 0);
+  const bitirebilir = sokum || ((kartYamasi.asama || item.asama) === 'aktif' && biten.length > 0);
   const pekistirmeyeGec = bitirebilir && (f.pekistirmeyeAl ?? digerleriBitti);
   // Kontrolde plak numarası ilerletilebilen dönemler
   const ilerleyen =
-    donemHazir && f.islem === ORTO_ISLEM.kontrol
+    donemHazir && f.islem === ORTO_ISLEM.kontrol && !takiliSorulur
       ? suren.filter((d) => seciliCeneler.includes(d.cene) && d.tur === 'plak')
       : [];
   const donemSet = (d, patch) => set({ donem: { ...f.donem, [d.key]: { ...f.donem[d.key], ...patch } } });
@@ -130,7 +149,8 @@ export default function OrtoSeansModal({ item, randevu = null, donemHazir = fals
   const pekistirmeDurumu = ORTO_PEKISTIRME_ISLEMDEN[f.islem] || '';
   // Plak ölçüsünden sonra teslim ertesi hafta; teslimde pekiştirmedeki hasta 3 aya geçer.
   // Lingual retainer kartın aralığını korur (ör. diğer çenede aktif tel varken 1 ay).
-  let aralik = item.kontrolAraligi;
+  const kartAraligi = kartYamasi.kontrolAraligi || item.kontrolAraligi;
+  let aralik = kartAraligi;
   if (pekistirmeyeGec) aralik = '3a';
   else if (f.islem === ORTO_ISLEM.essixOlcu || plakOlcu) aralik = '1h';
   else if (donusTuru) aralik = varsayilanAralik(donusTuru);
@@ -138,7 +158,7 @@ export default function OrtoSeansModal({ item, randevu = null, donemHazir = fals
   const sonraki = f.sonraki ?? aralikEkle(f.tarih, aralik);
   // Kartın aralığından farklı otomatik tarih açıkça gönderilir; aksi halde kart aralığına göre hesaplanırdı
   const gonderilecekSonraki =
-    f.sonraki || (!pekistirmeyeGec && aralik !== item.kontrolAraligi ? sonraki : '');
+    f.sonraki || (!pekistirmeyeGec && aralik !== kartAraligi ? sonraki : '');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -163,6 +183,7 @@ export default function OrtoSeansModal({ item, randevu = null, donemHazir = fals
     try {
       const res = await saveOrtoSeans({
         item,
+        eksikBilgi,
         randevu,
         tarih: f.tarih,
         islem: f.islem,
@@ -246,6 +267,28 @@ export default function OrtoSeansModal({ item, randevu = null, donemHazir = fals
           onChange={(cene) => set({ cene, pekistirmeyeAl: null })}
         />
       </div>
+
+      {eksikSorulur && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-2.5">
+          <p className="text-sm text-amber-900">
+            <b>Kartta eksik bilgi var.</b> Bildiğinizi işaretleyin, bilmediğinizi boş bırakın; bir sonraki seansta yine sorulur.
+            {eksikler.includes('cene') && ` Kayıtta ${ortoTurLabel(item.tedaviTuru)} yazıyor ama çenesi yazmıyor.`}
+          </p>
+          {takiliSorulur && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <ChipGroup label="Üst çenede takılı olan" options={ORTO_TAKILI} value={f.eksik.ust} allowEmpty onChange={(ust) => eksikSet({ ust })} />
+              <ChipGroup label="Alt çenede takılı olan" options={ORTO_TAKILI} value={f.eksik.alt} allowEmpty onChange={(alt) => eksikSet({ alt })} />
+            </div>
+          )}
+          {eksikler.includes('baslangic') && (
+            <div className="sm:w-1/2">
+              <Field label="Tedavi ne zaman başladı?" hint="Yaklaşık olabilir">
+                <input type="date" max={f.tarih} value={f.eksik.baslangic} onChange={(e) => eksikSet({ baslangic: e.target.value })} className={ORTO_INPUT} />
+              </Field>
+            </div>
+          )}
+        </div>
+      )}
 
       {plakOlcu && (
         <p className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-900">

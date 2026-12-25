@@ -7,6 +7,7 @@ import {
   ORTO_PEKISTIRME_TURLERI,
   ORTO_TURLER,
   ORTO_VARSAYILAN_PRIM,
+  ortoTurLabel,
   varsayilanAralik,
 } from '../lib/orto';
 import { formatTL, toIsoDateLocal } from '../lib/utils';
@@ -18,6 +19,8 @@ import PhoneInput from './PhoneInput';
 
 /** Karttaki tek tür + çene alanından ya da planlanan dönemlerden çene başına tür */
 function ceneTurleri(item) {
+  // Braket kaydında çene yazmıyorsa hangi çene olduğu seçilmelidir; ikisi birden dolu gelmez
+  if (item?.eksikler?.includes('cene')) return { turUst: '', turAlt: '' };
   const plan = item?.planliDonemler || [];
   const tur = (c) =>
     plan.length
@@ -31,11 +34,11 @@ function ceneTurleri(item) {
 function formFromItem(item, hasta, doctors, defaultPrimYuzde = ORTO_VARSAYILAN_PRIM) {
   const ortodontist = doctors.find((d) => d.aktif !== false && isOrtoKategori(d.uzmanlik))?.id || '';
   return {
-    id: item?.id || '',
+    id: item?.otomatik ? '' : item?.id || '',
     hasta: item?.hasta || hasta || '',
     telefon: '',
     doktorId: item ? item.doktorId : ortodontist,
-    asama: item?.asama || 'aktif',
+    asama: item?.asamaBelirsiz ? '' : item?.asama || 'aktif',
     ...ceneTurleri(item),
     // Geçerli (kayıtlardan türetilmiş) durum gösterilir; değiştirilirse bugünün tarihiyle elle düzeltme olur.
     pekistirmeUst: item?.pekistirmeUst || '',
@@ -46,7 +49,7 @@ function formFromItem(item, hasta, doctors, defaultPrimYuzde = ORTO_VARSAYILAN_P
     sonrakiKontrol: item?.elleSonraki ? item.sonrakiKontrol : '',
     kontrolAraligi: item?.kontrolAraligi || '1a',
     primYuzde: item?.primYuzde ?? defaultPrimYuzde,
-    anlasilan: item ? String(item.anlasilan || '') : '',
+    anlasilan: item?.anlasilan ? String(item.anlasilan) : '',
     oncekiOdenen: '',
     not: item?.not || '',
   };
@@ -94,7 +97,8 @@ export default function OrtoKartModal({
   const bugun = toIsoDateLocal(new Date());
   const set = (patch) => setF((s) => ({ ...s, ...patch }));
   // Tedavi başladıysa dönemler hasta panelindeki çene kartlarından düzenlenir; burada ikinci bir kaynak olmasın.
-  const donemVar = !isNew && (item?.donemler || []).length > 0;
+  const ceneEksik = Boolean(item?.eksikler?.includes('cene'));
+  const donemVar = (item?.donemler || []).length > 0 && !ceneEksik;
   const tedaviTuru = donemVar ? item.tedaviTuru : f.turUst || f.turAlt;
   const secilenCene = f.turUst && f.turAlt ? 'cift' : f.turUst ? 'ust' : f.turAlt ? 'alt' : '';
   const cene = donemVar ? item.cene || acikCene(item) : secilenCene;
@@ -103,12 +107,13 @@ export default function OrtoKartModal({
     set({ ...patch, kontrolAraligi: varsayilanAralik(y.turUst || y.turAlt, f.asama) });
   };
   const ortodontistVar = doctors.some((d) => isOrtoKategori(d.uzmanlik));
-  const kalan = (Number(f.anlasilan) || 0) - (isNew ? Number(f.oncekiOdenen) || 0 : item?.odenen || 0);
+  const kalan = (Number(f.anlasilan) || 0) - ((item?.odenen || 0) + (isNew ? Number(f.oncekiOdenen) || 0 : 0));
 
   const submit = async (siradaki) => {
     setError('');
     if (!f.hasta.trim()) return setError('Hasta adını yazınız.');
     if (zatenKartli) return setError('Bu hastanın zaten bir orto kartı var.');
+    if (!f.asama) return setError('Hastanın aşamasını seçin.');
     if (Number(f.oncekiOdenen) > 0 && !f.baslangicTarihi) {
       return setError('Önceden ödenen tutar için tedavinin başlangıç tarihini girin (yaklaşık olabilir).');
     }
@@ -230,6 +235,11 @@ export default function OrtoKartModal({
         </div>
       )}
 
+      {item?.asamaBelirsiz && (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900">
+          Hastanın aşaması kayıtlardan anlaşılamadı; aşağıdan seçin.
+        </p>
+      )}
       <ChipGroup
         label="Aşama"
         options={ORTO_ASAMALAR}
@@ -250,6 +260,11 @@ export default function OrtoKartModal({
         </p>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {ceneEksik && (
+            <p className="sm:col-span-2 text-sm text-amber-900">
+              Kayıtta {ortoTurLabel(item.tedaviTuru)} takıldığı yazıyor ama çenesi yazmıyor. Takılı olan çeneyi seçin.
+            </p>
+          )}
           <ChipGroup label="Üst Çene Tedavisi" options={ORTO_TURLER} value={f.turUst} allowEmpty onChange={(turUst) => turSec({ turUst })} />
           <ChipGroup label="Alt Çene Tedavisi" options={ORTO_TURLER} value={f.turAlt} allowEmpty onChange={(turAlt) => turSec({ turAlt })} />
         </div>

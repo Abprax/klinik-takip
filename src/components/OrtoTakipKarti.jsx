@@ -1,7 +1,7 @@
 import { CalendarHeart } from 'lucide-react';
 import { useRole } from '../lib/role';
 import { formatDateTR } from '../lib/utils';
-import { EvreRozetleri, OrtoActions, TakipBadge } from './OrtoShared';
+import { EksikRozeti, EvreRozetleri, OrtoActions, TakipBadge } from './OrtoShared';
 
 const MAX = 8;
 const BUGUN_CLS = 'bg-violet-600 text-white border-violet-600';
@@ -79,6 +79,7 @@ export default function OrtoTakipKarti({ ortoData, onOpenPatient, onOpenTab, onR
                 {i.bugunku.map((r) => r.islem).filter(Boolean).join(', ')}
               </span>
               <EvreRozetleri item={i} yatay />
+              <EksikRozeti item={i} />
             </div>
           ))}
         </div>

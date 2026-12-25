@@ -6,7 +6,7 @@ import { useRole } from '../lib/role';
 import { formatDateTR, formatTL, toIsoDateLocal } from '../lib/utils';
 import OrtoDonemModal from './OrtoDonemModal';
 import { ErkenBitirModal, AktifeDonModal } from './OrtoDurumModals';
-import { EvreRozetleri, GrupRozeti, ORTO_GRUPLARI, OrtoActions, TakipBadge } from './OrtoShared';
+import { EksikRozeti, EvreRozetleri, GrupRozeti, ORTO_GRUPLARI, OrtoActions, TakipBadge } from './OrtoShared';
 
 const KISA_LISTE = 6;
 const BASLIK = 'text-sm font-bold text-slate-900';
@@ -314,7 +314,8 @@ export default function OrtoPanel({ item, klinikAdi, donemHazir = false, onEdit,
   const { isDoctor } = useRole();
   const [donem, setDonem] = useState(null);
   const [durum, setDurum] = useState('');
-  const duzenlenebilir = !isDoctor && donemHazir;
+  // Otomatik kart henüz veritabanında yoktur: dönemler, bilgileri tamamlanınca düzenlenir
+  const duzenlenebilir = !isDoctor && donemHazir && !item.otomatik;
   const pencere = { item, onClose: () => setDurum(''), onSaved: onChanged, showToast };
   const bugun = toIsoDateLocal(new Date());
   const toplamSure = item.baslangic && item.takipte ? sureMetni(item.baslangic, bugun) : '';
@@ -326,6 +327,7 @@ export default function OrtoPanel({ item, klinikAdi, donemHazir = false, onEdit,
           <h3 className="text-base sm:text-lg font-bold text-slate-900">Ortodonti</h3>
           <EvreRozetleri item={item} ozet={false} yatay />
           <TakipBadge item={item} />
+          <EksikRozeti item={item} />
         </div>
         {!isDoctor && (
           <div className="flex flex-wrap items-center gap-1.5">
@@ -336,16 +338,18 @@ export default function OrtoPanel({ item, klinikAdi, donemHazir = false, onEdit,
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition"
             >
               <Pencil className="w-4 h-4" />
-              Düzenle
+              {item.eksikler.length > 0 ? 'Bilgileri Tamamla' : 'Düzenle'}
             </button>
-            <button
-              type="button"
-              onClick={() => onRemove(item)}
-              title="Orto kartını kaldır"
-              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
-            >
-              <Trash2 className="w-4 h-4" />
-            </button>
+            {!item.otomatik && (
+              <button
+                type="button"
+                onClick={() => onRemove(item)}
+                title="Orto kartını kaldır"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -364,6 +368,13 @@ export default function OrtoPanel({ item, klinikAdi, donemHazir = false, onEdit,
             .join(' · ')}
         </p>
       </div>
+
+      {item.eksikler.length > 0 && !isDoctor && (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900">
+          Bu kart işlem ve randevu kayıtlarından okunabilen bilgilerle dolduruldu. Hasta geldiğinde &quot;Seans İşle&quot; penceresi
+          eksikleri sorar; dosyası elinizdeyse &quot;Bilgileri Tamamla&quot; ile şimdi de girebilirsiniz.
+        </p>
+      )}
 
       {item.sokumVar && !isDoctor && (
         <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2.5 text-sm text-indigo-900">
