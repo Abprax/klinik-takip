@@ -1404,13 +1404,24 @@ function isSameOdontogramChain(a, b) {
   );
 }
 
+// Tarihi belirsiz çoklu implant kaydı diş diş sıralanır: bir dişin tarihli işlemi, kaydı bütün olarak o tarihe
+// taşıyıp öteki dişlerin tarihsiz başlık / protezinden sonraya düşürmesin (implant yerleştirme bunları sıfırlar)
+function splitUndatedImplantByTooth(rec) {
+  if (!isImplantPlacementProcedure(rec.islem)) return [rec];
+  const meta = parseNoteMetadata(rec.not ?? rec.not_text);
+  if (meta.isAnamnez || !(rec.tarih === 'Belirsiz' || meta.isTarihBelirsiz)) return [rec];
+  const disNo = rec.disNo ?? rec.dis_no ?? '';
+  const teeth = isArchOrQuadrantSelection(disNo) ? [] : parseRecordTeeth(disNo);
+  return teeth.length > 1 ? teeth.map((t) => ({ ...rec, disNo: String(t) })) : [rec];
+}
+
 /**
  * Sıra: anamnez (klinik öncesi) → çapasız tarihsizler → tarihli kayıtlar. Tarihi belirsiz klinik kayıt,
  * aynı diş + zincirdeki tarihli komşusunun tarih / saatini alır: önce gelen aşama varsa onun arkasına,
  * yoksa sonraki aşamanın önüne yerleşir. Eşit tarih / saatte klinik aşama sırası belirleyicidir.
  */
 function sortRecordsChronologicalForOdontogram(records) {
-  const entries = (records || []).map((rec) => {
+  const entries = (records || []).flatMap(splitUndatedImplantByTooth).map((rec) => {
     const meta = parseNoteMetadata(rec.not ?? rec.not_text);
     const isBel = rec.tarih === 'Belirsiz' || meta.isTarihBelirsiz;
     const order = getOdontogramClinicalOrder(rec.islem);

@@ -189,3 +189,32 @@ describe('odontogram: implant sökümü', () => {
     expect(computePatientOdontogram([...kayitlar, rec(IMPL, '45', '2026-10-01')])[45]).toMatchObject({ implant: true, extracted: false });
   });
 });
+
+describe('odontogram: tarihi belirsiz çoklu implant kaydı', () => {
+  const BASLIK = `${IMPL_PREFIX} — İyileşme Başlığı (Gingiva Former) Açma / Takma`;
+  const belirsiz = { saat: '', not: '[Tarih Belirsiz]' };
+
+  it('bir dişe tarihli başlık girilince öteki dişin tarihsiz başlığı kaybolmaz', () => {
+    const map = computePatientOdontogram([
+      rec(IMPL, '14, 24, 25, 27', 'Belirsiz', belirsiz),
+      rec(BASLIK, '14', 'Belirsiz', belirsiz),
+      rec(BASLIK, '24, 25, 27', '2026-11-13'),
+    ]);
+    [14, 24, 25, 27].forEach((d) => {
+      expect(map[d].implant).toBe(true);
+      expect(map[d].implantStage).toBe('healing');
+      expect(map[d].history).toHaveLength(2);
+    });
+  });
+
+  it('bir dişe tarihli başlık girilince öteki dişin tarihsiz teslim edilmiş protezi kaybolmaz', () => {
+    const map = computePatientOdontogram([
+      rec(IMPL, '14, 24', 'Belirsiz', belirsiz),
+      rec(IMPL_PREFIX, '14', 'Belirsiz', { ...belirsiz, teslimDurumu: 'Teslim Edildi' }),
+      rec(BASLIK, '24', '2026-11-13'),
+    ]);
+    expect(map[14].implantStage).toBe('abutment');
+    expect(map[14].crown).toBe('delivered');
+    expect(map[24].implantStage).toBe('healing');
+  });
+});
