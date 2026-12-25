@@ -1,12 +1,12 @@
-// Cerrahi ve Ortodonti "Randevulu Hastalar" görünümünün ortak parçaları.
+// Cerrahi, Ortodonti ve Protez listelerinin / "Randevulu Hastalar" görünümünün ortak parçaları.
 import { formatDateTR, formatDoctorName } from '../lib/utils';
 
 /** Tüm İşlemler (N) + yalnızca hastası olan işlem grupları. Sayılar hasta sayısıdır. */
-export function IslemFiltresi({ gruplar, toplam, secili, onSec, aktifCls }) {
-  const secenekler = [{ id: 'tumu', label: 'Tüm İşlemler', sayi: toplam }, ...gruplar.filter((g) => g.sayi > 0)];
+export function IslemFiltresi({ gruplar, toplam, secili, onSec, aktifCls, baslik = 'İşlem Filtresi', tumuLabel = 'Tüm İşlemler' }) {
+  const secenekler = [{ id: 'tumu', label: tumuLabel, sayi: toplam }, ...gruplar.filter((g) => g.sayi > 0)];
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <span className="text-xs font-bold text-slate-500 mr-1">İşlem Filtresi</span>
+      <span className="text-xs font-bold text-slate-500 mr-1">{baslik}</span>
       {secenekler.map((g) => (
         <button
           key={g.id}

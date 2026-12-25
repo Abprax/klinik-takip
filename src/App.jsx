@@ -1,5 +1,5 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { Bell, CheckCircle2, ClipboardPen, Scissors, Smile, Users, Wallet, X } from 'lucide-react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Bell, CheckCircle2, ClipboardPen, Layers, Scissors, Smile, Users, Wallet, X } from 'lucide-react';
 import { MONTHS_TR } from './lib/constants';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { APP_VERSION, checkForAppUpdate, isNativeUpdatable } from './lib/updater';
@@ -9,6 +9,7 @@ import { isHamMacrodentalRandevu, macrodentalIslemOner } from './lib/macrodental
 import { findOrtoItem, isOrtoKategori, ORTO_CENELER, ortoVarsayilanIslem } from './lib/orto';
 import { detectProcedureMeta, getDeliveryFollowUpIslem, getOrtoPrimOrani } from './lib/procedureCatalog';
 import { hekimPrimsizDonemde } from './lib/primsizDonem';
+import { buildProtezListe, protezRandevuTaslagi } from './lib/protezTakip';
 import {
   buildRoleValue,
   canWriteDoctorItem,
@@ -48,6 +49,7 @@ import {
   FILM_URL_TTL_SECONDS,
   getAppData,
   getCerrahiData,
+  getProtezData,
   getDoctors,
   getFilms,
   getFilmSignedUrls,
@@ -74,6 +76,7 @@ import AppointmentModal from './components/AppointmentModal';
 import BackupModal, { triggerJsonDownload } from './components/BackupModal';
 import CerrahiModals from './components/CerrahiModals';
 import CerrahiTakipKarti from './components/CerrahiTakipKarti';
+import ProtezTakipKarti from './components/ProtezTakipKarti';
 import ChangePasswordModal from './components/ChangePasswordModal';
 import ChangeRequestsModal from './components/ChangeRequestsModal';
 import EditFilmModal from './components/EditFilmModal';
@@ -108,6 +111,7 @@ import WhatsAppZipImportModal from './components/WhatsAppZipImportModal';
 // Sekmeler ilk açıldıklarında yüklenir (ilk açılış paketini küçültür).
 const BorclarTab = lazy(() => import('./components/BorclarTab'));
 const CerrahiTab = lazy(() => import('./components/CerrahiTab'));
+const ProtezTab = lazy(() => import('./components/ProtezTab'));
 const DoctorsTab = lazy(() => import('./components/DoctorsTab'));
 const EksikBilgilerTab = lazy(() => import('./components/EksikBilgilerTab'));
 const LabTab = lazy(() => import('./components/LabTab'));
@@ -154,6 +158,7 @@ const TAB_TO_PATH = {
   hastalar: '/hastalar',
   orto: '/ortodonti',
   cerrahi: '/cerrahi',
+  protez: '/protez',
   borclar: '/borclar',
   eksik: '/eksik-bilgiler',
   randevu: '/randevu-vardiya',
@@ -170,10 +175,11 @@ const HASTA_ALT_SEKMELERI = [
   { id: 'hastalar', label: 'Tüm Hastalar', Icon: Users },
   { id: 'orto', label: 'Ortodonti', Icon: Smile },
   { id: 'cerrahi', label: 'Cerrahi', Icon: Scissors },
+  { id: 'protez', label: 'Protez', Icon: Layers },
   { id: 'borclar', label: 'Borçlar', Icon: Wallet, yonetici: true },
   { id: 'eksik', label: 'Eksik Bilgiler', Icon: ClipboardPen },
 ];
-const HASTA_LISTELERI = ['orto', 'cerrahi', 'borclar', 'eksik'];
+const HASTA_LISTELERI = ['orto', 'cerrahi', 'protez', 'borclar', 'eksik'];
 
 const PATH_TO_TAB = {
   '/': 'bugun',
@@ -184,6 +190,7 @@ const PATH_TO_TAB = {
   '/hastalarim': 'hastalar',
   '/ortodonti': 'orto',
   '/cerrahi': 'cerrahi',
+  '/protez': 'protez',
   '/borclar': 'borclar',
   '/eksik-bilgiler': 'eksik',
   '/randevu-vardiya': 'randevu',
@@ -196,7 +203,7 @@ const PATH_TO_TAB = {
 };
 
 // Doktor hesabının erişebildiği sekmeler (Tarife ve klinik geneli Rapor yöneticiye aittir)
-const DOCTOR_TABS = ['bugun', 'ekle', 'doktorlar', 'hastalar', 'orto', 'cerrahi', 'eksik', 'randevu', 'filmler', 'lab', 'recete', 'notlar'];
+const DOCTOR_TABS = ['bugun', 'ekle', 'doktorlar', 'hastalar', 'orto', 'cerrahi', 'protez', 'eksik', 'randevu', 'filmler', 'lab', 'recete', 'notlar'];
 const DOCTOR_TAB_LABELS = { doktorlar: { desktopLabel: 'Hakedişim', mobileLabel: 'Hakediş' } };
 
 function parseRouteFromLocation() {
@@ -275,7 +282,7 @@ export default function App() {
   const [ortoSeans, setOrtoSeans] = useState({ item: null, randevu: null });
   const ortoLoadSeqRef = useRef(0);
   const ortoDirtyRef = useRef(false);
-  // Hasta kartı orto / cerrahi listesinden açıldıysa geri tuşu o listeye döner
+  // Hasta kartı orto / cerrahi / protez listesinden açıldıysa geri tuşu o listeye döner
   const acilanListeRef = useRef('');
 
   // Cerrahi takibi
@@ -284,6 +291,16 @@ export default function App() {
   const [cerrahiLoading, setCerrahiLoading] = useState(false);
   const [cerrahiModal, setCerrahiModal] = useState(null);
   const cerrahiLoadSeqRef = useRef(0);
+
+  // Protez takibi: kayıt + lab + randevudan, başlığı takılan dişler cerrahi verisinden gelir
+  const [protezData, setProtezData] = useState(null);
+  const [protezError, setProtezError] = useState('');
+  const [protezLoading, setProtezLoading] = useState(false);
+  const protezLoadSeqRef = useRef(0);
+  const protezListe = useMemo(
+    () => protezData && buildProtezListe({ ...protezData, cerrahiIsleri: cerrahiData?.protezIsleri || [] }),
+    [protezData, cerrahiData]
+  );
 
   // Ana sayfadaki "1 aydır ödeme yapmayanlar" listesi
   const [odemeHastalari, setOdemeHastalari] = useState([]);
@@ -515,11 +532,27 @@ export default function App() {
     }
   }, []);
 
-  // Orto ve cerrahi takibi işlem, randevu ve ödemeden türetildiği için günlük özetle birlikte yenilenir.
+  const loadProtez = useCallback(async () => {
+    const seq = ++protezLoadSeqRef.current;
+    setProtezLoading(true);
+    try {
+      const data = await getProtezData();
+      if (seq !== protezLoadSeqRef.current) return;
+      setProtezData(data);
+      setProtezError('');
+    } catch (err) {
+      if (seq === protezLoadSeqRef.current) setProtezError(err?.message || 'Protez hastaları yüklenemedi.');
+    } finally {
+      if (seq === protezLoadSeqRef.current) setProtezLoading(false);
+    }
+  }, []);
+
+  // Orto, cerrahi ve protez takibi işlem, randevu ve ödemeden türetildiği için günlük özetle birlikte yenilenir.
   const loadTodayDashboard = useCallback(
     async ({ silent = true } = {}) => {
       loadOrto();
       loadCerrahi();
+      loadProtez();
       if (!silent) setTodayDashboardLoading(true);
       try {
         const data = await getTodayDashboardData();
@@ -532,7 +565,7 @@ export default function App() {
         if (!silent) setTodayDashboardLoading(false);
       }
     },
-    [showToast, loadOrto, loadCerrahi]
+    [showToast, loadOrto, loadCerrahi, loadProtez]
   );
 
   // Ödeme takibi bütün hastalar üzerinden hesaplanır; yalnızca yönetici ana sayfadayken çekilir.
@@ -721,10 +754,10 @@ export default function App() {
     }
   }, [showLoading, hideLoading, showToast]);
 
-  // Orto / cerrahi listeleri de hastaların genel cari bilgisini kullanır
+  // Orto / cerrahi / protez listeleri de hastaların genel cari bilgisini kullanır
   useEffect(() => {
     if (!session || !role || role.rol === 'pasif' || patientsLoaded) return;
-    if (activeTab === 'orto' || activeTab === 'cerrahi') loadPatientsOverview({ silent: true });
+    if (['orto', 'cerrahi', 'protez'].includes(activeTab)) loadPatientsOverview({ silent: true });
   }, [session, role, activeTab, patientsLoaded, loadPatientsOverview]);
 
   const loadFilmsList = useCallback(async () => {
@@ -804,18 +837,21 @@ export default function App() {
     [scheduleView, scheduleDate, getScheduleRangeFor, loadWaReminderMeta, showLoading, hideLoading, showToast]
   );
 
-  // Randevu, Cerrahi ve Orto ekranları aynı randevu / işlem verisinden beslenir: herhangi birinde
+  // Randevu, Cerrahi, Protez ve Orto ekranları aynı randevu / işlem verisinden beslenir: herhangi birinde
   // yapılan değişiklikten sonra diğerleri de yenilenir (çizelge yalnızca bir kez açıldıysa, sessizce).
   const scheduleSyncRef = useRef({ loaded: false, view: 'daily', date: '' });
   scheduleSyncRef.current = { loaded: scheduleLoaded, view: scheduleView, date: scheduleDate };
   const syncLinkedViews = useCallback(
-    async ({ schedule = true, orto = true, cerrahi = true } = {}) => {
-      if (orto) loadOrto();
-      if (cerrahi) loadCerrahi();
+    async ({ schedule = true, takipler = true } = {}) => {
+      if (takipler) {
+        loadOrto();
+        loadCerrahi();
+        loadProtez();
+      }
       const s = scheduleSyncRef.current;
       if (schedule && s.loaded) await loadSchedule(s.view, s.date, { silent: true });
     },
-    [loadOrto, loadCerrahi, loadSchedule]
+    [loadOrto, loadCerrahi, loadProtez, loadSchedule]
   );
 
   // Başka bir cihazda / sekmede randevu değişirse açık ekranlar da kendini yeniler
@@ -997,6 +1033,10 @@ export default function App() {
       if (tabId === 'bugun') loadTodayDashboard({ silent: true });
       else if (tabId === 'orto') loadOrto();
       else if (tabId === 'cerrahi') loadCerrahi();
+      else if (tabId === 'protez') {
+        loadCerrahi();
+        loadProtez();
+      }
       else if (tabId === 'filmler' && !filmsLoaded) loadFilmsList();
       else if (tabId === 'hastalar' && !patientsLoaded) loadPatientsOverview();
       else if (tabId === 'randevu') loadSchedule(scheduleView, scheduleDate);
@@ -1009,6 +1049,7 @@ export default function App() {
       loadTodayDashboard,
       loadOrto,
       loadCerrahi,
+      loadProtez,
       loadFilmsList,
       loadPatientsOverview,
       loadSchedule,
@@ -1488,7 +1529,7 @@ export default function App() {
     if (currentPatientDetail) await handleOpenPatientDetail(currentPatientDetail.hastaAdi, { pushUrl: false });
     if (activeTab === 'hastalar') await loadPatientsOverview();
     // Cerrahi / Orto ekranından yapılan değişiklik randevu çizelgesine de yansır (sekme açık olmasa da)
-    await syncLinkedViews({ orto: false, cerrahi: false });
+    await syncLinkedViews({ takipler: false });
   };
 
   const handleOrtoRandevu = (item) => {
@@ -1502,6 +1543,20 @@ export default function App() {
       defaultHasta: item.hasta,
       defaultIslem: ortoVarsayilanIslem(item),
       defaultDisNo: ORTO_CENELER.find((c) => c.id === item.cene)?.bolge || '',
+    });
+  };
+
+  const handleProtezRandevu = (hasta, is) => {
+    const t = protezRandevuTaslagi(is, protezData.todayIso);
+    setApptModalState({
+      open: true,
+      editingAppt: null,
+      defaultDate: t.tarih,
+      defaultStart: '09:00',
+      defaultDoktorId: t.doktorId,
+      defaultHasta: hasta,
+      defaultIslem: t.islem,
+      defaultDisNo: t.disNo,
     });
   };
 
@@ -1954,6 +2009,13 @@ export default function App() {
                   onOpenTab={() => handleSwitchTab('cerrahi')}
                   onAction={handleCerrahiAction}
                 />
+                <ProtezTakipKarti
+                  liste={protezListe}
+                  klinikAdi={protezData?.klinikAdi}
+                  onOpenPatient={ozettenHastaAc}
+                  onOpenTab={() => handleSwitchTab('protez')}
+                  onRandevu={handleProtezRandevu}
+                />
                 <OrtoTakipKarti
                   ortoData={ortoData}
                   onOpenPatient={ozettenHastaAc}
@@ -2028,6 +2090,28 @@ export default function App() {
               handleOpenPatientDetail(hastaAdi);
             }}
             onAction={handleCerrahiAction}
+          />
+        )}
+
+        {visibleTab === 'protez' && (
+          <ProtezTab
+            liste={protezListe}
+            klinikAdi={protezData?.klinikAdi}
+            error={protezError || (cerrahiData ? '' : cerrahiError)}
+            loading={protezLoading}
+            onRefresh={() => {
+              loadCerrahi();
+              loadProtez();
+            }}
+            patientsOverview={patientsOverview}
+            doctors={doctors}
+            showToast={showToast}
+            onOpenPatient={(hastaAdi) => {
+              handleSwitchTab('hastalar');
+              acilanListeRef.current = 'protez';
+              handleOpenPatientDetail(hastaAdi);
+            }}
+            onRandevu={handleProtezRandevu}
           />
         )}
 

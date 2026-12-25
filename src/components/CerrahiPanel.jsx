@@ -99,7 +99,7 @@ export default function CerrahiPanel({ item, klinikAdi, tabloHazir = true, onAct
                 Düzenle
               </button>
             )}
-            {yazabilir && item.gorevler.length > 0 && (
+            {yazabilir && (item.gorevler.length > 0 || item.protezIsleri.length > 0) && (
               <button type="button" onClick={() => onAction('kapat', item)} className={BTN_SADE}>
                 Takipten Çıkar
               </button>

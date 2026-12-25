@@ -7,7 +7,6 @@ import { BilgiButonu, BilgiEksikBadge, CerrahiActions, GorevBadge } from './Cerr
 const ILK = 8;
 const BASLIKLAR = [
   ['dikis', 'dikiş'],
-  ['baslik', 'başlık sonrası ölçü'],
   ['kontrol', 'aylık kontrol'],
   ['ust_yapi', 'üst yapı zamanı'],
   ['implant', 'implant zamanı'],

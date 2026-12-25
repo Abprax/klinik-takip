@@ -1126,6 +1126,23 @@ const HIZLI_ATLANAN = new Set(['tirnak', 'gecici', 'mockup', 'kontrol']);
 const ERKEN_ASAMALAR = new Set(['iyilesme', 'olcu1', 'olcu2', 'olcu', 'preparasyon']);
 
 /**
+ * Devam eden vakanın ulaşılan en ileri aşamasından sonraki aşaması (isteğe bağlı aşamalar atlanır).
+ * @returns { asama, key, islem } — malzemesi belli olmayan vakada islem boştur
+ */
+export function vakaSiradakiAsama(v) {
+  const bos = { asama: '', key: '', islem: '' };
+  const matDef = getMaterialDef(v.material);
+  // Malzemesi henüz belli olmayan (yalnız cerrahisi girilmiş) implant vakasında sıradaki aşama iyileşmedir
+  if (!matDef) return v.aile === 'implant' ? { ...bos, key: 'iyilesme' } : bos;
+  const keys = matDef.stages.map((s) => stageKeyOf(s));
+  const reached = keys.reduce((max, k, idx) => (v.stageKeys.includes(k) ? idx : max), -1);
+  const kismiTeslim = v.deliveredTeeth.length > 0 && v.kalanTeeth.length > 0;
+  const idx = kismiTeslim ? keys.indexOf('teslim') : keys.findIndex((k, i) => i > reached && !HIZLI_ATLANAN.has(k));
+  if (idx < 0) return bos;
+  return { asama: matDef.stages[idx], key: keys[idx], islem: `${matDef.name} — ${matDef.stages[idx]}` };
+}
+
+/**
  * Aktif (teslim edilmemiş) implant üstü / diş destekli sabit protez vakaları için tek tıkla seçim özeti.
  * - siradakiIslem: vakanın malzemesi + ulaşılan en ileri aşamadan sonraki mantıklı aşama
  * - siradakiDisler: erken aşamalarda (iyileşme / ölçüler) implant ya da prep dişleri; altyapı provasında
@@ -1169,32 +1186,7 @@ export function getActiveProtezQuickPresets(records = [], { labItems = [] } = {}
             : prepDisleri
           : tumDisler;
 
-      // Ulaşılan en ileri aşama ve sıradaki aşama
-      const matDef = getMaterialDef(v.material);
-      const keys = matDef ? matDef.stages.map((s) => stageKeyOf(s)) : [];
-      const reached = keys.reduce((max, k, idx) => (v.stageKeys.includes(k) ? idx : max), -1);
-      let siradakiAsama = '';
-      let siradakiKey = '';
-      if (matDef) {
-        if (kismiTeslim) {
-          const tIdx = keys.indexOf('teslim');
-          if (tIdx >= 0) {
-            siradakiAsama = matDef.stages[tIdx];
-            siradakiKey = 'teslim';
-          }
-        } else {
-          for (let i = reached + 1; i < keys.length; i += 1) {
-            if (HIZLI_ATLANAN.has(keys[i])) continue;
-            siradakiAsama = matDef.stages[i];
-            siradakiKey = keys[i];
-            break;
-          }
-        }
-      } else if (v.aile === 'implant') {
-        // Malzemesi henüz belli olmayan (yalnız cerrahisi girilmiş) vaka: sıradaki aşama iyileşme
-        siradakiKey = 'iyilesme';
-      }
-      const siradakiIslem = matDef && siradakiAsama ? `${matDef.name} — ${siradakiAsama}` : '';
+      const { asama: siradakiAsama, key: siradakiKey, islem: siradakiIslem } = vakaSiradakiAsama(v);
 
       let siradakiDisler;
       if (!siradakiKey || ERKEN_ASAMALAR.has(siradakiKey) || siradakiKey === 'altyapi') {

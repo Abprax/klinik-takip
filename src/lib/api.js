@@ -55,7 +55,8 @@ import {
 } from './paymentCard';
 import {
   AMELIYAT_ONCESI,
-  buildCerrahiListe,
+  cerrahiDurumlari,
+  cerrahiTakipListesi,
   cerrahiRandevuluListe,
   CERRAHI_BILGI_TUR,
   CERRAHI_ISLEM,
@@ -8980,7 +8981,7 @@ export async function getCerrahiData() {
         detectProcedureMeta(a.islem).kategori === CERRAHI_KATEGORI
     );
 
-  const items = buildCerrahiListe({
+  const durumlar = cerrahiDurumlari({
     todayIso,
     hastalar,
     kartlar: (kartRes.data || []).map((k) => ({
@@ -9019,10 +9020,13 @@ export async function getCerrahiData() {
       createdAt: l.created_at || '',
     })),
   });
+  const items = cerrahiTakipListesi(durumlar);
   return {
     todayIso,
     tabloHazir,
     bilgiTakibi,
+    // Başlığı takılıp ölçü aşamasına geçen dişler: Protez sekmesinde izlenir
+    protezIsleri: durumlar.flatMap((d) => d.protezIsleri.map((p) => ({ ...p, hasta: d.hasta }))),
     kopruBagli: Boolean(waAyar && isBridgeOnline(waAyar.kopruDurumu, waAyar.kopruSonGorulme)),
     klinikAdi: waAyar?.klinikAdi || 'Kliniğimiz',
     cerrahId: doctors.find((d) => d.aktif !== false && cerrahlar.has(d.id))?.id || '',
@@ -9040,6 +9044,36 @@ export async function getCerrahiData() {
           (cerrahlar.has(a.doktorId) || a.islem !== CERRAHI_ISLEM.kontrol)
       ),
     }),
+  };
+}
+
+// Protez sekmesi: bütün hastaların protez ve implant kayıtları + lab hareketleri + ileri tarihli randevular
+export async function getProtezData() {
+  const todayIso = toIsoDateLocal(new Date());
+  const [hastaRes, kayitRes, labRes, randevuRes, waAyar] = await Promise.all([
+    fetchAllRows(() => supabase.from('hastalar').select('id, hasta_adi, telefon').order('id')),
+    fetchAllRows(() =>
+      supabase
+        .from(kayitOkumaTablosu())
+        .select('id, hasta, tarih, islem, kategori, dis_no, doktor_id, not_text, teslim_durumu, created_at')
+        .in('kategori', ['Protez', 'İmplant', CERRAHI_KATEGORI])
+        .order('id')
+    ),
+    fetchAllRows(() => supabase.from('lab_isleri').select('*').order('created_at').order('id')),
+    fetchAllRows(() =>
+      supabase.from('randevular').select('*').gte('tarih', todayIso).eq('durum', 'Planlandı').order('id')
+    ),
+    isDoctorRole() ? null : getWaReminderSettings().catch(() => null),
+  ]);
+  const err = [hastaRes, kayitRes, labRes, randevuRes].find((r) => r.error)?.error;
+  if (err) throw err;
+  return {
+    todayIso,
+    klinikAdi: waAyar?.klinikAdi || 'Kliniğimiz',
+    hastalar: (hastaRes.data || []).map((h) => ({ id: h.id, hasta: h.hasta_adi || '', telefon: h.telefon || '' })),
+    records: (kayitRes.data || []).map(mapRecordRow),
+    labItems: (labRes.data || []).map(mapLabRow),
+    appointments: (randevuRes.data || []).map(mapAppointmentRow),
   };
 }
 

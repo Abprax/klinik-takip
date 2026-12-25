@@ -35,7 +35,6 @@ export function gorevDurumu(g) {
   }
   if (g.durum === 'gecmis') return [`${g.gecikmeGun} gün geçti`, 'bg-rose-50 text-rose-700 border-rose-200'];
   if (g.durum === 'zamani') {
-    if (g.belirsiz) return ['zamanı geldi (başlık tarihi belirsiz)', 'bg-amber-100 text-amber-900 border-amber-300'];
     return g.erken
       ? [`bakılabilir, hedef ${formatDateTR(g.hedef)}`, 'bg-amber-50 text-amber-900 border-amber-200']
       : ['zamanı geldi', 'bg-amber-100 text-amber-900 border-amber-300'];

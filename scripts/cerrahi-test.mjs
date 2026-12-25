@@ -12,6 +12,8 @@ try {
   const rec = (tarih, islem, disNo = '', x = {}) => ({ id: `k${++no}`, hasta: 'Ayşe Işık', tarih, islem, disNo, not: '', doktorId: 'cerrah', ...x });
   const d = (records, todayIso, o = {}) => hesaplaCerrahiDurum({ hasta: 'Ayşe Işık', records, todayIso, ...o });
   const g = (durum, tur) => durum.gorevler.find((x) => x.tur === tur);
+  // Başlığı takılmış, ölçüsü alınmamış işler Protez sekmesine geçer
+  const pi = (durum) => durum.protezIsleri.find((x) => x.tur === 'baslik');
 
   // Süreler
   assert.deepEqual(iyilesmeSuresi('2026-01-10', false), { min: '2026-04-10', hedef: '2026-04-10' });
@@ -61,9 +63,9 @@ try {
   assert.equal(g(d(yarim, '2026-04-11'), 'ust_yapi').dis, '46');
   assert.equal(g(d([...yarim, rec('2026-04-11', I.sokum, '46')], '2026-04-12'), 'ust_yapi'), undefined);
 
-  // İyileşme başlığından sonra 7-10 gün, ölçüyle kapanır
-  assert.deepEqual([g(d(yarim, '2026-04-17'), 'baslik').durum, g(d(yarim, '2026-04-17'), 'baslik').dis], ['zamani', '36']);
-  assert.equal(g(d([...yarim, rec('2026-04-18', 'İmplant Üstü Porselen — Ölçü Postu ile Ölçü (1. Ölçü)', '36')], '2026-04-19'), 'baslik'), undefined);
+  // İyileşme başlığından sonra iş proteze geçer, ölçüyle kapanır
+  assert.deepEqual([pi(d(yarim, '2026-04-17')).tarih, pi(d(yarim, '2026-04-17')).dis], ['2026-04-10', [36]]);
+  assert.equal(pi(d([...yarim, rec('2026-04-18', 'İmplant Üstü Porselen — Ölçü Postu ile Ölçü (1. Ölçü)', '36')], '2026-04-19')), undefined);
 
   // Çekimde yalnızca dikiş işlemi girildiyse takip; düz çekim takip başlatmaz
   assert.equal(d([rec('2026-01-10', 'Çekim', '18')], '2026-01-17').takipEdilir, false);
@@ -114,7 +116,7 @@ try {
       d([anImplant, anBaslik], '2026-02-01'),
       d([rec('2024-01-10', I.implant, '36'), rec('2024-06-10', 'İmplant Üstü Porselen — Simantasyon / Vidalama ve Teslim', '36')], '2026-02-01'),
     ].map((x) => x.cerrahiHastasi),
-    [false, true, true, true]
+    [false, true, false, true] // yalnız eski başlığı olan hasta Protez sekmesinde izlenir
   );
   assert.ok(belirsizTarih.implantlar.every((i) => i.eski && i.ustYapida && i.tarih === '' && i.protez === 'takildi'));
   // Protez durumu dişin son protez işlemine göre
@@ -199,8 +201,8 @@ try {
   const yeniden = (ek, gun = '2026-01-12') => d([...protezli, ...ek], gun);
   const desiman = rec('2026-01-10', 'İmplant Üstü Protez Desimantasyonu (Abutment ile Çıktı)', '36');
   const tekrarBaslik = rec('2026-01-10', `${pr}İyileşme Başlığı (Gingiva Former) Açma / Takma`, '36');
-  assert.equal(g(yeniden([desiman, tekrarBaslik]), 'baslik'), undefined);
-  assert.equal(g(yeniden([tekrarBaslik]), 'baslik'), undefined); // desimantasyon girilmese de protezden anlaşılır
+  assert.equal(pi(yeniden([desiman, tekrarBaslik])).yeniden, true);
+  assert.equal(pi(yeniden([tekrarBaslik])).yeniden, true); // desimantasyon girilmese de protezden anlaşılır
   // Yeniden açılan başlık görev üretmez; hasta Cerrahi listesine girmez
   const tekrar = yeniden([desiman, tekrarBaslik]);
   assert.deepEqual([tekrar.gorevler, tekrar.takipEdilir, tekrar.asama], [[], false, 'bitti']);
@@ -219,7 +221,7 @@ try {
   // Ameliyat takibindeki hastada aşama "Ameliyat Oldu" kalır
   assert.equal(yeniden([desiman, tekrarBaslik, rec('2026-01-10', I.implant, '46')]).asama, 'takip');
   // Başka dişte ilk kez açılan başlık takip edilmeye devam eder
-  assert.ok(g(yeniden([rec('2026-01-10', `${pr}İyileşme Başlığı (Gingiva Former) Açma / Takma`, '46')]), 'baslik'));
+  assert.equal(pi(yeniden([rec('2026-01-10', `${pr}İyileşme Başlığı (Gingiva Former) Açma / Takma`, '46')])).yeniden, false);
   // "Dikiş atıldı mı?" yanıtı: Hayır → dikiş hatırlatması yok; Evet → "Sütür Atma" kaydıyla 7-10 gün
   {
     const yok = { not: '[Marka: OMNIcon] Dikiş atılmadı' };
@@ -228,9 +230,9 @@ try {
     assert.ok(!T.cerrahiBilgiMetni({ item: dikissiz }).includes('Dikiş'));
     const b = rec('2026-01-10', `${pr}İyileşme Başlığı (Gingiva Former) Açma / Takma`, '36');
     const s = rec('2026-01-10', 'Sütür Atma', '36', { doktorId: 'baska' });
-    // Dikişli başlık: dikiş alımı ve ölçü ayrı iş; ölçü randevusu varken dikiş randevulu görünür
+    // Dikişli başlık: dikiş alınana kadar cerrahide; ölçü randevusu varken dikiş randevulu görünür
     const ikisi = d([b, s], '2026-01-17');
-    assert.deepEqual(ikisi.gorevler.map((x) => [x.tur, x.tarih, x.son]), [['dikis', '2026-01-17', '2026-01-20'], ['baslik', '2026-01-17', '2026-01-20']]);
+    assert.deepEqual([ikisi.gorevler.map((x) => [x.tur, x.tarih, x.son]), ikisi.protezIsleri], [[['dikis', '2026-01-17', '2026-01-20']], []]);
     const olcu = (tarih) => ({ hasta: 'Ayşe Işık', tarih, baslangicSaati: '10:00', durum: 'Planlandı', islem: `${pr}Ölçü Postu ile Ölçü (1. Ölçü)`, disNo: '36' });
     assert.equal(g(d([b, s], '2026-01-17', { appointments: [olcu('2026-01-19')] }), 'dikis').randevu.tarih, '2026-01-19');
     assert.equal(g(d([b, s], '2026-01-17', { appointments: [olcu('2026-02-19')] }), 'dikis').randevu, null);
@@ -239,12 +241,12 @@ try {
     assert.equal(g(d([b, s, olcuKaydi('2026-01-18')], '2026-01-18'), 'dikis'), undefined);
     assert.ok(g(d([b, s, olcuKaydi('2026-01-12')], '2026-01-18'), 'dikis'));
     assert.equal(g(d([b, s, rec('2026-01-18', I.dikisAlma)], '2026-01-18'), 'dikis'), undefined);
-    // Dikişsiz başlıkta yalnızca ölçü işi kalır
-    assert.deepEqual(d([{ ...b, not: 'Dikiş atılmadı' }], '2026-01-17').gorevler.map((x) => x.tur), ['baslik']);
+    // Dikişsiz başlık doğrudan proteze geçer
+    assert.deepEqual([d([{ ...b, not: 'Dikiş atılmadı' }], '2026-01-17').gorevler, pi(d([{ ...b, not: 'Dikiş atılmadı' }], '2026-01-17')).dis], [[], [36]]);
     assert.deepEqual([I.implant, I.immediat, b.islem, I.greft, 'Çekim'].map(C.dikisSorulur), [true, true, true, false, false]);
   }
   // İlk açılış (öncesinde protez işlemi yok) takip edilir
-  assert.ok(g(d([protezli[0]], '2025-06-08'), 'baslik'));
+  assert.ok(pi(d([protezli[0]], '2025-06-08')));
 
   // Anamnez / tarihi belirsiz girilen başlık: protez aşaması girilmemişse ölçü zamanı gelmiştir
   const an = '[Anamnez] [Tarih Belirsiz]';
@@ -254,15 +256,15 @@ try {
     rec('2026-12-04', 'İmplant Üstü Porselen — İyileşme Başlığı Açma', '15', { not: an }),
   ];
   const eskiD = d(eski, '2026-12-12');
-  assert.deepEqual([g(eskiD, 'baslik').durum, g(eskiD, 'baslik').dis, g(eskiD, 'baslik').belirsiz, eskiD.takipEdilir], ['zamani', '15', true, true]);
-  assert.equal(eskiD.gorevler.length, 1);
+  assert.deepEqual([pi(eskiD).tarih, pi(eskiD).dis, eskiD.takipEdilir], ['', [15], true]);
+  assert.deepEqual([eskiD.gorevler.length, eskiD.protezIsleri.length], [0, 1]);
   // Ölçü girilince kapanır
-  assert.equal(g(d([...eski, rec('2026-12-13', `${pr}Ölçü Postu ile Ölçü (1. Ölçü)`, '15')], '2026-12-14'), 'baslik'), undefined);
+  assert.equal(pi(d([...eski, rec('2026-12-13', `${pr}Ölçü Postu ile Ölçü (1. Ölçü)`, '15')], '2026-12-14')), undefined);
   // Dişte protez kaydı (anamnez dahil) ya da söküm varsa beklenmez
-  assert.equal(g(d([...eski, rec('2026-12-04', 'İmplant Üstü Porselen', '15', { not: an })], '2026-12-12'), 'baslik'), undefined);
-  assert.equal(g(d([...eski, rec('2026-12-10', I.sokum, '15')], '2026-12-12'), 'baslik'), undefined);
+  assert.equal(pi(d([...eski, rec('2026-12-04', 'İmplant Üstü Porselen', '15', { not: an })], '2026-12-12')), undefined);
+  assert.equal(pi(d([...eski, rec('2026-12-10', I.sokum, '15')], '2026-12-12')), undefined);
   // Takipten çıkarılan hastada tekrar çıkmaz
-  assert.equal(g(d(eski, '2026-12-12', { kart: { id: 'c', asama: 'bitti', asamaTarihi: '2026-12-05' } }), 'baslik'), undefined);
+  assert.equal(pi(d(eski, '2026-12-12', { kart: { id: 'c', asama: 'bitti', asamaTarihi: '2026-12-05' } })), undefined);
 
   // İmplant REF listesi
   const K = await vite.ssrLoadModule('/src/lib/implantKatalog.js');

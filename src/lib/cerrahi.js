@@ -66,6 +66,8 @@ const DIKISLI = kume([
 ]);
 
 export const SUTUR_ISLEM = 'Sütür Atma';
+/** Başlık takılı implantta ilk protez adımı; malzemesi belli değilse varsayılan */
+export const ILK_OLCU_ISLEM = 'İmplant Üstü Porselen — Ölçü Postu ile Ölçü (1. Ölçü)';
 export const isSutur = (islem) => trLower(islem) === trLower(SUTUR_ISLEM);
 /** "Dikiş atıldı mı?" sorusuna Hayır denince işlemin notuna yazılır; dikiş hatırlatması çıkmaz */
 export const DIKIS_ATILMADI = 'Dikiş atılmadı';
@@ -93,7 +95,6 @@ export const cerrahiAsama = (id) => CERRAHI_ASAMALAR.find((a) => a.id === id) ||
 
 export const GOREV_TURLERI = {
   dikis: 'Dikiş Alımı',
-  baslik: 'Başlık Sonrası Ölçü',
   kontrol: 'Aylık Kontrol',
   ust_yapi: 'Üst Yapı Zamanı',
   implant: 'İmplant Zamanı (Greft Sonrası)',
@@ -104,7 +105,6 @@ const DIKIS_MAX = 10;
 const DIKIS_HABER = 2; // dikiş gününden kaç gün önce listeye girer
 export const PANSUMAN_GUN = 5; // daha erken yapılan pansuman dikiş alma sayılmaz (aynı işlem adı kullanılıyor)
 const DIKIS_UNUTULDU = 30; // kaydı girilmemiş eski dikişler listeyi doldurmasın
-const BASLIK_UNUTULDU = 120;
 const UST_YAPI_HABER = 7;
 /** Bu kadar günden eski ameliyatta "bilgilendirme verilmedi" uyarısı çıkmaz */
 export const BILGI_GUN = 14;
@@ -269,15 +269,13 @@ export function hesaplaCerrahiDurum({
   const planliTumu = appointments.filter((a) => a.durum === 'Planlandı' && a.tarih >= todayIso).sort(randevuSirala);
   // İyileşme başlığından sonraki protez aşaması randevuları (1. ölçü, prova, teslim vb.) cerrahi randevusu değildir
   const planli = planliTumu.filter((a) => !isImplantUstuSonrasi(a.islem));
-  const protezRandevusuVar = (dis = []) =>
-    planliTumu.some((a) => isImplantUstuSonrasi(a.islem) && kesisir(disler(a.disNo), dis));
 
   const gorevler = [];
   const ekle = (g) => {
     const kalanGun = gunFarki(todayIso, g.tarih);
     const sonGun = gunFarki(todayIso, g.son);
     // Aylar sonraki başka bir randevu, bugün alınması gereken dikişi "randevulu" göstermemeli
-    const sinir = gunEkle(g.son > todayIso ? g.son : todayIso, ['dikis', 'baslik'].includes(g.tur) ? 7 : 45);
+    const sinir = gunEkle(g.son > todayIso ? g.son : todayIso, g.tur === 'dikis' ? 7 : 45);
     gorevler.push({
       ...g,
       kalanGun,
@@ -290,80 +288,83 @@ export function hesaplaCerrahiDurum({
     });
   };
 
-  // Dikiş ve iyileşme başlığı: 7-10 gün. Dikiş, dikiş alımı işlenince; başlık, ölçü aşamasına geçilince kapanır.
-  // Başlık günü "Sütür Atma" da girildiyse dikiş alımı ve ölçü ayrı işlerdir; girilmediyse tek iş (ölçü) sayılır.
+  // Dikiş: 7-10 gün, dikiş alımı işlenince kapanır.
   const dikisTarihleri = new Map();
   const sonradanTakilan = basliklar
     .map((r) => ({ ...r, dis: r.dis.filter((d) => !ameliyattaTakilan(r, d)), disli: r.dis.length > 0 }))
     .filter((r) => r.dis.length > 0 || !r.disli);
-  const ilkBasliklar = sonradanTakilan.filter((r) => !yenidenAcilis(r));
-  const dikisEkle = (r, tur) => {
-    const key = `${r.tarih}|${tur}`;
-    const g = dikisTarihleri.get(key) || { tur, tarih: r.tarih, dis: new Set() };
-    r.dis.forEach((d) => g.dis.add(d));
-    dikisTarihleri.set(key, g);
-  };
-  [...kayitlar.filter((r) => DIKISLI.has(r.ad) && !dikisAtilmadi(r)), ...suturler].forEach((r) =>
-    dikisEkle(r, !suturGunleri.has(r.tarih) && ilkBasliklar.some((b) => b.tarih === r.tarih) ? 'baslik' : 'dikis')
-  );
-  ilkBasliklar.forEach((r) => dikisEkle(r, 'baslik'));
-  dikisTarihleri.forEach((g) => {
-    const { tarih } = g;
-    const baslikliDikis = g.tur === 'dikis' && sonradanTakilan.some((b) => b.tarih === tarih);
-    const gecen = gunFarki(tarih, todayIso);
-    if (!acik(tarih) || gecen > (g.tur === 'baslik' ? BASLIK_UNUTULDU : DIKIS_UNUTULDU)) return;
-    if (g.tur === 'dikis' && alimlar.some((a) => gunFarki(tarih, a) >= PANSUMAN_GUN)) return;
+  [...kayitlar.filter((r) => DIKISLI.has(r.ad) && !dikisAtilmadi(r)), ...suturler].forEach((r) => {
+    const dis = dikisTarihleri.get(r.tarih) || new Set();
+    r.dis.forEach((d) => dis.add(d));
+    dikisTarihleri.set(r.tarih, dis);
+  });
+  dikisTarihleri.forEach((disSet, tarih) => {
+    const dis = [...disSet];
+    const baslikliDikis = sonradanTakilan.some((b) => b.tarih === tarih);
+    if (!acik(tarih) || gunFarki(tarih, todayIso) > DIKIS_UNUTULDU) return;
+    if (alimlar.some((a) => gunFarki(tarih, a) >= PANSUMAN_GUN)) return;
     // Ölçü / prova için gelen hastanın dikişi de alınmıştır
     if (
       baslikliDikis &&
-      ustYapilar.some((u) => !basliklar.includes(u) && gunFarki(tarih, u.tarih) >= PANSUMAN_GUN && kesisir(u.dis, [...g.dis]))
-    )
-      return;
-    if (
-      g.tur === 'baslik' &&
-      (protezRandevusuVar([...g.dis]) || ustYapilar.some((u) => u.tarih > tarih && !basliklar.includes(u)))
+      ustYapilar.some((u) => !basliklar.includes(u) && gunFarki(tarih, u.tarih) >= PANSUMAN_GUN && kesisir(u.dis, dis))
     )
       return;
     ekle({
-      tur: g.tur,
+      tur: 'dikis',
       kaynak: tarih,
       olcuRandevusu: baslikliDikis,
-      dis: [...g.dis].join(', '),
+      dis: dis.join(', '),
       tarih: gunEkle(tarih, DIKIS_MIN),
       son: gunEkle(tarih, DIKIS_MAX),
       haber: DIKIS_HABER,
     });
   });
 
+  // Protez sekmesine geçen işler: başlığı takılmış, dikişi kalmamış ve henüz protez adımı girilmemiş dişler.
+  // Dikişi alınmamış başlık cerrahide "Dikiş Alımı" olarak bekler. Cerrahi görevi değildir.
+  const protezIsleri = [];
+  const dikisBekliyor = (r) =>
+    gorevler.some((g) => g.tur === 'dikis' && g.kaynak >= r.tarih && kesisir(disler(g.dis), r.dis));
+  const baslikIsleri = new Map();
+  sonradanTakilan
+    .filter(
+      (r) =>
+        acik(r.tarih) &&
+        !dikisBekliyor(r) &&
+        !ustYapilar.some((u) => u.tarih > r.tarih && !basliklar.includes(u) && kesisir(u.dis, r.dis)) &&
+        !kayitlar.some((s) => s.ad === trLower(CERRAHI_ISLEM.sokum) && s.tarih >= r.tarih && kesisir(s.dis, r.dis))
+    )
+    .forEach((r) => {
+      const yeniden = yenidenAcilis(r);
+      const key = `${r.tarih}|${yeniden}`;
+      const is = baslikIsleri.get(key) || { tarih: r.tarih, yeniden, dis: new Set() };
+      r.dis.forEach((d) => is.dis.add(d));
+      baslikIsleri.set(key, is);
+    });
+  baslikIsleri.forEach((is) => protezIsleri.push({ tur: 'baslik', ...is, dis: [...is.dis] }));
+
   // Anamnez / tarihi belirsiz girilen başlık: dişe protez işlemi girilmemişse ölçü zamanı gelmiş sayılır.
   // Dişte başka protez kaydı (eski ya da yeni, anamnez dahil) veya söküm varsa beklenmez.
-  const eskiBasliklar = new Map();
+  const eskiBaslikDisleri = new Set();
+  let eskiBaslikVar = false;
   tumKayitlar
     .filter((r) => (r.meta.isAnamnez || r.meta.isTarihBelirsiz) && r.ad.startsWith('implant üstü') && r.ad.includes('iyileşme başlığı'))
     .filter((r) => acik(r.tarih))
     .forEach((r) => {
-      const dis = r.dis.filter(
-        (d) =>
-          !protezRandevusuVar([d]) &&
-          !tumKayitlar.some(
-            (u) =>
-              ((u.ad.startsWith('implant üstü') && !u.ad.includes('iyileşme başlığı')) || u.ad === trLower(CERRAHI_ISLEM.sokum)) &&
-              kesisir(u.dis, [d])
-          )
-      );
-      if (r.dis.length && dis.length === 0) return;
-      if (
-        !r.dis.length &&
-        (protezRandevusuVar() || tumKayitlar.some((u) => u.ad.startsWith('implant üstü') && !u.ad.includes('iyileşme başlığı')))
-      )
-        return;
-      const set = eskiBasliklar.get(r.tarih) || new Set();
-      dis.forEach((d) => set.add(d));
-      eskiBasliklar.set(r.tarih, set);
+      const protezli = (d) =>
+        tumKayitlar.some(
+          (u) =>
+            ((u.ad.startsWith('implant üstü') && !u.ad.includes('iyileşme başlığı')) || u.ad === trLower(CERRAHI_ISLEM.sokum)) &&
+            kesisir(u.dis, d)
+        );
+      const dis = r.dis.filter((d) => !protezli([d]));
+      if (r.dis.length ? dis.length === 0 : protezli([])) return;
+      eskiBaslikVar = true;
+      dis.forEach((d) => eskiBaslikDisleri.add(d));
     });
-  eskiBasliklar.forEach((disSet, kaynak) => {
-    ekle({ tur: 'baslik', kaynak, dis: [...disSet].join(', '), belirsiz: true, tarih: todayIso, son: todayIso, haber: DIKIS_HABER });
-  });
+  if (eskiBaslikVar) {
+    protezIsleri.push({ tur: 'baslik', tarih: '', yeniden: false, dis: [...eskiBaslikDisleri] });
+  }
 
   // Üst yapı: implantın üstüne protez işlemi girilene ya da implant sökülene kadar beklenir
   const elleUstYapi = ISO.test(kart?.ustYapiTarihi || '') ? kart.ustYapiTarihi : '';
@@ -434,6 +435,14 @@ export function hesaplaCerrahiDurum({
     }
   }
 
+  // Bütün dişlerinde başlık ameliyatta takılmış implantın süresi dolunca doğrudan ölçü alınır: iş proteze geçer
+  for (let i = gorevler.length - 1; i >= 0; i -= 1) {
+    const g = gorevler[i];
+    if (g.tur !== 'ust_yapi' || !g.hepsiBaslikli || g.hedef > todayIso) continue;
+    gorevler.splice(i, 1);
+    protezIsleri.push({ tur: 'ust_yapi', tarih: g.hedef, yeniden: false, dis: disler(g.dis) });
+  }
+
   const SIRA = { gecmis: 0, zamani: 1, yaklasan: 2, bekliyor: 3 };
   gorevler.sort((a, b) => SIRA[a.durum] - SIRA[b.durum] || a.tarih.localeCompare(b.tarih));
 
@@ -468,6 +477,7 @@ export function hesaplaCerrahiDurum({
       )
       .map((a) => a.tarih),
     gorevler,
+    protezIsleri,
     sonKontrol,
     sonAmeliyat: ameliyatlar[0]?.tarih || '',
     randevu: planli[0] || null,
@@ -489,8 +499,8 @@ const aciliyet = (i) => {
   return i.gorevler.length ? 5 : 6;
 };
 
-/** Kartı olan veya takip gerektiren kaydı bulunan bütün hastalar, en acil en üstte. */
-export function buildCerrahiListe({
+/** Kaydı veya kartı olan bütün hastaların cerrahi durumu (takip gerektirmeyenler dahil), en acil en üstte. */
+export function cerrahiDurumlari({
   kartlar = [],
   hastalar = [],
   records = [],
@@ -544,7 +554,6 @@ export function buildCerrahiListe({
         telefon: profil?.telefon || '',
       };
     })
-    .filter((i) => i.takipEdilir)
     .sort(
       (a, b) =>
         aciliyet(a) - aciliyet(b) ||
@@ -554,6 +563,10 @@ export function buildCerrahiListe({
         a.hasta.localeCompare(b.hasta, 'tr-TR')
     );
 }
+
+/** Kartı olan veya takip gerektiren kaydı bulunan hastalar */
+export const cerrahiTakipListesi = (durumlar) => durumlar.filter((i) => i.takipEdilir);
+export const buildCerrahiListe = (veri) => cerrahiTakipListesi(cerrahiDurumlari(veri));
 
 /** Cerrahi listesi, filtre ve sayımlar için: yalnızca anamnez implantı olanlar hariç */
 export const cerrahiHastalari = (items) => (items || []).filter((i) => i.cerrahiHastasi);
@@ -635,13 +648,11 @@ export function cerrahiRandevuTaslagi(item, gorev, { todayIso, cerrahId = '' }) 
   if (gorev.tur === 'implant') {
     return { tarih: sonrakiCumartesi(enErken(gorev.tarih)), doktorId: cerrah, islem: CERRAHI_ISLEM.implant, disNo: gorev.dis };
   }
-  const ilkOlcu = 'İmplant Üstü Porselen — Ölçü Postu ile Ölçü (1. Ölçü)';
   const islem = {
     dikis: CERRAHI_ISLEM.dikisAlma,
-    baslik: ilkOlcu,
     kontrol: CERRAHI_ISLEM.kontrol,
     ust_yapi: gorev.hepsiBaslikli
-      ? ilkOlcu
+      ? ILK_OLCU_ISLEM
       : 'İmplant Üstü Porselen — İyileşme Başlığı (Gingiva Former) Açma / Takma',
   }[gorev.tur];
   // Bir kısmında başlık zaten takılıysa açma randevusu yalnızca kalan dişler içindir
@@ -653,7 +664,6 @@ export function cerrahiRandevuTaslagi(item, gorev, { todayIso, cerrahId = '' }) 
 export function cerrahiMesaji(item, gorev, klinik = 'Kliniğimiz') {
   const konu = {
     dikis: 'ameliyat sonrası dikişlerinizin alınma zamanı geldi.',
-    baslik: 'iyileşme başlığı sonrası dikiş ve ölçü randevunuzun zamanı geldi.',
     kontrol: 'implant tedavinizin aylık kontrol zamanı geldi.',
     ust_yapi: 'implantınızın iyileşme süresi tamamlanıyor. Üst yapı (diş) aşaması için sizi kontrole bekliyoruz.',
     implant: 'kemik grefti sonrası iyileşme süreniz tamamlanıyor. İmplant aşaması için sizi kontrole bekliyoruz.',
