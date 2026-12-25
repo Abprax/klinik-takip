@@ -933,9 +933,6 @@ export default function WhatsAppRemindersModal({
                         <span className="inline-flex items-center gap-1 text-slate-700 font-medium">
                           <Phone className="w-3.5 h-3.5 text-slate-400" />
                           {phoneInfo.display}
-                          {item.iletisimKisi && (
-                            <span className="text-sky-700 font-semibold">({item.iletisimKisi})</span>
-                          )}
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 text-rose-700 font-semibold">
