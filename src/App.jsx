@@ -8,6 +8,7 @@ import { cerrahiRandevuTaslagi, dikisSorulur, findCerrahiItem, hesaplaCerrahiDur
 import { isHamMacrodentalRandevu, macrodentalIslemOner } from './lib/macrodentalIslem';
 import { findOrtoItem, isOrtoKategori, ORTO_CENELER, ortoVarsayilanIslem } from './lib/orto';
 import { detectProcedureMeta, getDeliveryFollowUpIslem, getOrtoPrimOrani } from './lib/procedureCatalog';
+import { hekimPrimsizDonemde } from './lib/primsizDonem';
 import {
   buildRoleValue,
   canWriteDoctorItem,
@@ -1645,6 +1646,7 @@ export default function App() {
       getSelectedToothCount(appt.disNo) || 1,
       tarifeNow
     );
+    const donemPrimsiz = hekimPrimsizDonemde(doctors, appt.doktorId, appt.tarih);
     const needsLabQuestion = hasLabAutomation(appt.islem);
     // Teslim aşamasında teslim formu sorulacağı için pencere her zaman açılır
     const apptMeta = detectProcedureMeta(appt.islem, tarifeNow);
@@ -1673,13 +1675,13 @@ export default function App() {
         executeAppointmentArrival(appt, false);
         return;
       }
-      if (evalRes.isMixedPrimEligibility && !hasPrimsizTag(appt.not) && rawUnit > 0) {
+      if (evalRes.isMixedPrimEligibility && !hasPrimsizTag(appt.not) && !donemPrimsiz && rawUnit > 0) {
         showToast(getKanalUstuDolguValidationError(evalRes, { allowMixedPrim: false }), 'error');
         return;
       }
     }
 
-    const primless = hasPrimsizTag(appt.not) || rawUnit === 0;
+    const primless = hasPrimsizTag(appt.not) || donemPrimsiz || rawUnit === 0;
     const needsDikis = dikisSorulur(appt.islem);
     if (primless && !needsLabQuestion && !isDeliveryStage && !needsSiman && !needsDikis) {
       executeAppointmentArrival(appt, false);
@@ -1689,6 +1691,7 @@ export default function App() {
       appt,
       unitPrim: primless ? 0 : rawUnit,
       primless,
+      donemPrimsiz: donemPrimsiz && rawUnit > 0,
       labAction: needsLabQuestion ? 'done' : '',
       followUpIslem,
       dentin: followUpIslem ? { teslim: '', labAction: '' } : null,
@@ -2557,6 +2560,9 @@ export default function App() {
                     {arrivalPrompt.followUpIslem ? 'Teslim Birim Primi' : 'Tarife Birim Primi'}:{' '}
                     {formatTL(arrivalPrompt.unitPrim)}
                   </p>
+                )}
+                {arrivalPrompt.donemPrimsiz && (
+                  <p className="text-xs text-amber-700 font-semibold mt-1">Hekim primsiz dönemde: prim 0 ₺</p>
                 )}
               </div>
             </div>

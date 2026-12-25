@@ -33,6 +33,7 @@ import {
   parseTimeRange,
   toIsoDateLocal,
 } from '../lib/utils';
+import { hekimPrimsizDonemde } from '../lib/primsizDonem';
 import DoctorSelect from './DoctorSelect';
 import Odontogram from './Odontogram';
 import { KanalUstuDolguBanner } from './SharedUI';
@@ -319,10 +320,15 @@ export default function EditRecordModal({
 
   if (!record) return null;
 
-  const previewTotalPrim = Math.max(1, Number(adet) || 1) * Math.max(0, Number(birimPrim) || 0);
+  // Hekimin primsiz döneminde prim, tarifeden ne hesaplanırsa hesaplansın 0 ₺ gösterilir ve yazılır
+  const donemdeMi = (doktorVal, tarihVal, belirsizVal) =>
+    hekimPrimsizDonemde(doctors, doktorVal, belirsizVal ? 'Belirsiz' : tarihVal, record.olusturmaZamani);
+  const donemPrimsiz = donemdeMi(doktorId, tarih, tarihBelirsiz);
+  const revDonemPrimsiz = donemdeMi(doktorId, revTarih, false);
+  const previewTotalPrim = donemPrimsiz ? 0 : Math.max(1, Number(adet) || 1) * Math.max(0, Number(birimPrim) || 0);
   const previewTotalUcret = Math.max(1, Number(adet) || 1) * Math.max(0, Number(birimUcret) || 0);
   const revPreviewTotal =
-    Math.max(1, Number(record.adet || adet) || 1) * Math.max(0, Number(revBirimPrim) || 0);
+    revDonemPrimsiz ? 0 : Math.max(1, Number(record.adet || adet) || 1) * Math.max(0, Number(revBirimPrim) || 0);
 
   const computeUnitFor = (
     islemVal,
@@ -343,11 +349,18 @@ export default function EditRecordModal({
     return unit !== null ? unit : 0;
   };
 
-  // Hekim boşaltılınca prim 0; hekimsiz kayda hekim atanınca tarifeden yeniden hesaplanır
+  // Hekim boşaltılınca prim 0; hekimsiz kayda hekim atanınca veya primsiz dönemden çıkılınca tarifeden yeniden hesaplanır
   const handleDoktorChange = (val) => {
     setDoktorId(val);
     if (!val) setBirimPrim(0);
-    else if (!doktorId) setBirimPrim(computeUnitFor(islem, teslimDurumu, noteMeta.isPrimsiz, disNo, val));
+    else if (!doktorId || (donemPrimsiz && !donemdeMi(val, tarih, tarihBelirsiz)))
+      setBirimPrim(computeUnitFor(islem, teslimDurumu, noteMeta.isPrimsiz, disNo, val));
+  };
+
+  const handleTarihChange = (tarihVal, belirsizVal) => {
+    setTarih(tarihVal);
+    setTarihBelirsiz(belirsizVal);
+    if (donemPrimsiz && !donemdeMi(doktorId, tarihVal, belirsizVal)) setBirimPrim(computeUnitFor(islem, teslimDurumu));
   };
 
   // Çekim: diş seçimi değişince ön/arka diş primine göre birim prim yeniden hesaplanır
@@ -477,7 +490,7 @@ export default function EditRecordModal({
     }
     if (isKanalUstu && patientRecordsLoaded) {
       const kanalErr = getKanalUstuDolguValidationError(kanalUstuEval, {
-        allowMixedPrim: noteMeta.isPrimsiz || noteMeta.isAnamnez || Number(birimPrim) === 0,
+        allowMixedPrim: noteMeta.isPrimsiz || noteMeta.isAnamnez || donemPrimsiz || Number(birimPrim) === 0,
       });
       if (kanalErr) {
         setFormError(kanalErr);
@@ -541,7 +554,7 @@ export default function EditRecordModal({
       islem: islem.trim(),
       adet: Math.max(1, Number(adet) || 1),
       birimPrim:
-        isKanalUstu && patientRecordsLoaded && kanalUstuEval?.primBlocked
+        donemPrimsiz || (isKanalUstu && patientRecordsLoaded && kanalUstuEval?.primBlocked)
           ? 0
           : Math.max(0, Number(birimPrim) || 0),
       birimUcret: Math.max(0, Number(birimUcret) || 0),
@@ -561,7 +574,7 @@ export default function EditRecordModal({
     }
     if (isRevKanalUstu && patientRecordsLoaded) {
       const revErr = getKanalUstuDolguValidationError(revKanalUstuEval, {
-        allowMixedPrim: Number(revBirimPrim) === 0,
+        allowMixedPrim: revDonemPrimsiz || Number(revBirimPrim) === 0,
       });
       if (revErr) {
         setFormError(revErr);
@@ -580,7 +593,7 @@ export default function EditRecordModal({
       newTarih: revTarih,
       newSaat: saatVal,
       newBirimPrim:
-        isRevKanalUstu && patientRecordsLoaded && revKanalUstuEval?.primBlocked
+        revDonemPrimsiz || (isRevKanalUstu && patientRecordsLoaded && revKanalUstuEval?.primBlocked)
           ? 0
           : Math.max(0, Number(revBirimPrim) || 0),
       newBirimUcret: Math.max(0, Number(revBirimUcret) || 0),
@@ -716,7 +729,7 @@ export default function EditRecordModal({
                 hasPatient={Boolean(hasta.trim())}
                 isLoading={!patientRecordsLoaded}
                 evalResult={revKanalUstuEval}
-                isPrimsizOrAnamnez={Number(revBirimPrim) === 0}
+                isPrimsizOrAnamnez={revDonemPrimsiz || Number(revBirimPrim) === 0}
               />
             )}
 
@@ -729,12 +742,14 @@ export default function EditRecordModal({
                   type="number"
                   min={0}
                   step="any"
-                  disabled={Boolean(isRevKanalUstu && patientRecordsLoaded && revKanalUstuEval?.primBlocked)}
-                  value={revBirimPrim}
+                  disabled={revDonemPrimsiz || Boolean(isRevKanalUstu && patientRecordsLoaded && revKanalUstuEval?.primBlocked)}
+                  value={revDonemPrimsiz ? 0 : revBirimPrim}
                   onChange={(e) => setRevBirimPrim(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm font-bold outline-none disabled:opacity-60"
                 />
-                {isRevKanalUstu && patientRecordsLoaded && revKanalUstuEval?.primBlocked ? (
+                {revDonemPrimsiz ? (
+                  <div className="text-xs text-amber-700 font-semibold mt-1">Hekim primsiz dönemde: 0 ₺ sabit</div>
+                ) : isRevKanalUstu && patientRecordsLoaded && revKanalUstuEval?.primBlocked ? (
                   <div className="text-xs text-amber-700 font-semibold mt-1">
                     Kanal primi işlendiği için 0 ₺ sabit
                   </div>
@@ -789,7 +804,7 @@ export default function EditRecordModal({
                   type="date"
                   disabled={tarihBelirsiz}
                   value={tarih}
-                  onChange={(e) => setTarih(e.target.value)}
+                  onChange={(e) => handleTarihChange(e.target.value, tarihBelirsiz)}
                   className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm outline-none disabled:opacity-50"
                 />
               </div>
@@ -858,7 +873,7 @@ export default function EditRecordModal({
                   <input
                     type="checkbox"
                     checked={tarihBelirsiz}
-                    onChange={(e) => setTarihBelirsiz(e.target.checked)}
+                    onChange={(e) => handleTarihChange(tarih, e.target.checked)}
                     className="w-4 h-4 rounded text-amber-600"
                   />
                   <span className="text-sm font-medium text-slate-700">Tarih Belirsiz</span>
@@ -1072,7 +1087,7 @@ export default function EditRecordModal({
                 hasPatient={Boolean(hasta.trim())}
                 isLoading={!patientRecordsLoaded}
                 evalResult={kanalUstuEval}
-                isPrimsizOrAnamnez={noteMeta.isPrimsiz || noteMeta.isAnamnez}
+                isPrimsizOrAnamnez={noteMeta.isPrimsiz || noteMeta.isAnamnez || donemPrimsiz}
               />
             )}
 
@@ -1155,12 +1170,14 @@ export default function EditRecordModal({
                   type="number"
                   min={0}
                   step="any"
-                  disabled={Boolean(isKanalUstu && patientRecordsLoaded && kanalUstuEval?.primBlocked)}
-                  value={birimPrim}
+                  disabled={donemPrimsiz || Boolean(isKanalUstu && patientRecordsLoaded && kanalUstuEval?.primBlocked)}
+                  value={donemPrimsiz ? 0 : birimPrim}
                   onChange={(e) => setBirimPrim(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm font-bold text-emerald-700 outline-none disabled:opacity-60"
                 />
-                {isKanalUstu && patientRecordsLoaded && kanalUstuEval?.primBlocked ? (
+                {donemPrimsiz ? (
+                  <div className="text-xs text-amber-700 font-semibold mt-0.5">Hekim primsiz dönemde: 0 ₺ sabit</div>
+                ) : isKanalUstu && patientRecordsLoaded && kanalUstuEval?.primBlocked ? (
                   <div className="text-xs text-amber-700 font-semibold mt-0.5">
                     Kanal primi işlendiği için 0 ₺ sabit
                   </div>

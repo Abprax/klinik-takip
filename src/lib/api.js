@@ -74,6 +74,7 @@ import {
 } from './cerrahi';
 import { katalogBirlestir, ogrenilecekler, refDuzelt } from './implantKatalog';
 import { hesaplaOdemeDurumu, tahsilatToplami } from './odemeTakip';
+import { primsizDonemde } from './primsizDonem';
 import { MESAJ_BEKLEME_GUN, ODEME_ARAMA_TUR, ODEME_MESAJ_TUR } from './borcTakip';
 import { cakisanRandevular } from './randevuCakisma';
 import { ayniIslem, kaydinRandevusu, planliKardesler, randevuKayitlari } from './randevuIslemleri';
@@ -245,6 +246,8 @@ async function getCurrentUser() {
 // ---------------------------------------------------------------------------
 
 function mapDoctorRow(row) {
+  // Hekim başına tek satır; ilişki dizi olarak da dönebilir
+  const donem = [row.doktor_primsiz_donemleri || []].flat()[0];
   return {
     id: row.id,
     adSoyad: row.ad_soyad || '',
@@ -254,6 +257,7 @@ function mapDoctorRow(row) {
     telefon: row.telefon || '',
     aktif: row.aktif !== false,
     not: row.not_text || '',
+    primsizDonem: donem ? { baslangic: donem.baslangic || '', bitis: donem.bitis || '' } : null,
     createdAt: row.created_at || '',
   };
 }
@@ -466,19 +470,64 @@ function sortRecordsChronological(records) {
 // DOKTORLAR
 // ---------------------------------------------------------------------------
 
+const DOKTOR_SUTUNLARI = '*, doktor_primsiz_donemleri(baslangic, bitis)';
+
 export async function getDoctors() {
   const { data, error } = await fetchAllRows(() =>
-    supabase.from('doktorlar').select('*').order('ad_soyad', { ascending: true }).order('id')
+    supabase.from('doktorlar').select(DOKTOR_SUTUNLARI).order('ad_soyad', { ascending: true }).order('id')
   );
   if (error) throw error;
   // Uzmanlar sonda: formlarda varsayılan hekim, her gün çalışan genel diş hekimlerinden seçilir.
   return (data || []).map(mapDoctorRow).sort((a, b) => Number(isUzmanHekim(a)) - Number(isUzmanHekim(b)));
 }
 
+/** Prim yazılmadan önce sorulur; veritabanı tetikleyicisi aynı kuralı ayrıca uygular. */
+async function primsizDonemdeMi(doktorId, tarih) {
+  if (!doktorId) return false;
+  const { data, error } = await supabase
+    .from('doktor_primsiz_donemleri')
+    .select('baslangic, bitis')
+    .eq('doktor_id', doktorId)
+    .maybeSingle();
+  if (error) throw error;
+  return primsizDonemde(data, tarih);
+}
+
+/** Dönemi yazar (null: kaldırır). Dönemde önceden primli girilmiş kayıtlar değişmez, sayısı döner. */
+async function savePrimsizDonem(doktorId, donem) {
+  if (!donem) {
+    const { error } = await supabase.from('doktor_primsiz_donemleri').delete().eq('doktor_id', doktorId);
+    if (error) throw error;
+    return 0;
+  }
+  const { error } = await supabase
+    .from('doktor_primsiz_donemleri')
+    .upsert(
+      { doktor_id: doktorId, baslangic: donem.baslangic || null, bitis: donem.bitis || null },
+      { onConflict: 'doktor_id' }
+    );
+  if (error) throw error;
+  const { count, error: sayimErr } = await supabase
+    .from('kayitlar')
+    .select('id', { count: 'exact', head: true })
+    .eq('doktor_id', doktorId)
+    .gt('toplam_prim', 0)
+    .gte('tarih', donem.baslangic || '0000-01-01')
+    .lte('tarih', donem.bitis || '9999-12-31');
+  if (sayimErr) throw sayimErr;
+  return count || 0;
+}
+
 export async function saveDoctor(payload) {
   const id = String(payload?.id || '').trim();
   const adSoyad = String(payload?.adSoyad || '').trim();
   if (!adSoyad) throw new Error('Doktor adı soyadı boş bırakılamaz.');
+  const donem = payload?.primsizDonem || null;
+  if (donem?.baslangic && donem?.bitis && donem.bitis < donem.baslangic) {
+    throw new Error('Primsiz dönemin bitişi başlangıcından önce olamaz.');
+  }
+  const primliUyari = (n) =>
+    n > 0 ? ` Primsiz dönemde önceden girilmiş ${n} primli kayıt var; bunlar değiştirilmedi.` : '';
 
   const row = {
     ad_soyad: adSoyad,
@@ -498,12 +547,22 @@ export async function saveDoctor(payload) {
       .select('*')
       .single();
     if (error) throw error;
-    return { success: true, message: 'Doktor bilgileri güncellendi.', doctor: mapDoctorRow(data) };
+    const primli = await savePrimsizDonem(id, donem);
+    return {
+      success: true,
+      message: `Doktor bilgileri güncellendi.${primliUyari(primli)}`,
+      doctor: { ...mapDoctorRow(data), primsizDonem: donem },
+    };
   }
 
   const { data, error } = await supabase.from('doktorlar').insert(row).select('*').single();
   if (error) throw error;
-  return { success: true, message: `"${row.unvan} ${row.ad_soyad}" eklendi.`, doctor: mapDoctorRow(data) };
+  if (donem) await savePrimsizDonem(data.id, donem);
+  return {
+    success: true,
+    message: `"${row.unvan} ${row.ad_soyad}" eklendi.`,
+    doctor: { ...mapDoctorRow(data), primsizDonem: donem },
+  };
 }
 
 export async function toggleDoctorActive(id, aktif) {
@@ -511,7 +570,7 @@ export async function toggleDoctorActive(id, aktif) {
     .from('doktorlar')
     .update({ aktif: Boolean(aktif) })
     .eq('id', id)
-    .select('*')
+    .select(DOKTOR_SUTUNLARI)
     .single();
   if (error) throw error;
   return mapDoctorRow(data);
@@ -2548,11 +2607,12 @@ export async function addRecord(payload) {
 
   await assertKanalAraSeansAyniGun({ hasta, tarih, disNo, islem, anamnez });
 
+  const donemPrimsiz = await primsizDonemdeMi(doktorId, tarih);
   const kanalUstuEval = await validateKanalUstuDolguContext({
     hasta,
     disNo,
     islem,
-    primsiz,
+    primsiz: primsiz || donemPrimsiz,
     anamnez,
   });
 
@@ -2574,7 +2634,7 @@ export async function addRecord(payload) {
   }
 
   let birimPrim = 0;
-  if (primsiz || anamnez || !doktorId || kanalUstuEval?.primBlocked) {
+  if (primsiz || donemPrimsiz || anamnez || !doktorId || kanalUstuEval?.primBlocked) {
     birimPrim = 0;
   } else if (meta.isProtezStage) {
     if (meta.isDeliveryStage && teslimDurumu === 'Teslim Edildi') {
@@ -3060,7 +3120,7 @@ async function insertDeliveryFollowUpRecord({
 }) {
   const qty = Math.max(1, Number(adet) || 1);
   // Hekimsiz veya arşiv teslim kaydına asla prim yazılmaz
-  const effectiveWithPrim = Boolean(withPrim && doktorId && !arsiv);
+  const effectiveWithPrim = Boolean(withPrim && doktorId && !arsiv) && !(await primsizDonemdeMi(doktorId, tarih));
   const rawUnit = effectiveWithPrim ? getProcedureUnitPrim(islem, tarifeList) : 0;
   const unitPrim = Math.max(0, Number(rawUnit) || 0);
   const unitFee =
@@ -3792,7 +3852,8 @@ export async function reviseRecord(payload) {
     primsiz: newBirimPrim === 0,
     anamnez: false,
   });
-  const effectiveNewBirimPrim = kanalUstuEval?.primBlocked ? 0 : newBirimPrim;
+  const effectiveNewBirimPrim =
+    kanalUstuEval?.primBlocked || (await primsizDonemdeMi(newDoktorId, newTarih)) ? 0 : newBirimPrim;
 
   const oldMeta = parseNoteMetadata(oldRecord.not);
   const oldUpdatedNot = buildNoteWithTags({
@@ -5504,7 +5565,7 @@ export async function saveAppointment(payload) {
       hasta,
       disNo,
       islem,
-      primsiz: hasPrimsizTag(not),
+      primsiz: hasPrimsizTag(not) || (durum === 'Tamamlandı' && (await primsizDonemdeMi(doktorId, tarih))),
       requirePrimSplitCheck: durum === 'Tamamlandı',
     });
   }
@@ -5842,11 +5903,12 @@ export async function completeAppointmentWithPrim(
   // Randevu "Tamamlandı" yapılmadan önce (kayda dönüşeceği için) kanal aynı gün kuralı denetlenir
   await assertKanalAraSeansAyniGun({ hasta: appt.hasta, tarih: appt.tarih, disNo: appt.disNo, islem: appt.islem });
 
+  const donemPrimsiz = await primsizDonemdeMi(appt.doktorId, appt.tarih);
   const kanalUstuEval = await validateKanalUstuDolguContext({
     hasta: appt.hasta,
     disNo: appt.disNo,
     islem: appt.islem,
-    primsiz: !withPrim || hasPrimsizTag(appt.not),
+    primsiz: !withPrim || donemPrimsiz || hasPrimsizTag(appt.not),
     requirePrimSplitCheck: Boolean(withPrim),
   });
   const tarifeList = await ensureDefaultTarife();
@@ -5864,7 +5926,7 @@ export async function completeAppointmentWithPrim(
   const adet =
     teethCount > 0 && !isSessionOnlyProcedure(appt.islem, tarifeList) ? teethCount : 1;
   const rawUnit = getToothBasedUnitPrim(appt.islem, appt.disNo, adet, tarifeList);
-  const unitPrim = effectiveWithPrim && !deliveryFollowUp ? Math.max(0, Number(rawUnit) || 0) : 0;
+  const unitPrim = effectiveWithPrim && !donemPrimsiz && !deliveryFollowUp ? Math.max(0, Number(rawUnit) || 0) : 0;
   const toplamPrim = roundCurrency(adet * unitPrim);
   const toplamUcret = adet * unitFee;
 
@@ -9523,6 +9585,7 @@ export async function saveCerrahiKontrol({ item, islem, tarih, doktorId, disNo =
 
 const BACKUP_TABLES = [
   { name: 'doktorlar', order: 'created_at' },
+  { name: 'doktor_primsiz_donemleri', order: 'created_at', istegeBagli: true },
   { name: 'tarife', order: 'created_at' },
   { name: 'hastalar', order: 'created_at' },
   { name: 'orto_hastalar', order: 'created_at' },
@@ -9607,10 +9670,10 @@ export async function restoreBackupData(backupJson) {
   const rowsOf = (name) => (Array.isArray(tables[name]) ? tables[name] : []);
   const withUser = (rows) => rows.map((row) => ({ ...row, user_id: user.id }));
 
-  for (const name of ['doktorlar', 'tarife']) {
+  for (const [name, onConflict] of [['doktorlar', 'id'], ['doktor_primsiz_donemleri', 'doktor_id'], ['tarife', 'id']]) {
     const rows = rowsOf(name);
     if (rows.length > 0) {
-      await upsertInChunks(name, withUser(rows), { onConflict: 'id' });
+      await upsertInChunks(name, withUser(rows), { onConflict });
       stats[name] = rows.length;
     }
   }

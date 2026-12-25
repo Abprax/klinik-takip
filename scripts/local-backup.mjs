@@ -75,6 +75,7 @@ async function run() {
 
   const tableNames = [
     'doktorlar',
+    'doktor_primsiz_donemleri',
     'tarife',
     'hastalar',
     'orto_hastalar',
@@ -99,7 +100,7 @@ async function run() {
     'konsultasyonlar',
   ];
 
-  const ISTEGE_BAGLI = { orto_donemler: 'supabase_orto_donem.sql', odeme_sozleri: 'supabase_borclar.sql' };
+  const ISTEGE_BAGLI = { orto_donemler: 'supabase_orto_donem.sql', odeme_sozleri: 'supabase_borclar.sql', doktor_primsiz_donemleri: 'supabase_primsiz_donem.sql' };
   const tables = {};
   let hadError = false;
   const PAGE_SIZE = 1000;

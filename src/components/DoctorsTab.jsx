@@ -37,6 +37,7 @@ import {
   parseNoteMetadata,
   toIsoDateLocal,
 } from '../lib/utils';
+import { primsizDonemde } from '../lib/primsizDonem';
 import { DoctorBadge } from './DoctorSelect';
 import DoctorAccountModal from './DoctorAccountModal';
 import { useRole } from '../lib/role';
@@ -50,9 +51,11 @@ function DoctorFormModal({ open, editingDoctor, onClose, onSave }) {
   const [telefon, setTelefon] = useState('');
   const [aktif, setAktif] = useState(true);
   const [not, setNot] = useState('');
+  const [primsizDonem, setPrimsizDonem] = useState(null);
 
   useEffect(() => {
     if (!open) return;
+    setPrimsizDonem(editingDoctor?.primsizDonem || null);
     if (editingDoctor) {
       setAdSoyad(editingDoctor.adSoyad || '');
       setUnvan(editingDoctor.unvan || 'Dt.');
@@ -86,6 +89,7 @@ function DoctorFormModal({ open, editingDoctor, onClose, onSave }) {
       telefon: telefon.trim(),
       aktif,
       not: not.trim(),
+      primsizDonem,
     });
   };
 
@@ -195,6 +199,49 @@ function DoctorFormModal({ open, editingDoctor, onClose, onSave }) {
               placeholder="Çalışma günleri, notlar..."
               className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm outline-none focus:bg-white focus:border-teal-500"
             />
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2.5 space-y-2.5">
+            <label className="flex items-center gap-2 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={Boolean(primsizDonem)}
+                onChange={(e) =>
+                  setPrimsizDonem(e.target.checked ? { baslangic: toIsoDateLocal(new Date()), bitis: '' } : null)
+                }
+                className="w-4 h-4 rounded text-teal-600"
+              />
+              <span className="text-sm font-semibold text-slate-700">Primsiz dönem</span>
+            </label>
+            {primsizDonem && (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="block text-sm font-semibold text-slate-600">
+                    <span className="block mb-1">Başlangıç</span>
+                    <input
+                      type="date"
+                      value={primsizDonem.baslangic}
+                      onChange={(e) => setPrimsizDonem((d) => ({ ...d, baslangic: e.target.value }))}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-teal-500"
+                    />
+                  </label>
+                  <label className="block text-sm font-semibold text-slate-600">
+                    <span className="block mb-1">Son gün</span>
+                    <input
+                      type="date"
+                      min={primsizDonem.baslangic || undefined}
+                      value={primsizDonem.bitis}
+                      onChange={(e) => setPrimsizDonem((d) => ({ ...d, bitis: e.target.value }))}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-teal-500"
+                    />
+                  </label>
+                </div>
+                <p className="text-xs text-slate-500">
+                  Bu tarihler arasındaki işlemlere prim yazılmaz. Başlangıç boşsa baştan beri, son gün boşsa
+                  siz tarih girene kadar geçerlidir.
+                </p>
+              </>
+            )}
           </div>
 
           <label className="inline-flex items-center gap-2 cursor-pointer select-none">
@@ -1149,6 +1196,11 @@ export default function DoctorsTab({
                       {doc.id && doc.aktif === false && (
                         <span className="px-2 py-0.5 rounded-md bg-slate-200 text-slate-700 text-xs font-bold">
                           Pasif
+                        </span>
+                      )}
+                      {primsizDonemde(doc.primsizDonem, toIsoDateLocal(new Date())) && (
+                        <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 text-xs font-bold whitespace-nowrap">
+                          Primsiz dönem
                         </span>
                       )}
                     </div>

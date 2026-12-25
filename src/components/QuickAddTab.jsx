@@ -46,6 +46,7 @@ import {
 } from '../lib/utils';
 import { addPayment, addRecord, getPatientDetail } from '../lib/api';
 import { dikisSorulur } from '../lib/cerrahi';
+import { hekimPrimsizDonemde } from '../lib/primsizDonem';
 import { buildProtezVakalari, hareketliCeneGerekli } from '../lib/protezVakalari';
 import ActiveProtezQuickBar from './ActiveProtezQuickBar';
 import AutocompleteInput from './AutocompleteInput';
@@ -552,8 +553,10 @@ export default function QuickAddTab({
     (showDikis ? 1 : 0);
   const conditionalCount = conditionalQuestionCount + (isKanalUstu ? 1 : 0);
 
+  const donemPrimsiz = !anamnez && hekimPrimsizDonemde(doctors, doktorId, tarihBelirsiz ? 'Belirsiz' : tarih);
+
   const previewUnitPrim = useMemo(() => {
-    if (!selectedIslem || primsiz || anamnez || !doktorId) return 0;
+    if (!selectedIslem || primsiz || donemPrimsiz || anamnez || !doktorId) return 0;
     if (procMeta.asksDelivery && teslimAnswer !== 'Teslim Edildi') return 0;
     // Dentin provası teslim edildiyse prim otomatik eklenen teslim kaydında görünür
     if (procMeta.deliveryFollowUp) {
@@ -565,7 +568,7 @@ export default function QuickAddTab({
     }
     const u = getToothBasedUnitPrim(selectedIslem, disNo, adet, tarife);
     return u !== null ? u : 0;
-  }, [selectedIslem, primsiz, anamnez, doktorId, procMeta, teslimAnswer, tarife, isKanalUstu, kanalUstuEval, disNo, adet]);
+  }, [selectedIslem, primsiz, donemPrimsiz, anamnez, doktorId, procMeta, teslimAnswer, tarife, isKanalUstu, kanalUstuEval, disNo, adet]);
 
   const previewTotalPrim = useMemo(() => {
     const qty = Math.max(1, Number(adet) || 1);
@@ -630,7 +633,7 @@ export default function QuickAddTab({
     }
     if (isKanalUstu && !patientContextLoading) {
       const kanalErr = getKanalUstuDolguValidationError(kanalUstuEval, {
-        allowMixedPrim: primsiz || anamnez,
+        allowMixedPrim: primsiz || donemPrimsiz || anamnez,
       });
       if (kanalErr) {
         showToast(kanalErr, 'error');
@@ -1339,7 +1342,7 @@ export default function QuickAddTab({
                 hasPatient={Boolean(hasta.trim())}
                 isLoading={patientContextLoading}
                 evalResult={kanalUstuEval}
-                isPrimsizOrAnamnez={primsiz || anamnez}
+                isPrimsizOrAnamnez={primsiz || donemPrimsiz || anamnez}
               />
             </div>
           )}
@@ -1464,7 +1467,10 @@ export default function QuickAddTab({
                     Geçmiş tarih: yönetici onayından sonra işlenir
                   </div>
                 )}
-                {isKanalUstu && kanalUstuEval?.primBlocked && !primsiz && !anamnez && (
+                {donemPrimsiz && !primsiz && (
+                  <div className="text-xs font-semibold text-amber-700">Hekim primsiz dönemde</div>
+                )}
+                {isKanalUstu && kanalUstuEval?.primBlocked && !primsiz && !donemPrimsiz && !anamnez && (
                   <div className="text-xs font-semibold text-amber-700">
                     Kanal primi işlendiği için 0 ₺
                   </div>

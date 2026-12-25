@@ -37,6 +37,7 @@ import {
   satirEslestir,
 } from '../lib/implantKatalog';
 import { aralikEkle } from '../lib/orto';
+import { hekimPrimsizDonemde } from '../lib/primsizDonem';
 import {
   formatDisNoFdi,
   formatDateTR,
@@ -628,7 +629,8 @@ function AmeliyatModal({ item, randevu, items, katalog, tarife = [], doctors, ce
   const birimPrim = (islem) => getProcedureUnitPrim(islem, tarife) || 0;
   const birimUcret = (islem) => getProcedureDefaultFee(islem, tarife);
   const primsizRandevu = hasPrimsizTag(randevu?.not);
-  const ozet = ameliyatOzeti({ implantlar: f.implantlar, ekIslemler: f.ekIslemler, primsiz: primsizRandevu, birimPrim, birimUcret });
+  const donemPrimsiz = hekimPrimsizDonemde(doctors, f.doktorId, f.tarih);
+  const ozet = ameliyatOzeti({ implantlar: f.implantlar, ekIslemler: f.ekIslemler, primsiz: primsizRandevu || donemPrimsiz, birimPrim, birimUcret });
   const ayniGun = !f.gecmis && item.ameliyatlar.find((a) => a.tarih === f.tarih);
   const implantDisleri = f.implantlar.map((i) => i.dis);
   // Hastada duran implantlar (ölçüleriyle): yeniden girilmez, söküm buradan seçilir
@@ -928,7 +930,7 @@ function AmeliyatModal({ item, randevu, items, katalog, tarife = [], doctors, ce
         <div aria-live="polite" className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 space-y-1 text-sm text-emerald-950">
           <div>
             <b>Cerrah Primi:</b>{' '}
-            {primsizRandevu ? 'Randevu primsiz işaretli, ' : ozet.prim.length > 0 && `${ozet.prim.map((p) => p.etiket).join(' + ')} = `}
+            {primsizRandevu ? 'Randevu primsiz işaretli, ' : donemPrimsiz ? 'Hekim primsiz dönemde, ' : ozet.prim.length > 0 && `${ozet.prim.map((p) => p.etiket).join(' + ')} = `}
             <b className="tabular-nums">{formatTL(ozet.toplamPrim)}</b>
           </div>
           {ozet.malzeme.length > 0 && (

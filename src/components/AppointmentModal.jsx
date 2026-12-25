@@ -11,6 +11,7 @@ import {
 import { getPatientDetail, getPlanliKardesRandevular } from '../lib/api';
 import { dikisSorulur, findCerrahiItem, isIyilesmeBasligi } from '../lib/cerrahi';
 import { isHamMacrodentalRandevu, MACRODENTAL_ETIKET, macrodentalIslemOner } from '../lib/macrodentalIslem';
+import { hekimPrimsizDonemde } from '../lib/primsizDonem';
 import { ayniIslem } from '../lib/randevuIslemleri';
 import {
   addMinutesToTime,
@@ -437,6 +438,8 @@ export default function AppointmentModal({
     setFormError('');
   };
 
+  const donemPrimsiz = hekimPrimsizDonemde(doctors, doktorId, tarih);
+
   // Açık işlemden çıkmadan / kaydetmeden önceki denetim
   const aktifHata = () => {
     const liste = tumTaslaklar();
@@ -448,7 +451,9 @@ export default function AppointmentModal({
     }
     if (isKanalUstu && durum !== 'Gelmedi' && durum !== 'İptal' && !patientRecordsLoading) {
       return (
-        getKanalUstuDolguValidationError(kanalUstuEval, { allowMixedPrim: durum !== 'Tamamlandı' || primsiz }) || ''
+        getKanalUstuDolguValidationError(kanalUstuEval, {
+          allowMixedPrim: durum !== 'Tamamlandı' || primsiz || donemPrimsiz,
+        }) || ''
       );
     }
     return '';
@@ -882,6 +887,7 @@ export default function AppointmentModal({
             <span className="text-xs sm:text-sm font-medium text-slate-700">
               Primsiz İşlem (0 ₺ olarak kaydet)
             </span>
+            {donemPrimsiz && <span className="text-xs font-semibold text-amber-700">Hekim primsiz dönemde</span>}
           </label>
 
           {askLab && <LabActionChoice islem={islem} value={labAction} onChange={setLabAction} compact />}
@@ -902,7 +908,7 @@ export default function AppointmentModal({
               hasPatient={Boolean(hasta.trim())}
               isLoading={patientRecordsLoading}
               evalResult={kanalUstuEval}
-              isPrimsizOrAnamnez={primsiz}
+              isPrimsizOrAnamnez={primsiz || donemPrimsiz}
               isPlanMode={durum !== 'Tamamlandı'}
             />
           )}
