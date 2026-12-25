@@ -1,10 +1,10 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { Bell, CheckCircle2, Scissors, Smile, Users, X } from 'lucide-react';
+import { Bell, CheckCircle2, Scissors, Smile, Users, Wallet, X } from 'lucide-react';
 import { MONTHS_TR } from './lib/constants';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { APP_VERSION, checkForAppUpdate, isNativeUpdatable } from './lib/updater';
 import { DEFAULT_UI_ZOOM, applyUiZoom, readUiZoom, saveUiZoom, stepUiZoom } from './lib/uiZoom';
-import { cerrahiHastalari, cerrahiRandevuTaslagi, dikisSorulur, findCerrahiItem, hesaplaCerrahiDurum, isAmeliyatRandevusu } from './lib/cerrahi';
+import { cerrahiRandevuTaslagi, dikisSorulur, findCerrahiItem, hesaplaCerrahiDurum, isAmeliyatRandevusu } from './lib/cerrahi';
 import { isHamMacrodentalRandevu, macrodentalIslemOner } from './lib/macrodentalIslem';
 import { findOrtoItem, isOrtoKategori, ORTO_CENELER, ortoVarsayilanIslem } from './lib/orto';
 import { detectProcedureMeta, getDeliveryFollowUpIslem, getOrtoPrimOrani } from './lib/procedureCatalog';
@@ -105,6 +105,7 @@ import WhatsAppZipImportModal from './components/WhatsAppZipImportModal';
 
 
 // Sekmeler ilk açıldıklarında yüklenir (ilk açılış paketini küçültür).
+const BorclarTab = lazy(() => import('./components/BorclarTab'));
 const CerrahiTab = lazy(() => import('./components/CerrahiTab'));
 const DoctorsTab = lazy(() => import('./components/DoctorsTab'));
 const LabTab = lazy(() => import('./components/LabTab'));
@@ -151,6 +152,7 @@ const TAB_TO_PATH = {
   hastalar: '/hastalar',
   orto: '/ortodonti',
   cerrahi: '/cerrahi',
+  borclar: '/borclar',
   randevu: '/randevu-vardiya',
   rapor: '/aylik-kayitlar',
   filmler: '/hasta-filmleri',
@@ -165,8 +167,9 @@ const HASTA_ALT_SEKMELERI = [
   { id: 'hastalar', label: 'Tüm Hastalar', Icon: Users },
   { id: 'orto', label: 'Ortodonti', Icon: Smile },
   { id: 'cerrahi', label: 'Cerrahi', Icon: Scissors },
+  { id: 'borclar', label: 'Borçlar', Icon: Wallet, yonetici: true },
 ];
-const HASTA_LISTELERI = ['orto', 'cerrahi'];
+const HASTA_LISTELERI = ['orto', 'cerrahi', 'borclar'];
 
 const PATH_TO_TAB = {
   '/': 'bugun',
@@ -177,6 +180,7 @@ const PATH_TO_TAB = {
   '/hastalarim': 'hastalar',
   '/ortodonti': 'orto',
   '/cerrahi': 'cerrahi',
+  '/borclar': 'borclar',
   '/randevu-vardiya': 'randevu',
   '/aylik-kayitlar': 'rapor',
   '/hasta-filmleri': 'filmler',
@@ -1952,9 +1956,7 @@ export default function App() {
                 {isAdmin && (
                   <OdemeTakipKarti
                     patients={odemeHastalari}
-                    ortoItems={ortoData?.items || []}
-                    cerrahiItems={cerrahiHastalari(cerrahiData?.items)}
-                    onOpenPatient={ozettenHastaAc}
+                    onOpenTab={() => handleSwitchTab('borclar')}
                   />
                 )}
               </>
@@ -1963,8 +1965,8 @@ export default function App() {
         )}
 
         {(HASTA_LISTELERI.includes(visibleTab) || (visibleTab === 'hastalar' && !currentPatientDetail)) && (
-          <div className="mb-3 flex gap-1 border-b border-slate-200 no-print">
-            {HASTA_ALT_SEKMELERI.map(({ id, label, Icon }) => (
+          <div className="mb-3 flex gap-1 border-b border-slate-200 no-print overflow-x-auto">
+            {HASTA_ALT_SEKMELERI.filter((s) => isAdmin || !s.yonetici).map(({ id, label, Icon }) => (
               <button
                 key={id}
                 type="button"
@@ -2019,6 +2021,18 @@ export default function App() {
               handleOpenPatientDetail(hastaAdi);
             }}
             onAction={handleCerrahiAction}
+          />
+        )}
+
+        {visibleTab === 'borclar' && isAdmin && (
+          <BorclarTab
+            onOpenPatient={(hastaAdi) => {
+              handleSwitchTab('hastalar');
+              acilanListeRef.current = 'borclar';
+              handleOpenPatientDetail(hastaAdi);
+            }}
+            onHastaDegisti={() => setPatientsLoaded(false)}
+            showToast={showToast}
           />
         )}
 

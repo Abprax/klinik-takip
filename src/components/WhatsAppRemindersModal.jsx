@@ -34,6 +34,7 @@ import {
 } from '../lib/api';
 import { LAB_DIGEST_DEFAULTS, LAB_DIGEST_WEEKDAYS, getLabDigestLabNames } from '../lib/labWhatsAppUtils';
 import { LABS } from '../lib/labFlows';
+import { ODEME_ARAMA_TUR, ODEME_MESAJ_TUR } from '../lib/borcTakip';
 import {
   DEFAULT_REMINDER_SETTINGS,
   DEFAULT_REMINDER_TEMPLATES,
@@ -1257,6 +1258,8 @@ export default function WhatsAppRemindersModal({
                       )}
                       {isLabLog ? (
                         <span>{log.tur === 'lab_gunluk' ? 'Otomatik lab iş listesi' : 'Elle gönderilen lab iş listesi'}</span>
+                      ) : log.tur === ODEME_MESAJ_TUR || log.tur === ODEME_ARAMA_TUR ? (
+                        <span>{log.tur === ODEME_ARAMA_TUR ? 'Ödeme için arandı' : 'Ödeme hatırlatması'}</span>
                       ) : log.tur === 'cerrahi_bilgi' ? (
                         <span>
                           Ameliyat sonrası bilgilendirme

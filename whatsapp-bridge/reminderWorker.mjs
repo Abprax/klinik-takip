@@ -28,6 +28,7 @@ import {
   normalizeLabDigestDays,
   normalizeLabPhones,
 } from '../src/lib/labWhatsAppUtils.js';
+import { ODEME_ARAMA_TUR, ODEME_MESAJ_TUR } from '../src/lib/borcTakip.js';
 
 const SETTINGS_TABLE = 'wa_hatirlatma_ayarlari';
 const LOGS_TABLE = 'wa_hatirlatma_loglari';
@@ -271,6 +272,7 @@ export function createReminderWorker({ supabase, ensureSupabaseUser, pollInterva
       .eq('user_id', userId)
       .eq('durum', 'gonderildi')
       .not('tur', 'like', 'lab%') // lab listeleri hasta hatırlatma limitine sayılmaz
+      .neq('tur', ODEME_ARAMA_TUR) // telefonla arama kaydı mesaj değildir
       .gte('gonderim_zamani', startOfDay.toISOString());
     if (res.error) throw res.error;
     return Number(res.count) || 0;
@@ -375,11 +377,15 @@ export function createReminderWorker({ supabase, ensureSupabaseUser, pollInterva
       .order('created_at', { ascending: true })
       .limit(1);
     if (limitReached) query = query.is('randevu_id', null);
+    // Ödeme mesajları yalnızca gönderim saatlerinde ve günlük sınır içinde gider; sırası gelene kadar bekler.
+    const odemeGonderilebilir =
+      !limitReached && isWithinSendWindow(new Date(), settings.gonderim_baslangic_saati, settings.gonderim_bitis_saati);
+    if (!odemeGonderilebilir) query = query.neq('tur', ODEME_MESAJ_TUR);
     const rows = unwrap(await query);
     const row = rows?.[0];
     if (!row) return false;
 
-    const isTest = !row.randevu_id;
+    const isTest = !row.randevu_id && row.tur !== ODEME_MESAJ_TUR;
     const sinceLast = Date.now() - lastSentAtMs;
     const requiredGap = isTest ? Math.min(nextDelayMs, TEST_MESSAGE_GAP_MS) : nextDelayMs;
     if (sinceLast < requiredGap) return true; // sıra bekliyor, başka mesaj gönderme

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ODEME_SINIRI, hesaplaOdemeDurumu, buildOdemeyenler } from '../odemeTakip.js';
+import { ODEME_SINIRI, hesaplaOdemeDurumu } from '../odemeTakip.js';
 
 describe('hesaplaOdemeDurumu', () => {
   it('borç yoksa borclu=false, gecenGun=null, gecikti=false döner', () => {
@@ -12,6 +12,7 @@ describe('hesaplaOdemeDurumu', () => {
       sayacBasi: '',
       gecenGun: null,
       gecikti: false,
+      soz: null,
     });
   });
 
@@ -185,30 +186,40 @@ describe('hesaplaOdemeDurumu', () => {
   });
 });
 
-describe('buildOdemeyenler', () => {
-  it('yalnızca geciken hastaları alır, en uzun süredir ödemeyeni üste koyar', () => {
-    const list = buildOdemeyenler([
-      { hastaAdi: 'Veli', odemeTakip: { gecikti: true, gecenGun: 40 } },
-      { hastaAdi: 'Ayşe', odemeTakip: { gecikti: false, gecenGun: 10 } },
-      { hastaAdi: 'Ali', odemeTakip: { gecikti: true, gecenGun: 90 } },
-      { hastaAdi: 'Zeynep', odemeTakip: null },
-      { hastaAdi: 'Bora', odemeTakip: { gecikti: true, gecenGun: null } },
-      { hastaAdi: 'Ahmet', odemeTakip: { gecikti: true, gecenGun: null } },
-    ]);
-    expect(list.map((p) => p.hastaAdi)).toEqual(['Ahmet', 'Bora', 'Ali', 'Veli']);
+describe('ödeme sözü', () => {
+  const temel = { borclar: [{ tarih: '2026-01-01', tutar: 10000 }], odemeler: [{ tarih: '2026-02-01', tutar: 1000 }] };
+  const soz = { id: 's1', verilis: '2026-05-20', tarih: '2026-06-10', not: 'maaş' };
+  const durum = (ek) => hesaplaOdemeDurumu({ ...temel, sozler: [soz], todayIso: '2026-06-01', ...ek });
+
+  it('günü gelene kadar geciken saymaz, günü geçince gecikir', () => {
+    expect(durum()).toMatchObject({ gecikti: false, soz: { tarih: '2026-06-10', gecti: false, gun: 9 } });
+    expect(durum({ todayIso: '2026-06-10' })).toMatchObject({ gecikti: false, soz: { gecti: false, gun: 0 } });
+    expect(durum({ todayIso: '2026-06-11' })).toMatchObject({ gecikti: true, soz: { gecti: true, gun: -1 } });
   });
 
-  it('ortak hesap üyelerini tek satırda toplar', () => {
-    const list = buildOdemeyenler([
-      { hastaAdi: 'Anne', ortakHesap: 'aile-1', odemeTakip: { gecikti: true, gecenGun: 50 } },
-      { hastaAdi: 'Çocuk', ortakHesap: 'aile-1', odemeTakip: { gecikti: true, gecenGun: 50 } },
-      { hastaAdi: 'Tekil', odemeTakip: { gecikti: true, gecenGun: 60 } },
-    ]);
-    expect(list.map((p) => p.hastaAdi)).toEqual(['Tekil', 'Anne']);
+  it('son ödeme yeni olsa da günü geçen söz gecikendir', () => {
+    const r = durum({ odemeler: [{ tarih: '2026-05-20', tutar: 1000 }], todayIso: '2026-06-11' });
+    expect(r).toMatchObject({ gecenGun: 22, gecikti: true });
   });
 
-  it('boş listede boş dizi döner', () => {
-    expect(buildOdemeyenler()).toEqual([]);
-    expect(buildOdemeyenler([])).toEqual([]);
+  it('sözün verildiği günkü ödeme sözü kapatmaz, sonraki ödeme kapatır', () => {
+    expect(durum({ odemeler: [{ tarih: '2026-05-20', tutar: 500 }] }).soz).not.toBeNull();
+    expect(durum({ odemeler: [{ tarih: '2026-05-21', tutar: 500 }] }).soz).toBeNull();
+  });
+
+  it('aynı gün için verilen sözü o günkü ödeme kapatır', () => {
+    const bugunluk = [{ id: 's', verilis: '2026-06-01', tarih: '2026-06-01' }];
+    expect(durum({ sozler: bugunluk }).soz).toMatchObject({ gecti: false });
+    expect(durum({ sozler: bugunluk, odemeler: [{ tarih: '2026-06-01', tutar: 500 }] }).soz).toBeNull();
+  });
+
+  it('en son verilen söz geçerlidir', () => {
+    const yeni = { id: 's2', verilis: '2026-05-30', tarih: '2026-06-05' };
+    expect(durum({ sozler: [yeni, soz] }).soz.id).toBe('s2');
+  });
+
+  it('sistemden önceki devir ödemesi sözü kapatmaz; borç bitince söz kalmaz', () => {
+    expect(durum({ odemeler: [{ tarih: '2026-05-25', tutar: 500, devir: true }] }).soz).not.toBeNull();
+    expect(durum({ odemeler: [{ tarih: '2026-05-20', tutar: 10000 }] }).soz).toBeNull();
   });
 });

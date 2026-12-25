@@ -74,6 +74,7 @@ import {
 } from './cerrahi';
 import { katalogBirlestir, ogrenilecekler, refDuzelt } from './implantKatalog';
 import { hesaplaOdemeDurumu, tahsilatToplami } from './odemeTakip';
+import { MESAJ_BEKLEME_GUN, ODEME_ARAMA_TUR, ODEME_MESAJ_TUR } from './borcTakip';
 import { cakisanRandevular } from './randevuCakisma';
 import { ayniIslem, kaydinRandevusu, planliKardesler, randevuKayitlari } from './randevuIslemleri';
 import {
@@ -173,6 +174,7 @@ import {
   buildWaMeUrl,
   DEFAULT_REMINDER_SETTINGS,
   DEFAULT_REMINDER_TEMPLATES,
+  formatTurkishPhoneInput,
   isBridgeOnline,
   normalizeTurkishPhoneToE164,
   pickReminderPhoneRaw,
@@ -1192,6 +1194,7 @@ export async function getPatientsOverview() {
     { data: fRows, error: fErr },
     { data: oRows, error: oErr },
     { data: tpRows },
+    { data: sRows, error: sErr },
   ] = await Promise.all([
     fetchAllRows(() => supabase.from('hastalar').select('*').order('id')),
     fetchAllRows(() =>
@@ -1206,12 +1209,21 @@ export async function getPatientsOverview() {
     fetchAllRows(() =>
       supabase.from('tedavi_planlari').select('hasta, toplam_ucret, durum').in('durum', ['Planlandı', 'Onaylandı']).order('id')
     ).catch(() => ({ data: [] })),
+    fetchAllRows(() => supabase.from('odeme_sozleri').select('id, hasta_id, verilis_tarihi, soz_tarihi, not_text').order('id')),
   ]);
 
   if (hErr) throw hErr;
+  // supabase_borclar.sql uygulanmamış veritabanında liste sözsüz açılır
+  if (sErr && !isMissingColumnOrTableError(sErr)) throw sErr;
   if (kErr) throw kErr;
   if (fErr) throw fErr;
   if (oErr) throw oErr;
+
+  const sozlerByHasta = new Map();
+  (sRows || []).forEach((r) => {
+    if (!sozlerByHasta.has(r.hasta_id)) sozlerByHasta.set(r.hasta_id, []);
+    sozlerByHasta.get(r.hasta_id).push({ id: r.id, verilis: r.verilis_tarihi, tarih: r.soz_tarihi, not: r.not_text || '' });
+  });
 
   const planToplamByName = new Map();
   (tpRows || []).forEach((r) => {
@@ -1241,6 +1253,7 @@ export async function getPatientsOverview() {
         sonOdeme: '',
         // Ödeme takibi için tarihli hareketler (listeye dönmeden önce çıkarılır)
         hareket: { kart: [], orto: [], odeme: [] },
+        odemeSozleri: [],
         toplamTutar: 0,
         toplamUcret: 0,
         toplamOdenen: 0,
@@ -1289,6 +1302,7 @@ export async function getPatientsOverview() {
     entry.teklifTakip = teklifParsed.teklif;
     entry.hatirlatmaIletisim = r.hatirlatma_iletisim === true;
     entry.ortakHesap = r.ortak_hesap || '';
+    entry.odemeSozleri = sozlerByHasta.get(r.id) || [];
     if (!entry.lastCreatedAt && r.created_at) {
       entry.lastCreatedAt = r.created_at;
     }
@@ -1326,6 +1340,8 @@ export async function getPatientsOverview() {
     }
     entry.hareket[r.orto_tur ? 'orto' : 'kart'].push({ tarih: String(r.tarih || ''), tutar: toplamTutar });
     entry.hareket.odeme.push({
+      id: r.id,
+      yontem: r.odeme_yontemi || '',
       tarih: String(r.tarih || ''),
       tarihBitis: String(r.tarih_bitis || ''),
       tutar: Number(r.tutar) || 0,
@@ -1370,6 +1386,7 @@ export async function getPatientsOverview() {
       todayIso,
       borclar: members.flatMap(({ hareket: h }) => [...h.kart, ...h.orto]),
       odemeler: members.flatMap((m) => m.hareket.odeme),
+      sozler: members.flatMap((m) => m.odemeSozleri),
     });
   const accountTotals = new Map();
   accounts.forEach((members, key) => {
@@ -1405,6 +1422,7 @@ export async function getPatientsOverview() {
         toplamOdenen: totalOdenen,
         bakiye: roundCurrency(effectiveTotal - totalOdenen),
         odemeTakip: shared ? shared.odemeTakip : odemeDurumu([{ ...item, hareket }]),
+        odemeHareketleri: hareket.odeme.filter((o) => o.tutar > 0),
       };
     })
     .sort((a, b) => {
@@ -9516,6 +9534,7 @@ const BACKUP_TABLES = [
   { name: 'implantlar', order: 'created_at' },
   { name: 'implant_katalog', order: 'created_at' },
   { name: 'odemeler', order: 'created_at' },
+  { name: 'odeme_sozleri', order: 'created_at', istegeBagli: true },
   { name: 'tedavi_planlari', order: 'created_at' },
   { name: 'vardiyalar', order: 'tarih' },
   { name: 'randevular', order: 'tarih' },
@@ -9630,6 +9649,7 @@ export async function restoreBackupData(backupJson) {
     ['orto_donemler', 'hasta_id,cene,tur,baslangic'],
     ['cerrahi_hastalar', 'hasta_id'],
     ['cerrahi_bilgilendirmeler', 'hasta_id,ameliyat_tarihi'],
+    ['odeme_sozleri', 'hasta_id,verilis_tarihi'],
   ]) {
     const kartRows = rowsOf(kartTablosu);
     if (kartRows.length === 0) continue;
@@ -9992,6 +10012,7 @@ export async function getUpcomingAppointmentReminders({ daysAhead = 3 } = {}) {
       .select('id', { count: 'exact', head: true })
       .eq('durum', 'gonderildi')
       .not('tur', 'like', 'lab%')
+      .neq('tur', ODEME_ARAMA_TUR)
       .gte('gonderim_zamani', startOfDay.toISOString());
     if (countErr && !isWaTableMissingError(countErr)) throw countErr;
     sentTodayCount = count || 0;
@@ -10267,13 +10288,184 @@ export async function retryWaReminderLog(logItem) {
     })
     .select('*')
     .single();
-  waThrowIfFailed(error, WA_DUPLICATE_MESSAGE);
+  waThrowIfFailed(error, logItem.tur === ODEME_MESAJ_TUR ? ODEME_SIRADA_MESAJI : WA_DUPLICATE_MESSAGE);
 
   return {
     success: true,
     message: `${logItem.hasta} için hatırlatma yeniden kuyruğa alındı.`,
     log: mapWaLogRow(data),
   };
+}
+
+// --- Borçlar: ödeme mesajları, aramalar ve ödeme sözleri ----------------------
+
+const ODEME_SIRADA_MESAJI = 'Bu hastanın sırada bekleyen bir ödeme mesajı zaten var.';
+
+export async function getOdemeIletisimleri() {
+  const { data, error } = await fetchAllRows(() =>
+    supabase.from('wa_hatirlatma_loglari').select('*').in('tur', [ODEME_MESAJ_TUR, ODEME_ARAMA_TUR]).order('id')
+  );
+  if (error) throw error;
+  return (data || []).map(mapWaLogRow);
+}
+
+/** Gönderim saatleri, günlük sınırdan bugün kalan ve WhatsApp bağlantısı. */
+export async function getOdemeGonderimBilgisi() {
+  const gunBasi = new Date();
+  gunBasi.setHours(0, 0, 0, 0);
+  const [ayar, { count, error }] = await Promise.all([
+    getWaReminderSettings(),
+    supabase
+      .from('wa_hatirlatma_loglari')
+      .select('id', { count: 'exact', head: true })
+      .eq('durum', 'gonderildi')
+      .not('tur', 'like', 'lab%')
+      .neq('tur', ODEME_ARAMA_TUR)
+      .gte('gonderim_zamani', gunBasi.toISOString()),
+  ]);
+  if (error) throw error;
+  return {
+    klinik: ayar.klinikAdi,
+    baslangic: ayar.gonderimBaslangicSaati,
+    bitis: ayar.gonderimBitisSaati,
+    sinir: ayar.gunlukLimit,
+    kalan: Math.max(0, ayar.gunlukLimit - (count || 0)),
+    bagli: isBridgeOnline(ayar.kopruDurumu, ayar.kopruSonGorulme),
+  };
+}
+
+/** Ödeme mesajını WhatsApp sırasına ekler; gönderim saatini, aralığı ve günlük sınırı köprü uygular. */
+export async function queueOdemeMesaji({ hasta, telefon, mesajMetni }) {
+  const name = String(hasta || '').trim();
+  const text = String(mesajMetni || '').trim();
+  if (!name) throw new Error('Hasta adı belirtilmelidir.');
+  if (!text) throw new Error('Gönderilecek mesaj boş.');
+  const phone = waRequireValidPhone(telefon);
+  const { error } = await supabase.from('wa_hatirlatma_loglari').insert({
+    hasta: name,
+    telefon: phone.normalized,
+    mesaj_metni: text,
+    kanal: 'baileys',
+    durum: 'bekliyor',
+    tur: ODEME_MESAJ_TUR,
+  });
+  waThrowIfFailed(error, ODEME_SIRADA_MESAJI);
+  return { success: true, message: 'Ödeme hatırlatması sıraya alındı.' };
+}
+
+/** Toplu ekleme. Liste açıkken başka cihazdan mesaj gitmiş olabilir: 7 gün kuralı burada yeniden denetlenir. */
+export async function queueOdemeMesajlari(items = []) {
+  const sinir = new Date(Date.now() - (MESAJ_BEKLEME_GUN - 1) * 86400000);
+  sinir.setHours(0, 0, 0, 0);
+  const { data: yakin, error } = await supabase
+    .from('wa_hatirlatma_loglari')
+    .select('hasta')
+    .eq('tur', ODEME_MESAJ_TUR)
+    .or(`durum.in.(bekliyor,gonderiliyor),and(durum.eq.gonderildi,gonderim_zamani.gte.${sinir.toISOString()})`);
+  waThrowIfFailed(error);
+  const key = (s) => String(s || '').trim().toLocaleLowerCase('tr-TR');
+  const yakinAdlar = new Set((yakin || []).map((r) => key(r.hasta)));
+
+  let eklenen = 0;
+  const atlanan = [];
+  for (const item of items) {
+    if (item.uyeler.some((ad) => yakinAdlar.has(key(ad)))) {
+      atlanan.push(item.hasta);
+      continue;
+    }
+    try {
+      await queueOdemeMesaji(item);
+      eklenen += 1;
+    } catch {
+      atlanan.push(item.hasta);
+    }
+  }
+  const parts = [`${eklenen} hesap için ödeme hatırlatması sıraya alındı.`];
+  if (atlanan.length) parts.push(`Sıraya alınamayan: ${atlanan.join(', ')}.`);
+  return { success: atlanan.length === 0, eklenen, atlanan, message: parts.join(' ') };
+}
+
+/** Elle gönderilen WhatsApp mesajı (tip 'mesaj') ya da telefonla arama (tip 'arama') kaydı. */
+export async function saveOdemeIletisimi({ hasta, tip, telefon = '', tarih = '', metin = '' }) {
+  const name = String(hasta || '').trim();
+  if (!name) throw new Error('Hasta adı belirtilmelidir.');
+  const bugun = toIsoDateLocal(new Date());
+  const gun = tarih || bugun;
+  if (!ISO_DATE_RE.test(gun)) throw new Error('Geçerli bir tarih seçiniz.');
+  if (gun > bugun) throw new Error('İleri tarihli arama kaydedilemez.');
+  const arama = tip === 'arama';
+  const { error } = await supabase.from('wa_hatirlatma_loglari').insert({
+    hasta: name,
+    telefon: normalizeTurkishPhoneToE164(telefon).normalized,
+    mesaj_metni: String(metin || '').trim(),
+    kanal: 'manuel',
+    durum: 'gonderildi',
+    gonderim_zamani: (gun === bugun ? new Date() : new Date(`${gun}T12:00:00`)).toISOString(),
+    tur: arama ? ODEME_ARAMA_TUR : ODEME_MESAJ_TUR,
+  });
+  waThrowIfFailed(error);
+  return { success: true, message: arama ? 'Arama kaydı eklendi.' : 'WhatsApp mesajı kaydedildi.' };
+}
+
+/** Yalnızca elle girilen kayıt silinir; otomatik gönderilen mesajın kaydı kalır. */
+export async function deleteOdemeIletisimi(id) {
+  const { data, error } = await supabase
+    .from('wa_hatirlatma_loglari')
+    .delete()
+    .eq('id', id)
+    .eq('kanal', 'manuel')
+    .in('tur', [ODEME_MESAJ_TUR, ODEME_ARAMA_TUR])
+    .select('id');
+  waThrowIfFailed(error);
+  if (!data?.length) throw new Error('Kayıt silinemedi; listeyi yenileyip tekrar deneyin.');
+  return { success: true, message: 'Kayıt silindi.' };
+}
+
+/**
+ * Ödeme sözü. Tarih değişirse bugünün tarihiyle yeni söz olur, eskisi geçmişte "ertelendi" kalır;
+ * yalnızca not değişirse mevcut söz düzeltilir. mevcut: { id, tarih } | null
+ */
+export async function saveOdemeSozu({ hastaId, tarih, not = '', mevcut = null }) {
+  if (!hastaId) throw new Error('Hasta kartı bulunamadı.');
+  if (!ISO_DATE_RE.test(String(tarih || ''))) throw new Error('Söz tarihini seçiniz.');
+  const notText = String(not || '').trim().slice(0, 200);
+  const bugun = toIsoDateLocal(new Date());
+  const ayniTarih = mevcut?.id && mevcut.tarih === tarih;
+  if (!ayniTarih && tarih < bugun) throw new Error('Söz tarihi geçmiş bir gün olamaz.');
+  const sorgu = ayniTarih
+    ? supabase.from('odeme_sozleri').update({ not_text: notText }).eq('id', mevcut.id)
+    : supabase
+        .from('odeme_sozleri')
+        .upsert(
+          { hasta_id: hastaId, verilis_tarihi: bugun, soz_tarihi: tarih, not_text: notText },
+          { onConflict: 'hasta_id,verilis_tarihi' }
+        );
+  const { data, error } = await sorgu.select('id');
+  if (error) throw error;
+  if (!data?.length) throw new Error('Söz kaydedilemedi; listeyi yenileyip tekrar deneyin.');
+  return { success: true, message: 'Ödeme sözü kaydedildi.' };
+}
+
+export async function deleteOdemeSozu(id) {
+  const { data, error } = await supabase.from('odeme_sozleri').delete().eq('id', id).select('id');
+  if (error) throw error;
+  if (!data?.length) throw new Error('Söz kaldırılamadı; listeyi yenileyip tekrar deneyin.');
+  return { success: true, message: 'Ödeme sözü kaldırıldı.' };
+}
+
+/** Listeden hızlı telefon girişi. eski: ekrandaki değer; kart bu arada değiştiyse üzerine yazılmaz. */
+export async function saveHastaTelefonu({ hastaId, telefon, eski = '' }) {
+  if (!hastaId) throw new Error('Hasta kartı bulunamadı.');
+  waRequireValidPhone(telefon);
+  const { data, error } = await supabase
+    .from('hastalar')
+    .update({ telefon: formatTurkishPhoneInput(telefon) })
+    .eq('id', hastaId)
+    .eq('telefon', eski)
+    .select('id');
+  if (error) throw error;
+  if (!data?.length) throw new Error('Hasta kartı bu arada değişmiş; listeyi yenileyin.');
+  return { success: true, message: 'Telefon kaydedildi.' };
 }
 
 // --- Lab WhatsApp iş listesi -------------------------------------------------

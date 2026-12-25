@@ -85,6 +85,7 @@ async function run() {
     'implantlar',
     'implant_katalog',
     'odemeler',
+    'odeme_sozleri',
     'tedavi_planlari',
     'vardiyalar',
     'randevular',
@@ -98,6 +99,7 @@ async function run() {
     'konsultasyonlar',
   ];
 
+  const ISTEGE_BAGLI = { orto_donemler: 'supabase_orto_donem.sql', odeme_sozleri: 'supabase_borclar.sql' };
   const tables = {};
   let hadError = false;
   const PAGE_SIZE = 1000;
@@ -119,8 +121,8 @@ async function run() {
 
   for (const tbl of tableNames) {
     const { data, error } = await fetchAll(tbl);
-    if (error?.code === 'PGRST205' && tbl === 'orto_donemler') {
-      console.warn('- orto_donemler henüz kurulmamış (supabase_orto_donem.sql), atlandı.');
+    if (error?.code === 'PGRST205' && ISTEGE_BAGLI[tbl]) {
+      console.warn(`- ${tbl} henüz kurulmamış (${ISTEGE_BAGLI[tbl]}), atlandı.`);
       tables[tbl] = [];
     } else if (error) {
       console.error(`! ${tbl} tablosu okunamadı:`, error.message);

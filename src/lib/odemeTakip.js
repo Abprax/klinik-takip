@@ -23,8 +23,11 @@ export function tahsilatToplami(payments = []) {
  *
  * Süre son ödemeden sayılır. Hiç ödeme yoksa ya da son ödemeden sonra borcu bitip yeni tedaviyle
  * tekrar borçlandıysa, borcun başladığı günden sayılır; böylece yeni başlayan hasta listeye düşmez.
+ *
+ *  sozler: [{ id, verilis, tarih, not }]  "şu gün öderim" sözleri; en son verilen geçerlidir.
+ * Söz günü gelene kadar hasta geciken sayılmaz; günü geçip ödeme yoksa süreye bakılmadan gecikendir.
  */
-export function hesaplaOdemeDurumu({ borclar = [], odemeler = [], todayIso }) {
+export function hesaplaOdemeDurumu({ borclar = [], odemeler = [], sozler = [], todayIso }) {
   const tarihi = (t) => (ISO.test(t || '') ? t : '');
   const odenenler = odemeler
     .filter((p) => round2(p.tutar) > 0)
@@ -53,6 +56,7 @@ export function hesaplaOdemeDurumu({ borclar = [], odemeler = [], todayIso }) {
   const sonOdeme = enSon(odenenler.filter((p) => !p.devir));
   const sayacBasi = [enSon(odenenler), borcTarihi].sort().pop() || '';
   const borclu = kalan > 0;
+  const soz = borclu ? acikSoz({ sozler, odenenler, borcTarihi, todayIso }) : null;
   return {
     borclu,
     hicOdemedi: odenenler.length === 0,
@@ -61,24 +65,23 @@ export function hesaplaOdemeDurumu({ borclar = [], odemeler = [], todayIso }) {
     sayacBasi,
     gecenGun: borclu ? gunFarki(sayacBasi, todayIso) : null,
     // Tarihi hiç bilinmeyen borç da takip edilmeli
-    gecikti: borclu && (!sayacBasi || aralikEkle(sayacBasi, ODEME_SINIRI) < todayIso),
+    gecikti: borclu && (soz ? soz.gecti : !sayacBasi || aralikEkle(sayacBasi, ODEME_SINIRI) < todayIso),
+    soz,
   };
 }
 
-/** Hasta listesinden ödemesi gecikenler: ortak hesap tek satır, en uzun süredir ödemeyen üstte. */
-export function buildOdemeyenler(patients = []) {
-  const gorulen = new Set();
-  return patients
-    .filter((p) => {
-      if (!p.odemeTakip?.gecikti) return false;
-      if (!p.ortakHesap) return true;
-      if (gorulen.has(p.ortakHesap)) return false;
-      gorulen.add(p.ortakHesap);
-      return true;
-    })
-    .sort(
-      (a, b) =>
-        (b.odemeTakip.gecenGun ?? Infinity) - (a.odemeTakip.gecenGun ?? Infinity) ||
-        a.hastaAdi.localeCompare(b.hastaAdi, 'tr-TR')
-    );
+/**
+ * Henüz tutulmamış son söz. Sözden sonra ödeme gelince söz kapanır; sözün verildiği gün yapılan ödeme
+ * kapatmaz (hasta bir kısmını ödeyip kalanı için söz vermiş olabilir), söz günündeki ödeme kapatır.
+ */
+function acikSoz({ sozler, odenenler, borcTarihi, todayIso }) {
+  const son = sozler
+    .filter((s) => ISO.test(s.verilis || '') && ISO.test(s.tarih || ''))
+    .sort((a, b) => a.verilis.localeCompare(b.verilis) || a.tarih.localeCompare(b.tarih))
+    .pop();
+  if (!son) return null;
+  const odendi = odenenler.some((p) => !p.devir && (p.tarih > son.verilis || (p.tarih && p.tarih >= son.tarih)));
+  // Sözden sonra eski borç kapanıp yenisi başladıysa söz eski borca aittir
+  if (odendi || borcTarihi > son.verilis) return null;
+  return { ...son, gecti: son.tarih < todayIso, gun: gunFarki(todayIso, son.tarih) };
 }

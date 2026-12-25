@@ -1,6 +1,6 @@
 // "1 aydır ödeme yapmayanlar" hesabının testi (sahte veri).  Kullanım: node scripts/odeme-takip-test.mjs
 import assert from 'node:assert/strict';
-import { buildOdemeyenler, hesaplaOdemeDurumu } from '../src/lib/odemeTakip.js';
+import { hesaplaOdemeDurumu } from '../src/lib/odemeTakip.js';
 
 const todayIso = '2026-12-12';
 const d = (borclar, odemeler = []) => hesaplaOdemeDurumu({ borclar, odemeler, todayIso });
@@ -31,12 +31,4 @@ const devir = d([b('2026-03-01', 100000)], [{ tarih: '2026-03-01', tarihBitis: '
 assert.deepEqual([devir.gecikti, devir.sonOdeme, devir.hicOdemedi], [false, '', false]);
 // Yaklaşık tarihli ödemede aralığın sonu esas alınır
 assert.equal(d(borc, [{ tarih: '2026-10-01', tarihBitis: '2026-11-30', tutar: 1000 }]).gecikti, false);
-
-// Ortak hesap tek satır, en uzun bekleyen üstte
-const p = (hastaAdi, gecenGun, x = {}) => ({ hastaAdi, odemeTakip: { gecikti: true, gecenGun }, ...x });
-const liste = buildOdemeyenler([
-  p('Can', 40), p('Ali', 60, { ortakHesap: 'k' }), p('Veli', 60, { ortakHesap: 'k' }), p('Deniz', null),
-  { hastaAdi: 'Borçsuz', odemeTakip: { gecikti: false } },
-]);
-assert.deepEqual(liste.map((x) => x.hastaAdi), ['Deniz', 'Ali', 'Can']);
 console.log('✓ Ödeme takibi testleri geçti');
