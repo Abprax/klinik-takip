@@ -75,7 +75,7 @@ export const FILM_CIHAZ_OLCEKLERI = {
   Panoramik: { mmPikselDogal: 0.079566004, dogalYukseklik: 1316, dogalGenislik: 2800 },
 };
 
-export const IMPLANT_BRANDS = ['OMNIcon', 'Venüs', 'Medigma', 'Straumann', 'Osstem', 'Nobel', 'Diğer'];
+export const IMPLANT_BRANDS = ['OMNIcon', 'Venüs', 'Macros', 'Medigma', 'Straumann', 'Osstem', 'Nobel', 'Diğer'];
 
 export const PAYMENT_METHODS = ['Nakit', 'Kredi Kartı', 'Havale / EFT', 'Diğer'];
 

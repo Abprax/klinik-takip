@@ -16,7 +16,7 @@ export const DEFAULT_IMPLANT_BRAND_PRICES = [
   { marka: 'Medigma', hastaUcreti: 25000, aciklama: 'Alman' },
 ];
 // Sabit liste (constants.IMPLANT_BRANDS ile aynı; constants bu dosyayı import ettiği için burada)
-const BASE_IMPLANT_BRANDS = ['OMNIcon', 'Venüs', 'Medigma', 'Straumann', 'Osstem', 'Nobel', 'Diğer'];
+const BASE_IMPLANT_BRANDS = ['OMNIcon', 'Venüs', 'Macros', 'Medigma', 'Straumann', 'Osstem', 'Nobel', 'Diğer'];
 
 export const isImplantBrandTariffRow = (row) =>
   String(row?.kategori || '').trim() === IMPLANT_BRAND_CATEGORY;
