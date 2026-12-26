@@ -83,8 +83,12 @@ import { MESAJ_BEKLEME_GUN, ODEME_ARAMA_TUR, ODEME_MESAJ_TUR } from './borcTakip
 import { cakisanRandevular } from './randevuCakisma';
 import { ayniIslem, kaydinRandevusu, planliKardesler, randevuKayitlari } from './randevuIslemleri';
 import {
+  birlikteAdaylari,
+  birlikteIslemleri,
+  birlikteSorulur,
   buildDonusumAdimlari,
   classifyProtezIslem,
+  labIsiDisleri,
   protezOnAdimEksikleri,
   tekTekDisler,
 } from './protezVakalari';
@@ -137,7 +141,9 @@ import {
   parseNoteMetadata,
   parseRecordTeeth,
   parseTimeRange,
+  parseBirlikteDisler,
   setAdetTag,
+  setBirlikteTag,
   setTeslimFormuTag,
   setDestekTag,
   setProtezBitisTag,
@@ -2580,6 +2586,88 @@ async function baslikIsaretle({ baslik, kayitId, disNo }) {
     : '';
 }
 
+// ---------------------------------------------------------------------------
+// Birlikte ilerleyen protez: implant üstü adımla aynı seansta ilerleyen kesilmiş diş ("[Birlikte: 44]").
+// Ücret ve prim farklı olduğu için kesilmiş dişin kaydı ayrı yazılır; vaka ve lab işi tektir.
+// ---------------------------------------------------------------------------
+const guncelHastaKayitlari = async (hasta) =>
+  (await fetchPatientRecordsByName(hasta)).filter((r) => !parseNoteMetadata(r.not).revisedTo);
+
+/** "Kesilmiş diş de dahil mi?" sorusunun dişleri: { disler, varsayilan } (varsayilan null: yanıt beklenir) */
+export async function getBirlikteAdaylari({ hasta, islem, disNo }) {
+  const ad = String(hasta || '').trim();
+  if (!ad || isKayitsizDisHasta(ad) || !birlikteSorulur(islem) || parseRecordTeeth(disNo).length === 0) {
+    return { disler: [], varsayilan: [] };
+  }
+  return birlikteAdaylari({ records: await guncelHastaKayitlari(ad), islem, disNo });
+}
+
+/** Lab sayfasında sonraki aşamaya geçilen işin dişleri (birlikte ilerleyen kesilmiş diş dahil). */
+export async function getLabSonrakiDisNo(item) {
+  if (!item?.hasta || !item.disNo) return item?.disNo || '';
+  const { disNo, birlikte } = labIsiDisleri({ records: await guncelHastaKayitlari(item.hasta), item });
+  return birlikte.length ? sortTeethFdi([...parseRecordTeeth(disNo), ...birlikte]).join(', ') : disNo;
+}
+
+/**
+ * Notunda "[Birlikte: …]" olan implant üstü adımın ardından kesilmiş dişlerin aynı adımını kaydeder.
+ * Ana işlem zaten yazıldığı için hata fırlatmaz (tekrar kaydedilip işlem çiftlenmesin); hata metni döner.
+ */
+async function birlikteKayitEkle({ not, hasta, islem, disNo, tarih, saat, doktorId, primsiz, teslimDurumu, teslimFormu, simantasyonDurumu }) {
+  const kayitlar = [];
+  const disler = birlikteSorulur(islem) ? parseBirlikteDisler(not) : [];
+  if (disler.length === 0) return { kayitlar, prim: 0, message: '' };
+  let primOnayda = false;
+  try {
+    const records = await guncelHastaKayitlari(hasta);
+    for (const b of birlikteIslemleri({ records, islem, disler })) {
+      const bDisler = parseRecordTeeth(b.disNo);
+      const varMi = records.some(
+        (r) => r.tarih === tarih && ayniIslem(r.islem, b.islem) && parseRecordTeeth(r.disNo).some((t) => bDisler.includes(t))
+      );
+      if (varMi) continue;
+      const etiket = primsiz && teslimDurumu === 'Teslim Edildi' ? buildNoteWithTags({ isPrimsiz: true }) : '';
+      const res = await addRecord({
+        tarih,
+        saat,
+        hasta,
+        doktorId,
+        disNo: b.disNo,
+        islem: b.islem,
+        adet: bDisler.length,
+        not: setBirlikteTag(etiket, parseRecordTeeth(disNo)),
+        skipNoteFormat: true,
+        primsiz,
+        teslimDurumu,
+        teslimFormu,
+        simantasyonDurumu,
+        labAction: 'none',
+        birlestir: false,
+        yalnizAyniIslem: true,
+      });
+      kayitlar.push(...[res.record, res.followUpRecord].filter(Boolean));
+      primOnayda = primOnayda || Boolean(res.primOnayda);
+    }
+  } catch (err) {
+    return {
+      kayitlar,
+      prim: 0,
+      hata: true,
+      message: `Diş ${disler.join(', ')} için birlikte kayıt eklenemedi, Hızlı Ekle'den ayrıca girin (${err?.message || 'bilinmeyen hata'}).`,
+    };
+  }
+  const prim = kayitlar.reduce((s, r) => s + (Number(r.toplamPrim) || 0), 0);
+  return {
+    kayitlar,
+    prim,
+    message: kayitlar.length
+      ? `Birlikte kaydedildi: ${kayitlar.map((r) => `diş ${r.disNo} ${r.islem}`).join(' + ')}${prim > 0 ? ` (prim ${prim} ₺)` : ''}.${
+          primOnayda ? ` ${PRIM_ONAY_MESAJI}` : ''
+        }`
+      : '',
+  };
+}
+
 export async function addRecord(payload) {
   const isUnknownDate = String(payload?.tarih || '').trim() === 'Belirsiz';
   const tarih = isUnknownDate ? 'Belirsiz' : String(payload?.tarih || '').trim();
@@ -2743,7 +2831,12 @@ export async function addRecord(payload) {
     // Arşiv kaydı randevu listesine işlenmez
   } else if (!birlesen) {
     await syncRecordToAppointment(
-      { ...savedRecord, randevuAdet: payload?.randevuAdet, randevuId: payload?.randevuId },
+      {
+        ...savedRecord,
+        randevuAdet: payload?.randevuAdet,
+        randevuId: payload?.randevuId,
+        yalnizAyniIslem: Boolean(payload?.yalnizAyniIslem),
+      },
       30
     );
   } else if (!anamnez) await randevuDislerineEkle(savedRecord);
@@ -2801,6 +2894,23 @@ export async function addRecord(payload) {
     }
   }
 
+  const birlikte =
+    anamnez || arsiv
+      ? null
+      : await birlikteKayitEkle({
+          not,
+          hasta,
+          islem,
+          disNo,
+          tarih,
+          saat: savedRecord.saat,
+          doktorId: doktorId || '',
+          primsiz,
+          teslimDurumu: String(payload?.teslimDurumu || '').trim(),
+          teslimFormu,
+          simantasyonDurumu,
+        });
+
   const baseMsg = birlesen
     ? `Diş ${disNo} mevcut "${islem}" kaydına eklendi (${savedRecord.disNo}).`
     : kanalUstuEval?.primBlocked && !primsiz && !anamnez
@@ -2820,6 +2930,7 @@ export async function addRecord(payload) {
     dikisHata || (dikis?.answer === 'Evet' ? 'Dikiş kaydı eklendi.' : ''),
     baslikHata,
     primOnayda ? PRIM_ONAY_MESAJI : '',
+    birlikte?.message,
     labResult?.message,
     kanalAdim?.message,
     planSync?.message,
@@ -2832,6 +2943,9 @@ export async function addRecord(payload) {
     message: msg,
     dikisHata,
     baslikHata,
+    birlikteHata: birlikte?.hata ? birlikte.message : '',
+    birlikteKayitlar: birlikte?.kayitlar || [],
+    primOnayda,
     teklifKabul,
     record: savedRecord,
     followUpRecord,
@@ -3116,8 +3230,7 @@ function protezOnAdimSatiri(hasta, it) {
 }
 
 async function protezOnAdimEksikleriHasta(hasta) {
-  const records = (await fetchPatientRecordsByName(hasta)).filter((r) => !parseNoteMetadata(r.not).revisedTo);
-  return protezOnAdimEksikleri(records);
+  return protezOnAdimEksikleri(await guncelHastaKayitlari(hasta));
 }
 
 export async function ensureProtezOnAdimlari({ hasta, islem }) {
@@ -3705,9 +3818,9 @@ export async function updateRecord(payload) {
     String(oldRow?.teslim_durumu || '').trim() !== 'Teslim Edildi';
   const labResult =
     deliveryFollowUp && labAction && labAction !== 'none' && (labAction !== 'done' || createFollowUp)
-      ? await applyLabAutomationSafe({ hasta, doktorId, islem, disNo, tarih, action: labAction })
+      ? await applyLabAutomationSafe({ hasta, doktorId, islem, disNo: getLabDisNo(islem, disNo, not), tarih, action: labAction })
       : newlyDeliveredStage
-      ? await applyLabAutomationSafe({ hasta, doktorId, islem, disNo, tarih, action: 'done' })
+      ? await applyLabAutomationSafe({ hasta, doktorId, islem, disNo: getLabDisNo(islem, disNo, not), tarih, action: 'done' })
       : null;
 
   // İşlem kanal dolumuna çevrildiyse (ya da dolumun dişi değiştiyse) eksik ön adımlar eklenir
@@ -4751,6 +4864,11 @@ export async function completeTreatmentPlanItem(
         .find((p) => p.id !== planItem.id && p.durum !== 'Tamamlandı' && p.durum !== 'İptal') || null;
   }
 
+  // Birleştirilmiş işte kesilmiş diş de aynı adımla ilerler
+  const birlikteDisler =
+    (await getBirlikteAdaylari({ hasta: planItem.hasta, islem: planItem.islem, disNo: planItem.disNo })).varsayilan || [];
+  const planNotu = planItem.not || 'Tedavi planından tamamlandı';
+
   const res = await addRecord({
     tarih: tarih || toIsoDateLocal(new Date()),
     saat: '',
@@ -4763,7 +4881,7 @@ export async function completeTreatmentPlanItem(
       followUpPlanItem && Number(followUpPlanItem.birimUcret) > 0
         ? followUpPlanItem.birimUcret
         : planItem.birimUcret,
-    not: planItem.not || 'Tedavi planından tamamlandı',
+    not: birlikteDisler.length ? setBirlikteTag(planNotu, birlikteDisler) : planNotu,
     teslimDurumu,
     teslimFormu,
     labAction: meta.deliveryFollowUp ? labAction : '',
@@ -6108,9 +6226,25 @@ export async function completeAppointmentWithPrim(
         ? await autoKabulTeklifSafe(appt.hasta, appt.tarih)
         : null;
   }
+  const birlikte = insertedRecordId
+    ? await birlikteKayitEkle({
+        not: appt.not,
+        hasta: appt.hasta,
+        islem: appt.islem,
+        disNo: appt.disNo || '',
+        tarih: appt.tarih,
+        saat: saatRange,
+        doktorId: appt.doktorId || '',
+        primsiz: !withPrim || rptBlocksPrim,
+        teslimDurumu: followUpIslem ? 'Teslim Edildi' : teslimDurumu,
+        teslimFormu,
+        simantasyonDurumu: simText,
+      })
+    : null;
   const ekMesajlar = [
     dikisHata || (!alreadyExists && dikis?.answer === 'Evet' ? 'Dikiş kaydı eklendi.' : ''),
     baslikHata,
+    birlikte?.message,
     labResult?.message,
     kanalAdim?.message,
     planSync?.message,
@@ -6129,10 +6263,11 @@ export async function completeAppointmentWithPrim(
     : `${appt.hasta} primsiz (0 ₺) olarak tamamlandı.`;
   return {
     success: true,
-    toplamPrim: (primOnayda ? 0 : toplamPrim) + followUpPrim,
+    toplamPrim: (primOnayda ? 0 : toplamPrim) + followUpPrim + (birlikte?.prim || 0),
     message: ekMesajlar ? `${baseMsg} ${ekMesajlar}` : baseMsg,
     dikisHata,
     baslikHata,
+    birlikteHata: birlikte?.hata ? birlikte.message : '',
     lab: labResult,
     planSync,
     teklifKabul,
@@ -6925,6 +7060,9 @@ export async function recordClinicStageForLabClose(item, { delivered = false, ne
   });
 
   const tarifeList = await ensureDefaultTarife();
+  // Birlikte ilerleyen kesilmiş diş implant işlemiyle yazılmaz; addRecord kendi malzemesiyle kaydeder
+  const { disNo, birlikte } = labIsiDisleri({ records: plan.length ? await guncelHastaKayitlari(hasta) : [], item });
+  const otomatikNot = setBirlikteTag('Lab sayfasından otomatik işlendi', birlikte);
   const added = [];
   const addedIds = [];
   for (const step of plan) {
@@ -6934,16 +7072,16 @@ export async function recordClinicStageForLabClose(item, { delivered = false, ne
         String(r.islem || '').trim().toLocaleLowerCase('tr-TR') === step.islem.toLocaleLowerCase('tr-TR')
     );
     if (already) continue;
-    const teethCount = getSelectedToothCount(item.disNo || '');
+    const teethCount = getSelectedToothCount(disNo);
     const adet = teethCount > 0 && !isSessionOnlyProcedure(step.islem, tarifeList) ? teethCount : 1;
     const res = await addRecord({
       tarih: isoTarih,
       hasta,
       doktorId: item.doktorId || '',
-      disNo: item.disNo || '',
+      disNo,
       islem: step.islem,
       adet,
-      not: 'Lab sayfasından otomatik işlendi',
+      not: otomatikNot,
       skipNoteFormat: true,
       primsiz: Boolean(step.primsiz),
       teslimDurumu: step.teslimEdildi
@@ -6959,6 +7097,10 @@ export async function recordClinicStageForLabClose(item, { delivered = false, ne
     if (res.record?.id) addedIds.push(res.record.id);
     if (res.followUpRecord?.islem) added.push(res.followUpRecord.islem);
     if (res.followUpRecord?.id) addedIds.push(res.followUpRecord.id);
+    for (const b of res.birlikteKayitlar || []) {
+      added.push(b.islem);
+      addedIds.push(b.id);
+    }
   }
 
   // Eklenen kayıtlar lab işine işaretlenir; "Tekrar Aç" / "Geri Al" bunları hasta kaydından siler

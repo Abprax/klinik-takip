@@ -470,7 +470,7 @@ export function VakaCard({
 }) {
   const [open, setOpen] = useState(defaultOpen);
   useEffect(() => setOpen(defaultOpen), [defaultOpen]);
-  const title = v.material || v.labTurleri[0] || `${v.aileLabel} Protez`;
+  const title = [v.material || v.labTurleri[0] || `${v.aileLabel} Protez`, v.birlikteMalzeme].filter(Boolean).join(' + ');
   const sure = sureText(v.sureGun);
   // Klinik kaydı tam düzenleme penceresinde açılır; o yoksa (Lab sayfası) tarih / hekim penceresi
   const duzenleSatiri = (ev) => {
@@ -595,7 +595,7 @@ export function VakaCard({
                         disNo:
                           m.islem.includes('Tırnak Yuvası') && v.destekDisler?.length
                             ? v.destekDisler.join(', ')
-                            : v.bolge || sortTeethFdi(v.teeth).join(', '),
+                            : v.bolge || sortTeethFdi(v.anaDisler).join(', '),
                         teslim: Boolean(m.teslim),
                         required: false,
                         defaultChecked: m.eksik,

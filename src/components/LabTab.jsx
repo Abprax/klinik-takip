@@ -30,6 +30,7 @@ import {
   closeLabGelen,
   deleteLabIs,
   getLabIsleri,
+  getLabSonrakiDisNo,
   markLabGeldi,
   markLabGitti,
   recordClinicStageForLabClose,
@@ -572,7 +573,16 @@ export default function LabTab({
     if (ok) setGeldiTarget(null);
   };
 
-  const openNextStageModal = (item, { forceRevision = false } = {}) => {
+  const openNextStageModal = async (item, { forceRevision = false } = {}) => {
+    // Birlikte ilerleyen kesilmiş diş ve abutmentı klinikte takılmış implant sonraki gönderime eklenir
+    let disNo = item.disNo;
+    if (!forceRevision) {
+      try {
+        disNo = await getLabSonrakiDisNo(item);
+      } catch {
+        showToast?.('Hastanın kayıtları okunamadı; gönderimin dişlerini kontrol edin.', 'error');
+      }
+    }
     const nextStep = forceRevision
       ? REVIZYON_STEP_NAME
       : getNextOutgoingStepForGelen(item.protezTuru, item.isAdi);
@@ -587,7 +597,7 @@ export default function LabTab({
         doktorId: item.doktorId,
         protezTuru: item.protezTuru,
         lab: item.lab,
-        disNo: item.disNo,
+        disNo,
         renk: item.renk,
         isAdi: nextStep || '',
         // RPT: varsayılan olarak az önce gelen aşama tekrar beklenir (modalda değiştirilebilir).

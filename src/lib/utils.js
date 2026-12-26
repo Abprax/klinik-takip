@@ -869,6 +869,10 @@ const DESTEK_RE = /\[Destek:\s*([^\]]*)\]\s*/i;
 // İmplant üstü 1. ölçüde abutmentı takılan dişler: notta "[Abutment: 14]" etiketi (aynı düzen).
 const ABUTMENT_RE = /\[Abutment:\s*([^\]]*)\]\s*/i;
 
+// İmplant üstü protezle birlikte (tek iş olarak) yapılan kesilmiş dişler: implant kaydında "[Birlikte: 44]",
+// kesilmiş dişin kaydında implantların dişleri "[Birlikte: 14, 24]".
+const BIRLIKTE_RE = /\[Birlikte:\s*([^\]]*)\]\s*/i;
+
 function parseDisEtiketi(notText, re) {
   const m = String(notText || '').match(re);
   if (!m) return [];
@@ -890,6 +894,8 @@ export const parseDestekDisler = (notText) => parseDisEtiketi(notText, DESTEK_RE
 export const setDestekTag = (notText, teeth = []) => setDisEtiketi(notText, DESTEK_RE, 'Destek', teeth);
 export const parseAbutmentDisler = (notText) => parseDisEtiketi(notText, ABUTMENT_RE);
 export const setAbutmentTag = (notText, teeth = []) => setDisEtiketi(notText, ABUTMENT_RE, 'Abutment', teeth);
+export const parseBirlikteDisler = (notText) => parseDisEtiketi(notText, BIRLIKTE_RE);
+export const setBirlikteTag = (notText, teeth = []) => setDisEtiketi(notText, BIRLIKTE_RE, 'Birlikte', teeth);
 
 // Serbest sonlu hareketli protezin hangi dişte bittiği: notta "[Bitiş: 6]" ya da "[Bitiş: R6, L7]".
 // Etiket yoksa varsayılan 7'de bitiş (8 numaralar dahil edilmez). R = sağ (1. / 4. bölge), L = sol (2. / 3. bölge).

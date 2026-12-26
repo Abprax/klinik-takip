@@ -100,8 +100,10 @@ function vakaIsi(v, todayIso) {
   return {
     id: v.id,
     aile: v.aile,
-    malzeme: v.material || `${v.aileLabel} Protez`,
+    aileler: v.aileler,
+    malzeme: [v.material || `${v.aileLabel} Protez`, v.birlikteMalzeme].filter(Boolean).join(' + '),
     disler: v.teeth,
+    birlikteDisler: v.birlikteDisler,
     bolge: v.bolge,
     kalanDisler: !v.teslim && v.deliveredTeeth.length > 0 ? v.kalanTeeth : [],
     durum: teslim ? 'teslim' : bekleyenler.length ? 'labda' : gidecekler.length ? 'gidecek' : 'klinik',
@@ -131,8 +133,10 @@ function cerrahidenGelen(p, vakalar) {
   return {
     id: `${p.tur}:${p.dis.join('-')}:${p.tarih}`,
     aile: 'implant',
+    aileler: ['implant'],
     malzeme: vaka?.material || 'İmplant Üstü Protez',
     disler: p.dis,
+    birlikteDisler: [],
     bolge: '',
     kalanDisler: [],
     durum: 'klinik',
@@ -163,7 +167,7 @@ export function hastaProtezIsleri({ records = [], labItems = [], appointments = 
   return isler.map((i) => {
     if (i.durum === 'teslim') return { ...i, randevu: null, digerRandevu: null, randevuVerilecek: false, beklemeGun: null, hareketsiz: false };
     const randevu =
-      planli.find((a) => a.tur === 'protez' && ['*', i.aile].includes(a.aile) && kesisir(a.disler, i.disler)) ||
+      planli.find((a) => a.tur === 'protez' && ['*', ...i.aileler].includes(a.aile) && kesisir(a.disler, i.disler)) ||
       planli.find((a) => a.tur === 'belirsiz') ||
       null;
     const beklemeGun = gunFarki(i.son.tarih, todayIso);
@@ -211,7 +215,7 @@ export function protezListele(liste, listeId = 'tumu', aile = 'tumu') {
   const { test } = PROTEZ_LISTELERI.find((l) => l.id === listeId) || PROTEZ_LISTELERI.at(-1);
   const adSirala = (a, b) => a.hasta.localeCompare(b.hasta, 'tr-TR');
   const secilen = liste
-    .map((h) => ({ ...h, isler: h.isler.filter((i) => test(i) && (aile === 'tumu' || i.aile === aile)).sort(isSirala) }))
+    .map((h) => ({ ...h, isler: h.isler.filter((i) => test(i) && (aile === 'tumu' || i.aileler.includes(aile))).sort(isSirala) }))
     .filter((h) => h.isler.length > 0);
   if (listeId === 'randevulu') {
     const ilk = (h) => h.isler.map((i) => i.randevu).sort(randevuSirala)[0];
@@ -224,13 +228,17 @@ export function protezListele(liste, listeId = 'tumu', aile = 'tumu') {
   return secilen.sort((a, b) => enUzunBekleme(b.isler) - enUzunBekleme(a.isler) || adSirala(a, b));
 }
 
-/** Randevu penceresine gelecek hazır değerler */
-export const protezRandevuTaslagi = (is, todayIso) => ({
-  tarih: todayIso,
-  doktorId: is.doktorId,
-  islem: is.siradakiIslem,
-  disNo: is.bolge || (is.kalanDisler.length ? is.kalanDisler : is.disler).join(', '),
-});
+/** Randevu penceresine gelecek hazır değerler. Birlikte yapılan kesilmiş diş implant işlemiyle yazılmaz. */
+export const protezRandevuTaslagi = (is, todayIso) => {
+  const disler = is.kalanDisler.length ? is.kalanDisler : is.disler;
+  const implantlar = disler.filter((t) => !is.birlikteDisler.includes(t));
+  return {
+    tarih: todayIso,
+    doktorId: is.doktorId,
+    islem: is.siradakiIslem,
+    disNo: is.bolge || (implantlar.length ? implantlar : disler).join(', '),
+  };
+};
 
 /** Randevusu olmayan hastaya elle gönderilecek mesaj (WhatsApp'ta göndermeden önce düzenlenebilir). */
 export function protezMesaji(hasta, is, klinik = 'Kliniğimiz') {

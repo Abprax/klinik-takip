@@ -1131,7 +1131,10 @@ export default function PatientsTab({
           doctors={doctors}
           onEditRecord={onEditRecord}
           onAddForVaka={(v) => {
-            setAddModalPrefill({ disNo: v.bolge || sortTeethFdi(v.teeth).join(', ') });
+            // Birlikte ilerleyen kesilmiş diş işlem girilirken ayrıca sorulur; implantlar bittiyse kalan diş odur
+            const implantlar = v.anaDisler.filter((t) => v.teslim || v.kalanTeeth.includes(t));
+            const disler = v.birlikteDisler.length ? (implantlar.length ? implantlar : v.kalanTeeth) : v.teeth;
+            setAddModalPrefill({ disNo: v.bolge || sortTeethFdi(disler).join(', ') });
             setShowRecordModal(true);
           }}
           onChanged={async () => {

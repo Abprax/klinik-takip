@@ -40,19 +40,22 @@ import {
   parseNoteMetadata,
   DIS_SIMANTASYON_ISLEM,
   KAYITSIZ_DIS_HASTA,
+  isKayitsizDisHasta,
   computePlannedOdontogram,
   resolvePatientOdontogram,
   parseRecordTeeth,
   setAbutmentTag,
+  setBirlikteTag,
   toIsoDateLocal,
 } from '../lib/utils';
 import { addPayment, addRecord, getPatientDetail } from '../lib/api';
 import { baslikSorulur, dikisSorulur } from '../lib/cerrahi';
 import { hekimPrimsizDonemde } from '../lib/primsizDonem';
-import { buildProtezVakalari, hareketliCeneGerekli } from '../lib/protezVakalari';
+import { birlikteAdaylari, buildProtezVakalari, hareketliCeneGerekli } from '../lib/protezVakalari';
 import ActiveProtezQuickBar from './ActiveProtezQuickBar';
 import AbutmentDisleriChoice from './AbutmentDisleriChoice';
 import AutocompleteInput from './AutocompleteInput';
+import BirlikteChoice, { getBirlikteError } from './BirlikteChoice';
 import DoctorSelect from './DoctorSelect';
 import DikisChoice, { EMPTY_DIKIS, getDikisError } from './DikisChoice';
 import BaslikChoice, { EMPTY_BASLIK, getBaslikError } from './BaslikChoice';
@@ -115,6 +118,7 @@ export default function QuickAddTab({
   const [dikis, setDikis] = useState(EMPTY_DIKIS);
   const [baslik, setBaslik] = useState(EMPTY_BASLIK);
   const [abutmentDisler, setAbutmentDisler] = useState([]);
+  const [birlikteYanit, setBirlikteYanit] = useState(null); // { anahtar, disler }: hasta ve işleme özel yanıt
   const [labAction, setLabAction] = useState('done');
   const [simantasyonAnswer, setSimantasyonAnswer] = useState('');
   const [simScope, setSimScope] = useState('');
@@ -537,6 +541,21 @@ export default function QuickAddTab({
 
   const showAbutment = isIlkOlcuIslem(selectedIslem) && parseRecordTeeth(disNo).length > 0;
 
+  // Kesilmiş diş implantlarla birlikte mi ilerliyor? Birleştirilmiş işte yanıt hazır gelir
+  const birlikte = useMemo(
+    () =>
+      anamnez || arsiv || !hasta.trim() || isKayitsizDisHasta(hasta)
+        ? { disler: [], varsayilan: [] }
+        : birlikteAdaylari({ records: activePatientRecords, islem: selectedIslem, disNo }),
+    [anamnez, arsiv, hasta, activePatientRecords, selectedIslem, disNo]
+  );
+  const birlikteAnahtar = `${hasta.trim()}|${selectedIslem}`;
+  const birlikteDisler =
+    birlikteYanit?.anahtar === birlikteAnahtar
+      ? birlikteYanit.disler.filter((d) => birlikte.disler.includes(d))
+      : birlikte.varsayilan;
+  const showBirlikte = birlikte.disler.length > 0;
+
   // Dentin provasında teslim yanıtı, ücreti otomatik eklenecek teslim kaydının ücretine çevirir
   const applyTeslimAnswer = (ans) => {
     setTeslimAnswer(ans);
@@ -565,7 +584,8 @@ export default function QuickAddTab({
     (showLabQuestion ? 1 : 0) +
     (showDikis ? 1 : 0) +
     (showBaslik ? 1 : 0) +
-    (showAbutment ? 1 : 0);
+    (showAbutment ? 1 : 0) +
+    (showBirlikte ? 1 : 0);
   const conditionalCount = conditionalQuestionCount + (isKanalUstu ? 1 : 0);
 
   const donemPrimsiz = !anamnez && hekimPrimsizDonemde(doctors, doktorId, tarihBelirsiz ? 'Belirsiz' : tarih);
@@ -695,6 +715,10 @@ export default function QuickAddTab({
       showToast(getBaslikError(baslik, disNo), 'error');
       return;
     }
+    if (showBirlikte && getBirlikteError(birlikteDisler)) {
+      showToast(getBirlikteError(birlikteDisler), 'error');
+      return;
+    }
 
     let simText = '';
     if (showSimanQuestion && simantasyonAnswer === 'Evet') {
@@ -739,7 +763,11 @@ export default function QuickAddTab({
         islem: selectedIslem,
         adet: Number(adet) || 1,
         birimUcret: anamnez ? 0 : Math.max(0, Number(birimUcret) || 0),
-        not: abutmentli.length ? setAbutmentTag(finalNot, abutmentli) : finalNot,
+        not: abutmentli.length
+          ? setAbutmentTag(finalNot, abutmentli)
+          : showBirlikte
+          ? setBirlikteTag(finalNot, birlikteDisler)
+          : finalNot,
         primsiz: primsiz || isArsivKayit,
         anamnez,
         arsiv: isArsivKayit,
@@ -772,7 +800,7 @@ export default function QuickAddTab({
         });
       }
 
-      showToast(res.message || 'İşlem kaydedildi.', res.lab?.error || res.dikisHata || res.baslikHata ? 'error' : 'success');
+      showToast(res.message || 'İşlem kaydedildi.', res.lab?.error || res.dikisHata || res.baslikHata || res.birlikteHata ? 'error' : 'success');
 
       // Reset form fields while preserving date & doctor
       if (!lockedPatient) setHasta('');
@@ -799,6 +827,7 @@ export default function QuickAddTab({
       setDikis(EMPTY_DIKIS);
       setBaslik(EMPTY_BASLIK);
       setAbutmentDisler([]);
+      setBirlikteYanit(null);
       setLabAction(keepArsiv ? 'none' : 'done');
       setSimantasyonAnswer('');
       setSimScope('');
@@ -1281,6 +1310,14 @@ export default function QuickAddTab({
           {showBaslik && <BaslikChoice value={baslik} onChange={setBaslik} disNo={disNo} />}
 
           {showAbutment && <AbutmentDisleriChoice value={abutmentDisler} onChange={setAbutmentDisler} disNo={disNo} />}
+
+          {showBirlikte && (
+            <BirlikteChoice
+              value={birlikteDisler}
+              onChange={(disler) => setBirlikteYanit({ anahtar: birlikteAnahtar, disler })}
+              disler={birlikte.disler}
+            />
+          )}
 
           {showTeslimFormu && <TeslimFormuChoice value={teslimFormu} onChange={setTeslimFormu} />}
 

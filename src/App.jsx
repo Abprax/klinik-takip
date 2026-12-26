@@ -30,6 +30,7 @@ import {
   parseAbutmentDisler,
   parseIsoDateLocal,
   setAbutmentTag,
+  setBirlikteTag,
   toIsoDateLocal,
 } from './lib/utils';
 import {
@@ -69,6 +70,7 @@ import {
   reviseRecord,
   saveAppointment,
   saveAppointmentWithExtras,
+  getBirlikteAdaylari,
   getPlanliKardesRandevular,
   saveCerrahiKart,
   saveShift,
@@ -105,6 +107,7 @@ import DentinDeliveryChoice, {
 import TeslimFormuChoice, { getTeslimFormuError } from './components/TeslimFormuChoice';
 import DikisChoice, { EMPTY_DIKIS, getDikisError } from './components/DikisChoice';
 import AbutmentDisleriChoice from './components/AbutmentDisleriChoice';
+import BirlikteChoice, { getBirlikteError } from './components/BirlikteChoice';
 import BaslikChoice, { EMPTY_BASLIK, getBaslikError } from './components/BaslikChoice';
 import SimanChoice, { EMPTY_SIMAN, buildSimanText, getSimanError } from './components/SimanChoice';
 import WhatsAppRemindersModal from './components/WhatsAppRemindersModal';
@@ -1374,11 +1377,22 @@ export default function App() {
     // ardından "Geldi" ile aynı pencere açılır (teslim edildi mi, laba gidiyor mu, teslim formu, prim)
     const prevDurum = apptModalState.editingAppt?.durum || '';
     const islemMeta = detectProcedureMeta(payload.islem, tarife);
+    const tamamlaniyor = payload.durum === 'Tamamlandı' && prevDurum !== 'Tamamlandı';
+    // Kesilmiş diş implantlarla birlikte ilerliyorsa "Geldi" penceresinde sorulur
+    let birlikteVar = false;
+    if (tamamlaniyor) {
+      try {
+        birlikteVar = (await getBirlikteAdaylari(payload)).disler.length > 0;
+      } catch (err) {
+        showToast(`Hastanın kayıtları okunamadı, randevu kaydedilmedi: ${err.message || err}`, 'error');
+        return;
+      }
+    }
     const viaArrivalPrompt =
-      payload.durum === 'Tamamlandı' &&
-      prevDurum !== 'Tamamlandı' &&
+      tamamlaniyor &&
       Boolean(
-        payload.ekIslemler?.length ||
+        birlikteVar ||
+          payload.ekIslemler?.length ||
           // Çıkarılan satırlar, işlem kaydı oluşmadan önce silinir
           payload.silinecekler?.length ||
           islemMeta.deliveryFollowUp ||
@@ -1493,7 +1507,8 @@ export default function App() {
     (arrivalShowTeslimFormu ? getTeslimFormuError(arrivalPrompt.teslimFormu) : '') ||
     (arrivalShowSiman ? getSimanError(arrivalPrompt.siman) : '') ||
     (arrivalPrompt?.needsDikis ? getDikisError(arrivalPrompt.dikis) : '') ||
-    (arrivalPrompt?.needsBaslik ? getBaslikError(arrivalPrompt.baslik, arrivalPrompt.appt.disNo) : '');
+    (arrivalPrompt?.needsBaslik ? getBaslikError(arrivalPrompt.baslik, arrivalPrompt.appt.disNo) : '') ||
+    (arrivalPrompt?.birlikteAdaylar.length ? getBirlikteError(arrivalPrompt.birlikte) : '');
   const arrivalPrimless = arrivalPrompt
     ? arrivalPrompt.primless || Boolean(arrivalPrompt.dentin && arrivalPrompt.dentin.teslim !== TESLIM_EDILDI)
     : true;
@@ -1502,7 +1517,10 @@ export default function App() {
     setArrivalPrompt(null);
     showLoading('İşlem kaydediliyor...');
     try {
-      const res = await completeAppointmentWithPrim(appt, {
+      const birlikteli = arrivalPrompt?.birlikteAdaylar.length
+        ? { ...appt, not: setBirlikteTag(appt.not, arrivalPrompt.birlikte) }
+        : appt;
+      const res = await completeAppointmentWithPrim(birlikteli, {
         withPrim,
         labAction,
         teslimFormu: arrivalShowTeslimFormu ? arrivalPrompt?.teslimFormu || '' : '',
@@ -1516,7 +1534,7 @@ export default function App() {
       setPatientsLoaded(false);
       await loadAppData(year, month);
       loadTodayDashboard({ silent: true });
-      showToast(res.message || 'İşlem kaydedildi.', res.lab?.error || res.dikisHata || res.baslikHata ? 'error' : 'success');
+      showToast(res.message || 'İşlem kaydedildi.', res.lab?.error || res.dikisHata || res.baslikHata || res.birlikteHata ? 'error' : 'success');
       refreshChangeRequestCount();
       await refreshOpenPatientDetail();
       await kardesIslemSor(appt);
@@ -1748,8 +1766,18 @@ export default function App() {
       executeAppointmentArrival(appt, false);
       return;
     }
+    // Kesilmiş diş implantlarla birlikte mi ilerliyor? (yalnızca ilgili implant üstü adımlarda sorgulanır)
+    let birlikte;
+    try {
+      birlikte = await getBirlikteAdaylari(appt);
+    } catch (err) {
+      showToast(`Hastanın kayıtları okunamadı, randevu tamamlanmadı: ${err.message || err}`, 'error');
+      return;
+    }
     setArrivalPrompt({
       appt,
+      birlikteAdaylar: birlikte.disler,
+      birlikte: birlikte.varsayilan,
       unitPrim: primless ? 0 : rawUnit,
       primless,
       donemPrimsiz: donemPrimsiz && rawUnit > 0,
@@ -2718,6 +2746,12 @@ export default function App() {
                 compact
               />
             )}
+            <BirlikteChoice
+              value={arrivalPrompt.birlikte}
+              onChange={(v) => setArrivalPrompt((s) => (s ? { ...s, birlikte: v } : s))}
+              disler={arrivalPrompt.birlikteAdaylar}
+              compact
+            />
             {arrivalRptError && (
               <p className="text-xs font-semibold text-amber-800">{arrivalRptError}</p>
             )}

@@ -6,7 +6,7 @@ import {
   PROTEZ_YUKSEKLIK_ISLEM,
   SABIT_PROTEZ_RESIMANTASYON_ISLEM,
 } from './procedureCatalog';
-import { parseAbutmentDisler, parseRecordTeeth } from './utils';
+import { parseAbutmentDisler, parseBirlikteDisler, parseRecordTeeth, sortTeethFdi } from './utils';
 
 export const LABS = ['Osman Abi', 'Hacı Abi', 'Diğer Lab'];
 
@@ -448,9 +448,17 @@ export const isIlkOlcuIslem = (islem) => {
 /**
  * Lab işine yazılacak dişler: 1. ölçüde abutmentı takılan dişler ("[Abutment: 14]") çıkarılır, labdan
  * onlara abutment beklenmez. Hepsi takılıysa dişler olduğu gibi kalır.
+ * Sonraki implant üstü adımlarda birlikte yapılan kesilmiş dişler ("[Birlikte: 44]") aynı lab işine eklenir.
  */
 export function getLabDisNo(islem, disNo, not) {
-  const takili = isIlkOlcuIslem(islem) ? parseAbutmentDisler(not) : [];
+  const ilkOlcu = isIlkOlcuIslem(islem);
+  if (!ilkOlcu && String(islem || '').toLocaleLowerCase('tr-TR').startsWith('implant üstü')) {
+    const birlikte = parseBirlikteDisler(not);
+    const disler = parseRecordTeeth(disNo);
+    if (birlikte.length === 0 || disler.length === 0) return disNo;
+    return sortTeethFdi([...new Set([...disler, ...birlikte])]).join(', ');
+  }
+  const takili = ilkOlcu ? parseAbutmentDisler(not) : [];
   if (takili.length === 0) return disNo;
   return parseRecordTeeth(disNo).filter((d) => !takili.includes(d)).join(', ') || disNo;
 }
