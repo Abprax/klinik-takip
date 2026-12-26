@@ -4,7 +4,7 @@ import { buildProtezListe, protezListele, protezMesaji, protezRandevuTaslagi } f
 
 const BUGUN = '2026-12-26';
 const IMP = 'İmplant Üstü Porselen — ';
-const BASLIK = 'İyileşme Başlığı (Gingiva Former) Açma / Takma';
+const BASLIK = 'İyileşme Başlığı Açma';
 const OLCU1 = `${IMP}Ölçü Postu ile Ölçü (1. Ölçü)`;
 const OLCU2 = `${IMP}Abutment Seçimi ve Abutment Ölçüsü (2. Ölçü)`;
 const METAL = `${IMP}Metal Altyapı Provası`;

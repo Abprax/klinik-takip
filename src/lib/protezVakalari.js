@@ -88,8 +88,7 @@ const STAGE_KEYS = [
   ['gecici', ['geçici']], // "Geçici Kron / Köprü ... Simantasyonu" teslim sayılmasın
   ['kontrol', ['kontrol', 'vuruk']],
   ['teslim', ['teslim', 'bitim', 'simantasyon']],
-  ['iyilesme', ['iyileşme', 'gingiva former']],
-  ['multiunit', ['multi-unit']],
+  ['iyilesme', ['iyileşme', 'gingiva former', 'multi-unit']],
   ['olcu1', ['ölçü postu', '1. ölçü', 'metal kaşık', 'fabrikasyon kaşık']],
   ['olcu2', ['2. ölçü', 'abutment', 'kişisel kaşık', 'bar /']],
   ['iskelet', ['iskelet']],
@@ -102,7 +101,7 @@ const STAGE_KEYS = [
   ['olcu', ['ölçü']],
 ];
 // Eksik adım ipucunda atlanan (isteğe bağlı / çoğu zaman ayrı seans olmayan) aşamalar
-const OPTIONAL_STAGE_KEYS = new Set(['tirnak', 'gecici', 'mockup', 'kontrol', 'dentin', 'kapanis', 'iyilesme', 'multiunit']);
+const OPTIONAL_STAGE_KEYS = new Set(['tirnak', 'gecici', 'mockup', 'kontrol', 'dentin', 'kapanis', 'iyilesme']);
 
 // Aynı gün içindeki sıra: cerrahi, labdan gelen (o gün provası yapılır), klinik adım, laba giden, bekleyenler
 const TUR_SIRA = {
@@ -152,7 +151,8 @@ export function stageKeyOf(text) {
 /** Kaydın aşama anahtarı: "Malzeme — Aşama" ya da malzemesiz iyileşme başlığı. Diğer işlemlerde ''. */
 export const asamaAnahtari = (islem) =>
   isBaslikIslemi(islem) ? 'iyilesme' : stageKeyOf(String(islem || '').split(' — ')[1] || '');
-const isBaslikIslemi = (islem) => trLower(islem) === trLower(IYILESME_BASLIGI_ISLEM);
+const BASLIK_ADLARI = new Set([IYILESME_BASLIGI_ISLEM, 'İyileşme Başlığı (Gingiva Former) Açma / Takma'].map(trLower)); // ikincisi eski uzun ad
+const isBaslikIslemi = (islem) => BASLIK_ADLARI.has(trLower(islem));
 
 /** Kayıt işlem adını çözer: { kind, aile, material, stage, stageKey } veya null (protezle ilgisiz). */
 export function classifyProtezIslem(islem) {
@@ -255,7 +255,7 @@ export function protezAsamaSirasi(islem) {
 }
 
 // Otomatik eklenmeyen (çoğu zaman yapılmayan / ayrı seans olmayan) aşamalar
-const OTOMATIK_ATLANAN = new Set(['tirnak', 'gecici', 'mockup', 'kontrol', 'teslim', 'dentin', 'multiunit']);
+const OTOMATIK_ATLANAN = new Set(['tirnak', 'gecici', 'mockup', 'kontrol', 'teslim', 'dentin']);
 
 /**
  * Geçmişe dair eksik protez adımları: her vakada kaydı olan en ileri aşamadan önceki, kaydı olmayan aşamalar.
@@ -1305,7 +1305,7 @@ export function birlikteIslemleri({ records = [], islem, disler = [] }) {
 }
 
 // Sıradaki adım önerisinde atlanan (isteğe bağlı / ayrı seans olmayan) aşamalar
-const HIZLI_ATLANAN = new Set(['tirnak', 'gecici', 'mockup', 'kontrol', 'multiunit']);
+const HIZLI_ATLANAN = new Set(['tirnak', 'gecici', 'mockup', 'kontrol']);
 const ERKEN_ASAMALAR = new Set(['iyilesme', 'olcu1', 'olcu2', 'olcu', 'preparasyon']);
 
 /**

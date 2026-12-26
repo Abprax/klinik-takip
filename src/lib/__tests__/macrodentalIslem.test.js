@@ -12,7 +12,7 @@ const SECILEBILIR = new Set([
   ...PROCEDURE_TREE.flatMap((c) => c.subs.flatMap((s) => s.items)),
   ...PROTEZ_3LEVEL.flatMap((g) => g.materials.flatMap((m) => m.stages.map((s) => `${m.name} — ${s.replace(/^\d+\.\s*/, '')}`))),
 ]);
-const IB = 'İyileşme Başlığı (Gingiva Former) Açma / Takma';
+const IB = 'İyileşme Başlığı Açma';
 const OLCU1 = 'İmplant Üstü Porselen — Ölçü Postu ile Ölçü (1. Ölçü)';
 const OLCU2 = 'İmplant Üstü Porselen — Abutment Seçimi ve Abutment Ölçüsü (2. Ölçü)';
 

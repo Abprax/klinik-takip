@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { cerrahiRandevuTaslagi, CERRAHI_ISLEM, hesaplaCerrahiDurum } from '../cerrahi';
 
-const BASLIK = 'İyileşme Başlığı (Gingiva Former) Açma / Takma';
+const BASLIK = 'İyileşme Başlığı Açma';
 const OLCU = 'İmplant Üstü Porselen — Ölçü Postu ile Ölçü (1. Ölçü)';
 const kayit = (id, tarih, islem, disNo, not = '') => ({ id, hasta: 'Deneme', tarih, islem, disNo, doktorId: 'k', not });
 const implant = (disNo = '36', islem = CERRAHI_ISLEM.implant) => kayit('i1', '2026-09-01', islem, disNo);

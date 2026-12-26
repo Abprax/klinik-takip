@@ -599,7 +599,6 @@ export function isImplantBridgeStage(islemName) {
   if (lower.startsWith('implant üstü')) {
     return !(
       lower.includes('iyileşme') ||
-      lower.includes('multi-unit') ||
       lower.includes('1. ölçü') ||
       lower.includes('2. ölçü')
     );

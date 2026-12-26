@@ -168,7 +168,7 @@ try {
   assert.deepEqual([alti.hasta, alti.adet, alti.toplam_prim, alti.not_text], ['Altı Hasta', 2, 2000, 'aç gelsin']);
 
   // İyileşme başlığı randevusu: dikiş kaydı randevuyla taşınır ve silinir, ama işlemi / hekimi değişmez
-  const baslik = 'İyileşme Başlığı (Gingiva Former) Açma / Takma';
+  const baslik = 'İyileşme Başlığı Açma';
   const r7 = { id: 'r7', tarih: '2026-01-10', baslangicSaati: '15:00', bitisSaati: '15:30', hasta: 'Yedi Hasta', doktorId: 'cerrah', disNo: '36', islem: baslik, not: '' };
   db.randevular.push({ ...randevu, id: 'r7', hasta: r7.hasta, islem: baslik, dis_no: '36', baslangic_saati: '15:00', bitis_saati: '15:30', not_text: '' });
   await A.completeAppointmentWithPrim(r7, { withPrim: true, dikis: { answer: 'Evet', doktorId: 'hekim2' } });

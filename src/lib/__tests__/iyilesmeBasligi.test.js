@@ -85,8 +85,16 @@ describe('iyileşme başlığı: malzemeden bağımsız cerrahi işlem', () => {
     expect(macrodentalIslemOner('iyileşme başlığı', { records })).toMatchObject({ islem: BASLIK, varsayilanMalzeme: '' });
   });
 
-  it('multi-unit hibrit protezin kendi adımıdır, kendiliğinden eklenmez', () => {
-    expect(classifyProtezIslem('İmplant Üstü Hibrit / All-on-4 — Multi-Unit Açma')).toMatchObject({ kind: 'asama', stageKey: 'multiunit' });
+  it('uzun eski ad da aynı işlemdir', () => {
+    const uzun = 'İyileşme Başlığı (Gingiva Former) Açma / Takma';
+    expect(BASLIK).toBe('İyileşme Başlığı Açma');
+    expect(classifyProtezIslem(uzun)).toMatchObject({ kind: 'asama', material: '', stageKey: 'iyilesme' });
+    expect(protezOnAdimEksikleri([kayit('2026-04-01', uzun), kayit('2026-04-15', OLCU1)])).toEqual([]);
+  });
+
+  it('multi-unit ayrı adım değildir, iyileşme başlığı açma kapsar', () => {
+    expect(PROTEZ_3LEVEL.flatMap((g) => g.materials.flatMap((m) => m.stages)).filter((s) => /multi-unit/i.test(s))).toEqual([]);
+    expect(macrodentalIslemOner('multi unit açma').islem).toBe(BASLIK);
     const eksik = protezOnAdimEksikleri([kayit('2026-04-15', 'İmplant Üstü Hibrit / All-on-4 — Bar / Abutment Ölçüsü (2. Ölçü)')]);
     expect(eksik.map((e) => e.islem)).toEqual([BASLIK, 'İmplant Üstü Hibrit / All-on-4 — Ölçü Postu ile Ölçü (1. Ölçü)']);
   });

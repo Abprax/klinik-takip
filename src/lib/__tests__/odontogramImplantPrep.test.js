@@ -28,7 +28,7 @@ describe('odontogram: implant aşamaları', () => {
   it('iyileşme başlığı -> healing', () => {
     const map = computePatientOdontogram([
       rec(IMPL, '36', '2026-01-01'),
-      rec('İyileşme Başlığı (Gingiva Former) Açma / Takma', '36', '2026-02-01'),
+      rec('İyileşme Başlığı Açma', '36', '2026-02-01'),
     ]);
     expect(map[36].implant).toBe(true);
     expect(map[36].implantStage).toBe('healing');
@@ -37,7 +37,7 @@ describe('odontogram: implant aşamaları', () => {
   it('1. ölçü: healing korunur', () => {
     const map = computePatientOdontogram([
       rec(IMPL, '36', '2026-01-01'),
-      rec('İyileşme Başlığı (Gingiva Former) Açma / Takma', '36', '2026-02-01'),
+      rec('İyileşme Başlığı Açma', '36', '2026-02-01'),
       rec(`${IMPL_PREFIX} — Ölçü Postu ile Ölçü (1. Ölçü)`, '36', '2026-03-01'),
     ]);
     expect(map[36].implantStage).toBe('healing');
@@ -117,7 +117,7 @@ describe('odontogram: prep ve geçici protez', () => {
 describe('odontogram: implant üstü protez çıktı / yeniden takıldı', () => {
   const DESIM = 'İmplant Üstü Protez Desimantasyonu (Abutment ile Çıktı)';
   const RESIM = 'İmplant Üstü Protez Resimantasyonu / Vidalama';
-  const BASLIK = 'İyileşme Başlığı (Gingiva Former) Açma / Takma';
+  const BASLIK = 'İyileşme Başlığı Açma';
   const anamnez = { not: '[Anamnez] [Tarih Belirsiz]', saat: '' };
   const eski = () => [
     rec('Çekim', '12, 23', '2026-12-14', anamnez),
@@ -191,7 +191,7 @@ describe('odontogram: implant sökümü', () => {
 });
 
 describe('odontogram: tarihi belirsiz çoklu implant kaydı', () => {
-  const BASLIK = 'İyileşme Başlığı (Gingiva Former) Açma / Takma';
+  const BASLIK = 'İyileşme Başlığı Açma';
   const belirsiz = { saat: '', not: '[Tarih Belirsiz]' };
 
   it('bir dişe tarihli başlık girilince öteki dişin tarihsiz başlığı kaybolmaz', () => {

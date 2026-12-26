@@ -93,7 +93,7 @@ const KURALLAR = [
   [/konsultasyon/, islem('Konsültasyon')],
 
   // İmplant ve protez aşamaları
-  [/iyiles|\bi\.? ?ba?sli|\bi\.b\b|gingiva|healing/, asama('iyilesme')],
+  [/iyiles|\bi\.? ?ba?sli|\bi\.b\b|gingiva|healing|multi.?unit/, asama('iyilesme')],
   [/gecici.*(kron|kuron|kopru|kaplama|simant|dis\b)/, asama('gecici', { aile: 'sabit' })],
   [/(bir\w*sel|kisisel|fonksiyonel).*olcu/, asama('olcu2', { aile: 'hareketli' })],
   [/(\b(2|ii|iki|ikinci)[. ]*olcu)|(abu?t?ment.*olcu)|(olcu.*abu?t?ment)/, asama('olcu2', { aile: 'implant' })],

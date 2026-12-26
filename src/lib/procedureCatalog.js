@@ -226,9 +226,9 @@ export const PROTEZ_TYPES = {
 // Söküm işlemleri (diş başına). Diş şemasında o dişteki eski kron / köprü üyesi ya da implant kaldırılır.
 export const KRON_KOPRU_SOKUMU_ISLEM = 'Kron / Köprü Sökümü';
 export const IMPLANT_SOKUMU_ISLEM = 'İmplant Sökümü';
-// Cerrahi işlemdir, üst yapının malzemesine bağlı değildir (2026-12-27). Eski kayıtlarda malzeme aşaması olarak
+// Cerrahi işlemdir (multi-unit açma dahil), üst yapının malzemesine bağlı değildir (2026-12-27). Eski kayıtlarda malzeme aşaması olarak
 // geçer ("İmplant Üstü Porselen — İyileşme Başlığı …"); iki yazım da tanınır.
-export const IYILESME_BASLIGI_ISLEM = 'İyileşme Başlığı (Gingiva Former) Açma / Takma';
+export const IYILESME_BASLIGI_ISLEM = 'İyileşme Başlığı Açma';
 
 export const isIyilesmeBasligi = (islemName) =>
   String(islemName || '').trim().toLocaleLowerCase('tr-TR').includes('iyileşme başlığı');
@@ -380,12 +380,11 @@ export const PROTEZ_3LEVEL = [
         name: 'İmplant Üstü Hibrit / All-on-4',
         displayLabel: 'İmplant Üstü Hibrit / All-on-4',
         stages: [
-          '1. Multi-Unit Açma',
-          '2. Ölçü Postu ile Ölçü (1. Ölçü)',
-          '3. Bar / Abutment Ölçüsü (2. Ölçü)',
-          '4. Dişli Prova',
-          '5. Dentin Prova & Teslim',
-          '6. Protez Yükseklik Kontrolü',
+          '1. Ölçü Postu ile Ölçü (1. Ölçü)',
+          '2. Bar / Abutment Ölçüsü (2. Ölçü)',
+          '3. Dişli Prova',
+          '4. Dentin Prova & Teslim',
+          '5. Protez Yükseklik Kontrolü',
         ],
       },
     ],
