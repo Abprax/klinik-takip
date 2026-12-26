@@ -74,6 +74,8 @@ export const DIKIS_ATILMADI = 'Dikiş atılmadı';
 const dikisAtilmadi = (r) => trLower(r.not).includes(trLower(DIKIS_ATILMADI));
 /** Kaydedilirken "Dikiş atıldı mı?" sorulan işlemler: implant, immediat implant, iyileşme başlığı */
 export const dikisSorulur = (islem) => isImplantPlacementProcedure(islem) || isIyilesmeBasligi(islem);
+/** Kaydedilirken "İyileşme başlığı takıldı mı?" sorulan işlemler: implant, immediat implant */
+export const baslikSorulur = (islem) => isImplantPlacementProcedure(islem);
 
 export const isCerrahiAmeliyat = (islem) => AMELIYAT.has(trLower(islem));
 export const isGreftIslemi = (islem) => GREFT.has(trLower(islem));
@@ -127,6 +129,14 @@ export function iyilesmeSuresi(tarih, greftli) {
 
 /** Yalnızca diş numaraları; "Üst Çene" gibi bölge yazılmışsa diş diş bilinmiyor demektir. */
 const disler = (disNo) => (/çene|bölge/i.test(String(disNo || '')) ? [] : parseRecordTeeth(disNo));
+/** İmplant satırlarının (implantlar.dis_no) anahtarı: diş diş, diş belli değilse kayıttaki metin */
+export const implantDisleri = (disNo) => {
+  const d = [...new Set(disler(disNo).map(String))];
+  return d.length ? d : [String(disNo || '').trim()];
+};
+/** Başlık sorusunun yanıtından ({ answer, haric }) başlık takılan dişler */
+export const baslikTakilanDisler = (disNo, baslik) =>
+  baslik?.answer === 'Evet' ? implantDisleri(disNo).filter((d) => !(baslik.haric || []).includes(d)) : [];
 const kesisir = (a, b) => a.length === 0 || b.length === 0 || a.some((d) => b.includes(d));
 const tarihAzalan = (a, b) => b.tarih.localeCompare(a.tarih);
 

@@ -44,7 +44,9 @@ import DentinDeliveryChoice, {
 import TeslimFormuChoice, { getTeslimFormuError } from './TeslimFormuChoice';
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
 import DikisChoice, { EMPTY_DIKIS, getDikisError } from './DikisChoice';
-import { dikisSorulur } from '../lib/cerrahi';
+import BaslikChoice, { EMPTY_BASLIK, getBaslikError } from './BaslikChoice';
+import { baslikSorulur, dikisSorulur } from '../lib/cerrahi';
+import { useRole } from '../lib/role';
 import { KanalUstuDolguBanner } from './SharedUI';
 import TreatmentPlanBrushModal from './TreatmentPlanBrushModal';
 import UnifiedProcedurePicker from './UnifiedProcedurePicker';
@@ -117,6 +119,7 @@ export default function TreatmentPlanPanel({
   hideLoading,
   showToast,
 }) {
+  const { isAdmin } = useRole();
   const [showForm, setShowForm] = useState(false);
   const [showBrushModal, setShowBrushModal] = useState(false);
   const [islem, setIslem] = useState('');
@@ -264,6 +267,8 @@ export default function TreatmentPlanPanel({
     const followUpIslem = getDeliveryFollowUpIslem(item.islem);
     const isDelivery = !followUpIslem && detectProcedureMeta(item.islem).isDeliveryStage;
     const asksDikis = dikisSorulur(item.islem);
+    // İmplant satırına yalnızca yönetici yazabilir (veritabanı yetkisi)
+    const asksBaslik = isAdmin && baslikSorulur(item.islem);
     if ((followUpIslem || isDelivery || asksDikis) && !prompt) {
       setDentinPrompt({
         item,
@@ -271,6 +276,8 @@ export default function TreatmentPlanPanel({
         isDelivery,
         asksDikis,
         dikis: EMPTY_DIKIS,
+        asksBaslik,
+        baslik: EMPTY_BASLIK,
         value: followUpIslem ? { teslim: '', labAction: '' } : null,
         teslimFormu: '',
       });
@@ -286,12 +293,13 @@ export default function TreatmentPlanPanel({
         labAction: dentinValue ? resolveDentinLabAction(dentinValue) : '',
         teslimFormu: prompt?.teslimFormu || '',
         dikis: prompt?.dikis || null,
+        baslik: prompt?.baslik || null,
       });
       showToast(
         res?.message && res.message !== 'İşlem başarıyla kaydedildi.'
           ? res.message
           : `"${item.islem}" yapılan işlemlere aktarıldı.`,
-        res?.dikisHata ? 'error' : 'success'
+        res?.dikisHata || res?.baslikHata ? 'error' : 'success'
       );
       await onChanged?.();
     } catch (err) {
@@ -497,7 +505,8 @@ export default function TreatmentPlanPanel({
   const dentinPromptError = dentinPrompt
     ? (dentinPrompt.value ? getDentinDeliveryError(dentinPrompt.value, dentinPrompt.followUpIslem) : '') ||
       (promptShowsTeslimFormu ? getTeslimFormuError(dentinPrompt.teslimFormu) : '') ||
-      (dentinPrompt.asksDikis ? getDikisError(dentinPrompt.dikis) : '')
+      (dentinPrompt.asksDikis ? getDikisError(dentinPrompt.dikis) : '') ||
+      (dentinPrompt.asksBaslik ? getBaslikError(dentinPrompt.baslik, dentinPrompt.item.disNo) : '')
     : '';
 
   return (
@@ -534,6 +543,14 @@ export default function TreatmentPlanPanel({
                 compact
               />
             )}
+            {dentinPrompt.asksBaslik && (
+              <BaslikChoice
+                value={dentinPrompt.baslik}
+                onChange={(v) => setDentinPrompt((s) => (s ? { ...s, baslik: v } : s))}
+                disNo={dentinPrompt.item.disNo}
+                compact
+              />
+            )}
             <div className="flex flex-col sm:flex-row justify-end gap-2">
               <button
                 type="button"
@@ -550,6 +567,7 @@ export default function TreatmentPlanPanel({
                     value: dentinPrompt.value,
                     teslimFormu: promptShowsTeslimFormu ? dentinPrompt.teslimFormu : '',
                     dikis: dentinPrompt.asksDikis ? dentinPrompt.dikis : null,
+                    baslik: dentinPrompt.asksBaslik ? dentinPrompt.baslik : null,
                   })
                 }
                 className="px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl disabled:opacity-50 disabled:cursor-not-allowed"

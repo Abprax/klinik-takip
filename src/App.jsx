@@ -4,7 +4,7 @@ import { MONTHS_TR } from './lib/constants';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { APP_VERSION, checkForAppUpdate, isNativeUpdatable } from './lib/updater';
 import { DEFAULT_UI_ZOOM, applyUiZoom, readUiZoom, saveUiZoom, stepUiZoom } from './lib/uiZoom';
-import { cerrahiRandevuTaslagi, dikisSorulur, findCerrahiItem, hesaplaCerrahiDurum, isAmeliyatRandevusu } from './lib/cerrahi';
+import { baslikSorulur, cerrahiRandevuTaslagi, dikisSorulur, findCerrahiItem, hesaplaCerrahiDurum, isAmeliyatRandevusu } from './lib/cerrahi';
 import { isHamMacrodentalRandevu, macrodentalIslemOner } from './lib/macrodentalIslem';
 import { findOrtoItem, isOrtoKategori, ORTO_CENELER, ortoVarsayilanIslem } from './lib/orto';
 import { detectProcedureMeta, getDeliveryFollowUpIslem, getOrtoPrimOrani } from './lib/procedureCatalog';
@@ -102,6 +102,7 @@ import DentinDeliveryChoice, {
 } from './components/DentinDeliveryChoice';
 import TeslimFormuChoice, { getTeslimFormuError } from './components/TeslimFormuChoice';
 import DikisChoice, { EMPTY_DIKIS, getDikisError } from './components/DikisChoice';
+import BaslikChoice, { EMPTY_BASLIK, getBaslikError } from './components/BaslikChoice';
 import SimanChoice, { EMPTY_SIMAN, buildSimanText, getSimanError } from './components/SimanChoice';
 import WhatsAppRemindersModal from './components/WhatsAppRemindersModal';
 import TeklifHaberVerModal from './components/TeklifHaberVerModal';
@@ -1488,7 +1489,8 @@ export default function App() {
     arrivalRptError ||
     (arrivalShowTeslimFormu ? getTeslimFormuError(arrivalPrompt.teslimFormu) : '') ||
     (arrivalShowSiman ? getSimanError(arrivalPrompt.siman) : '') ||
-    (arrivalPrompt?.needsDikis ? getDikisError(arrivalPrompt.dikis) : '');
+    (arrivalPrompt?.needsDikis ? getDikisError(arrivalPrompt.dikis) : '') ||
+    (arrivalPrompt?.needsBaslik ? getBaslikError(arrivalPrompt.baslik, arrivalPrompt.appt.disNo) : '');
   const arrivalPrimless = arrivalPrompt
     ? arrivalPrompt.primless || Boolean(arrivalPrompt.dentin && arrivalPrompt.dentin.teslim !== TESLIM_EDILDI)
     : true;
@@ -1503,6 +1505,7 @@ export default function App() {
         teslimFormu: arrivalShowTeslimFormu ? arrivalPrompt?.teslimFormu || '' : '',
         simantasyonDurumu: arrivalShowSiman ? buildSimanText(arrivalPrompt?.siman) : '',
         dikis: arrivalPrompt?.needsDikis ? arrivalPrompt.dikis : null,
+        baslik: arrivalPrompt?.needsBaslik ? arrivalPrompt.baslik : null,
       });
       setScheduleAppointments((prev) =>
         prev.map((a) => (a.id === appt.id ? { ...a, durum: 'Tamamlandı' } : a))
@@ -1510,7 +1513,7 @@ export default function App() {
       setPatientsLoaded(false);
       await loadAppData(year, month);
       loadTodayDashboard({ silent: true });
-      showToast(res.message || 'İşlem kaydedildi.', res.lab?.error || res.dikisHata ? 'error' : 'success');
+      showToast(res.message || 'İşlem kaydedildi.', res.lab?.error || res.dikisHata || res.baslikHata ? 'error' : 'success');
       refreshChangeRequestCount();
       await refreshOpenPatientDetail();
       await kardesIslemSor(appt);
@@ -1756,6 +1759,9 @@ export default function App() {
       siman: { ...EMPTY_SIMAN },
       needsDikis,
       dikis: EMPTY_DIKIS,
+      // İmplant satırına yalnızca yönetici yazabilir (veritabanı yetkisi)
+      needsBaslik: isAdmin && baslikSorulur(appt.islem),
+      baslik: EMPTY_BASLIK,
     });
   };
 
@@ -2688,6 +2694,14 @@ export default function App() {
                 onChange={(v) => setArrivalPrompt((s) => (s ? { ...s, dikis: v } : s))}
                 doctors={doctors}
                 varsayilanDoktorId={arrivalPrompt.appt.doktorId || ''}
+                compact
+              />
+            )}
+            {arrivalPrompt.needsBaslik && (
+              <BaslikChoice
+                value={arrivalPrompt.baslik}
+                onChange={(v) => setArrivalPrompt((s) => (s ? { ...s, baslik: v } : s))}
+                disNo={arrivalPrompt.appt.disNo}
                 compact
               />
             )}
