@@ -6,6 +6,7 @@ import {
   PROTEZ_YUKSEKLIK_ISLEM,
   SABIT_PROTEZ_RESIMANTASYON_ISLEM,
 } from './procedureCatalog';
+import { parseAbutmentDisler, parseRecordTeeth } from './utils';
 
 export const LABS = ['Osman Abi', 'Hacı Abi', 'Diğer Lab'];
 
@@ -437,6 +438,22 @@ export const MATERIAL_TO_LAB_TYPE = {
   'Hassas Bağlantılı Protez (HBP)': 'Parsiyel Protez (HBP)',
   'Gece Plağı / Bruksizm Splinti': 'Gece Plağı',
 };
+
+/** İmplant üstü 1. ölçü (ölçü postu): labdan abutment beklenen aşama */
+export const isIlkOlcuIslem = (islem) => {
+  const s = String(islem || '').toLocaleLowerCase('tr-TR');
+  return s.startsWith('implant üstü') && s.includes('ölçü postu');
+};
+
+/**
+ * Lab işine yazılacak dişler: 1. ölçüde abutmentı takılan dişler ("[Abutment: 14]") çıkarılır, labdan
+ * onlara abutment beklenmez. Hepsi takılıysa dişler olduğu gibi kalır.
+ */
+export function getLabDisNo(islem, disNo, not) {
+  const takili = isIlkOlcuIslem(islem) ? parseAbutmentDisler(not) : [];
+  if (takili.length === 0) return disNo;
+  return parseRecordTeeth(disNo).filter((d) => !takili.includes(d)).join(', ') || disNo;
+}
 
 /**
  * Soru sorulmadan laba otomatik gidecek işlemler. "Abutment ile çıktı" desimante protez her zaman

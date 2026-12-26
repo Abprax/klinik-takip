@@ -158,6 +158,7 @@ import {
   SABIT_TAMIR_TURU,
   buildLabNoteWithMeta,
   getAutoLabAction,
+  getLabDisNo,
   getDefaultExpectsForStep,
   getDefaultLab,
   getLabAutomationForProcedure,
@@ -2771,7 +2772,7 @@ export async function addRecord(payload) {
     hasta,
     doktorId,
     islem,
-    disNo,
+    disNo: getLabDisNo(islem, disNo, not),
     tarih,
     action: labAction,
   });
@@ -6073,7 +6074,7 @@ export async function completeAppointmentWithPrim(
         hasta: appt.hasta,
         doktorId: appt.doktorId || '',
         islem: appt.islem,
-        disNo: appt.disNo || '',
+        disNo: getLabDisNo(appt.islem, appt.disNo || '', appt.not),
         tarih: appt.tarih,
         action: labAction || getAutoLabAction(appt.islem),
       });

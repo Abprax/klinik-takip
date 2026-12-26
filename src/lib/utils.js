@@ -866,22 +866,30 @@ export function formatClinicalNote(text, { ensurePeriod = true } = {}) {
 // Etiket notun metninde kalır (buildNoteWithTags korur), ayrıca okunur.
 const DESTEK_RE = /\[Destek:\s*([^\]]*)\]\s*/i;
 
-export function parseDestekDisler(notText) {
-  const m = String(notText || '').match(DESTEK_RE);
+// İmplant üstü 1. ölçüde abutmentı takılan dişler: notta "[Abutment: 14]" etiketi (aynı düzen).
+const ABUTMENT_RE = /\[Abutment:\s*([^\]]*)\]\s*/i;
+
+function parseDisEtiketi(notText, re) {
+  const m = String(notText || '').match(re);
   if (!m) return [];
   return sortTeethFdi(
     [...new Set(m[1].split(/[,\s]+/).map(Number).filter((n) => isValidFdiTooth(n)))]
   );
 }
 
-export function setDestekTag(notText, teeth = []) {
-  const raw = String(notText || '').replace(DESTEK_RE, '').trim();
+function setDisEtiketi(notText, re, ad, teeth) {
+  const raw = String(notText || '').replace(re, '').trim();
   const list = sortTeethFdi([...new Set((teeth || []).map(Number).filter((n) => isValidFdiTooth(n)))]);
   if (list.length === 0) return raw;
-  // Etiketler ([Anamnez] vb.) başta kalsın, destek etiketi onlardan sonra
+  // Etiketler ([Anamnez] vb.) başta kalsın, diş etiketi onlardan sonra
   const m = raw.match(/^((?:\[[^\]]+\]\s*)*)(.*)$/s);
-  return [m[1].trim(), `[Destek: ${list.join(', ')}]`, m[2].trim()].filter(Boolean).join(' ');
+  return [m[1].trim(), `[${ad}: ${list.join(', ')}]`, m[2].trim()].filter(Boolean).join(' ');
 }
+
+export const parseDestekDisler = (notText) => parseDisEtiketi(notText, DESTEK_RE);
+export const setDestekTag = (notText, teeth = []) => setDisEtiketi(notText, DESTEK_RE, 'Destek', teeth);
+export const parseAbutmentDisler = (notText) => parseDisEtiketi(notText, ABUTMENT_RE);
+export const setAbutmentTag = (notText, teeth = []) => setDisEtiketi(notText, ABUTMENT_RE, 'Abutment', teeth);
 
 // Serbest sonlu hareketli protezin hangi dişte bittiği: notta "[Bitiş: 6]" ya da "[Bitiş: R6, L7]".
 // Etiket yoksa varsayılan 7'de bitiş (8 numaralar dahil edilmez). R = sağ (1. / 4. bölge), L = sol (2. / 3. bölge).
@@ -1742,6 +1750,8 @@ export function computePatientOdontogram(records) {
         proc === 'porselen' ||
         proc === 'e-max / tam seramik';
 
+      // 1. ölçüde başlığı çıkarılıp abutmentı takılan dişler
+      const abutmentTakili = isOlcu1Stage ? parseAbutmentDisler(r.not) : [];
       teeth.forEach((num) => {
         const st = ensureToothMapEntry(map, num);
         st.history.push(historyLine);
@@ -1750,7 +1760,7 @@ export function computePatientOdontogram(records) {
           st.extractedSource = '';
           st.implant = true;
           st.prepared = false;
-          if (isOlcu2Stage) st.implantStage = 'abutment';
+          if (isOlcu2Stage || abutmentTakili.includes(num)) st.implantStage = 'abutment';
           else if (st.implantStage !== 'abutment') st.implantStage = 'healing';
         } else if (isImplantProsthetic && st.implant) {
           // Prova / teslim: kesikli kron altında abutment görünsün

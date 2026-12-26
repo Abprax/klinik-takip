@@ -42,6 +42,8 @@ import {
   KAYITSIZ_DIS_HASTA,
   computePlannedOdontogram,
   resolvePatientOdontogram,
+  parseRecordTeeth,
+  setAbutmentTag,
   toIsoDateLocal,
 } from '../lib/utils';
 import { addPayment, addRecord, getPatientDetail } from '../lib/api';
@@ -49,6 +51,7 @@ import { baslikSorulur, dikisSorulur } from '../lib/cerrahi';
 import { hekimPrimsizDonemde } from '../lib/primsizDonem';
 import { buildProtezVakalari, hareketliCeneGerekli } from '../lib/protezVakalari';
 import ActiveProtezQuickBar from './ActiveProtezQuickBar';
+import AbutmentDisleriChoice from './AbutmentDisleriChoice';
 import AutocompleteInput from './AutocompleteInput';
 import DoctorSelect from './DoctorSelect';
 import DikisChoice, { EMPTY_DIKIS, getDikisError } from './DikisChoice';
@@ -59,7 +62,7 @@ import { IslemSaglikUyarisi } from './SaglikUyari';
 import { KanalUstuDolguBanner } from './SharedUI';
 import UnifiedProcedurePicker from './UnifiedProcedurePicker';
 import LabActionChoice, { hasLabAutomation } from './LabActionChoice';
-import { getRptStageError, isRptAction } from '../lib/labFlows';
+import { getRptStageError, isIlkOlcuIslem, isRptAction } from '../lib/labFlows';
 import { isRecordDirectlyEditable, useRole } from '../lib/role';
 import DentinDeliveryChoice, { getDentinDeliveryError, resolveDentinLabAction } from './DentinDeliveryChoice';
 import TeslimFormuChoice, { getTeslimFormuError } from './TeslimFormuChoice';
@@ -111,6 +114,7 @@ export default function QuickAddTab({
   const [teslimFormu, setTeslimFormu] = useState('');
   const [dikis, setDikis] = useState(EMPTY_DIKIS);
   const [baslik, setBaslik] = useState(EMPTY_BASLIK);
+  const [abutmentDisler, setAbutmentDisler] = useState([]);
   const [labAction, setLabAction] = useState('done');
   const [simantasyonAnswer, setSimantasyonAnswer] = useState('');
   const [simScope, setSimScope] = useState('');
@@ -381,6 +385,7 @@ export default function QuickAddTab({
     setSelectedIslem(islemAdi);
     if (!dikisSorulur(islemAdi)) setDikis(EMPTY_DIKIS);
     if (!baslikSorulur(islemAdi)) setBaslik(EMPTY_BASLIK);
+    if (!isIlkOlcuIslem(islemAdi)) setAbutmentDisler([]);
     setLabAction(arsiv ? 'none' : 'done');
     if (!islemAdi) {
       setBirimUcret(0);
@@ -530,6 +535,8 @@ export default function QuickAddTab({
   // İmplant satırına yalnızca yönetici yazabilir (veritabanı yetkisi)
   const showBaslik = isAdmin && baslikSorulur(selectedIslem) && !anamnez && !arsiv && !tarihBelirsiz;
 
+  const showAbutment = isIlkOlcuIslem(selectedIslem) && parseRecordTeeth(disNo).length > 0;
+
   // Dentin provasında teslim yanıtı, ücreti otomatik eklenecek teslim kaydının ücretine çevirir
   const applyTeslimAnswer = (ans) => {
     setTeslimAnswer(ans);
@@ -557,7 +564,8 @@ export default function QuickAddTab({
     (showTeslimFormu ? 1 : 0) +
     (showLabQuestion ? 1 : 0) +
     (showDikis ? 1 : 0) +
-    (showBaslik ? 1 : 0);
+    (showBaslik ? 1 : 0) +
+    (showAbutment ? 1 : 0);
   const conditionalCount = conditionalQuestionCount + (isKanalUstu ? 1 : 0);
 
   const donemPrimsiz = !anamnez && hekimPrimsizDonemde(doctors, doktorId, tarihBelirsiz ? 'Belirsiz' : tarih);
@@ -717,6 +725,9 @@ export default function QuickAddTab({
       isTarihBelirsiz: tarihBelirsiz,
     });
 
+    // Sonradan seçimi kaldırılan diş etikete yazılmaz
+    const abutmentli = showAbutment ? parseRecordTeeth(disNo).filter((d) => abutmentDisler.includes(d)) : [];
+
     showLoading('İşlem kaydediliyor...');
     try {
       const res = await addRecord({
@@ -728,7 +739,7 @@ export default function QuickAddTab({
         islem: selectedIslem,
         adet: Number(adet) || 1,
         birimUcret: anamnez ? 0 : Math.max(0, Number(birimUcret) || 0),
-        not: finalNot,
+        not: abutmentli.length ? setAbutmentTag(finalNot, abutmentli) : finalNot,
         primsiz: primsiz || isArsivKayit,
         anamnez,
         arsiv: isArsivKayit,
@@ -787,6 +798,7 @@ export default function QuickAddTab({
       setTeslimFormu('');
       setDikis(EMPTY_DIKIS);
       setBaslik(EMPTY_BASLIK);
+      setAbutmentDisler([]);
       setLabAction(keepArsiv ? 'none' : 'done');
       setSimantasyonAnswer('');
       setSimScope('');
@@ -1267,6 +1279,8 @@ export default function QuickAddTab({
           )}
 
           {showBaslik && <BaslikChoice value={baslik} onChange={setBaslik} disNo={disNo} />}
+
+          {showAbutment && <AbutmentDisleriChoice value={abutmentDisler} onChange={setAbutmentDisler} disNo={disNo} />}
 
           {showTeslimFormu && <TeslimFormuChoice value={teslimFormu} onChange={setTeslimFormu} />}
 

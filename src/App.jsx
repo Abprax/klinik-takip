@@ -27,7 +27,9 @@ import {
   getToothBasedUnitPrim,
   hasPrimsizTag,
   isKanalUstuDolguProcedure,
+  parseAbutmentDisler,
   parseIsoDateLocal,
+  setAbutmentTag,
   toIsoDateLocal,
 } from './lib/utils';
 import {
@@ -94,7 +96,7 @@ import TodayTab from './components/TodayTab';
 import ToothDetailModal from './components/ToothDetailModal';
 import UpdateModal from './components/UpdateModal';
 import LabActionChoice, { hasLabAutomation } from './components/LabActionChoice';
-import { getRptStageError, isLabActionNotDelivered, isRptAction } from './lib/labFlows';
+import { getRptStageError, isIlkOlcuIslem, isLabActionNotDelivered, isRptAction } from './lib/labFlows';
 import DentinDeliveryChoice, {
   getDentinDeliveryError,
   resolveDentinLabAction,
@@ -102,6 +104,7 @@ import DentinDeliveryChoice, {
 } from './components/DentinDeliveryChoice';
 import TeslimFormuChoice, { getTeslimFormuError } from './components/TeslimFormuChoice';
 import DikisChoice, { EMPTY_DIKIS, getDikisError } from './components/DikisChoice';
+import AbutmentDisleriChoice from './components/AbutmentDisleriChoice';
 import BaslikChoice, { EMPTY_BASLIK, getBaslikError } from './components/BaslikChoice';
 import SimanChoice, { EMPTY_SIMAN, buildSimanText, getSimanError } from './components/SimanChoice';
 import WhatsAppRemindersModal from './components/WhatsAppRemindersModal';
@@ -2701,6 +2704,16 @@ export default function App() {
               <BaslikChoice
                 value={arrivalPrompt.baslik}
                 onChange={(v) => setArrivalPrompt((s) => (s ? { ...s, baslik: v } : s))}
+                disNo={arrivalPrompt.appt.disNo}
+                compact
+              />
+            )}
+            {isIlkOlcuIslem(arrivalPrompt.appt.islem) && (
+              <AbutmentDisleriChoice
+                value={parseAbutmentDisler(arrivalPrompt.appt.not)}
+                onChange={(v) =>
+                  setArrivalPrompt((s) => (s ? { ...s, appt: { ...s.appt, not: setAbutmentTag(s.appt.not, v) } } : s))
+                }
                 disNo={arrivalPrompt.appt.disNo}
                 compact
               />

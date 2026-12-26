@@ -28,12 +28,16 @@ import {
   getValidEndSlots,
   isKanalUstuDolguProcedure,
   isSessionOnlyProcedure,
+  parseAbutmentDisler,
   parseNoteMetadata,
   parseRecordTeeth,
   parseTimeRange,
+  setAbutmentTag,
   toIsoDateLocal,
 } from '../lib/utils';
 import { hekimPrimsizDonemde } from '../lib/primsizDonem';
+import { isIlkOlcuIslem } from '../lib/labFlows';
+import AbutmentDisleriChoice from './AbutmentDisleriChoice';
 import DoctorSelect from './DoctorSelect';
 import Odontogram from './Odontogram';
 import { KanalUstuDolguBanner } from './SharedUI';
@@ -1204,6 +1208,15 @@ export default function EditRecordModal({
                 </div>
               </div>
             </div>
+
+            {isIlkOlcuIslem(islem) && (
+              <AbutmentDisleriChoice
+                value={parseAbutmentDisler(not)}
+                onChange={(v) => setNot(setAbutmentTag(not, v))}
+                disNo={disNo}
+                compact
+              />
+            )}
 
             <div>
               <label className="block text-sm font-semibold text-slate-600 mb-1">Not</label>
