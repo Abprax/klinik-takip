@@ -13,6 +13,7 @@ import {
   detectProcedureMeta,
   getProtezMaterialLegacyKey,
   getProtezStageSortOrder,
+  isIyilesmeBasligi,
   isImplantSokumu,
   isKanalUstuDolguProcedure,
   isKronKopruSokumu,
@@ -598,6 +599,7 @@ export function isImplantBridgeStage(islemName) {
   if (lower.startsWith('implant üstü')) {
     return !(
       lower.includes('iyileşme') ||
+      lower.includes('multi-unit') ||
       lower.includes('1. ölçü') ||
       lower.includes('2. ölçü')
     );
@@ -1382,6 +1384,7 @@ function getOdontogramClinicalOrder(islemName) {
   if (lower.includes('çekim')) return 0;
   if (lower.includes('gömülü') || lower.includes('kök artığı') || lower.includes('radix')) return -1; // çekim öncesi durum
   if (isImplantPlacementProcedure(islemName)) return 20;
+  if (isIyilesmeBasligi(islemName)) return 29; // implanttan sonra, 1. ölçüden önce
   if (isKanalUstuDolguProcedure(islemName)) return 14;
   if (lower.includes('kanal başlangıcı')) return 10;
   if (lower.includes('kanal ara seansı')) return 11;
@@ -1399,7 +1402,14 @@ function getOdontogramClinicalOrder(islemName) {
 // Tedavi zinciri: tarihi belirsiz bir adım yalnızca aynı zincirdeki tarihli adımlara göre konumlanır
 function getOdontogramChain(islemName) {
   const lower = String(islemName || '').trim().toLocaleLowerCase('tr-TR');
-  if (isImplantPlacementProcedure(islemName) || lower.startsWith('implant üstü') || isImplantSokumu(lower)) return 'implant';
+  if (
+    isImplantPlacementProcedure(islemName) ||
+    lower.startsWith('implant üstü') ||
+    isIyilesmeBasligi(lower) ||
+    isImplantSokumu(lower)
+  ) {
+    return 'implant';
+  }
   if (isKronKopruSokumu(lower)) return 'sabit-sokum';
   if (/kanal|pansuman/.test(lower)) return 'kanal';
   if (lower.includes(' — ')) {
@@ -1532,7 +1542,7 @@ export function getToothRootCanalStatusMap(records = []) {
     }
 
     const isImplantPlace = isImplantPlacementProcedure(r.islem);
-    const isImplantProsthetic = proc.startsWith('implant üstü');
+    const isImplantProsthetic = proc.startsWith('implant üstü') || isIyilesmeBasligi(proc);
     const isFixedProsthetic =
       !isImplantProsthetic &&
       !proc.includes('kompozit lamine') &&
@@ -1720,7 +1730,7 @@ export function computePatientOdontogram(records) {
     }
 
     const isImplantPlace = isImplantPlacementProcedure(r.islem);
-    const isImplantProsthetic = proc.startsWith('implant üstü');
+    const isImplantProsthetic = proc.startsWith('implant üstü') || isIyilesmeBasligi(proc);
     const isFixedProsthetic =
       !isImplantProsthetic &&
       !proc.includes('kompozit lamine') &&

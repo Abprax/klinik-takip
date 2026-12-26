@@ -12,6 +12,7 @@ import {
   GOMULU_CEKIM_ISLEM,
   IMPLANT_RESIMANTASYON_ISLEM,
   IMPLANT_SOKUMU_ISLEM,
+  IYILESME_BASLIGI_ISLEM,
   KRON_KOPRU_SOKUMU_ISLEM,
   PROCEDURE_TREE,
   PROTEZ_3LEVEL,
@@ -179,6 +180,7 @@ const DISLERI_BELLI_ASAMALAR = new Set(['iyilesme', 'olcu1', 'olcu2', 'olcu']);
 const KRON_SOZU = /kron|kuron|kaplama|porselen/;
 
 const asamaIslemi = (material, key) => {
+  if (key === 'iyilesme') return IYILESME_BASLIGI_ISLEM; // cerrahi işlem, malzemeye bağlı değil
   const def = getMaterialDef(material);
   if (!def) return '';
   const bul = (k) => def.stages.find((s) => stageKeyOf(s) === k);
@@ -208,7 +210,7 @@ function hastaBaglami(records, tarih) {
     klinikKaydiVar: list.some((r) => !String(r.not || '').includes('[Anamnez]')),
     kanalAcik: acik(false),
     kanalAcikRt: acik(true),
-    vakalar: vakalar.filter((v) => v.material && !v.teslim),
+    vakalar: vakalar.filter((v) => (v.material || v.stageKeys.includes('iyilesme')) && !v.teslim),
     // Randevudan önce klinikte teslim edilmiş, sökülmemiş sabit / implant üstü protezler
     teslimEdilenler: vakalar.filter(
       (v) => v.teslim && !v.sokuldu && v.aile !== 'hareketli' && !(tarih && v.teslimTarihi && v.teslimTarihi >= tarih)
@@ -246,6 +248,8 @@ function asamaCoz({ asama: key, aile = '' }, metin, b) {
     b.vakalar.some((v) => v.aile === 'hareketli');
   const istenenAile = hareketliOlcu ? 'hareketli' : aile || (/\bimp|abu?t?ment/.test(metin) || key === 'iyilesme' ? 'implant' : '');
   let adaylar = b.vakalar
+    // Yalnız başlığı takılmış implantın malzemesi belli değildir: yazılan malzeme, yoksa varsayılan
+    .map((v) => (v.material ? v : { ...v, material: ipucu?.[2] || VARSAYILAN_IMPLANT_MALZEME }))
     .filter((v) => (istenenAile ? v.aile === istenenAile : v.aile !== 'hareketli' || !KRON_SOZU.test(metin)))
     .filter((v) => !ipucu || v.material === ipucu[1] || v.material === ipucu[2])
     .map((v) => {
@@ -260,6 +264,7 @@ function asamaCoz({ asama: key, aile = '' }, metin, b) {
     .filter((x) => x.islem);
   if (adaylar.some((x) => x.sirada)) adaylar = adaylar.filter((x) => x.sirada);
   if (adaylar.length === 1) return { islem: adaylar[0].islem, disler: adaylar[0].disler };
+  if (adaylar.length > 1 && key === 'iyilesme') return { islem: IYILESME_BASLIGI_ISLEM, disler: [] };
   if (adaylar.length > 1) return { neden: 'Hastanın birden fazla devam eden protezi var; hangisi olduğunu seçin.' };
 
   // Devam eden vaka yok: yalnız ne olduğu belli olan işte varsayılan malzeme kullanılır
@@ -275,7 +280,7 @@ function asamaCoz({ asama: key, aile = '' }, metin, b) {
   return {
     islem: ad,
     disler: implant && DISLERI_BELLI_ASAMALAR.has(key) ? b.ustYapisizImplantlar : [],
-    varsayilanMalzeme: ipucu ? '' : material,
+    varsayilanMalzeme: ipucu || key === 'iyilesme' ? '' : material,
   };
 }
 

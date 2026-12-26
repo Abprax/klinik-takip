@@ -3,7 +3,7 @@ import { getLabDisNo, isIlkOlcuIslem } from '../labFlows.js';
 import { buildNoteWithTags, computePatientOdontogram, formatClinicalNote, parseAbutmentDisler, setAbutmentTag } from '../utils.js';
 
 const OLCU1 = 'İmplant Üstü Porselen — Ölçü Postu ile Ölçü (1. Ölçü)';
-const BASLIK = 'İmplant Üstü Porselen — İyileşme Başlığı (Gingiva Former) Açma / Takma';
+const BASLIK = 'İyileşme Başlığı (Gingiva Former) Açma / Takma';
 const rec = (id, islem, disNo, tarih, not = '') => ({ id, islem, disNo, tarih, saat: '', not, teslimDurumu: '' });
 
 describe('1. ölçüde abutmentı takılan diş', () => {

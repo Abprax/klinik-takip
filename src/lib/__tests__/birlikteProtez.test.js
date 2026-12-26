@@ -31,7 +31,7 @@ const SBT_TAG = `[Birlikte: ${IMPLANTLAR}]`;
 const PREP = kayit('Belirsiz', `${SBT}Preparasyon (Diş Kesimi)`, '44', '[Anamnez] [Tarih Belirsiz]');
 const TABAN = [
   kayit('Belirsiz', 'İmplant Yerleştirme', IMPLANTLAR, '[Tarih Belirsiz]'),
-  kayit('2026-11-13', `${IMP}İyileşme Başlığı (Gingiva Former) Açma / Takma`, IMPLANTLAR),
+  kayit('2026-11-13', 'İyileşme Başlığı (Gingiva Former) Açma / Takma', IMPLANTLAR),
   PREP,
   kayit('2026-12-26', OLCU1, IMPLANTLAR, '[Abutment: 14]'),
 ];

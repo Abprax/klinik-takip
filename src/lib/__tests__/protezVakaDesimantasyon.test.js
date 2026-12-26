@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { buildProtezVakalari, getActiveProtezQuickPresets } from '../protezVakalari.js';
 
 const PORSELEN = 'İmplant Üstü Porselen';
-const BASLIK = `${PORSELEN} — İyileşme Başlığı (Gingiva Former) Açma / Takma`;
+const BASLIK = 'İyileşme Başlığı (Gingiva Former) Açma / Takma';
 const TESLIM = `${PORSELEN} — Simantasyon / Vidalama ve Teslim`;
 const DESIM = 'İmplant Üstü Protez Desimantasyonu (Abutment ile Çıktı)';
 const RESIM = 'İmplant Üstü Protez Resimantasyonu / Vidalama';

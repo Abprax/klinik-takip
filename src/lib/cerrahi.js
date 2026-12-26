@@ -4,7 +4,7 @@
 // Takip, işlem kayıtlarından türetilir: bir kayıt silinir / düzeltilirse takip de düzelir.
 // Cerrahi kartı yalnızca kayıtlardan bilinemeyenleri tutar (ameliyat öncesi aşama, plan, elle verilen tarih).
 import { aralikEkle, gunFarki, randevuluSirala, randevuSirala } from './orto.js';
-import { detectProcedureMeta, isPrimsizCerrahi } from './procedureCatalog.js';
+import { detectProcedureMeta, isIyilesmeBasligi, isPrimsizCerrahi, IYILESME_BASLIGI_ISLEM } from './procedureCatalog.js';
 import { formatDateTR, isImplantPlacementProcedure, parseNoteMetadata, parseRecordTeeth } from './utils.js';
 
 export const CERRAHI_KATEGORI = 'Cerrahi & İmplantoloji';
@@ -19,6 +19,7 @@ export const CERRAHI_ISLEM = {
   kapaliSinus: 'Kapalı Sinüs Lifting',
   acikSinus: 'Açık Sinüs Lifting',
   sokum: 'İmplant Sökümü',
+  baslik: IYILESME_BASLIGI_ISLEM,
   dikisAlma: 'Alveolit Pansumanı / Sütür Alımı',
   kontrol: 'Kontrol Muayenesi',
   muayene: 'İlk Muayene & Teşhis',
@@ -182,9 +183,10 @@ export function hesaplaCerrahiDurum({
 
   const ameliyatKayitlari = kayitlar.filter((r) => AMELIYAT.has(r.ad));
   const yerlestirme = kayitlar.filter((r) => isImplantPlacementProcedure(r.islem));
-  const ustYapilar = kayitlar.filter((r) => r.ad.startsWith('implant üstü'));
+  // İmplant yerleştirildikten sonraki adımlar: iyileşme başlığı ve implant üstü protez işlemleri
+  const ustYapilar = kayitlar.filter((r) => isImplantSonrasi(r.ad));
   const basliklar = ustYapilar.filter((r) => r.ad.includes('iyileşme başlığı'));
-  const tumUstYapilar = tumKayitlar.filter((r) => r.ad.startsWith('implant üstü'));
+  const tumUstYapilar = tumKayitlar.filter((r) => isImplantSonrasi(r.ad));
   // İmplantla aynı gün aynı dişe takılan başlık ameliyatın parçasıdır: iyileşme beklenir, üst yapıya geçilmiş sayılmaz.
   // Normalde ameliyat penceresindeki kutuyla (olculer.baslik) girilir; ayrı işlem olarak girilmişse de öyle okunur.
   const ameliyattaTakilan = (b, dis) =>
@@ -358,7 +360,7 @@ export function hesaplaCerrahiDurum({
   const eskiBaslikDisleri = new Set();
   let eskiBaslikVar = false;
   tumKayitlar
-    .filter((r) => (r.meta.isAnamnez || r.meta.isTarihBelirsiz) && r.ad.startsWith('implant üstü') && r.ad.includes('iyileşme başlığı'))
+    .filter((r) => (r.meta.isAnamnez || r.meta.isTarihBelirsiz) && r.ad.includes('iyileşme başlığı'))
     .filter((r) => acik(r.tarih))
     .forEach((r) => {
       const protezli = (d) =>
@@ -663,7 +665,7 @@ export function cerrahiRandevuTaslagi(item, gorev, { todayIso, cerrahId = '' }) 
     kontrol: CERRAHI_ISLEM.kontrol,
     ust_yapi: gorev.hepsiBaslikli
       ? ILK_OLCU_ISLEM
-      : 'İmplant Üstü Porselen — İyileşme Başlığı (Gingiva Former) Açma / Takma',
+      : CERRAHI_ISLEM.baslik,
   }[gorev.tur];
   // Bir kısmında başlık zaten takılıysa açma randevusu yalnızca kalan dişler içindir
   const disNo = gorev.baslikli && !gorev.hepsiBaslikli ? gorev.basliksizDis : gorev.dis;
@@ -752,7 +754,8 @@ export function ameliyatOzeti({ implantlar = [], ekIslemler = [], primsiz = fals
 // Cerrahi günü listesi: mevcut işlem listesindeki adlarla gösterilir
 // ---------------------------------------------------------------------------
 
-export const isIyilesmeBasligi = (islem) => trLower(islem).includes('iyileşme başlığı');
+export { isIyilesmeBasligi };
+const isImplantSonrasi = (ad) => ad.startsWith('implant üstü') || isIyilesmeBasligi(ad);
 /** İyileşme başlığından sonraki implant üstü protez aşamaları (1. ölçü, prova, teslim, desimantasyon vb.) */
 export const isImplantUstuSonrasi = (islem) => {
   const ad = trLower(islem);

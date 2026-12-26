@@ -7017,7 +7017,7 @@ export async function closeLabGelen(id, { nextStageName = '', tarih = toIsoDateL
 function isImplantSupportedLabItem(item, recs = []) {
   const isImplantRec = (islem) => {
     const s = String(islem || '').trim();
-    return isImplantPlacementProcedure(s) || s.toLocaleLowerCase('tr-TR').startsWith('implant üstü');
+    return isImplantPlacementProcedure(s) || isIyilesmeBasligi(s) || s.toLocaleLowerCase('tr-TR').startsWith('implant üstü');
   };
   const itemTeeth = parseRecordTeeth(item?.disNo || '');
   if (itemTeeth.length > 0) {

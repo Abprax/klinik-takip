@@ -77,7 +77,7 @@ try {
   const HASTA = 'Bir Hasta';
   db.kayitlar = [
     { id: 'imp', hasta: HASTA, tarih: 'Belirsiz', saat: '', islem: 'İmplant Yerleştirme', dis_no: DISLER, not_text: '[Tarih Belirsiz]', teslim_durumu: '', created_at: '2026-12-01' },
-    { id: 'bas', hasta: HASTA, tarih: '2026-11-13', saat: '', islem: `${IMP}İyileşme Başlığı (Gingiva Former) Açma / Takma`, dis_no: DISLER, not_text: '', teslim_durumu: '', created_at: '2026-12-01' },
+    { id: 'bas', hasta: HASTA, tarih: '2026-11-13', saat: '', islem: 'İyileşme Başlığı (Gingiva Former) Açma / Takma', dis_no: DISLER, not_text: '', teslim_durumu: '', created_at: '2026-12-01' },
     { id: 'prep', hasta: HASTA, tarih: 'Belirsiz', saat: '', islem: `${SBT}Preparasyon (Diş Kesimi)`, dis_no: '44', not_text: '[Anamnez] [Tarih Belirsiz]', teslim_durumu: '', created_at: '2026-12-02' },
     { id: 'olcu1', hasta: HASTA, tarih: '2026-12-26', saat: '', islem: `${IMP}Ölçü Postu ile Ölçü (1. Ölçü)`, dis_no: DISLER, not_text: '[Abutment: 14]', teslim_durumu: '', created_at: '2026-12-26' },
   ];

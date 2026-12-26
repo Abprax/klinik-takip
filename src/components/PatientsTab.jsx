@@ -52,6 +52,7 @@ import {
   timeToMinutes,
   toIsoDateLocal,
 } from '../lib/utils';
+import { isIyilesmeBasligi } from '../lib/procedureCatalog';
 import { protezAsamaSirasi } from '../lib/protezVakalari';
 import AnamnezKlinikSecimModal from './AnamnezKlinikSecimModal';
 import AnamnezModal from './AnamnezModal';
@@ -100,10 +101,11 @@ function getClinicalStageRank(islemName) {
   if (lower.includes('pansuman')) return 32;
   if (lower.includes('kanal dolumu') || lower.includes('kanal tedavisi') || lower === 'kanal') return 42;
   if (lower === 'kanal üstü dolgu') return 46;
-  // Protez aşaması: malzemenin aşama sırası (preparasyon / başlık 20 … teslim ~70)
+  if (isIyilesmeBasligi(islemName)) return 15;
+  // Protez aşaması: malzemenin aşama sırası (preparasyon / 1. ölçü 20 … teslim ~70)
   const asama = protezAsamaSirasi(islemName);
   if (asama >= 0) return 20 + asama * 8;
-  if (lower.includes('iyileşme başlığı') || lower.includes('preparasyon')) return 20;
+  if (lower.includes('preparasyon')) return 20;
   if (lower.includes('1. ölçü')) return 30;
   if (lower.includes('2. ölçü') || lower.endsWith('— ölçü')) return 40;
   if (lower.includes('geçici protez')) return 45;
@@ -119,7 +121,7 @@ function getClinicalStageRank(islemName) {
 // Sıralı tedavi serisi: kanal (normal / RT ayrı), implant cerrahisi ve protez aşamaları
 function getSeriAilesi(islemName) {
   const lower = String(islemName || '').trim().toLocaleLowerCase('tr-TR');
-  if (isImplantPlacementProcedure(islemName)) return 'implant-cerrahi';
+  if (isImplantPlacementProcedure(islemName) || isIyilesmeBasligi(islemName)) return 'implant-cerrahi';
   // Kanal üstü dolgu: normal ya da RT kanalın son adımı (obturasyondan sonra)
   if (lower.includes('kanal üstü dolgu')) return 'kanal-ustu';
   if (/kanal başlangıcı|kanal ara seansı|kanal dolumu|pansuman/.test(lower)) {

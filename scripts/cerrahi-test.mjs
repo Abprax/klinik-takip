@@ -58,7 +58,7 @@ try {
   assert.equal(g(d(alindi, '2026-04-10', { kart: ertelendi }), 'ust_yapi').tarih, '2026-06-01');
 
   // Üst yapı diş diş kapanır; sökülen implant beklenmez
-  const baslik = 'İmplant Üstü Porselen — İyileşme Başlığı (Gingiva Former) Açma / Takma';
+  const baslik = 'İyileşme Başlığı (Gingiva Former) Açma / Takma';
   const yarim = [...alindi, rec('2026-04-10', baslik, '36')];
   assert.equal(g(d(yarim, '2026-04-11'), 'ust_yapi').dis, '46');
   assert.equal(g(d([...yarim, rec('2026-04-11', I.sokum, '46')], '2026-04-12'), 'ust_yapi'), undefined);
@@ -107,7 +107,7 @@ try {
     [['15', '16', '45'], 3, 0, true]
   );
   // Yalnızca önceden yapılmış implantı olan hasta cerrahi hastası sayılmaz (implantları hasta kartında kalır)
-  const anBaslik = rec('Belirsiz', 'İmplant Üstü Porselen — İyileşme Başlığı (Gingiva Former) Açma / Takma', '36', { not: '[Tarih Belirsiz]' });
+  const anBaslik = rec('Belirsiz', 'İyileşme Başlığı (Gingiva Former) Açma / Takma', '36', { not: '[Tarih Belirsiz]' });
   const anImplant = rec('2026-01-10', I.implant, '36', { not: '[Anamnez]' });
   assert.deepEqual(
     [
@@ -194,13 +194,13 @@ try {
   // Protezi abutment ile çıkan dişte yeniden açılan başlık cerrahi takibi değildir
   const pr = 'İmplant Üstü Porselen — ';
   const protezli = [
-    rec('2025-06-01', `${pr}İyileşme Başlığı (Gingiva Former) Açma / Takma`, '36'),
+    rec('2025-06-01', 'İyileşme Başlığı (Gingiva Former) Açma / Takma', '36'),
     rec('2025-06-12', `${pr}Ölçü Postu ile Ölçü (1. Ölçü)`, '36'),
     rec('2025-07-01', `${pr}Simantasyon / Vidalama ve Teslim`, '36'),
   ];
   const yeniden = (ek, gun = '2026-01-12') => d([...protezli, ...ek], gun);
   const desiman = rec('2026-01-10', 'İmplant Üstü Protez Desimantasyonu (Abutment ile Çıktı)', '36');
-  const tekrarBaslik = rec('2026-01-10', `${pr}İyileşme Başlığı (Gingiva Former) Açma / Takma`, '36');
+  const tekrarBaslik = rec('2026-01-10', 'İyileşme Başlığı (Gingiva Former) Açma / Takma', '36');
   assert.equal(pi(yeniden([desiman, tekrarBaslik])).yeniden, true);
   assert.equal(pi(yeniden([tekrarBaslik])).yeniden, true); // desimantasyon girilmese de protezden anlaşılır
   // Yeniden açılan başlık görev üretmez; hasta Cerrahi listesine girmez
@@ -221,14 +221,14 @@ try {
   // Ameliyat takibindeki hastada aşama "Ameliyat Oldu" kalır
   assert.equal(yeniden([desiman, tekrarBaslik, rec('2026-01-10', I.implant, '46')]).asama, 'takip');
   // Başka dişte ilk kez açılan başlık takip edilmeye devam eder
-  assert.equal(pi(yeniden([rec('2026-01-10', `${pr}İyileşme Başlığı (Gingiva Former) Açma / Takma`, '46')])).yeniden, false);
+  assert.equal(pi(yeniden([rec('2026-01-10', 'İyileşme Başlığı (Gingiva Former) Açma / Takma', '46')])).yeniden, false);
   // "Dikiş atıldı mı?" yanıtı: Hayır → dikiş hatırlatması yok; Evet → "Sütür Atma" kaydıyla 7-10 gün
   {
     const yok = { not: '[Marka: OMNIcon] Dikiş atılmadı' };
     const dikissiz = d([rec('2026-01-10', I.implant, '36', yok)], '2026-01-17');
     assert.deepEqual([g(dikissiz, 'dikis'), dikissiz.ameliyatlar[0].dikisYok], [undefined, true]);
     assert.ok(!T.cerrahiBilgiMetni({ item: dikissiz }).includes('Dikiş'));
-    const b = rec('2026-01-10', `${pr}İyileşme Başlığı (Gingiva Former) Açma / Takma`, '36');
+    const b = rec('2026-01-10', 'İyileşme Başlığı (Gingiva Former) Açma / Takma', '36');
     const s = rec('2026-01-10', 'Sütür Atma', '36', { doktorId: 'baska' });
     // Dikişli başlık: dikiş alınana kadar cerrahide; ölçü randevusu varken dikiş randevulu görünür
     const ikisi = d([b, s], '2026-01-17');

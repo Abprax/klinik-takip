@@ -8,7 +8,7 @@ describe('"İyileşme başlığı takıldı mı?" sorusu', () => {
   it('yalnızca implant yerleştirmede sorulur', () => {
     expect(baslikSorulur(CERRAHI_ISLEM.implant)).toBe(true);
     expect(baslikSorulur(CERRAHI_ISLEM.immediat)).toBe(true);
-    expect(baslikSorulur('İmplant Üstü Porselen — İyileşme Başlığı (Gingiva Former) Açma / Takma')).toBe(false);
+    expect(baslikSorulur('İyileşme Başlığı (Gingiva Former) Açma / Takma')).toBe(false);
     expect(baslikSorulur('Dolgu')).toBe(false);
   });
 

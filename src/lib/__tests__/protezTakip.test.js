@@ -4,7 +4,7 @@ import { buildProtezListe, protezListele, protezMesaji, protezRandevuTaslagi } f
 
 const BUGUN = '2026-12-26';
 const IMP = 'İmplant Üstü Porselen — ';
-const BASLIK = `${IMP}İyileşme Başlığı (Gingiva Former) Açma / Takma`;
+const BASLIK = 'İyileşme Başlığı (Gingiva Former) Açma / Takma';
 const OLCU1 = `${IMP}Ölçü Postu ile Ölçü (1. Ölçü)`;
 const OLCU2 = `${IMP}Abutment Seçimi ve Abutment Ölçüsü (2. Ölçü)`;
 const METAL = `${IMP}Metal Altyapı Provası`;
@@ -55,8 +55,13 @@ describe('cerrahiden geçiş', () => {
     expect(l[0]).toMatchObject({ olcuBekliyor: false, siradakiIslem: OLCU2 });
   });
 
-  it('başlık başka malzemeyle girildiyse o malzemenin ölçüsü önerilir', () => {
-    const [is] = isler([kayit('2026-12-10', 'İmplant Üstü Zirkon — İyileşme Başlığı (Gingiva Former) Açma / Takma')]);
+  it('başlık malzeme belirtmez: varsayılan 1. ölçü önerilir', () => {
+    const [is] = isler([kayit('2026-12-10', BASLIK)]);
+    expect(is).toMatchObject({ malzeme: 'İmplant Üstü Protez', siradakiIslem: OLCU1 });
+  });
+
+  it('eski yazım (malzeme aşaması): kayıttaki malzemenin ölçüsü önerilir', () => {
+    const [is] = isler([kayit('2026-12-10', `İmplant Üstü Zirkon — ${BASLIK}`)]);
     expect(is).toMatchObject({ malzeme: 'İmplant Üstü Zirkon', siradakiIslem: 'İmplant Üstü Zirkon — Ölçü Postu ile Ölçü (1. Ölçü)' });
   });
 });

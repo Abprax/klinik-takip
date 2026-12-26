@@ -226,6 +226,12 @@ export const PROTEZ_TYPES = {
 // Söküm işlemleri (diş başına). Diş şemasında o dişteki eski kron / köprü üyesi ya da implant kaldırılır.
 export const KRON_KOPRU_SOKUMU_ISLEM = 'Kron / Köprü Sökümü';
 export const IMPLANT_SOKUMU_ISLEM = 'İmplant Sökümü';
+// Cerrahi işlemdir, üst yapının malzemesine bağlı değildir (2026-12-27). Eski kayıtlarda malzeme aşaması olarak
+// geçer ("İmplant Üstü Porselen — İyileşme Başlığı …"); iki yazım da tanınır.
+export const IYILESME_BASLIGI_ISLEM = 'İyileşme Başlığı (Gingiva Former) Açma / Takma';
+
+export const isIyilesmeBasligi = (islemName) =>
+  String(islemName || '').trim().toLocaleLowerCase('tr-TR').includes('iyileşme başlığı');
 
 export function isKronKopruSokumu(islemName) {
   return String(islemName || '').trim().toLocaleLowerCase('tr-TR') === 'kron / köprü sökümü';
@@ -339,45 +345,42 @@ export const PROTEZ_3LEVEL = [
         name: 'İmplant Üstü Porselen',
         displayLabel: 'İmplant Üstü Porselen',
         stages: [
-          '1. İyileşme Başlığı (Gingiva Former) Açma / Takma',
-          '2. Ölçü Postu ile Ölçü (1. Ölçü)',
-          '3. Abutment Seçimi ve Abutment Ölçüsü (2. Ölçü)',
-          '4. Metal Altyapı Provası',
-          '5. Dentin Provası',
-          '6. Simantasyon / Vidalama ve Teslim',
-          '7. Protez Yükseklik Kontrolü',
+          '1. Ölçü Postu ile Ölçü (1. Ölçü)',
+          '2. Abutment Seçimi ve Abutment Ölçüsü (2. Ölçü)',
+          '3. Metal Altyapı Provası',
+          '4. Dentin Provası',
+          '5. Simantasyon / Vidalama ve Teslim',
+          '6. Protez Yükseklik Kontrolü',
         ],
       },
       {
         name: 'İmplant Üstü Zirkon',
         displayLabel: 'İmplant Üstü Zirkon',
         stages: [
-          '1. İyileşme Başlığı (Gingiva Former) Açma / Takma',
-          '2. Ölçü Postu ile Ölçü (1. Ölçü)',
-          '3. Abutment Seçimi ve Abutment Ölçüsü (2. Ölçü)',
-          '4. Zirkonya Altyapı Provası',
-          '5. Dentin Provası',
-          '6. Simantasyon / Vidalama ve Teslim',
-          '7. Protez Yükseklik Kontrolü',
+          '1. Ölçü Postu ile Ölçü (1. Ölçü)',
+          '2. Abutment Seçimi ve Abutment Ölçüsü (2. Ölçü)',
+          '3. Zirkonya Altyapı Provası',
+          '4. Dentin Provası',
+          '5. Simantasyon / Vidalama ve Teslim',
+          '6. Protez Yükseklik Kontrolü',
         ],
       },
       {
         name: 'İmplant Üstü Monolitik Zirkon',
         displayLabel: 'İmplant Üstü Monolitik Zirkon',
         stages: [
-          '1. İyileşme Başlığı (Gingiva Former) Açma / Takma',
-          '2. Ölçü Postu ile Ölçü (1. Ölçü)',
-          '3. Abutment Seçimi ve Abutment Ölçüsü (2. Ölçü)',
-          '4. Monolitik Zirkon Provası',
-          '5. Simantasyon / Vidalama ve Teslim',
-          '6. Protez Yükseklik Kontrolü',
+          '1. Ölçü Postu ile Ölçü (1. Ölçü)',
+          '2. Abutment Seçimi ve Abutment Ölçüsü (2. Ölçü)',
+          '3. Monolitik Zirkon Provası',
+          '4. Simantasyon / Vidalama ve Teslim',
+          '5. Protez Yükseklik Kontrolü',
         ],
       },
       {
         name: 'İmplant Üstü Hibrit / All-on-4',
         displayLabel: 'İmplant Üstü Hibrit / All-on-4',
         stages: [
-          '1. İyileşme Başlığı / Multi-Unit Açma',
+          '1. Multi-Unit Açma',
           '2. Ölçü Postu ile Ölçü (1. Ölçü)',
           '3. Bar / Abutment Ölçüsü (2. Ölçü)',
           '4. Dişli Prova',
@@ -520,7 +523,7 @@ export const PROCEDURE_TREE = [
     category: 'Cerrahi & İmplantoloji',
     subs: [
       { name: 'Diş Çekimi', items: ['Çekim', 'Kök Artığı / Komplike Çekim', 'Gömülü Diş Çekimi (Mukoza Retansiyonlu)', 'Gömülü Diş Çekimi (Kemik Retansiyonlu)'] },
-      { name: 'İmplantoloji', items: ['İmplant Yerleştirme', 'İmmediat İmplant Yerleştirme', 'Kapalı Sinüs Lifting', 'Açık Sinüs Lifting', 'Kemik Grefti', 'Membran', 'Kemik Grefti ve Membran', IMPLANT_SOKUMU_ISLEM] },
+      { name: 'İmplantoloji', items: ['İmplant Yerleştirme', 'İmmediat İmplant Yerleştirme', 'Kapalı Sinüs Lifting', 'Açık Sinüs Lifting', 'Kemik Grefti', 'Membran', 'Kemik Grefti ve Membran', IYILESME_BASLIGI_ISLEM, IMPLANT_SOKUMU_ISLEM] },
       { name: 'Dikiş ve Kontrol', items: ['Sütür Atma', 'Alveolit Pansumanı / Sütür Alımı'] },
       { name: 'Diğer', items: ['Apikal Rezeksiyon', 'Kist Enükleasyonu', 'Frenektomi', 'Alveoloplasti / Kemik Düzeltme'] },
     ],
@@ -661,6 +664,7 @@ const RAW_DEFAULT_TARIFE = [
   { islem_adi: 'Kemik Grefti', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İleri Cerrahi', birim_prim: 0, hasta_ucreti: 10000, seans_bazli: true },
   { islem_adi: 'Membran', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İleri Cerrahi', birim_prim: 0, hasta_ucreti: 10000, seans_bazli: false },
   { islem_adi: 'Kemik Grefti ve Membran', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İleri Cerrahi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
+  { islem_adi: IYILESME_BASLIGI_ISLEM, kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İmplantoloji', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
   { islem_adi: IMPLANT_SOKUMU_ISLEM, kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İmplantoloji', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
   { islem_adi: 'Apikal Rezeksiyon', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Ağız Cerrahisi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
   { islem_adi: 'Kist Enükleasyonu', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Ağız Cerrahisi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
@@ -731,7 +735,7 @@ export const DEFAULT_TARIFE = RAW_DEFAULT_TARIFE.map((row) => {
 
 // Cerrahın prim almadığı işlemler: tarifede prim girilmiş olsa da 0 ₺'ye çekilir
 const PRIMSIZ_CERRAHI = new Set(
-  ['Kapalı Sinüs Lifting', 'Kemik Grefti', 'Kemik Grefti ve Membran', 'Membran'].map(trKey)
+  ['Kapalı Sinüs Lifting', 'Kemik Grefti', 'Kemik Grefti ve Membran', 'Membran', IYILESME_BASLIGI_ISLEM].map(trKey)
 );
 export const isPrimsizCerrahi = (islemName) => PRIMSIZ_CERRAHI.has(trKey(islemName));
 
@@ -1064,17 +1068,21 @@ function stripStageNo(stage) {
   return String(stage || '').replace(/^\d+\.\s+/, '');
 }
 
+/** Aşamanın eski yazımları. Aşama numarası sonradan değişebildiği için numarasız ada göre bulunur. */
+const eskiAsamaAdlari = (stage) =>
+  Object.entries(LEGACY_STAGE_RENAMES)
+    .filter(([, yeni]) => stripStageNo(yeni) === stripStageNo(stage))
+    .flat();
+
 /** Map<eski işlem adı (küçük harf), yeni işlem adı> — yalnızca birebir eşleşen adlar */
 export function buildLegacyProtezNameMap() {
   const map = new Map();
-  const reverse = new Map(Object.entries(LEGACY_STAGE_RENAMES).map(([o, n]) => [n, o]));
   PROTEZ_3LEVEL.forEach((g) =>
     g.materials.forEach((m) =>
       m.stages.forEach((stage) => {
         const next = `${m.name} — ${stripStageNo(stage)}`;
-        const olds = [`${m.name} — ${stage}`];
-        if (reverse.has(stage)) olds.push(`${m.name} — ${reverse.get(stage)}`);
-        olds.forEach((o) => {
+        [stage, ...eskiAsamaAdlari(stage)].forEach((eski) => {
+          const o = `${m.name} — ${eski}`;
           if (o !== next) map.set(o.toLocaleLowerCase('tr-TR'), next);
         });
       })
@@ -1086,16 +1094,14 @@ export function buildLegacyProtezNameMap() {
 // Malzeme + aşama adı → klinik sıra numarası (1..N); PROTEZ_3LEVEL'deki kesin sıradan üretilir.
 const PROTEZ_STAGE_ORDER_MAP = new Map();
 (() => {
-  const reverseLegacy = new Map(Object.entries(LEGACY_STAGE_RENAMES).map(([o, n]) => [n, o]));
   PROTEZ_3LEVEL.forEach((g) =>
     g.materials.forEach((m) => {
       const matKey = trKey(m.name);
       (m.stages || []).forEach((stage, idx) => {
         const order = idx + 1;
-        PROTEZ_STAGE_ORDER_MAP.set(`${matKey}|${trKey(stripStageNo(stage))}`, order);
-        if (reverseLegacy.has(stage)) {
-          PROTEZ_STAGE_ORDER_MAP.set(`${matKey}|${trKey(stripStageNo(reverseLegacy.get(stage)))}`, order);
-        }
+        [stage, ...eskiAsamaAdlari(stage)].forEach((s) =>
+          PROTEZ_STAGE_ORDER_MAP.set(`${matKey}|${trKey(stripStageNo(s))}`, order)
+        );
       });
     })
   );
@@ -1103,7 +1109,7 @@ const PROTEZ_STAGE_ORDER_MAP = new Map();
 
 /**
  * Aynı gün / saatteki protez ve implant işlemlerini klinik sıraya dizmek için sıra numarası döner.
- * İmplant yerleştirme: 0, protez aşamaları: 1..N (PROTEZ_3LEVEL sırası), teslim sonrası: 20..21.
+ * İmplant yerleştirme: 0, iyileşme başlığı: 0.5, protez aşamaları: 1..N (PROTEZ_3LEVEL sırası), teslim sonrası: 20..21.
  * Protezle ilgisiz işlemlerde -1 döner.
  */
 export function getProtezStageSortOrder(islemName) {
@@ -1111,6 +1117,7 @@ export function getProtezStageSortOrder(islemName) {
   if (!clean) return -1;
   const lower = trKey(clean);
   if (lower === 'implant yerleştirme' || lower === 'immediat implant yerleştirme') return 0;
+  if (isIyilesmeBasligi(clean)) return 0.5;
   if (clean.includes(' — ')) {
     const [matRaw, stageRaw = ''] = clean.split(' — ');
     const matKey = trKey(resolveProtezMaterialName(matRaw));
@@ -1119,7 +1126,7 @@ export function getProtezStageSortOrder(islemName) {
     if (exact !== undefined) return exact;
     // Eski / özel aşama adları için genel klinik sıra fallback'i
     if (stageClean.includes('tırnak') || stageClean.includes('mock-up')) return 1;
-    if (stageClean.includes('preparasyon') || stageClean.includes('iyileşme') || stageClean.includes('gingiva former')) return 2;
+    if (stageClean.includes('preparasyon')) return 2;
     if (stageClean.includes('2. ölçü') || stageClean.includes('abutment') || stageClean.includes('kişisel kaşık') || stageClean.includes('bar /')) return 4;
     if (stageClean.includes('ölçü')) return 3;
     if (stageClean.includes('geçici')) return 4.5;

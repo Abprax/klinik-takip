@@ -8,7 +8,7 @@ import { ILK_OLCU_ISLEM } from './cerrahi';
 import { macrodentalIslemOner } from './macrodentalIslem';
 import { gunFarki, randevuSirala } from './orto';
 import { IMPLANT_RESIMANTASYON_ISLEM, SABIT_PROTEZ_RESIMANTASYON_ISLEM } from './procedureCatalog';
-import { buildProtezVakalari, classifyProtezIslem, stageKeyOf, VAKA_AILE_LABEL, vakaSiradakiAsama } from './protezVakalari';
+import { asamaAnahtari, buildProtezVakalari, classifyProtezIslem, VAKA_AILE_LABEL, vakaSiradakiAsama } from './protezVakalari';
 import { isKayitsizDisHasta, parseRecordTeeth } from './utils';
 
 export const HAREKETSIZ_GUN = 60;
@@ -33,7 +33,6 @@ export const PROTEZ_AILELERI = [
 const trLower = (s) => String(s || '').trim().toLocaleLowerCase('tr-TR');
 /** Dişi yazılmamış kayıt her dişle eşleşir */
 const kesisir = (a, b) => !a.length || !b.length || a.some((d) => b.includes(d));
-const asamaAnahtari = (e) => stageKeyOf(String(e.islem || '').split(' — ')[1] || '');
 const labHareketi = (e) => ['lab-gitti', 'lab-gidecek', 'lab-geldi', 'lab-bekleniyor'].includes(e.tur);
 
 /**
@@ -82,7 +81,7 @@ function vakaIsi(v, todayIso) {
   } else {
     // Yalnız cerrahisi / başlığı olan implant henüz protez aşamasında değildir (cerrahi takibi karar verir)
     const protezAdimi = v.events.some(
-      (e) => !e.anamnez && ((e.tur === 'klinik' && asamaAnahtari(e) !== 'iyilesme') || labHareketi(e))
+      (e) => !e.anamnez && ((e.tur === 'klinik' && asamaAnahtari(e.islem) !== 'iyilesme') || labHareketi(e))
     );
     if (!protezAdimi) return null;
     // Teslim adımı girilmiş ama "teslim edilmedi" denmiş vakada sıradaki iş yine teslimdir
