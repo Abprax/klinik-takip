@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CreditCard,
   Info,
@@ -71,6 +71,8 @@ export default function PatientPaymentsPanel({
   patientProfile = null,
   onTeklifHaberVer,
   onTeklifKarar,
+  odemeFormuIstendi = false,
+  onOdemeFormuAcildi,
   onChanged,
   showLoading,
   hideLoading,
@@ -97,6 +99,8 @@ export default function PatientPaymentsPanel({
 
   const isShared = Boolean(account && account.members?.length > 1);
   const accountMembers = isShared ? account.members : [hastaAdi];
+  // Satırın kaydedileceği hasta; form başlığında da görünür ki yanlış kişiye ödeme girilmesin
+  const odemeSahibi = isShared ? rowHasta || hastaAdi : hastaAdi;
   const cardTitle = isShared ? accountMembers.join(' – ') : hastaAdi;
   const firstName = (n) => String(n || '').trim().split(/\s+/)[0] || n;
   // Düzenlenen toplam satırının yönü: 'reduction' = vazgeçilen tedavi / indirim (toplamı düşürür)
@@ -226,6 +230,22 @@ export default function PatientPaymentsPanel({
     setShowForm(true);
   };
 
+  // Finans > "Ödeme Al" ile gelindiyse form kendiliğinden açılır ve ekrana getirilir
+  const formRef = useRef(null);
+  const formaKaydirRef = useRef(false);
+  useEffect(() => {
+    if (!odemeFormuIstendi || readOnly) return;
+    formaKaydirRef.current = true;
+    openAddForm();
+    onOdemeFormuAcildi();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [odemeFormuIstendi]);
+  useEffect(() => {
+    if (!showForm || !formaKaydirRef.current) return;
+    formaKaydirRef.current = false;
+    formRef.current?.scrollIntoView({ block: 'center' });
+  }, [showForm]);
+
   const openEditForm = (row) => {
     setShowForm(false);
     setTotalPanel(null);
@@ -291,7 +311,7 @@ export default function PatientPaymentsPanel({
     }
 
     const fields = {
-      hasta: isShared ? rowHasta || hastaAdi : hastaAdi,
+      hasta: odemeSahibi,
       tarih: effectiveTarih,
       tarihBitis: effectiveTarihBitis,
       toplamTutar: isReductionEntry ? -amountVal : amountVal,
@@ -791,19 +811,24 @@ export default function PatientPaymentsPanel({
       {/* Ödeme Alma / Satır Düzenleme Formu */}
       {isFormOpen && (
         <form
+          ref={formRef}
           key={editingRow?.id || 'yeni'}
           onSubmit={handleSubmitRow}
           className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h4 className="text-base font-bold text-slate-900">
-              {!isEditing
-                ? 'Ödeme Al'
-                : formKind === 'payment'
-                ? 'Ödemeyi Düzenle'
-                : formKind === 'total'
-                ? 'Toplam Satırını Düzenle'
-                : 'Satırı Düzenle'}
+            <h4 className="min-w-0 text-base font-bold text-slate-900">
+              {!isEditing ? (
+                <>
+                  Ödeme Al <span className="font-semibold text-teal-700">· {odemeSahibi}</span>
+                </>
+              ) : formKind === 'payment' ? (
+                'Ödemeyi Düzenle'
+              ) : formKind === 'total' ? (
+                'Toplam Satırını Düzenle'
+              ) : (
+                'Satırı Düzenle'
+              )}
             </h4>
             <span aria-live="polite" className="text-sm text-slate-600 tabular-nums">
               Yeni kalan:{' '}

@@ -7,10 +7,9 @@ import { formatDoctorName, isHekimGunde, isUzmanHekim, parseIsoDateLocal } from 
 import { BugunRandevular, SonrakiGun } from './BugunRandevular';
 import { GelenMesajKarti } from './GelenMesajlar';
 import LabNotlarKarti from './LabNotlarKarti';
-import OzetSeridi, { TutarGozu, tutarYaz } from './OzetSeridi';
+import OzetSeridi, { TutarGozu, tutarYaz, useTutarGizli } from './OzetSeridi';
 import TakiplerKarti from './TakiplerKarti';
 
-const TUTAR_GIZLI_KEY = 'klinik_takip_tutar_gizli_v1';
 /** Bugün en çok bu kadar randevu varsa sonraki günün listesi açık gelir */
 const SAKIN_GUN = 6;
 
@@ -26,26 +25,6 @@ function useSimdi() {
     return () => clearInterval(t);
   }, []);
   return simdi;
-}
-
-/** Tutarların gizliliği cihazda hatırlanır; ilk açılışta görünür. */
-function useTutarGizli() {
-  const [gizli, setGizli] = useState(() => {
-    try {
-      return window.localStorage.getItem(TUTAR_GIZLI_KEY) === '1';
-    } catch {
-      return false;
-    }
-  });
-  const degistir = () => {
-    try {
-      window.localStorage.setItem(TUTAR_GIZLI_KEY, gizli ? '0' : '1');
-    } catch {
-      /* depolama kapalıysa seçim yalnızca bu oturumda geçerlidir */
-    }
-    setGizli(!gizli);
-  };
-  return [gizli, degistir];
 }
 
 /** Uzman hekimin (orto / cerrahi) bugün klinikte olduğu günler */
@@ -68,6 +47,7 @@ export default function TodayTab({
   dashboardData,
   gelenKutusu,
   onOpenGelenMesajlar,
+  onOpenTahsilatlar,
   loading = false,
   onRefresh,
   onSwitchTab,
@@ -199,6 +179,7 @@ export default function TodayTab({
               gizli={gizli}
               onToggle={gizliDegistir}
               onOpenBorclar={() => onSwitchTab('borclar')}
+              onOpenTahsilatlar={onOpenTahsilatlar}
             />
           )}
           <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] 2xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] gap-4 items-start">

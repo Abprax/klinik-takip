@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, ClipboardPen, Layers, Scissors, Smile, Users, Wallet } from 'lucide-react';
+import { Banknote, CheckCircle2, ClipboardPen, HandCoins, Layers, Plus, Scissors, Settings, Smile, Users } from 'lucide-react';
 import { MONTHS_TR } from './lib/constants';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { APP_VERSION, checkForAppUpdate, isNativeUpdatable } from './lib/updater';
@@ -107,6 +107,7 @@ import AbutmentDisleriChoice from './components/AbutmentDisleriChoice';
 import BirlikteChoice, { getBirlikteError } from './components/BirlikteChoice';
 import BaslikChoice, { EMPTY_BASLIK, getBaslikError } from './components/BaslikChoice';
 import SimanChoice, { EMPTY_SIMAN, buildSimanText, getSimanError } from './components/SimanChoice';
+import OdemeAlModal from './components/OdemeAlModal';
 import WhatsAppRemindersModal from './components/WhatsAppRemindersModal';
 import { useGelenKutusu } from './lib/useGelenKutusu';
 import TeklifHaberVerModal from './components/TeklifHaberVerModal';
@@ -127,6 +128,7 @@ const QuickAddTab = lazy(() => import('./components/QuickAddTab'));
 const ReceteTab = lazy(() => import('./components/ReceteTab'));
 const ReportTab = lazy(() => import('./components/ReportTab'));
 const ScheduleTab = lazy(() => import('./components/ScheduleTab'));
+const TahsilatlarTab = lazy(() => import('./components/TahsilatlarTab'));
 const TariffTab = lazy(() => import('./components/TariffTab'));
 
 const FILM_URL_REFRESH_MS = Math.max(60, FILM_URL_TTL_SECONDS - 10 * 60) * 1000;
@@ -164,6 +166,7 @@ const TAB_TO_PATH = {
   orto: '/ortodonti',
   cerrahi: '/cerrahi',
   protez: '/protez',
+  finans: '/finans',
   borclar: '/borclar',
   eksik: '/eksik-bilgiler',
   randevu: '/randevu-vardiya',
@@ -181,10 +184,17 @@ const HASTA_ALT_SEKMELERI = [
   { id: 'orto', label: 'Ortodonti', Icon: Smile },
   { id: 'cerrahi', label: 'Cerrahi', Icon: Scissors },
   { id: 'protez', label: 'Protez', Icon: Layers },
-  { id: 'borclar', label: 'Borçlar', Icon: Wallet, yonetici: true },
   { id: 'eksik', label: 'Eksik Bilgiler', Icon: ClipboardPen },
 ];
-const HASTA_LISTELERI = ['orto', 'cerrahi', 'protez', 'borclar', 'eksik'];
+const HASTA_LISTELERI = ['orto', 'cerrahi', 'protez', 'eksik'];
+
+// Finans sekmesinin alt sekmeleri (yalnızca yönetici)
+const FINANS_ALT_SEKMELERI = [
+  { id: 'finans', label: 'Tahsilatlar', Icon: Banknote },
+  { id: 'borclar', label: 'Borçlar', Icon: HandCoins },
+  { id: 'tarife', label: 'Tarife', Icon: Settings },
+];
+const FINANS_SEKMELERI = FINANS_ALT_SEKMELERI.map((s) => s.id);
 
 const PATH_TO_TAB = {
   '/': 'bugun',
@@ -196,6 +206,7 @@ const PATH_TO_TAB = {
   '/ortodonti': 'orto',
   '/cerrahi': 'cerrahi',
   '/protez': 'protez',
+  '/finans': 'finans',
   '/borclar': 'borclar',
   '/eksik-bilgiler': 'eksik',
   '/randevu-vardiya': 'randevu',
@@ -207,7 +218,7 @@ const PATH_TO_TAB = {
   '/tarife-ayarlari': 'tarife',
 };
 
-// Doktor hesabının erişebildiği sekmeler (Tarife ve klinik geneli Rapor yöneticiye aittir)
+// Doktor hesabının erişebildiği sekmeler (Finans ve klinik geneli Rapor yöneticiye aittir)
 const DOCTOR_TABS = ['bugun', 'ekle', 'doktorlar', 'hastalar', 'orto', 'cerrahi', 'protez', 'eksik', 'randevu', 'filmler', 'lab', 'recete', 'notlar'];
 const DOCTOR_TAB_LABELS = { doktorlar: { desktopLabel: 'Hakedişim', mobileLabel: 'Hakediş' } };
 
@@ -319,6 +330,9 @@ export default function App() {
   const [scheduleShifts, setScheduleShifts] = useState({});
   const [scheduleAppointments, setScheduleAppointments] = useState([]);
   const [waRemindersOpen, setWaRemindersOpen] = useState(false);
+  const [tahsilatAyi, setTahsilatAyi] = useState(''); // '' = içinde bulunulan ay
+  const [odemeAlAcik, setOdemeAlAcik] = useState(false);
+  const [odemeIstegi, setOdemeIstegi] = useState(''); // kartı ödeme formu açık olarak açılacak hasta
   const [waRemindersTab, setWaRemindersTab] = useState('yaklasan');
   const [waReminderSummary, setWaReminderSummary] = useState(null);
   const [waReminderStatusByAppt, setWaReminderStatusByAppt] = useState({});
@@ -1054,6 +1068,7 @@ export default function App() {
   const handleSwitchTab = useCallback(
     (tabId, { pushUrl = true } = {}) => {
       acilanListeRef.current = '';
+      setOdemeIstegi('');
       setActiveTab(tabId);
       if (pushUrl) {
         const targetPath = TAB_TO_PATH[tabId] || '/bugun';
@@ -1961,6 +1976,11 @@ export default function App() {
     );
   }
 
+  const odemeAlAc = () => {
+    setOdemeAlAcik(true);
+    // Bakiyeler başka ekranda değişmiş olabilir; liste her açılışta tazelenir
+    loadPatientsOverview({ silent: true });
+  };
   // Doktor yetkisi dışındaki bir sekme adresiyle gelinirse Bugün gösterilir
   const visibleTab = isDoctor && !DOCTOR_TABS.includes(activeTab) ? 'bugun' : activeTab;
 
@@ -1970,7 +1990,7 @@ export default function App() {
       <SvgDefs />
 
       <HeaderNav
-        activeTab={HASTA_LISTELERI.includes(visibleTab) ? 'hastalar' : visibleTab}
+        activeTab={HASTA_LISTELERI.includes(visibleTab) ? 'hastalar' : FINANS_SEKMELERI.includes(visibleTab) ? 'finans' : visibleTab}
         onSwitchTab={(id) => handleSwitchTab(id)}
         allowedTabs={isDoctor ? DOCTOR_TABS : null}
         tabLabelOverrides={isDoctor ? DOCTOR_TAB_LABELS : null}
@@ -2006,6 +2026,10 @@ export default function App() {
             dashboardData={todayDashboard}
             gelenKutusu={gelenKutusu}
             onOpenGelenMesajlar={isAdmin ? gelenMesajlariAc : undefined}
+            onOpenTahsilatlar={() => {
+              setTahsilatAyi('');
+              handleSwitchTab('finans');
+            }}
             loading={todayDashboardLoading}
             onRefresh={() => loadTodayDashboard({ silent: false })}
             onSwitchTab={(t) => handleSwitchTab(t)}
@@ -2053,7 +2077,7 @@ export default function App() {
 
         {(HASTA_LISTELERI.includes(visibleTab) || (visibleTab === 'hastalar' && !currentPatientDetail)) && (
           <div className="mb-3 flex gap-1 border-b border-slate-200 no-print overflow-x-auto">
-            {HASTA_ALT_SEKMELERI.filter((s) => isAdmin || !s.yonetici).map(({ id, label, Icon }) => (
+            {HASTA_ALT_SEKMELERI.map(({ id, label, Icon }) => (
               <button
                 key={id}
                 type="button"
@@ -2133,6 +2157,50 @@ export default function App() {
           />
         )}
 
+        {FINANS_SEKMELERI.includes(visibleTab) && isAdmin && (
+          <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:border-b sm:border-slate-200 no-print">
+            <div className="flex gap-1 border-b border-slate-200 sm:border-b-0 overflow-x-auto">
+              {FINANS_ALT_SEKMELERI.map(({ id, label, Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={visibleTab === id}
+                  onClick={() => handleSwitchTab(id)}
+                  className={`min-h-11 sm:min-h-0 px-3.5 py-2 text-sm font-semibold transition flex items-center gap-1.5 rounded-t-lg whitespace-nowrap ${
+                    visibleTab === id ? 'tab-active' : 'text-slate-600 hover:text-teal-700'
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                  {label}
+                </button>
+              ))}
+            </div>
+            {visibleTab !== 'tarife' && (
+              <button
+                type="button"
+                onClick={odemeAlAc}
+                className="inline-flex items-center justify-center gap-1.5 min-h-11 sm:min-h-0 sm:mb-1.5 px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold whitespace-nowrap transition w-full sm:w-auto"
+              >
+                <Plus className="w-4 h-4" aria-hidden="true" />
+                Ödeme Al
+              </button>
+            )}
+          </div>
+        )}
+
+        {visibleTab === 'finans' && isAdmin && (
+          <TahsilatlarTab
+            ay={tahsilatAyi}
+            onAy={setTahsilatAyi}
+            onOdemeAl={odemeAlAc}
+            onOpenPatient={(hastaAdi) => {
+              handleSwitchTab('hastalar');
+              acilanListeRef.current = 'finans';
+              handleOpenPatientDetail(hastaAdi);
+            }}
+          />
+        )}
+
         {visibleTab === 'borclar' && isAdmin && (
           <BorclarTab
             onOpenPatient={(hastaAdi) => {
@@ -2203,6 +2271,8 @@ export default function App() {
         {visibleTab === 'hastalar' && (
           <PatientsTab
             gelenKutusu={gelenKutusu}
+            odemeIstegi={odemeIstegi}
+            onOdemeIstegiBitti={() => setOdemeIstegi('')}
             patientsOverview={patientsOverview}
             patientsLoaded={patientsLoaded}
             currentPatientDetail={currentPatientDetail}
@@ -2432,6 +2502,22 @@ export default function App() {
         )}
         </Suspense>
       </main>
+
+      {odemeAlAcik && (
+        <OdemeAlModal
+          hastalar={patientsOverview}
+          yuklendi={patientsLoaded}
+          onClose={() => setOdemeAlAcik(false)}
+          onSec={(hastaAdi) => {
+            const geldigiSekme = visibleTab;
+            setOdemeAlAcik(false);
+            handleSwitchTab('hastalar');
+            acilanListeRef.current = geldigiSekme;
+            setOdemeIstegi(hastaAdi);
+            handleOpenPatientDetail(hastaAdi);
+          }}
+        />
+      )}
 
       <EditRecordModal
         record={editingRecord}

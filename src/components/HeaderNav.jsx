@@ -10,11 +10,11 @@ import {
   Moon,
   Pill,
   Plus,
-  Settings,
   Stethoscope,
   StickyNote,
   Sun,
   Users,
+  Wallet,
 } from 'lucide-react';
 import { useState } from 'react';
 import { readTheme, saveTheme } from '../lib/theme';
@@ -27,12 +27,12 @@ const TABS = [
   { id: 'doktorlar', desktopLabel: 'Doktor Takip', mobileLabel: 'Doktorlar', Icon: Stethoscope },
   { id: 'hastalar', desktopLabel: 'Hastalar', mobileLabel: 'Hastalar', Icon: Users },
   { id: 'randevu', desktopLabel: 'Randevu & Vardiya', mobileLabel: 'Randevu', Icon: CalendarDays },
+  { id: 'finans', desktopLabel: 'Finans', mobileLabel: 'Finans', Icon: Wallet },
   { id: 'rapor', desktopLabel: 'Kayıtlar & Rapor', mobileLabel: 'Rapor', Icon: BarChart3 },
   { id: 'filmler', desktopLabel: 'Filmler', mobileLabel: 'Filmler', Icon: ImageIcon },
   { id: 'lab', desktopLabel: 'Laboratuvar', mobileLabel: 'Lab', Icon: FlaskConical },
   { id: 'recete', desktopLabel: 'Reçete', mobileLabel: 'Reçete', Icon: Pill },
   { id: 'notlar', desktopLabel: 'Notlar', mobileLabel: 'Notlar', Icon: StickyNote },
-  { id: 'tarife', desktopLabel: 'Tarife', mobileLabel: 'Tarife', Icon: Settings },
 ];
 
 const PILL_BTN =

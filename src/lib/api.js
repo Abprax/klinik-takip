@@ -10777,6 +10777,13 @@ export async function mesajlariIsaretle(idler, ilgilenildi) {
   if (!data || data.length === 0) throw new Error(YETKI_YOK_MESAJI);
 }
 
+/** Finans > Tahsilatlar: tutarı olan bütün ödeme satırları (yalnızca anlaşılan toplamı yazan satırlar gelmez) */
+export async function getTahsilatlar() {
+  const { data, error } = await fetchAllRows(() => supabase.from('odemeler').select('*').gt('tutar', 0).order('id'));
+  if (error) throw error;
+  return data.map(mapPaymentRow);
+}
+
 // --- Borçlar: ödeme mesajları, aramalar ve ödeme sözleri ----------------------
 
 const ODEME_SIRADA_MESAJI = 'Bu hastanın sırada bekleyen bir ödeme mesajı zaten var.';

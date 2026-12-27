@@ -227,6 +227,8 @@ function comparePatientEntries(a, b, order = 'desc') {
 }
 
 export default function PatientsTab({
+  odemeIstegi = '',
+  onOdemeIstegiBitti,
   gelenKutusu,
   patientsOverview,
   patientsLoaded,
@@ -890,6 +892,8 @@ export default function PatientsTab({
               : undefined
           }
           onTeklifKarar={onTeklifKarar}
+          odemeFormuIstendi={Boolean(odemeIstegi) && d.hastaAdi === odemeIstegi}
+          onOdemeFormuAcildi={onOdemeIstegiBitti}
           onChanged={async () => {
             if (onPatientPaymentsChanged) {
               await onPatientPaymentsChanged();
