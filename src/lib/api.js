@@ -46,7 +46,8 @@ import {
   uploadFilmFile,
 } from './storageAdapter';
 import { supabase } from './supabase';
-import { getKlinikId, isDoctorRole } from './role';
+import { hastaAdKumesi, hatirlatilanNotlar, hekimeOzelOzet } from './anaSayfa';
+import { getDoktorId, getKlinikId, isDoctorRole } from './role';
 import {
   computePaymentCardLedger,
   packAciklamaWithFallbackToplam,
@@ -8379,10 +8380,11 @@ export async function getTodayDashboardData({ labWarnDays = 5 } = {}) {
   const curMonth = now.getMonth() + 1;
   const monthPrefix = `${curYear}-${String(curMonth).padStart(2, '0')}`;
 
-  const [doctors, scheduleRes, notesRes, labRes, recordsRes, paymentsRes, kararBekleyenHastalar] = await Promise.all([
+  const doktorId = getDoktorId();
+  const [doctors, scheduleRes, notesRes, labRes, recordsRes, paymentsRes, kararBekleyenHastalar, hastalarimRes] = await Promise.all([
     getDoctors().catch(() => []),
     getScheduleData(todayIso, next7Iso),
-    getNotes().catch(() => ({ notes: [] })),
+    getNotes().catch(() => ({ notes: [], okunamadi: true })),
     getLabIsleri().catch(() => ({ items: [] })),
     fetchAllRows(() =>
       supabase
@@ -8395,8 +8397,12 @@ export async function getTodayDashboardData({ labWarnDays = 5 } = {}) {
       ? { data: [] }
       : fetchAllRows(() => supabase.from('odemeler').select('*').like('tarih', `${monthPrefix}%`).order('id')),
     getKararBekleyenHastalar(todayIso).catch(() => []),
+    doktorId
+      ? fetchAllRows(() => supabase.from('hastalar').select('id, hasta_adi').eq('doktor_id', doktorId).order('id'))
+      : { data: [] },
   ]);
 
+  if (hastalarimRes.error) throw hastalarimRes.error;
   if (recordsRes?.error) throw recordsRes.error;
   if (paymentsRes?.error) throw paymentsRes.error;
 
@@ -8404,16 +8410,6 @@ export async function getTodayDashboardData({ labWarnDays = 5 } = {}) {
   const allWindowAppts = scheduleRes.appointments || [];
   const todayAppointments = allWindowAppts.filter((a) => a.tarih === todayIso);
   const upcomingAppointments = allWindowAppts.filter((a) => a.durum === 'Planlandı');
-
-  const allNotes = notesRes?.notes || [];
-  const datedNotes = allNotes.filter((n) => ISO_DATE_RE.test(String(n?.tarih || '').trim()));
-  const overdueNotes = datedNotes
-    .filter((n) => n.tarih < todayIso)
-    .sort((a, b) => a.tarih.localeCompare(b.tarih));
-  const todayNotes = datedNotes.filter((n) => n.tarih === todayIso);
-  const upcomingNotes = datedNotes
-    .filter((n) => n.tarih > todayIso && n.tarih <= next7Iso)
-    .sort((a, b) => a.tarih.localeCompare(b.tarih));
 
   const labItems = labRes?.items || [];
   const labById = new Map(labItems.map((i) => [i.id, i]));
@@ -8472,16 +8468,14 @@ export async function getTodayDashboardData({ labWarnDays = 5 } = {}) {
   const monthlyCollected = tahsilatToplami(monthPayments);
   const todayCollected = tahsilatToplami(monthPayments.filter((p) => p.tarih === todayIso));
 
-  return {
+  const ozet = {
     todayIso,
     doctors,
     todayShiftsByDoctor,
     todayAppointments,
     upcomingAppointments,
-    overdueNotes,
-    todayNotes,
-    upcomingNotes,
-    totalActiveNotes: allNotes.length,
+    hatirlatilanNotlar: hatirlatilanNotlar(notesRes.notes, todayIso),
+    notlarOkunamadi: Boolean(notesRes.okunamadi),
     pendingLabs,
     delayedLabs,
     arrivedTodayLabs,
@@ -8501,6 +8495,10 @@ export async function getTodayDashboardData({ labWarnDays = 5 } = {}) {
       recordRows,
     },
   };
+  if (!isDoctorRole()) return ozet;
+  // Doktor hesabının ana sayfasında yalnızca kendi randevuları, lab işleri, notları ve hastaları bulunur
+  const hekim = { doktorId, hastalar: hastaAdKumesi((hastalarimRes.data || []).map((h) => h.hasta_adi)) };
+  return { ...hekimeOzelOzet(ozet, hekim), hekim };
 }
 
 // ---------------------------------------------------------------------------

@@ -362,15 +362,19 @@ export default function NotesTab({
                 />
               </div>
               <div>
-                <label className="block text-sm font-semibold text-slate-600 mb-1">
+                <label htmlFor="noteDate" className="block text-sm font-semibold text-slate-600 mb-1">
                   Hatırlatma Tarihi (opsiyonel)
                 </label>
                 <input
+                  id="noteDate"
                   type="date"
                   value={tarih}
                   onChange={(e) => setTarih(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm focus:bg-white focus:border-teal-500 outline-none"
                 />
+                <p className="mt-1 text-xs text-slate-500">
+                  Boş bırakırsanız sürekli hatırlatılır. Tarih girerseniz o günden itibaren hatırlatılır.
+                </p>
               </div>
               <div>
                 <label className="block text-sm font-semibold text-slate-600 mb-1.5">

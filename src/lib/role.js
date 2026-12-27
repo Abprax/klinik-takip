@@ -39,6 +39,11 @@ export function isDoctorRole() {
   return current?.rol === 'doktor';
 }
 
+// Doktor hesabının hekim kimliği (yöneticide boş)
+export function getDoktorId() {
+  return isDoctorRole() ? current.doktorId : '';
+}
+
 // Storage dosya yollarının öneki = klinik kimliği
 export function getKlinikId(fallbackUserId = '') {
   return current?.klinikId || fallbackUserId;

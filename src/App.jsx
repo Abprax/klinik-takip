@@ -92,6 +92,7 @@ import PendingFilmsModal from './components/PendingFilmsModal';
 import { ConfirmModal, LoadingOverlay, SvgDefs, ToastContainer } from './components/SharedUI';
 import TodayTab from './components/TodayTab';
 import ToothDetailModal from './components/ToothDetailModal';
+import NotHatirlatmaModal from './components/NotHatirlatmaModal';
 import UpdateModal from './components/UpdateModal';
 import LabActionChoice, { hasLabAutomation } from './components/LabActionChoice';
 import { getRptStageError, isIlkOlcuIslem, isLabActionNotDelivered, isRptAction } from './lib/labFlows';
@@ -275,6 +276,9 @@ export default function App() {
   // Today dashboard state
   const [todayDashboard, setTodayDashboard] = useState(null);
   const [todayDashboardLoading, setTodayDashboardLoading] = useState(false);
+  // Hatırlatılan notlar her açılışta (ve her girişte) bir kez pencere olarak gelir
+  const [notPenceresi, setNotPenceresi] = useState(false);
+  const notlarGosterildiRef = useRef(false);
 
   // Ortodonti takibi
   const [ortoData, setOrtoData] = useState(null);
@@ -559,6 +563,10 @@ export default function App() {
       try {
         const data = await getTodayDashboardData();
         setTodayDashboard(data);
+        if (!notlarGosterildiRef.current && !data.notlarOkunamadi) {
+          notlarGosterildiRef.current = true;
+          setNotPenceresi(data.hatirlatilanNotlar.length > 0);
+        }
         return data;
       } catch (err) {
         if (!silent) showToast(err?.message || 'Günlük özet yüklenemedi.', 'error');
@@ -583,6 +591,12 @@ export default function App() {
   }, [isAdmin, activeTab, todayDashboard]);
 
   const sessionUserId = session?.user?.id || '';
+  useEffect(() => {
+    // Hesap değişince öncekinin özeti ve notları ekranda kalmasın
+    notlarGosterildiRef.current = false;
+    setNotPenceresi(false);
+    setTodayDashboard(null);
+  }, [sessionUserId]);
   useEffect(() => {
     if (!sessionUserId || isPasswordRecovery) {
       clearCurrentRole();
@@ -1098,6 +1112,22 @@ export default function App() {
       'error'
     );
     return true;
+  };
+
+  const handleCompleteNote = async (n) => {
+    if (isDoctor && denyIfNotOwn(n.doktorId, 'not')) return;
+    try {
+      await deleteNote(n.id);
+    } catch (err) {
+      showToast(err?.message || 'Not tamamlanamadı.', 'error');
+      return;
+    }
+    const kalan = (todayDashboard?.hatirlatilanNotlar || []).filter((x) => x.id !== n.id);
+    setTodayDashboard((d) => d && { ...d, hatirlatilanNotlar: d.hatirlatilanNotlar.filter((x) => x.id !== n.id) });
+    if (kalan.length === 0) setNotPenceresi(false);
+    showToast('Not tamamlandı ve panodan kaldırıldı!', 'success');
+    loadNotes();
+    loadTodayDashboard({ silent: true });
   };
 
   const submitChangeRequest = async ({ record, payload = null, islem }) => {
@@ -1963,12 +1993,7 @@ export default function App() {
             onOpenApptModal={(opts) => setApptModalState({ open: true, ...opts })}
             onAppointmentArrived={handleAppointmentArrived}
             onMarkNoShow={handleMarkNoShow}
-            onCompleteNote={async (n) => {
-              if (isDoctor && denyIfNotOwn(n.doktorId, 'not')) return;
-              await deleteNote(n.id);
-              loadNotes();
-              loadTodayDashboard({ silent: true });
-            }}
+            onCompleteNote={handleCompleteNote}
             onMarkLabSent={async (lab) => {
               if (isDoctor && denyIfNotOwn(lab.doktorId, 'lab işi')) return;
               try {
@@ -2741,6 +2766,20 @@ export default function App() {
             </div>
           </div>
         </div>
+      )}
+
+      {notPenceresi && todayDashboard?.hatirlatilanNotlar.length > 0 && (
+        <NotHatirlatmaModal
+          notlar={todayDashboard.hatirlatilanNotlar}
+          todayIso={todayDashboard.todayIso}
+          doctors={todayDashboard.doctors}
+          onComplete={handleCompleteNote}
+          onOpenNotes={() => {
+            setNotPenceresi(false);
+            handleSwitchTab('notlar');
+          }}
+          onClose={() => setNotPenceresi(false)}
+        />
       )}
 
       <UpdateModal

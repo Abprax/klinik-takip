@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  hatirlatilanNotlar,
+  hekimeOzelOzet,
+  hekimeOzelTakipler,
   katlamaOzeti,
   katlanacaklar,
   randevuBolumleri,
@@ -132,5 +135,70 @@ describe('takip satırları', () => {
   it('randevusu olan protez işi listeye girmez; veri yoksa boş döner', () => {
     expect(takipSatirlari({ protez: [{ hasta: 'P', isler: [is({ randevuVerilecek: false })] }] })).toEqual([]);
     expect(takipSatirlari({})).toEqual([]);
+  });
+});
+
+describe('hatırlatılan notlar', () => {
+  const n = (id, tarih = '') => ({ id, tarih, icerik: id, doktorId: 'd1' });
+
+  it('tarihsiz not her zaman, tarihli not o günden itibaren hatırlatılır; tarihi gelenler üstte', () => {
+    const l = hatirlatilanNotlar([n('suresiz'), n('yarin', '2026-12-28'), n('bugun', '2026-12-27'), n('eski', '2026-12-11'), n('suresiz2')], '2026-12-27');
+    expect(l.map((x) => x.id)).toEqual(['eski', 'bugun', 'suresiz', 'suresiz2']);
+  });
+
+  it('okunamayan tarih notu gizlemez', () => {
+    expect(hatirlatilanNotlar([n('a', 'yakında')], '2026-12-27').map((x) => x.id)).toEqual(['a']);
+    expect(hatirlatilanNotlar(undefined, '2026-12-27')).toEqual([]);
+  });
+});
+
+describe('doktor hesabının ana sayfası', () => {
+  const hastalar = new Set(['ışıl ak']);
+  const x = (id, doktorId) => ({ id, doktorId });
+  const idler = (l) => l.map((y) => y.id);
+
+  it('randevu, lab ve notlarda yalnızca kendi satırları kalır; hekimsiz satır da çıkar', () => {
+    const liste = [x('benim', 'd1'), x('baska', 'd2'), x('hekimsiz', '')];
+    const o = hekimeOzelOzet(
+      {
+        todayIso: '2026-12-27',
+        todayAppointments: liste, upcomingAppointments: liste, hatirlatilanNotlar: liste,
+        pendingLabs: liste, delayedLabs: liste, arrivedTodayLabs: liste, waitingPickupLabs: liste, readyInClinicLabs: liste,
+        kararBekleyenHastalar: [{ hastaAdi: ' IŞIL AK' }, { hastaAdi: 'Başka Hasta' }],
+      },
+      { doktorId: 'd1', hastalar }
+    );
+    ['todayAppointments', 'upcomingAppointments', 'hatirlatilanNotlar', 'pendingLabs', 'delayedLabs', 'arrivedTodayLabs', 'waitingPickupLabs', 'readyInClinicLabs']
+      .forEach((k) => expect(idler(o[k])).toEqual(['benim']));
+    expect(o.kararBekleyenHastalar).toHaveLength(1);
+    expect(o.todayIso).toBe('2026-12-27');
+  });
+
+  it('hekimi tanımsız hesap başkasının ya da hekimsiz satırları görmez', () => {
+    const o = hekimeOzelOzet({ todayAppointments: [x('a', ''), x('b', 'd2')] }, { doktorId: '', hastalar: new Set() });
+    expect(o.todayAppointments).toEqual([]);
+  });
+
+  it('takiplerde sorumlusu olduğu hastalar ve kendi yaptığı işler kalır', () => {
+    const t = hekimeOzelTakipler(
+      {
+        cerrahi: [
+          { hasta: 'Işıl Ak', ameliyatlar: [{ doktorId: 'd9' }] },
+          { hasta: 'Ameliyat Benim', ameliyatlar: [{ doktorId: 'd1' }] },
+          { hasta: 'Başka', ameliyatlar: [{ doktorId: 'd9' }] },
+        ],
+        protez: [
+          { hasta: 'Işıl Ak', isler: [x('p1', 'd2')] },
+          { hasta: 'Ortak', isler: [x('p2', 'd1'), x('p3', 'd2')] },
+          { hasta: 'Başka', isler: [x('p4', 'd2'), x('p5', '')] },
+        ],
+        orto: [{ hasta: 'Işıl Ak', doktorId: 'd8' }, { hasta: 'Kart Benim', doktorId: 'd1' }, { hasta: 'Başka', doktorId: 'd8' }],
+      },
+      { doktorId: 'd1', hastalar }
+    );
+    expect(t.cerrahi.map((i) => i.hasta)).toEqual(['Işıl Ak', 'Ameliyat Benim']);
+    expect(t.protez.map((h) => [h.hasta, idler(h.isler)])).toEqual([['Işıl Ak', ['p1']], ['Ortak', ['p2']]]);
+    expect(t.orto.map((i) => i.hasta)).toEqual(['Işıl Ak', 'Kart Benim']);
+    expect(hekimeOzelTakipler({}, { doktorId: 'd1', hastalar })).toEqual({ cerrahi: [], protez: [], orto: [] });
   });
 });

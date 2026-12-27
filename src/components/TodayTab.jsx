@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Plus, RefreshCw } from 'lucide-react';
-import { randevuGruplari, sonrakiRandevuGunu } from '../lib/anaSayfa';
+import { hekimeOzelTakipler, randevuGruplari, sonrakiRandevuGunu } from '../lib/anaSayfa';
 import { DAYS_TR, MONTHS_TR } from '../lib/constants';
 import { useRole } from '../lib/role';
 import { formatDoctorName, isHekimGunde, isUzmanHekim, parseIsoDateLocal } from '../lib/utils';
@@ -99,7 +99,13 @@ export default function TodayTab({
   const sonrakiGun = useMemo(() => sonrakiRandevuGunu(dashboardData?.upcomingAppointments, todayIso), [dashboardData, todayIso]);
   const sayilan = gruplar.filter((g) => g.durum !== 'iptal');
   const bekleyen = gruplar.filter((g) => g.durum === 'bekliyor').length;
-  const uzmanlar = uzmanGunleri(doctors, dashboardData?.todayShiftsByDoctor || {}, dashboardData?.todayAppointments || []);
+  // Doktor hesabı ana sayfada yalnızca kendisiyle ilgili olanı görür
+  const uzmanlar = isDoctor ? [] : uzmanGunleri(doctors, dashboardData?.todayShiftsByDoctor || {}, dashboardData?.todayAppointments || []);
+  const hekim = dashboardData?.hekim;
+  const takipler = useMemo(() => {
+    const hepsi = { cerrahi: cerrahiData?.items, protez: protezListe, orto: ortoData?.items };
+    return hekim ? hekimeOzelTakipler(hepsi, hekim) : hepsi;
+  }, [cerrahiData, protezListe, ortoData, hekim]);
 
   const yenile = async () => {
     // Veri gelmediyse (null) liste olduğu gibi kalır; geldiyse biten eski randevular yeniden katlanır
@@ -214,7 +220,7 @@ export default function TodayTab({
             </div>
             <div className="grid grid-cols-1 gap-4">
               <LabNotlarKarti
-                notlar={[...dashboardData.overdueNotes, ...dashboardData.todayNotes]}
+                notlar={dashboardData.hatirlatilanNotlar}
                 todayIso={todayIso}
                 gidecek={dashboardData.waitingPickupLabs}
                 beklenen={dashboardData.pendingLabs}
@@ -225,8 +231,8 @@ export default function TodayTab({
                 onSwitchTab={onSwitchTab}
               />
               <TakiplerKarti
+                takipler={takipler}
                 cerrahiData={cerrahiData}
-                protezListe={protezListe}
                 protezKlinikAdi={protezKlinikAdi}
                 ortoData={ortoData}
                 kararlar={dashboardData.kararBekleyenHastalar}

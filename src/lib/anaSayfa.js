@@ -146,3 +146,51 @@ export function takipSatirlari({ cerrahi, protez, orto } = {}) {
   const hepsi = [...cerrahiSatirlari(cerrahi || []), ...protezSatirlari(protez || []), ...ortoSatirlari(orto || [])];
   return [...hepsi.filter((s) => s.acil), ...hepsi.filter((s) => !s.acil)];
 }
+
+const ISO_TARIH = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Tarihsiz not sürekli, tarihli not o günden itibaren hatırlatılır. Tarihi gelenler (eskisi önce) üstte, sonra tarihsizler. */
+export function hatirlatilanNotlar(notlar = [], todayIso = '') {
+  const tarihli = (n) => ISO_TARIH.test(n.tarih || '');
+  return [
+    ...notlar.filter((n) => tarihli(n) && n.tarih <= todayIso).sort((a, b) => a.tarih.localeCompare(b.tarih)),
+    ...notlar.filter((n) => !tarihli(n)),
+  ];
+}
+
+// Doktor hesabının ana sayfası: hekim = { doktorId, hastalar } (hastalar: sorumlusu olduğu hastaların küçük harfli adları)
+const benimSatirim = (hekim) => (x) => Boolean(hekim.doktorId) && x.doktorId === hekim.doktorId;
+const benimHastam = (hekim, ad) => hekim.hastalar.has(kucuk(ad));
+export const hastaAdKumesi = (adlar) => new Set(adlar.map(kucuk));
+
+const HEKIM_LISTELERI = [
+  'todayAppointments',
+  'upcomingAppointments',
+  'hatirlatilanNotlar',
+  'pendingLabs',
+  'delayedLabs',
+  'arrivedTodayLabs',
+  'waitingPickupLabs',
+  'readyInClinicLabs',
+];
+
+/** Günlük özetten yalnızca hekimin kendi randevu, lab ve notları ile kendi hastalarının teklif kararları */
+export function hekimeOzelOzet(ozet, hekim) {
+  return {
+    ...ozet,
+    ...Object.fromEntries(HEKIM_LISTELERI.map((k) => [k, (ozet[k] || []).filter(benimSatirim(hekim))])),
+    kararBekleyenHastalar: (ozet.kararBekleyenHastalar || []).filter((k) => benimHastam(hekim, k.hastaAdi)),
+  };
+}
+
+/** Takiplerden hekimin sorumlusu olduğu hastalar ve kendi yaptığı işler (ameliyat, protez, orto kartı) */
+export function hekimeOzelTakipler({ cerrahi, protez, orto }, hekim) {
+  const benim = benimSatirim(hekim);
+  return {
+    cerrahi: (cerrahi || []).filter((i) => benimHastam(hekim, i.hasta) || i.ameliyatlar.some(benim)),
+    protez: (protez || [])
+      .map((h) => (benimHastam(hekim, h.hasta) ? h : { ...h, isler: h.isler.filter(benim) }))
+      .filter((h) => h.isler.length > 0),
+    orto: (orto || []).filter((i) => benimHastam(hekim, i.hasta) || benim(i)),
+  };
+}

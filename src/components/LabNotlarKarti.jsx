@@ -43,7 +43,7 @@ function LabListesi({ baslik, isler, ilk, dugme }) {
   );
 }
 
-/** Günü gelen / geciken notlar, laba gidecek ve labdan beklenen işler */
+/** Hatırlatılan notlar (tarihsizler ve günü gelenler), laba gidecek ve labdan beklenen işler */
 export default function LabNotlarKarti({ notlar, todayIso, gidecek, beklenen, hazirSayisi, onCompleteNote, onMarkLabSent, onMarkLabArrived, onSwitchTab }) {
   const genis = useMedya('(min-width: 1536px)');
   const bos = notlar.length + gidecek.length + beklenen.length + hazirSayisi === 0;
@@ -60,15 +60,17 @@ export default function LabNotlarKarti({ notlar, todayIso, gidecek, beklenen, ha
       </KartBasligi>
       <div className="divide-y divide-slate-100">
         {notlar.slice(0, NOT_SATIR).map((n) => {
-          const gecikti = n.tarih < todayIso;
+          const gecikti = Boolean(n.tarih) && n.tarih < todayIso;
           return (
-            <div key={n.id} className={`${SATIR} border-l-[3px] ${gecikti ? 'border-l-rose-500' : 'border-l-amber-400'}`}>
+            <div key={n.id} className={`${SATIR} border-l-[3px] ${gecikti ? 'border-l-rose-500' : n.tarih ? 'border-l-amber-400' : 'border-l-slate-300'}`}>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 min-w-0">
-                  <Cip renk={gecikti ? 'kirmizi' : 'sari'}>
-                    {gecikti && <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />}
-                    {gecikti ? `Gecikti ${formatDateTR(n.tarih).slice(0, 5)}` : 'Bugün'}
-                  </Cip>
+                  {n.tarih && (
+                    <Cip renk={gecikti ? 'kirmizi' : 'sari'}>
+                      {gecikti && <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />}
+                      {gecikti ? `Gecikti ${formatDateTR(n.tarih).slice(0, 5)}` : 'Bugün'}
+                    </Cip>
+                  )}
                   <span className="truncate font-semibold text-slate-900">{n.baslik || 'Not'}</span>
                 </div>
                 {n.icerik && <div className="truncate text-slate-500" title={n.icerik}>{n.icerik}</div>}
@@ -117,7 +119,7 @@ export default function LabNotlarKarti({ notlar, todayIso, gidecek, beklenen, ha
             <span>Lab →</span>
           </button>
         )}
-        {bos && <p className="px-4 sm:px-5 py-4 text-sm text-slate-500">Bekleyen lab işi ya da bugüne not yok.</p>}
+        {bos && <p className="px-4 sm:px-5 py-4 text-sm text-slate-500">Bekleyen lab işi ya da not yok.</p>}
       </div>
     </Kart>
   );

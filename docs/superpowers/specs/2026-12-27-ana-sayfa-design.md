@@ -22,6 +22,8 @@ En fazla 1560px genişlik. `xl` altında tek sütun, `xl` 1.45/1, `2xl` 1.55/1.
 
 **Doktor hesabı:** şerit yok. Başlıkta "{Ay} primim X ₺ · bugün Y ₺". Aylık ve günlük prim 0 ise hiç yazılmaz, yalnızca günlük 0 ise günlük kısım yazılmaz. Klinik tahsilatı doktor hesabı için ana sayfada hiç sorgulanmaz.
 
+Doktor hesabı ana sayfada yalnızca kendisiyle ilgili olanı görür (2026-12-27): kendi randevuları, lab işleri, primi ve notları; Takipler ve Karar'da sorumlusu olduğu hastalar ile kendi yaptığı işler (ameliyat, protez, orto kartı). Genel klinik notları ve uzman günü rozeti çıkmaz. Diğer sekmeler değişmedi.
+
 **Tutarlar:** açık başlar. Göz düğmesi gizler ("•••• ₺"), seçim cihazda saklanır. Karar tutarlarını da kapsar.
 
 **Bugünkü Randevular:** saat sırasında tek liste.
@@ -34,13 +36,15 @@ En fazla 1560px genişlik. `xl` altında tek sütun, `xl` 1.45/1, `2xl` 1.55/1.
 
 **Yarın (ya da randevulu sonraki gün):** bugün en çok 6 randevu varsa açık (en çok 6 satır), yoksa tek satır.
 
-**Laboratuvar & Notlar:** notlar varsa üstte, solunda 3px çizgi (gecikmiş kırmızı, bugünkü sarı). Gönderilecek ve Labdan Beklenen 3'er satır (`2xl` 4 ve 5), fazlası "+N iş daha" ile açılır. "Klinikte hazır: N iş".
+**Laboratuvar & Notlar:** notlar varsa üstte, solunda 3px çizgi (gecikmiş kırmızı, bugünkü sarı, tarihsiz gri). Tarihsiz not sürekli, tarihli not o günden itibaren hatırlatılır. Gönderilecek ve Labdan Beklenen 3'er satır (`2xl` 4 ve 5), fazlası "+N iş daha" ile açılır. "Klinikte hazır: N iş".
 
 **Takipler:** Tümü / Cerrahi / Protez / Orto | Karar. Önce kırmızı, sonra sarı; içinde Cerrahi, Protez, Orto. 4 satır (`2xl` 6). Satırda en çok iki düğme, fazlası "···" ile açılır. Bilgilendirme formu eksikse "Form Ver" + Randevu, değilse Randevu + WhatsApp. Klinik takip yoksa Karar açılır. Karar satırında "Haber Ver" ve "Karar ▾". Toplam tutar yalnızca yöneticide. Doktor hesabında klinik takip düğmeleri yok (bugünkü gibi).
 
 **Telefon (<640px):** saat hasta adıyla aynı satırda, bitiş saati yok, süzgeç yana kayar, dokunma alanı 44px, şerit iki sütun ve borç satırı tam genişlik.
 
 **Kalkanlar:** 4 kutulu özet, tahmini liste tutarı, Hızlı İşlem düğmesi (sekmesi duruyor), orto "bugün geliyor" listesi, ayrı takip kartları, boş not kartı.
+
+**Hatırlatmalar penceresi:** program her açıldığında ve her girişte, hatırlatılan not varsa bir kez gelir. Notun tamamı okunur, "Tamamlandı" notu siler, "Kapat" bir sonraki açılışa bırakır. Yönetici bütün notları, doktor yalnızca kendininkileri görür.
 
 ## Üst bar (bütün sayfalar)
 

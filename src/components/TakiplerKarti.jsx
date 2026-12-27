@@ -108,8 +108,8 @@ function KararSatiri({ k, tutar, acik, onAcik, onOpenPatient, onHaberVer, onKara
 
 /** Ana sayfa: randevu verilmesi gereken cerrahi, protez ve orto hastaları ile teklif kararı beklenenler */
 export default function TakiplerKarti({
+  takipler,
   cerrahiData,
-  protezListe,
   protezKlinikAdi,
   ortoData,
   kararlar,
@@ -127,10 +127,7 @@ export default function TakiplerKarti({
   const [secim, setSecim] = useState('');
   const [tumunuAc, setTumunuAc] = useState(false);
   const [acikSatir, setAcikSatir] = useState('');
-  const satirlar = useMemo(
-    () => takipSatirlari({ cerrahi: cerrahiData?.items, protez: protezListe, orto: ortoData?.items }),
-    [cerrahiData, protezListe, ortoData]
-  );
+  const satirlar = useMemo(() => takipSatirlari(takipler), [takipler]);
 
   // Klinik takip yoksa kararlar açılır; kullanıcı seçtiyse onun seçimi geçerlidir
   const sekme = secim || (satirlar.length === 0 && kararlar.length > 0 ? 'Karar' : 'Tümü');
