@@ -69,6 +69,8 @@ function vakaIsi(v, todayIso) {
     cikti = s.cikti;
     teslim = !cikti && !s.labda;
     if (teslim) {
+      // Yalnız abutmentı ayrılıp geri takılan protez klinikte teslim edilmiş iş değildir
+      if (v.onarim) return null;
       const gun = gunFarki(v.teslimTarihi, todayIso);
       if (gun === null || gun > TESLIM_GUN) return null;
       siradaki = '';
@@ -84,6 +86,7 @@ function vakaIsi(v, todayIso) {
       (e) => !e.anamnez && ((e.tur === 'klinik' && asamaAnahtari(e.islem) !== 'iyilesme') || labHareketi(e))
     );
     if (!protezAdimi) return null;
+    cikti = v.onarim;
     // Teslim adımı girilmiş ama "teslim edilmedi" denmiş vakada sıradaki iş yine teslimdir
     if (!siradaki && v.stageKeys.includes('teslim')) siradaki = 'Teslim';
   }
@@ -119,7 +122,7 @@ function vakaIsi(v, todayIso) {
     siradaki,
     siradakiIslem,
     doktorId: sonKlinik?.doktorId || '',
-    olcuBekliyor: !v.teslim && olcusuz && !bekleyenler.length && !gidecekler.length,
+    olcuBekliyor: !v.teslim && !v.onarim && olcusuz && !bekleyenler.length && !gidecekler.length,
     cikti,
   };
 }

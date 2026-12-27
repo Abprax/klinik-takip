@@ -9,6 +9,8 @@
 //   sabitte preparasyon, hareketlide ilk ölçü — yani vakadaki en erken adım.
 // - Bitiş: tüm dişler teslim edilince vaka kapanır; aynı dişlere sonradan yapılan iş yeni vakadır.
 // - Kısmi RPT aynı vakada kalır. Teslim sonrası kontrol / tamir / resimantasyon "sonrası" olaylarıdır.
+// - Klinikte yapımı kayıtlı olmayan implant üstü protez abutment ayırma için laba gittiyse vaka "onarim"dır:
+//   ölçü / prova beklenmez, protez yeniden takılınca teslim sayılır.
 // - Anamnez protezleri vaka açmaz: "mevcut protez" olarak durur; aynı dişlere sonradan vaka
 //   yapılırsa "önceki protez" olur. Anamnez implant / iyileşme başlığı / aşama kayıtları, dişleri
 //   örtüşen vakanın çizelgesinde "anamnez" olarak görünür (vakaya dönüştürülebilir).
@@ -31,6 +33,7 @@ import {
   REVIZYON_STEP_NAME,
 } from './labFlows';
 import {
+  IMPLANT_RESIMANTASYON_ISLEM,
   IYILESME_BASLIGI_ISLEM,
   PROTEZ_3LEVEL,
   isImplantSokumu,
@@ -657,6 +660,7 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
       deliveredTeeth: new Set(),
       teslimTarihi: '',
       teslim: false,
+      onarim: false,
       events: [],
       sonrasi: [],
       stageKeys: new Set(),
@@ -874,7 +878,8 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
     if (i.yon === 'giden') {
       tur = i.durum === 'gitti' ? 'lab-gitti' : 'lab-gidecek';
       label = i.durum === 'gitti' ? `Laba verildi: ${i.isAdi}` : `Laba gönderim bekliyor: ${i.isAdi}`;
-      const k = stageKeyOf(i.isAdi);
+      // "Abutment Ayırma" 2. ölçü değildir
+      const k = isAbutmentAyirmaItem(i.isAdi) ? '' : stageKeyOf(i.isAdi);
       if (k && !sonrasi) v.stageKeys.add(k);
     } else {
       tur = i.durum === 'geldi' ? 'lab-geldi' : 'lab-bekleniyor';
@@ -957,6 +962,17 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
     x.bagli = true;
   }
 
+  // Yapımına ait hiçbir adımı olmayan, yalnız abutmentı ayrılmak için laba giden protez
+  for (const v of vakalar) {
+    const isler = v.events.filter((e) => !e.anamnez && e.tur !== 'cerrahi');
+    v.onarim = !v.teslim && isler.length > 0 && isler.every((e) => isAbutmentAyirmaItem(e.isAdi));
+  }
+  // Ayrılan protez geri takıldı mı: takılamadıysa ya da sonradan yeniden laba gittiyse iş sürer
+  const onarimBitti = (v, x) =>
+    trLower(x.rec.islem).includes('resimantasyonu') &&
+    !trLower(x.rec.teslimDurumu).startsWith('teslim edilmedi') &&
+    v.events.every((e) => !e.labId || !x.tarih || (e.tarih || e.siraTarihi || '') <= x.tarih);
+
   // 5) Teslim sonrası olaylar (kontrol, resimantasyon, tamir, söküm)
   for (const x of recs.filter((r) => r.cls.kind === 'sonrasi')) {
     // İmplant üstü desimantasyon / resimantasyon, henüz kapanmamış (ör. kısmi teslim) vakanın dişinde de
@@ -965,11 +981,21 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
     const v =
       findDelivered(x.cls.aile, x.teeth, x.tarih) ||
       (x.cls.material || x.cls.stageKey === 'iyilesme' ? findOpen(x.cls.aile, x.teeth, x.cls.material) : null) ||
-      (simantasyon ? vakalar.find((c) => !c.teslim && c.aile === 'implant' && overlaps(x.teeth, c.teeth)) : null);
+      (simantasyon
+        ? vakalar.find((c) => !c.teslim && c.aile === 'implant' && (overlaps(x.teeth, c.teeth) || (c.onarim && !c.teeth.size)))
+        : null);
     if (!v) continue;
     const ev = recordEvent(x, { tur: 'sonrasi', label: x.cls.label || x.cls.stage || x.rec.islem });
     if (v.teslim) v.sonrasi.push(ev);
     else v.events.push(ev);
+    if (v.onarim && !v.teslim && simantasyon) {
+      x.teeth.forEach((t) => v.teeth.add(t));
+      if (onarimBitti(v, x)) {
+        (x.teeth.size ? x.teeth : v.teeth).forEach((t) => v.deliveredTeeth.add(t));
+        v.teslimTarihi = x.tarih;
+        v.teslim = [...v.teeth].every((t) => v.deliveredTeeth.has(t));
+      }
+    }
     if (x.cls.sokum && v.teslim) v.sokuldu = x.tarih || true;
   }
 
@@ -1092,7 +1118,7 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
 
       // Eksik adım: devam eden vakada, ulaşılan en ileri aşamadan önceki zorunlu klinik aşamalar
       let eksikAdimlar = [];
-      if (!v.teslim && matDef) {
+      if (!v.teslim && !v.onarim && matDef) {
         const keys = matDef.stages.map((s) => stageKeyOf(s));
         const reached = keys.reduce((max, k, idx) => (v.stageKeys.has(k) ? idx : max), -1);
         eksikAdimlar = matDef.stages
@@ -1105,7 +1131,7 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
       }
       // Sonradan eklenebilecek adımlar (devam eden ya da teslim edilmiş her vakada): kaydı olmayan aşamalar
       const eklenebilirAdimlar = [];
-      if (matDef) {
+      if (matDef && !v.onarim) {
         const eksikSet = new Set(eksikAdimlar.map((m) => m.islem));
         if (v.aile === 'implant' && v.cerrahiIds.size === 0) {
           eklenebilirAdimlar.push({ islem: 'İmplant Yerleştirme', stage: 'İmplant Yerleştirme', eksik: eksikSet.has('İmplant Yerleştirme') });
@@ -1143,6 +1169,7 @@ export function buildProtezVakalari({ records = [], labItems = [], appointments 
         teeth,
         baslangic,
         teslim: v.teslim,
+        onarim: v.onarim,
         teslimTarihi: v.teslimTarihi,
         deliveredTeeth: sortTeethFdi([...v.deliveredTeeth]),
         kalanTeeth: sortTeethFdi([...v.teeth].filter((t) => !v.deliveredTeeth.has(t))),
@@ -1314,6 +1341,7 @@ const ERKEN_ASAMALAR = new Set(['iyilesme', 'olcu1', 'olcu2', 'olcu', 'preparasy
  */
 export function vakaSiradakiAsama(v) {
   const bos = { asama: '', key: '', islem: '' };
+  if (v.onarim) return { ...bos, asama: 'Protez yeniden takılacak', islem: IMPLANT_RESIMANTASYON_ISLEM };
   const matDef = getMaterialDef(v.material);
   // Başlığı takılmış, malzemesi henüz belli olmayan implantta sıradaki aşama 1. ölçüdür (varsayılan malzemeyle)
   if (!matDef && v.aile === 'implant' && v.stageKeys.includes('iyilesme')) {
