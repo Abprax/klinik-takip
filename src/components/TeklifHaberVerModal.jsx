@@ -434,14 +434,16 @@ export function TeklifKararButonlari({
             onChange={(e) => setTarih(e.target.value)}
             className="px-1.5 py-0.5 rounded border border-slate-200 text-xs"
           />
+          {durumSec === 'red' && <span className="basis-full" />}
           {durumSec === 'red' && (
             <input
               type="text"
               value={neden}
               onChange={(e) => setNeden(e.target.value)}
-              placeholder="Red nedeni (isteğe bağlı)"
+              placeholder="Red nedeni"
+              aria-label="Red nedeni (isteğe bağlı)"
               maxLength={200}
-              className="w-36 px-1.5 py-0.5 rounded border border-slate-200 text-xs"
+              className="flex-1 min-w-36 px-1.5 py-0.5 rounded border border-slate-200 text-xs"
             />
           )}
           {durumSec === 'kabul' && planOnaySecenegi && (

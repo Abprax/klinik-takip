@@ -1,7 +1,4 @@
-import { useMemo } from 'react';
-import { AlertTriangle, Wallet } from 'lucide-react';
-import { buildBorcHesaplari } from '../lib/borcTakip';
-import { formatTL, toIsoDateLocal } from '../lib/utils';
+import { formatTL } from '../lib/utils';
 
 const key = (s) => String(s || '').trim().toLocaleLowerCase('tr-TR');
 
@@ -51,38 +48,5 @@ export function GenelBorcBilgisi({ patient }) {
       {patient.bakiye > 0 && <span>Genel bakiye: {formatTL(patient.bakiye)}</span>}
       {patient.odemeTakip?.gecikti && <span>{odemeGecikmeMetni(patient.odemeTakip)}</span>}
     </div>
-  );
-}
-
-/** Ana sayfa: borçların tek satırlık özeti; tıklanınca Borçlar sayfası açılır */
-export default function OdemeTakipKarti({ patients = [], onOpenTab }) {
-  const hesaplar = useMemo(() => buildBorcHesaplari({ patients, todayIso: toIsoDateLocal(new Date()) }), [patients]);
-  if (hesaplar.length === 0) return null;
-  const sozGecen = hesaplar.filter((h) => h.soz?.gecti).length;
-  const odemeyen = hesaplar.filter((h) => h.buAyOdemedi).length;
-  return (
-    <button
-      type="button"
-      onClick={onOpenTab}
-      className="w-full text-left bg-white hover:bg-slate-50 border border-slate-200 hover:border-rose-300 rounded-2xl shadow-sm px-4 sm:px-5 py-3 transition flex flex-wrap items-center justify-between gap-2"
-    >
-      <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="text-base font-bold text-slate-900 inline-flex items-center gap-1.5">
-          <Wallet className="w-5 h-5 text-rose-600" aria-hidden="true" />
-          Borçlar
-        </span>
-        <span className="text-sm text-slate-700 tabular-nums">
-          <strong className="text-rose-700">{formatTL(hesaplar.reduce((t, h) => t + h.kalan, 0))}</strong> · {hesaplar.length} hesap
-        </span>
-        {sozGecen > 0 && (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-rose-300 bg-rose-50 text-rose-800 text-xs font-bold tabular-nums">
-            <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            {sozGecen} söz günü geçti
-          </span>
-        )}
-        {odemeyen > 0 && <span className="text-xs sm:text-sm text-slate-600 tabular-nums">{odemeyen} bu ay ödemedi</span>}
-      </span>
-      <span className="text-sm font-semibold text-teal-700 whitespace-nowrap">Borçları Aç →</span>
-    </button>
   );
 }

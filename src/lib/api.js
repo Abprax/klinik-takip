@@ -8390,9 +8390,10 @@ export async function getTodayDashboardData({ labWarnDays = 5 } = {}) {
         .select('id, tarih, hasta, doktor_id, dis_no, islem, adet, toplam_prim, toplam_ucret, not_text, teslim_durumu')
         .order('id')
     ),
-    fetchAllRows(() =>
-      supabase.from('odemeler').select('*').like('tarih', `${monthPrefix}%`).order('id')
-    ),
+    // Klinik tahsilatı doktor hesabında gösterilmez, bu yüzden hiç sorgulanmaz
+    isDoctorRole()
+      ? { data: [] }
+      : fetchAllRows(() => supabase.from('odemeler').select('*').like('tarih', `${monthPrefix}%`).order('id')),
     getKararBekleyenHastalar(todayIso).catch(() => []),
   ]);
 
@@ -8452,22 +8453,16 @@ export async function getTodayDashboardData({ labWarnDays = 5 } = {}) {
   }));
 
   let totalPrim = 0;
-  let totalUcret = 0;
-  let totalCount = 0;
   let recordRows = 0;
   let todayPrim = 0;
-  let todayUcret = 0;
   let todayRecordsCount = 0;
 
   rawRecords.forEach((rec) => {
     if (String(rec.tarih || '').startsWith(monthPrefix) && !isNonClinicalRecord(rec)) {
       totalPrim += rec.toplamPrim;
-      totalUcret += rec.toplamUcret;
-      totalCount += rec.adet;
       recordRows += 1;
       if (rec.tarih === todayIso) {
         todayPrim += rec.toplamPrim;
-        todayUcret += rec.toplamUcret;
         todayRecordsCount += 1;
       }
     }
@@ -8496,16 +8491,13 @@ export async function getTodayDashboardData({ labWarnDays = 5 } = {}) {
     todayStats: {
       recordsCount: todayRecordsCount,
       prim: todayPrim,
-      ucret: todayUcret,
       collected: todayCollected,
     },
     currentMonthSummary: {
       year: curYear,
       month: curMonth,
       totalPrim,
-      totalUcret,
       monthlyCollected,
-      totalCount,
       recordRows,
     },
   };

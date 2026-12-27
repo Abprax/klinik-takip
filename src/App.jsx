@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bell, CheckCircle2, ClipboardPen, Layers, Scissors, Smile, Users, Wallet, X } from 'lucide-react';
+import { CheckCircle2, ClipboardPen, Layers, Scissors, Smile, Users, Wallet } from 'lucide-react';
 import { MONTHS_TR } from './lib/constants';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { APP_VERSION, checkForAppUpdate, isNativeUpdatable } from './lib/updater';
@@ -79,8 +79,6 @@ import {
 import AppointmentModal from './components/AppointmentModal';
 import BackupModal, { triggerJsonDownload } from './components/BackupModal';
 import CerrahiModals from './components/CerrahiModals';
-import CerrahiTakipKarti from './components/CerrahiTakipKarti';
-import ProtezTakipKarti from './components/ProtezTakipKarti';
 import ChangePasswordModal from './components/ChangePasswordModal';
 import ChangeRequestsModal from './components/ChangeRequestsModal';
 import EditFilmModal from './components/EditFilmModal';
@@ -88,10 +86,8 @@ import EditRecordModal from './components/EditRecordModal';
 import FilmsTab, { LightboxModal } from './components/FilmsTab';
 import HeaderNav from './components/HeaderNav';
 import LoginScreen from './components/LoginScreen';
-import OdemeTakipKarti from './components/OdemeTakipKarti';
 import OrtoKartModal from './components/OrtoKartModal';
 import OrtoSeansModal from './components/OrtoSeansModal';
-import OrtoTakipKarti from './components/OrtoTakipKarti';
 import PendingFilmsModal from './components/PendingFilmsModal';
 import { ConfirmModal, LoadingOverlay, SvgDefs, ToastContainer } from './components/SharedUI';
 import TodayTab from './components/TodayTab';
@@ -270,7 +266,6 @@ export default function App() {
   const [editingFilm, setEditingFilm] = useState(null);
   const [pendingFilms, setPendingFilms] = useState([]);
   const [pendingModalOpen, setPendingModalOpen] = useState(false);
-  const [pendingBannerDismissed, setPendingBannerDismissed] = useState(false);
   const [zipImportModalOpen, setZipImportModalOpen] = useState(false);
 
   // Notes state
@@ -988,7 +983,6 @@ export default function App() {
 
           if (payload.eventType === 'INSERT' && row?.durum === 'bekliyor') {
             if (!isZipImport) {
-              setPendingBannerDismissed(false);
               playNotificationChime();
               const label = row.parsed_name || row.raw_caption || 'Yeni Hasta Filmi';
               showToast(`WhatsApp'tan yeni film geldi: ${label} (Onay bekliyor)`, 'success');
@@ -1932,8 +1926,6 @@ export default function App() {
       <HeaderNav
         activeTab={HASTA_LISTELERI.includes(visibleTab) ? 'hastalar' : visibleTab}
         onSwitchTab={(id) => handleSwitchTab(id)}
-        year={year}
-        month={month}
         allowedTabs={isDoctor ? DOCTOR_TABS : null}
         tabLabelOverrides={isDoctor ? DOCTOR_TAB_LABELS : null}
         roleLabel={isDoctor ? 'Doktor Hesabı' : ''}
@@ -1953,39 +1945,6 @@ export default function App() {
         onZoomReset={handleZoomReset}
       />
 
-      {isAdmin && pendingFilms.length > 0 && !pendingBannerDismissed && (
-        <div className="bg-amber-50 border-b border-amber-200 py-2.5 no-print">
-          <div className="max-w-[2200px] w-full mx-auto px-3 sm:px-5 xl:px-6 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs sm:text-sm text-amber-950 min-w-0">
-              <Bell className="w-4 h-4 text-amber-600 shrink-0 animate-bounce" />
-              <span className="truncate">
-                <strong>{pendingFilms.length}</strong> adet WhatsApp filmi onay bekliyor
-                {pendingFilms[0]?.parsedName || pendingFilms[0]?.rawCaption
-                  ? ` — Son gelen: ${pendingFilms[0].parsedName || pendingFilms[0].rawCaption}`
-                  : ''}
-              </span>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => setPendingModalOpen(true)}
-                className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition shadow-xs"
-              >
-                Onay Ekranını Aç
-              </button>
-              <button
-                type="button"
-                onClick={() => setPendingBannerDismissed(true)}
-                title="Şimdilik Gizle"
-                className="p-1 rounded-lg text-amber-700 hover:bg-amber-100"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       <main className="flex-1 max-w-[2200px] w-full mx-auto px-3 sm:px-5 xl:px-6 py-3 sm:py-5">
         <Suspense
           fallback={
@@ -2000,10 +1959,7 @@ export default function App() {
             loading={todayDashboardLoading}
             onRefresh={() => loadTodayDashboard({ silent: false })}
             onSwitchTab={(t) => handleSwitchTab(t)}
-            onOpenPatient={(hastaAdi) => {
-              handleSwitchTab('hastalar');
-              handleOpenPatientDetail(hastaAdi);
-            }}
+            onOpenPatient={ozettenHastaAc}
             onOpenApptModal={(opts) => setApptModalState({ open: true, ...opts })}
             onAppointmentArrived={handleAppointmentArrived}
             onMarkNoShow={handleMarkNoShow}
@@ -2039,35 +1995,14 @@ export default function App() {
             }}
             onTeklifHaberVer={(item) => openTeklifHaberVer(item, 'tekil')}
             onTeklifKarar={handleTeklifKarar}
-            takipSlot={
-              <>
-                <CerrahiTakipKarti
-                  cerrahiData={cerrahiData}
-                  onOpenPatient={ozettenHastaAc}
-                  onOpenTab={() => handleSwitchTab('cerrahi')}
-                  onAction={handleCerrahiAction}
-                />
-                <ProtezTakipKarti
-                  liste={protezListe}
-                  klinikAdi={protezData?.klinikAdi}
-                  onOpenPatient={ozettenHastaAc}
-                  onOpenTab={() => handleSwitchTab('protez')}
-                  onRandevu={handleProtezRandevu}
-                />
-                <OrtoTakipKarti
-                  ortoData={ortoData}
-                  onOpenPatient={ozettenHastaAc}
-                  onOpenTab={() => handleSwitchTab('orto')}
-                  onRandevu={handleOrtoRandevu}
-                />
-                {isAdmin && (
-                  <OdemeTakipKarti
-                    patients={odemeHastalari}
-                    onOpenTab={() => handleSwitchTab('borclar')}
-                  />
-                )}
-              </>
-            }
+            odemeHastalari={odemeHastalari}
+            cerrahiData={cerrahiData}
+            protezListe={protezListe}
+            protezKlinikAdi={protezData?.klinikAdi}
+            ortoData={ortoData}
+            onCerrahiAction={handleCerrahiAction}
+            onProtezRandevu={handleProtezRandevu}
+            onOrtoRandevu={handleOrtoRandevu}
           />
         )}
 
