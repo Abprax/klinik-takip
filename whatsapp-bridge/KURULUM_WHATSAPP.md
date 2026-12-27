@@ -59,7 +59,11 @@ Aynı köprü, WhatsApp'a bağlıyken hastalara randevularından önce (varsayı
 - Yalnızca gönderim saat aralığında (varsayılan 09:00-20:30) ve günlük limit (varsayılan 20) dolmadıysa gönderilir.
 - Aynı randevuya ikinci kez mesaj gönderilmez. Randevusuna 1 saatten az kalmışsa otomatik mesaj atılmaz.
 - Geçerli cep telefonu olmayan hastalar atlanır ve nedeni kayda yazılır.
-- Hatalı denemeler en fazla 2 kez, en az 30 dk arayla tekrarlanır.
+- Hatalı denemeler en fazla 2 kez, en az 30 dk arayla tekrarlanır. Mesajın gidip gitmediği belli değilse tekrar denenmez.
+- Sırada beklerken randevusu silinen, iptal edilen, değiştirilen veya saati geçen hatırlatma gönderilmez.
+- WhatsApp bağlantıyı reddederse (403) köprü 6 saat, hesabı geçici engellerse (402) engel bitene kadar bekler; uygulamada
+  "WhatsApp Reddetti" görünür. Sorunu telefondan çözdüyseniz `wa-auth\baglanti-molasi.json` dosyasını silip köprüyü
+  yeniden başlatın.
 
 ### Lab iş listesi (Lab Bildirimi sekmesi)
 

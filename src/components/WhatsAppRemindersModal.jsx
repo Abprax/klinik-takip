@@ -279,6 +279,9 @@ export default function WhatsAppRemindersModal({
         qr: settings?.kopruQr || '',
       };
     }
+    if (status === 'hata') {
+      return { online: false, label: 'WhatsApp Reddetti', cls: 'bg-rose-100 text-rose-800', dot: 'bg-rose-500', lastSeen };
+    }
     return { online: false, label: 'Köprü Çevrimdışı', cls: 'bg-slate-200 text-slate-700', dot: 'bg-slate-400', lastSeen };
   }, [settings, nowMs]);
 

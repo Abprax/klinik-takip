@@ -12,6 +12,7 @@ import {
   computeReminderWindow,
   isWithinSendWindow,
   normalizeTurkishPhoneToE164,
+  parseAppointmentDateTimeLocal,
   pickReminderPhoneRaw,
   pickTemplateForAppointment,
   renderReminderMessage,
@@ -40,6 +41,9 @@ const HATA_RETRY_GAP_MS = 30 * 60 * 1000;
 const HATA_MAX_ATTEMPTS = 2;
 const NO_PHONE_MESSAGE = 'Hastanın geçerli cep telefonu numarası kayıtlı değil.';
 const NOT_ON_WA_MESSAGE = 'Bu numara WhatsApp hesabı kullanmıyor.';
+const UNCERTAIN_SEND_MESSAGE =
+  "Mesajın gidip gitmediği doğrulanamadı; çifte gönderimi önlemek için tekrar denenmedi. Telefondaki WhatsApp'tan kontrol edin.";
+const CONNECTION_CLOSED = 428; // Baileys DisconnectReason.connectionClosed
 const BLOCKING_STATUSES = new Set(['bekliyor', 'gonderiliyor', 'gonderildi', 'iptal', 'atlandi']);
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -329,6 +333,7 @@ export function createReminderWorker({ supabase, ensureSupabaseUser, pollInterva
 
       if (!isSocketUsable(s)) throw new Error('WhatsApp bağlantısı gönderim sırasında koptu.');
 
+      stage = 'gonderim';
       const sent = await s.sendMessage(jid, { text });
 
       const donePatch = {
@@ -349,12 +354,16 @@ export function createReminderWorker({ supabase, ensureSupabaseUser, pollInterva
       }
       console.log(`[Hatırlatma] Gönderildi -> ${normalizedPhone.slice(0, 5)}*****`);
     } catch (err) {
+      // Gönderim başladıktan sonraki hatada mesaj gitmiş olabilir: 'hata' yazılırsa 30 dk sonra ikinci kez gönderilir.
+      // Bağlantı kapalıysa mesaj hiç çıkmamıştır, yeniden denenebilir.
+      const uncertain = stage === 'gonderim' && err?.output?.statusCode !== CONNECTION_CLOSED;
       // Kalıcı "WhatsApp'ta yok" mesajı birebir korunur (otomatik planlayıcı bu metne göre tekrar denemeyi keser).
-      const message =
+      let message =
         err?.permanent || stage === 'baglanti' ? errText(err).slice(0, 400) : stageErrText(stage, err);
+      if (uncertain) message = `${UNCERTAIN_SEND_MESSAGE} ${message}`;
       const { error } = await supabase
         .from(LOGS_TABLE)
-        .update({ durum: 'hata', hata_mesaji: message })
+        .update({ durum: uncertain ? 'atlandi' : 'hata', hata_mesaji: message })
         .eq('id', logId);
       if (error) console.warn(`[Hatırlatma] Hata logu yazılamadı: ${errText(error)}`);
       console.warn(`[Hatırlatma] Gönderilemedi: ${message}`);
@@ -366,6 +375,25 @@ export function createReminderWorker({ supabase, ensureSupabaseUser, pollInterva
 
   // --- Öncelik 1: Manuel / test kuyruğu ------------------------------------
 
+  // Sırada beklerken randevu silinmiş, iptal edilmiş, taşınmış veya geçmiş olabilir. Gönderilmeyecekse nedenini döndürür.
+  // Aynı saatteki başka bir işlem hâlâ planlıysa (çok işlemli randevu) hatırlatma geçerlidir.
+  async function staleReminderReason(userId, row) {
+    const apptDate = parseAppointmentDateTimeLocal(row.randevu_tarihi, row.randevu_saati);
+    if (apptDate && apptDate.getTime() <= Date.now()) return 'Randevu saati geçtiği için gönderilmedi.';
+    const planned = unwrap(
+      await supabase
+        .from('randevular')
+        .select('id, hasta')
+        .eq('user_id', userId)
+        .eq('tarih', row.randevu_tarihi)
+        .eq('baslangic_saati', row.randevu_saati)
+        .eq('durum', 'Planlandı')
+    );
+    const key = (name) => String(name || '').trim().toLocaleLowerCase('tr-TR');
+    const valid = (planned || []).some((a) => a.id === row.randevu_id || key(a.hasta) === key(row.hasta));
+    return valid ? '' : 'Randevu silindiği, iptal edildiği veya değiştirildiği için gönderilmedi.';
+  }
+
   // true dönerse bu tick'te kuyruk kaydı ele alındı (başka iş yapılmaz).
   async function processManualQueue(userId, settings, limitReached) {
     let query = supabase
@@ -376,7 +404,8 @@ export function createReminderWorker({ supabase, ensureSupabaseUser, pollInterva
       .eq('kanal', 'baileys')
       .order('created_at', { ascending: true })
       .limit(1);
-    if (limitReached) query = query.is('randevu_id', null);
+    // Randevusu silinen hatırlatmanın randevu_id'si boşalır; test sayılıp günlük sınırı aşmasın.
+    if (limitReached) query = query.is('randevu_id', null).neq('tur', 'randevu');
     // Ödeme mesajları yalnızca gönderim saatlerinde ve günlük sınır içinde gider; sırası gelene kadar bekler.
     const odemeGonderilebilir =
       !limitReached && isWithinSendWindow(new Date(), settings.gonderim_baslangic_saati, settings.gonderim_bitis_saati);
@@ -385,10 +414,23 @@ export function createReminderWorker({ supabase, ensureSupabaseUser, pollInterva
     const row = rows?.[0];
     if (!row) return false;
 
-    const isTest = !row.randevu_id && row.tur !== ODEME_MESAJ_TUR;
+    const isReminder = row.tur === 'randevu' && Boolean(row.randevu_tarihi);
+    const isTest = !row.randevu_id && !isReminder && row.tur !== ODEME_MESAJ_TUR;
     const sinceLast = Date.now() - lastSentAtMs;
     const requiredGap = isTest ? Math.min(nextDelayMs, TEST_MESSAGE_GAP_MS) : nextDelayMs;
     if (sinceLast < requiredGap) return true; // sıra bekliyor, başka mesaj gönderme
+
+    const staleReason = isReminder ? await staleReminderReason(userId, row) : '';
+    if (staleReason) {
+      unwrap(
+        await supabase
+          .from(LOGS_TABLE)
+          .update({ durum: 'atlandi', hata_mesaji: staleReason })
+          .eq('id', row.id)
+          .eq('durum', 'bekliyor')
+      );
+      return true;
+    }
 
     const phone = normalizeTurkishPhoneToE164(row.telefon);
     if (!phone.valid) {

@@ -12,10 +12,14 @@ import {
   normalizeTurkishForMatch,
   parseWhatsAppFilmCaption,
 } from '../src/lib/patientNameMatcher.js';
+import { molaBitisi, molaKalanMs, molaYaz } from './baglantiMolasi.mjs';
 import { createReminderWorker } from './reminderWorker.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const AUTH_DIR = path.join(__dirname, 'wa-auth');
+// wa-auth içinde: güncellemede korunur, oturum silinince (yeni QR) kendiliğinden kalkar.
+const MOLA_DOSYASI = path.join(AUTH_DIR, 'baglanti-molasi.json');
+const MOLA_KONTROL_MS = 60 * 60 * 1000;
 // Arka plan (Windows Görev Zamanlayıcı) modu: baslat.bat /arka ayarlar. Çıktı log dosyasına gider.
 const BACKGROUND_MODE = process.env.KT_ARKA === '1';
 // Aynı bilgisayarda ikinci köprü açılırsa WhatsApp oturumları birbirini düşürür; bu port kilit görevi görür.
@@ -444,6 +448,17 @@ function clearExpiredEntry(map, key) {
 }
 
 async function startBridge() {
+  const molaMs = molaKalanMs(MOLA_DOSYASI);
+  if (molaMs > 0) {
+    console.warn(
+      `WhatsApp bu hesabın bağlantısını reddetti; ${new Date(Date.now() + molaMs).toLocaleString('tr-TR')} saatine kadar denenmeyecek. ` +
+        'Telefondaki WhatsApp uygulamasını kontrol edin.'
+    );
+    void reminderWorker.detachSocket('hata');
+    setTimeout(() => startBridge().catch(console.error), Math.min(molaMs, MOLA_KONTROL_MS));
+    return;
+  }
+
   await ensureSupabaseUser();
   console.log('Supabase oturumu doğrulandı.');
   console.log(`Hedef WhatsApp grubu: "${TARGET_GROUP_NAME}"`);
@@ -541,6 +556,14 @@ async function startBridge() {
       const statusCode = lastDisconnect?.error?.output?.statusCode;
       const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
       console.warn(`WhatsApp bağlantısı kapandı (kod: ${statusCode}). Yeniden bağlanılıyor: ${shouldReconnect}`);
+      const mola = molaBitisi(statusCode, lastDisconnect?.error?.data);
+      if (mola) {
+        try {
+          molaYaz(MOLA_DOSYASI, mola);
+        } catch (err) {
+          console.error('Bağlantı molası kaydedilemedi:', err?.message || err);
+        }
+      }
       if (shouldReconnect) {
         setTimeout(() => startBridge().catch(console.error), 5000);
       } else {
@@ -665,6 +688,7 @@ function startWatchdog() {
       }
       return;
     }
+    if (molaKalanMs(MOLA_DOSYASI, now) > 0) return; // bilerek bağlanılmıyor
     const lastAlive = Math.max(health.lastConnectedHeartbeatMs, lastQrMs, PROCESS_START_MS);
     if (now - lastAlive > WATCHDOG_NOT_CONNECTED_MS) {
       console.error('[Bekçi] 20 dakikadır WhatsApp bağlantısı yok; köprü yeniden başlatılıyor.');
