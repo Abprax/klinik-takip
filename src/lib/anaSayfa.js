@@ -166,7 +166,6 @@ export const hastaAdKumesi = (adlar) => new Set(adlar.map(kucuk));
 const HEKIM_LISTELERI = [
   'todayAppointments',
   'upcomingAppointments',
-  'hatirlatilanNotlar',
   'pendingLabs',
   'delayedLabs',
   'arrivedTodayLabs',
@@ -174,11 +173,12 @@ const HEKIM_LISTELERI = [
   'readyInClinicLabs',
 ];
 
-/** Günlük özetten yalnızca hekimin kendi randevu, lab ve notları ile kendi hastalarının teklif kararları */
+/** Günlük özetten hekimin kendi randevu ve lab işleri, kendi notları ile genel klinik notları, kendi hastalarının teklif kararları */
 export function hekimeOzelOzet(ozet, hekim) {
   return {
     ...ozet,
     ...Object.fromEntries(HEKIM_LISTELERI.map((k) => [k, (ozet[k] || []).filter(benimSatirim(hekim))])),
+    hatirlatilanNotlar: (ozet.hatirlatilanNotlar || []).filter((n) => !n.doktorId || benimSatirim(hekim)(n)),
     kararBekleyenHastalar: (ozet.kararBekleyenHastalar || []).filter((k) => benimHastam(hekim, k.hastaAdi)),
   };
 }

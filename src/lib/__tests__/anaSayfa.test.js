@@ -157,7 +157,7 @@ describe('doktor hesabının ana sayfası', () => {
   const x = (id, doktorId) => ({ id, doktorId });
   const idler = (l) => l.map((y) => y.id);
 
-  it('randevu, lab ve notlarda yalnızca kendi satırları kalır; hekimsiz satır da çıkar', () => {
+  it('randevu ve labda yalnızca kendi satırları kalır; genel klinik notu doktora da görünür', () => {
     const liste = [x('benim', 'd1'), x('baska', 'd2'), x('hekimsiz', '')];
     const o = hekimeOzelOzet(
       {
@@ -168,7 +168,8 @@ describe('doktor hesabının ana sayfası', () => {
       },
       { doktorId: 'd1', hastalar }
     );
-    ['todayAppointments', 'upcomingAppointments', 'hatirlatilanNotlar', 'pendingLabs', 'delayedLabs', 'arrivedTodayLabs', 'waitingPickupLabs', 'readyInClinicLabs']
+    expect(idler(o.hatirlatilanNotlar)).toEqual(['benim', 'hekimsiz']);
+    ['todayAppointments', 'upcomingAppointments', 'pendingLabs', 'delayedLabs', 'arrivedTodayLabs', 'waitingPickupLabs', 'readyInClinicLabs']
       .forEach((k) => expect(idler(o[k])).toEqual(['benim']));
     expect(o.kararBekleyenHastalar).toHaveLength(1);
     expect(o.todayIso).toBe('2026-12-27');

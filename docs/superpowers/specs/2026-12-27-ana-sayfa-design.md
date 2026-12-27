@@ -22,7 +22,7 @@ En fazla 1560px genişlik. `xl` altında tek sütun, `xl` 1.45/1, `2xl` 1.55/1.
 
 **Doktor hesabı:** şerit yok. Başlıkta "{Ay} primim X ₺ · bugün Y ₺". Aylık ve günlük prim 0 ise hiç yazılmaz, yalnızca günlük 0 ise günlük kısım yazılmaz. Klinik tahsilatı doktor hesabı için ana sayfada hiç sorgulanmaz.
 
-Doktor hesabı ana sayfada yalnızca kendisiyle ilgili olanı görür (2026-12-27): kendi randevuları, lab işleri, primi ve notları; Takipler ve Karar'da sorumlusu olduğu hastalar ile kendi yaptığı işler (ameliyat, protez, orto kartı). Genel klinik notları ve uzman günü rozeti çıkmaz. Diğer sekmeler değişmedi.
+Doktor hesabı ana sayfada yalnızca kendisiyle ilgili olanı görür (2026-12-27): kendi randevuları, lab işleri, primi ve notları; Takipler ve Karar'da sorumlusu olduğu hastalar ile kendi yaptığı işler (ameliyat, protez, orto kartı). Genel klinik notları doktora da görünür ("Genel not"), ama yalnızca yönetici tamamlar. Uzman günü rozeti çıkmaz. Diğer sekmeler değişmedi.
 
 **Tutarlar:** açık başlar. Göz düğmesi gizler ("•••• ₺"), seçim cihazda saklanır. Karar tutarlarını da kapsar.
 
@@ -44,7 +44,7 @@ Doktor hesabı ana sayfada yalnızca kendisiyle ilgili olanı görür (2026-12-2
 
 **Kalkanlar:** 4 kutulu özet, tahmini liste tutarı, Hızlı İşlem düğmesi (sekmesi duruyor), orto "bugün geliyor" listesi, ayrı takip kartları, boş not kartı.
 
-**Hatırlatmalar penceresi:** program her açıldığında ve her girişte, hatırlatılan not varsa bir kez gelir. Notun tamamı okunur, "Tamamlandı" notu siler, "Kapat" bir sonraki açılışa bırakır. Yönetici bütün notları, doktor yalnızca kendininkileri görür.
+**Hatırlatmalar penceresi:** program her açıldığında ve her girişte, hatırlatılan not varsa bir kez gelir. Notun tamamı okunur, "Tamamlandı" notu siler, "Kapat" bir sonraki açılışa bırakır. Yönetici bütün notları, doktor kendininkileri ve genel klinik notlarını görür.
 
 ## Üst bar (bütün sayfalar)
 

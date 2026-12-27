@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { AlertTriangle, Check, FlaskConical } from 'lucide-react';
+import { useRole } from '../lib/role';
 import { formatDateTR } from '../lib/utils';
 import { useMedya } from '../lib/useMedya';
 import { BAGLANTI, Cip, DUGME_IKON, DUGME_SADE, DUGME_YESIL, Kart, KartBasligi } from './BugunOrtak';
@@ -45,6 +46,7 @@ function LabListesi({ baslik, isler, ilk, dugme }) {
 
 /** Hatırlatılan notlar (tarihsizler ve günü gelenler), laba gidecek ve labdan beklenen işler */
 export default function LabNotlarKarti({ notlar, todayIso, gidecek, beklenen, hazirSayisi, onCompleteNote, onMarkLabSent, onMarkLabArrived, onSwitchTab }) {
+  const { isDoctor, canWrite } = useRole();
   const genis = useMedya('(min-width: 1536px)');
   const bos = notlar.length + gidecek.length + beklenen.length + hazirSayisi === 0;
   return (
@@ -72,12 +74,15 @@ export default function LabNotlarKarti({ notlar, todayIso, gidecek, beklenen, ha
                     </Cip>
                   )}
                   <span className="truncate font-semibold text-slate-900">{n.baslik || 'Not'}</span>
+                  {isDoctor && !n.doktorId && <Cip>Genel not</Cip>}
                 </div>
                 {n.icerik && <div className="truncate text-slate-500" title={n.icerik}>{n.icerik}</div>}
               </div>
-              <button type="button" onClick={() => onCompleteNote?.(n)} aria-label="Notu tamamla" title="Notu tamamla" className={`${DUGME_SADE} ${DUGME_IKON} shrink-0`}>
-                <Check className="w-4 h-4" />
-              </button>
+              {canWrite(n.doktorId) && (
+                <button type="button" onClick={() => onCompleteNote?.(n)} aria-label="Notu tamamla" title="Notu tamamla" className={`${DUGME_SADE} ${DUGME_IKON} shrink-0`}>
+                  <Check className="w-4 h-4" />
+                </button>
+              )}
             </div>
           );
         })}

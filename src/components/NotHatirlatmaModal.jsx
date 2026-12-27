@@ -7,7 +7,7 @@ import { DoctorBadge } from './DoctorSelect';
 
 /** Program açılınca hatırlatılan notlar. Kapatılan pencere bir sonraki açılışta yeniden gelir. */
 export default function NotHatirlatmaModal({ notlar, todayIso, doctors, onComplete, onOpenNotes, onClose }) {
-  const { isDoctor } = useRole();
+  const { isDoctor, canWrite } = useRole();
   const [mesgulId, setMesgulId] = useState('');
   const pencereRef = useRef(null);
 
@@ -70,21 +70,25 @@ export default function NotHatirlatmaModal({ notlar, todayIso, doctors, onComple
           {notlar.map((n) => (
             <li key={n.id} className="px-5 py-3 flex items-start gap-3">
               <div className="flex-1 min-w-0 space-y-1">
-                {(n.baslik || n.tarih || (!isDoctor && n.doktorId)) && (
+                {(n.baslik || n.tarih || isDoctor !== Boolean(n.doktorId)) && (
                   <div className="flex flex-wrap items-center gap-2">
                     {n.baslik && <span className="font-semibold text-slate-900 break-words">{n.baslik}</span>}
                     {n.tarih && (
                       <Cip renk={n.tarih < todayIso ? 'kirmizi' : 'sari'}>{n.tarih === todayIso ? 'Bugün' : formatDateTR(n.tarih)}</Cip>
                     )}
                     {!isDoctor && n.doktorId && <DoctorBadge doktorId={n.doktorId} doctors={doctors} />}
+                    {isDoctor && !n.doktorId && <Cip>Genel not</Cip>}
                   </div>
                 )}
                 <p className="text-sm text-slate-700 whitespace-pre-wrap break-words">{n.icerik}</p>
               </div>
-              <button type="button" disabled={Boolean(mesgulId)} onClick={() => tamamla(n)} className={`${DUGME_YESIL} shrink-0 disabled:opacity-50`}>
-                <Check className="w-4 h-4" aria-hidden="true" />
-                Tamamlandı
-              </button>
+              {/* Genel klinik notunu yalnızca yönetici tamamlayabilir */}
+              {canWrite(n.doktorId) && (
+                <button type="button" disabled={Boolean(mesgulId)} onClick={() => tamamla(n)} className={`${DUGME_YESIL} shrink-0 disabled:opacity-50`}>
+                  <Check className="w-4 h-4" aria-hidden="true" />
+                  Tamamlandı
+                </button>
+              )}
             </li>
           ))}
         </ul>

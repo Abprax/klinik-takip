@@ -8496,7 +8496,7 @@ export async function getTodayDashboardData({ labWarnDays = 5 } = {}) {
     },
   };
   if (!isDoctorRole()) return ozet;
-  // Doktor hesabının ana sayfasında yalnızca kendi randevuları, lab işleri, notları ve hastaları bulunur
+  // Doktor hesabının ana sayfasında yalnızca kendi randevuları, lab işleri, hastaları, notları ve genel klinik notları bulunur
   const hekim = { doktorId, hastalar: hastaAdKumesi((hastalarimRes.data || []).map((h) => h.hasta_adi)) };
   return { ...hekimeOzelOzet(ozet, hekim), hekim };
 }
