@@ -13,6 +13,7 @@ import {
   parseWhatsAppFilmCaption,
 } from '../src/lib/patientNameMatcher.js';
 import { molaBitisi, molaKalanMs, molaYaz } from './baglantiMolasi.mjs';
+import { createGelenKutusu, unwrapMessageContent } from './gelenMesaj.mjs';
 import { createReminderWorker } from './reminderWorker.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -167,18 +168,6 @@ function toLocalTimeHHMMFromTimestamp(tsSeconds) {
   const hh = String(d.getHours()).padStart(2, '0');
   const mm = String(d.getMinutes()).padStart(2, '0');
   return `${hh}:${mm}`;
-}
-
-function unwrapMessageContent(rawMessage) {
-  let m = rawMessage;
-  for (let i = 0; i < 4 && m; i += 1) {
-    if (m.ephemeralMessage?.message) m = m.ephemeralMessage.message;
-    else if (m.viewOnceMessage?.message) m = m.viewOnceMessage.message;
-    else if (m.viewOnceMessageV2?.message) m = m.viewOnceMessageV2.message;
-    else if (m.documentWithCaptionMessage?.message) m = m.documentWithCaptionMessage.message;
-    else break;
-  }
-  return m || {};
 }
 
 function extractImageAndText(msg) {
@@ -480,6 +469,12 @@ async function startBridge() {
     browser: ['Klinik Takip PC', 'Chrome', '124.0'],
   });
 
+  const gelenKutusu = createGelenKutusu({
+    supabase,
+    ensureSupabaseUser,
+    lidToPn: (lid) => sock.signalRepository.lidMapping.getPNForLID(lid),
+  });
+
   const targetNorm = normalizeTurkishForMatch(TARGET_GROUP_NAME);
   const groupCache = new Map(); // jid -> subject
 
@@ -581,6 +576,8 @@ async function startBridge() {
   });
 
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
+    // Köprü kapalıyken gelenler 'append' olarak iletilir; gelen kutusu onları da kaydeder.
+    for (const msg of messages || []) void gelenKutusu.isle(msg);
     if (!FILM_BRIDGE_ENABLED) return;
     if (type !== 'notify') return;
 

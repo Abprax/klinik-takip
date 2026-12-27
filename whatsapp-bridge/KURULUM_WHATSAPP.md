@@ -74,6 +74,14 @@ Aynı köprü, WhatsApp'a bağlıyken hastalara randevularından önce (varsayı
 - Köprü o saatte kapalıysa, aynı gün gönderim bitiş saatine kadar açıldığında gönderilir.
 - **Şimdi Gönder** ile istenen an güncel liste elle gönderilebilir. Lab mesajları hasta günlük limitine sayılmaz.
 
+### Gelen kutusu
+
+- Numarası bir hasta kartında (hasta telefonu veya iletişim kişisi) kayıtlı kişilerin birebir mesajları uygulamaya düşer.
+- Kayıtsız numaraların mesajları **kaydedilmez**. Grup mesajları ve durumlar da alınmaz.
+- Fotoğraf, ses kaydı ve belgeler indirilmez; uygulamada yalnızca türü görünür, telefondan açılır.
+- Yanıt uygulamadan değil WhatsApp'tan yazılır. Köprü kapalıyken gelen mesajlar köprü açılınca alınır.
+- Tablo: `supabase_gelen_mesajlar.sql`.
+
 ### Ortam ayarları (`.env`)
 
 | Ayar | Varsayılan | Açıklama |

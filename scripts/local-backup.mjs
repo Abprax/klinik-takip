@@ -98,9 +98,10 @@ async function run() {
     'receteler',
     'hasta_saglik',
     'konsultasyonlar',
+    'wa_gelen_mesajlar',
   ];
 
-  const ISTEGE_BAGLI = { orto_donemler: 'supabase_orto_donem.sql', odeme_sozleri: 'supabase_borclar.sql', doktor_primsiz_donemleri: 'supabase_primsiz_donem.sql' };
+  const ISTEGE_BAGLI = { orto_donemler: 'supabase_orto_donem.sql', odeme_sozleri: 'supabase_borclar.sql', doktor_primsiz_donemleri: 'supabase_primsiz_donem.sql', wa_gelen_mesajlar: 'supabase_gelen_mesajlar.sql' };
   const tables = {};
   let hadError = false;
   const PAGE_SIZE = 1000;

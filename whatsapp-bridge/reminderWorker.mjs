@@ -77,7 +77,7 @@ function stageErrText(stage, err) {
   return `[${stage}] ${errText(err)}${detail ? ` (${detail})` : ''}`.slice(0, 400);
 }
 
-function isMissingTableError(err) {
+export function isMissingTableError(err) {
   if (!err) return false;
   const code = String(err.code || '');
   const msg = String(err.message || '').toLowerCase();
@@ -89,7 +89,7 @@ function isMissingTableError(err) {
   );
 }
 
-function isUniqueViolation(err) {
+export function isUniqueViolation(err) {
   return String(err?.code || '') === '23505' || /duplicate key/i.test(String(err?.message || ''));
 }
 
@@ -98,7 +98,7 @@ function unwrap(result) {
   return result?.data;
 }
 
-async function fetchAllRows(buildQuery, pageSize = 1000) {
+export async function fetchAllRows(buildQuery, pageSize = 1000) {
   const all = [];
   for (let from = 0; ; from += pageSize) {
     const { data, error } = await buildQuery().range(from, from + pageSize - 1);
