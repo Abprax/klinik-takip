@@ -108,6 +108,7 @@ import BirlikteChoice, { getBirlikteError } from './components/BirlikteChoice';
 import BaslikChoice, { EMPTY_BASLIK, getBaslikError } from './components/BaslikChoice';
 import SimanChoice, { EMPTY_SIMAN, buildSimanText, getSimanError } from './components/SimanChoice';
 import WhatsAppRemindersModal from './components/WhatsAppRemindersModal';
+import { useGelenKutusu } from './lib/useGelenKutusu';
 import TeklifHaberVerModal from './components/TeklifHaberVerModal';
 import WhatsAppZipImportModal from './components/WhatsAppZipImportModal';
 
@@ -367,12 +368,19 @@ export default function App() {
     setLoadingState({ visible: false, message: '' });
   }, []);
 
-  const showToast = useCallback((message, type = 'success') => {
+  // eylem: { etiket, onClick } verilirse bildirimde düğme çıkar ve bildirim daha uzun kalır
+  const showToast = useCallback((message, type = 'success', eylem = null) => {
     const id = `${Date.now()}_${Math.random()}`;
-    setToasts((prev) => [...prev, { id, message, type }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3200);
+    const kapat = () => setToasts((prev) => prev.filter((t) => t.id !== id));
+    const dugme = eylem && {
+      etiket: eylem.etiket,
+      onClick: () => {
+        kapat();
+        eylem.onClick();
+      },
+    };
+    setToasts((prev) => [...prev, { id, message, type, dugme }]);
+    setTimeout(kapat, eylem ? 6000 : 3200);
   }, []);
 
   useEffect(() => {
@@ -554,8 +562,16 @@ export default function App() {
   }, []);
 
   // Orto, cerrahi ve protez takibi işlem, randevu ve ödemeden türetildiği için günlük özetle birlikte yenilenir.
+  const gelenKutusu = useGelenKutusu({ userId: session?.user?.id || '', role, showToast, sesCal: playNotificationChime });
+  const yenileGelenKutusu = gelenKutusu.yenile;
+  const gelenMesajlariAc = () => {
+    setWaRemindersTab('gelen');
+    setWaRemindersOpen(true);
+  };
+
   const loadTodayDashboard = useCallback(
     async ({ silent = true } = {}) => {
+      if (!silent) yenileGelenKutusu();
       loadOrto();
       loadCerrahi();
       loadProtez();
@@ -575,7 +591,7 @@ export default function App() {
         if (!silent) setTodayDashboardLoading(false);
       }
     },
-    [showToast, loadOrto, loadCerrahi, loadProtez]
+    [showToast, yenileGelenKutusu, loadOrto, loadCerrahi, loadProtez]
   );
 
   // Ödeme takibi bütün hastalar üzerinden hesaplanır; yalnızca yönetici ana sayfadayken çekilir.
@@ -1959,6 +1975,8 @@ export default function App() {
         allowedTabs={isDoctor ? DOCTOR_TABS : null}
         tabLabelOverrides={isDoctor ? DOCTOR_TAB_LABELS : null}
         roleLabel={isDoctor ? 'Doktor Hesabı' : ''}
+        gelenMesajSayisi={isAdmin ? gelenKutusu.gruplar.length : 0}
+        onOpenGelenMesajlar={gelenMesajlariAc}
         changeRequestCount={changeRequestCount}
         onOpenChangeRequests={() => setChangeRequestsOpen(true)}
         pendingFilmsCount={pendingFilms.length}
@@ -1986,6 +2004,8 @@ export default function App() {
         {visibleTab === 'bugun' && (
           <TodayTab
             dashboardData={todayDashboard}
+            gelenKutusu={gelenKutusu}
+            onOpenGelenMesajlar={isAdmin ? gelenMesajlariAc : undefined}
             loading={todayDashboardLoading}
             onRefresh={() => loadTodayDashboard({ silent: false })}
             onSwitchTab={(t) => handleSwitchTab(t)}
@@ -2182,6 +2202,7 @@ export default function App() {
 
         {visibleTab === 'hastalar' && (
           <PatientsTab
+            gelenKutusu={gelenKutusu}
             patientsOverview={patientsOverview}
             patientsLoaded={patientsLoaded}
             currentPatientDetail={currentPatientDetail}
@@ -2600,6 +2621,7 @@ export default function App() {
       <WhatsAppRemindersModal
         open={waRemindersOpen}
         initialTab={waRemindersTab}
+        gelenKutusu={gelenKutusu}
         onClose={() => setWaRemindersOpen(false)}
         onOpenPatient={(hastaAdi) => {
           setWaRemindersOpen(false);

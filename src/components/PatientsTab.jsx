@@ -68,6 +68,7 @@ import CerrahiPanel from './CerrahiPanel';
 import { CerrahiTag } from './CerrahiShared';
 import OrtoPanel from './OrtoPanel';
 import { OrtoTag } from './OrtoShared';
+import { HastaMesajlari } from './GelenMesajlar';
 import PatientPaymentsPanel from './PatientPaymentsPanel';
 import { sonHaberYakinMi, teklifGunFarki, teklifGunRenk } from '../lib/teklifTakip';
 import PatientProfileModal from './PatientProfileModal';
@@ -226,6 +227,7 @@ function comparePatientEntries(a, b, order = 'desc') {
 }
 
 export default function PatientsTab({
+  gelenKutusu,
   patientsOverview,
   patientsLoaded,
   currentPatientDetail,
@@ -814,6 +816,8 @@ export default function PatientsTab({
         </div>
 
         <BulasiciUyariBanner etiketler={patientSaglik.etiketler} />
+
+        <HastaMesajlari kutu={gelenKutusu} hasta={profile} />
 
         <SaglikModal
           open={showSaglikModal}

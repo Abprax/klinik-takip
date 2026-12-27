@@ -47,7 +47,8 @@ import {
 } from './storageAdapter';
 import { supabase } from './supabase';
 import { hastaAdKumesi, hatirlatilanNotlar, hekimeOzelOzet } from './anaSayfa';
-import { getDoktorId, getKlinikId, isDoctorRole } from './role';
+import { numaraOrtaklari } from './gelenKutusu';
+import { getDoktorId, getKlinikId, isDoctorRole, todayIsoIstanbul } from './role';
 import {
   computePaymentCardLedger,
   packAciklamaWithFallbackToplam,
@@ -10679,6 +10680,101 @@ export async function retryWaReminderLog(logItem) {
     message: `${logItem.hasta} için hatırlatma yeniden kuyruğa alındı.`,
     log: mapWaLogRow(data),
   };
+}
+
+// --- Gelen kutusu: hastaların WhatsApp yanıtları (köprü yazar) -----------------
+
+const GELEN_MESAJ_ALANLARI = '*, hastalar(hasta_adi, doktor_id)';
+
+const mapGelenMesaj = (row) => ({
+  id: row.id,
+  hastaId: row.hasta_id,
+  hasta: row.hastalar?.hasta_adi || '',
+  doktorId: row.hastalar?.doktor_id || '',
+  telefon: row.telefon || '',
+  tur: row.tur,
+  metin: row.metin || '',
+  gelisZamani: row.gelis_zamani,
+  ilgilenildiAt: row.ilgilenildi_at || '',
+});
+
+/** Mesajlara hastanın sıradaki planlı randevusunu ve aynı numaradaki öteki hastaları ekler. */
+async function gelenMesajBaglami(mesajlar) {
+  if (mesajlar.length === 0) return mesajlar;
+  const adlar = [...new Set(mesajlar.map((m) => m.hasta))];
+  const [randevular, hastalar, hekimler] = await Promise.all([
+    supabase
+      .from('randevular')
+      .select('hasta, tarih, baslangic_saati, doktor_id')
+      .in('hasta', adlar)
+      .eq('durum', 'Planlandı')
+      .gte('tarih', todayIsoIstanbul())
+      .order('tarih')
+      .order('baslangic_saati'),
+    fetchAllRows(() =>
+      supabase.from('hastalar').select('id, hasta_adi, telefon, telefon2').or('telefon.neq.,telefon2.neq.').order('id')
+    ),
+    supabase.from('doktorlar').select('id, ad_soyad, unvan'),
+  ]);
+  const ilkHata = randevular.error || hastalar.error || hekimler.error;
+  if (ilkHata) throw ilkHata;
+  const hekimAdi = new Map(hekimler.data.map((d) => [d.id, waDoctorFullName(d)]));
+  const kartlar = hastalar.data.map((h) => ({ id: h.id, hastaAdi: h.hasta_adi, telefon: h.telefon, telefon2: h.telefon2 }));
+  return mesajlar.map((m) => {
+    const r = randevular.data.find((x) => x.hasta === m.hasta);
+    return {
+      ...m,
+      randevu: r ? { tarih: r.tarih, saat: r.baslangic_saati || '', doktorAdi: hekimAdi.get(r.doktor_id) || '' } : null,
+      ortaklar: numaraOrtaklari(m.telefon, kartlar, m.hastaId),
+    };
+  });
+}
+
+/** Bekleyen mesajların tümü (ne kadar eski olursa olsun). Tablo kurulmamışsa tabloVar = false. */
+export async function getBekleyenMesajlar() {
+  const { data, error } = await fetchAllRows(() =>
+    supabase.from('wa_gelen_mesajlar').select(GELEN_MESAJ_ALANLARI).is('ilgilenildi_at', null).order('gelis_zamani').order('id')
+  );
+  if (isWaTableMissingError(error)) return { tabloVar: false, mesajlar: [] };
+  if (error) throw error;
+  return { tabloVar: true, mesajlar: await gelenMesajBaglami(data.map(mapGelenMesaj)) };
+}
+
+/** İlgilenilen son 100 mesaj */
+export async function getIlgilenilenMesajlar() {
+  const { data, error } = await supabase
+    .from('wa_gelen_mesajlar')
+    .select(GELEN_MESAJ_ALANLARI)
+    .not('ilgilenildi_at', 'is', null)
+    .order('gelis_zamani', { ascending: false })
+    .limit(100);
+  if (error) throw error;
+  return gelenMesajBaglami(data.map(mapGelenMesaj));
+}
+
+/** Hastaya bağlı ya da hastanın numaralarından gelen son 200 mesaj */
+export async function getHastaMesajlari({ id, telefon, telefon2 }) {
+  if (!id) return [];
+  const numaralar = [telefon, telefon2].map(normalizeTurkishPhoneToE164).filter((n) => n.valid).map((n) => n.normalized);
+  const { data, error } = await supabase
+    .from('wa_gelen_mesajlar')
+    .select(GELEN_MESAJ_ALANLARI)
+    .or([`hasta_id.eq.${id}`, numaralar.length > 0 && `telefon.in.(${numaralar.join(',')})`].filter(Boolean).join(','))
+    .order('gelis_zamani', { ascending: false })
+    .limit(200);
+  if (error) throw error;
+  return data.map(mapGelenMesaj);
+}
+
+/** Yalnızca verilen mesajları işaretler: ekranda görülmeden gelen yeni mesaj yanlışlıkla kapanmaz. */
+export async function mesajlariIsaretle(idler, ilgilenildi) {
+  const { data, error } = await supabase
+    .from('wa_gelen_mesajlar')
+    .update({ ilgilenildi_at: ilgilenildi ? new Date().toISOString() : null })
+    .in('id', idler)
+    .select('id');
+  if (error) throw error;
+  if (!data || data.length === 0) throw new Error(YETKI_YOK_MESAJI);
 }
 
 // --- Borçlar: ödeme mesajları, aramalar ve ödeme sözleri ----------------------

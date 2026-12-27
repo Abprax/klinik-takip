@@ -113,6 +113,7 @@ export function ToastContainer({ toasts }) {
         return (
           <div
             key={t.id}
+            role={isError ? 'alert' : 'status'}
             className={`pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-lg border text-sm font-medium transition-all duration-300 ${
               isError
                 ? 'bg-rose-50 border-rose-200 text-rose-800'
@@ -125,6 +126,11 @@ export function ToastContainer({ toasts }) {
               <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
             )}
             <span>{t.message}</span>
+            {t.dugme && (
+              <button type="button" onClick={t.dugme.onClick} className="ml-auto shrink-0 min-h-11 sm:min-h-0 px-3 py-1 rounded-lg font-bold underline hover:bg-emerald-100">
+                {t.dugme.etiket}
+              </button>
+            )}
           </div>
         );
       })}

@@ -6,6 +6,7 @@ import {
   ClipboardCheck,
   FlaskConical,
   Image as ImageIcon,
+  MessageCircle,
   Moon,
   Pill,
   Plus,
@@ -57,6 +58,8 @@ export function ThemeToggle({ className = PILL_BTN }) {
 export default function HeaderNav({
   activeTab,
   onSwitchTab,
+  gelenMesajSayisi = 0,
+  onOpenGelenMesajlar,
   pendingFilmsCount = 0,
   onOpenPendingFilms,
   onOpenBackup,
@@ -95,6 +98,20 @@ export default function HeaderNav({
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {gelenMesajSayisi > 0 && (
+              <button
+                type="button"
+                onClick={onOpenGelenMesajlar}
+                aria-label={`WhatsApp mesajları (${gelenMesajSayisi} bekleyen)`}
+                className="relative inline-flex items-center gap-1.5 min-h-11 sm:min-h-0 px-3 py-1.5 rounded-full border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-xs sm:text-sm font-semibold transition"
+              >
+                <MessageCircle className="w-4 h-4 text-emerald-700" aria-hidden="true" />
+                <span className="hidden lg:inline">Mesajlar</span>
+                <span className="inline-flex items-center justify-center min-w-[1.25rem] h-5 px-1 rounded-full bg-emerald-700 text-white text-xs font-bold tabular-nums">
+                  {gelenMesajSayisi}
+                </span>
+              </button>
+            )}
             {onOpenPendingFilms && (
               <button
                 type="button"

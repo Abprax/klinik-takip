@@ -5,6 +5,7 @@ import { DAYS_TR, MONTHS_TR } from '../lib/constants';
 import { useRole } from '../lib/role';
 import { formatDoctorName, isHekimGunde, isUzmanHekim, parseIsoDateLocal } from '../lib/utils';
 import { BugunRandevular, SonrakiGun } from './BugunRandevular';
+import { GelenMesajKarti } from './GelenMesajlar';
 import LabNotlarKarti from './LabNotlarKarti';
 import OzetSeridi, { TutarGozu, tutarYaz } from './OzetSeridi';
 import TakiplerKarti from './TakiplerKarti';
@@ -65,6 +66,8 @@ function uzmanGunleri(doctors, vardiyalar, randevular) {
 
 export default function TodayTab({
   dashboardData,
+  gelenKutusu,
+  onOpenGelenMesajlar,
   loading = false,
   onRefresh,
   onSwitchTab,
@@ -120,7 +123,7 @@ export default function TodayTab({
     <section className="max-w-[1560px] mx-auto space-y-4">
       <div className="flex items-start sm:items-center justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
+          <h2 id="bugun-baslik" tabIndex={-1} className="outline-none text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
             {gun.getDate()} {MONTHS_TR[gun.getMonth()]} {gun.getFullYear()}, {DAYS_TR[gun.getDay()]}
           </h2>
           {dashboardData && (
@@ -219,6 +222,7 @@ export default function TodayTab({
               />
             </div>
             <div className="grid grid-cols-1 gap-4">
+              <GelenMesajKarti kutu={gelenKutusu} onOpenPatient={onOpenPatient} onGecmis={onOpenGelenMesajlar} />
               <LabNotlarKarti
                 notlar={dashboardData.hatirlatilanNotlar}
                 todayIso={todayIso}
