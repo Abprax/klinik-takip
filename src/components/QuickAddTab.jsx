@@ -22,53 +22,54 @@ import {
 } from '../lib/procedureCatalog';
 import {
   applyBridgeAndCantileverGroup,
-  buildNoteWithTags,
-  evaluateKanalUstuDolgu,
   formatTL,
   getDefaultEndForStart,
-  getKanalUstuDolguValidationError,
   getNearest15MinSlot,
   getProcedureDefaultFee,
-  getToothBasedUnitPrim,
   getSelectedToothCount,
   getValidEndSlots,
   isImplantBridgeStage,
-  isKanalUstuDolguProcedure,
   isPreviousMonthOrEarlier,
   isSessionOnlyProcedure,
   parseExplicitTeeth,
   parseNoteMetadata,
   DIS_SIMANTASYON_ISLEM,
   KAYITSIZ_DIS_HASTA,
-  isKayitsizDisHasta,
   computePlannedOdontogram,
   resolvePatientOdontogram,
-  parseRecordTeeth,
-  setAbutmentTag,
-  setBirlikteTag,
   toIsoDateLocal,
 } from '../lib/utils';
 import { addPayment, addRecord, getPatientDetail } from '../lib/api';
 import { baslikSorulur, dikisSorulur } from '../lib/cerrahi';
-import { hekimPrimsizDonemde } from '../lib/primsizDonem';
-import { birlikteAdaylari, buildProtezVakalari, hareketliCeneGerekli } from '../lib/protezVakalari';
+import { buildProtezVakalari } from '../lib/protezVakalari';
 import ActiveProtezQuickBar from './ActiveProtezQuickBar';
 import AbutmentDisleriChoice from './AbutmentDisleriChoice';
 import AutocompleteInput from './AutocompleteInput';
-import BirlikteChoice, { getBirlikteError } from './BirlikteChoice';
+import BirlikteChoice from './BirlikteChoice';
 import DoctorSelect from './DoctorSelect';
-import DikisChoice, { EMPTY_DIKIS, getDikisError } from './DikisChoice';
-import BaslikChoice, { EMPTY_BASLIK, getBaslikError } from './BaslikChoice';
+import IslemSekmeleri from './IslemSekmeleri';
+import DikisChoice, { EMPTY_DIKIS } from './DikisChoice';
+import BaslikChoice, { EMPTY_BASLIK } from './BaslikChoice';
 import Odontogram from './Odontogram';
 import { hareketliProtezCizimi } from './ProtezVakalariPanel';
 import { IslemSaglikUyarisi } from './SaglikUyari';
 import { KanalUstuDolguBanner } from './SharedUI';
 import UnifiedProcedurePicker from './UnifiedProcedurePicker';
-import LabActionChoice, { hasLabAutomation } from './LabActionChoice';
-import { getRptStageError, isIlkOlcuIslem, isRptAction } from '../lib/labFlows';
+import LabActionChoice from './LabActionChoice';
+import { isIlkOlcuIslem, isRptAction } from '../lib/labFlows';
 import { isRecordDirectlyEditable, useRole } from '../lib/role';
-import DentinDeliveryChoice, { getDentinDeliveryError, resolveDentinLabAction } from './DentinDeliveryChoice';
-import TeslimFormuChoice, { getTeslimFormuError } from './TeslimFormuChoice';
+import DentinDeliveryChoice from './DentinDeliveryChoice';
+import TeslimFormuChoice from './TeslimFormuChoice';
+import {
+  arsivYamasi,
+  bosTaslak,
+  islemHatasi,
+  islemKaydi,
+  islemSorulari,
+  kayitMesaji,
+  varsayilanUcret,
+  yeniTaslak,
+} from './hizliIslemTaslak';
 
 export default function QuickAddTab({
   tarife = [],
@@ -133,6 +134,11 @@ export default function QuickAddTab({
   // Geçmiş arşiv kaydı (önceki ay ve öncesi): primsiz, saatsiz; lab, randevu, plan ve teklife işlenmez
   const [arsiv, setArsiv] = useState(() => isPreviousMonthOrEarlier(toIsoDateLocal(new Date())));
 
+  // Birlikte kaydedilecek işlemler. Açık olan işlemin (aktif) alanları yukarıdaki state'lerdedir; başka işleme
+  // geçerken listeye yazılır. Gün, saat, hekim, hasta, anamnez ve arşiv seçimi bütün işlemlerde ortaktır.
+  const [taslaklar, setTaslaklar] = useState(() => [yeniTaslak()]);
+  const [aktif, setAktif] = useState(0);
+
   // Hızlı ödeme al kutusu
   const [takePayment, setTakePayment] = useState(false);
   const [paymentTotalAmount, setPaymentTotalAmount] = useState('');
@@ -145,6 +151,8 @@ export default function QuickAddTab({
   // veya varsayılan hekim seçimi bunu ezmesin
   const hekimBelirsizRef = useRef(false);
   const varsayilanHekimUygulandiRef = useRef(false);
+  // İşlemlerin bir kısmı kaydedildiyse hasta yenilenirken kalanların hekimi değişmesin
+  const hekimKorunsunRef = useRef(false);
   const handleDoctorChange = (val) => {
     hekimBelirsizRef.current = !val;
     setDoktorId(val);
@@ -236,7 +244,7 @@ export default function QuickAddTab({
       setActivePatientRecords(recs);
       setActiveOdontogramMap(resolvePatientOdontogram(recs));
       setFetchedPlans(res.treatmentPlans || []);
-      if (res.profile?.doktorId && !lockedDoktorId && !hekimBelirsizRef.current) {
+      if (res.profile?.doktorId && !lockedDoktorId && !hekimBelirsizRef.current && !hekimKorunsunRef.current) {
         setDoktorId(res.profile.doktorId);
       }
     } catch {
@@ -252,7 +260,7 @@ export default function QuickAddTab({
   useEffect(() => {
     if (lockedPatient) {
       setHasta(lockedPatient);
-      if (lockedDoktorId && !hekimBelirsizRef.current) setDoktorId(lockedDoktorId);
+      if (lockedDoktorId && !hekimBelirsizRef.current && !hekimKorunsunRef.current) setDoktorId(lockedDoktorId);
       if (Array.isArray(lockedPatientRecords)) {
         setActivePatientRecords(lockedPatientRecords);
         setActiveOdontogramMap(resolvePatientOdontogram(lockedPatientRecords));
@@ -409,7 +417,8 @@ export default function QuickAddTab({
     }
     if (!meta.isImplantPlacement) {
       setImplantBrand('');
-      setTarihBelirsiz(false);
+      // Tarih seçimi ortaktır: başka işlem de varken sıfırlanmaz
+      if (taslaklar.length === 1) setTarihBelirsiz(false);
     }
     if (!meta.asksDelivery) {
       setTeslimAnswer('');
@@ -444,18 +453,9 @@ export default function QuickAddTab({
     if (!arsiv) setBirimUcret(getImplantBrandFee(brand, tarife));
   };
 
-  // Seçili işlemin varsayılan hasta ücreti (arşiv kapatılınca geri yüklenir)
-  const getDefaultFeeForSelection = () => {
-    if (!selectedIslem) return 0;
-    if (procMeta.isImplantPlacement) return getImplantBrandFee(implantBrand || getDefaultImplantBrand(tarife), tarife);
-    if (procMeta.deliveryFollowUp && teslimAnswer === 'Teslim Edildi') {
-      return getProcedureDefaultFee(procMeta.deliveryFollowUp, tarife);
-    }
-    return getProcedureDefaultFee(selectedIslem, tarife);
-  };
-
   const applyArsiv = (on, { restoreFee = true } = {}) => {
     setArsiv(on);
+    setTaslaklar((prev) => prev.map((t) => ({ ...t, ...arsivYamasi(t, on, tarife) })));
     if (on) {
       setPrimsiz(true);
       setLabAction('none');
@@ -467,7 +467,7 @@ export default function QuickAddTab({
       // Unutulmuş primli işlem: normal kayıt gibi prim, lab ve ücret geri gelir
       setPrimsiz(false);
       setLabAction('done');
-      if (restoreFee) setBirimUcret(getDefaultFeeForSelection());
+      if (restoreFee) setBirimUcret(varsayilanUcret(aktifTaslak, tarife));
     }
   };
 
@@ -506,55 +506,127 @@ export default function QuickAddTab({
   };
 
   const implantBrandList = useMemo(() => getImplantBrandList(tarife), [tarife]);
-  const isKanalUstu = useMemo(() => isKanalUstuDolguProcedure(selectedIslem), [selectedIslem]);
-  const kanalUstuEval = useMemo(
-    () => (isKanalUstu ? evaluateKanalUstuDolgu(disNo, activePatientRecords) : null),
-    [isKanalUstu, disNo, activePatientRecords]
-  );
 
+  const aktifTaslak = {
+    islem: selectedIslem,
+    disNo,
+    adet,
+    birimUcret,
+    implantBrand,
+    primsiz,
+    teslimAnswer,
+    teslimFormu,
+    dikis,
+    baslik,
+    abutmentDisler,
+    birlikteYanit,
+    labAction,
+    simantasyonAnswer,
+    simScope,
+    simMaterial,
+    customSiman,
+    not,
+    planItemId,
+  };
+  const tumTaslaklar = () => taslaklar.map((t, i) => (i === aktif ? aktifTaslak : t));
+  const isKayitsiz = kayitsiz && !lockedPatient;
+  const ortak = {
+    hasta: isKayitsiz ? KAYITSIZ_DIS_HASTA : hasta.trim(),
+    kayitsiz: isKayitsiz,
+    doktorId,
+    tarih,
+    saat: startTime ? (endTime ? `${startTime} - ${endTime}` : startTime) : '',
+    tarihBelirsiz,
+    anamnez,
+    arsiv,
+    isAdmin,
+    tarife,
+    doctors,
+    records: activePatientRecords,
+    recordsLoading: patientContextLoading,
+  };
+  const {
+    isDentinFlow,
+    showLabQuestion,
+    showSimanQuestion,
+    showTeslimFormu,
+    showDikis,
+    showBaslik,
+    showAbutment,
+    birlikte,
+    birlikteAnahtar,
+    birlikteDisler,
+    showBirlikte,
+    ceneGerekli,
+    isKanalUstu,
+    kanalUstuEval,
+    donemPrimsiz,
+    birimPrim: previewUnitPrim,
+  } = islemSorulari(aktifTaslak, ortak, taslaklar.slice(0, aktif));
+
+  const sutKanalVar = Boolean(kanalUstuEval?.eligibleCanalTeeth.some((n) => n >= 51));
   useEffect(() => {
-    if (isKanalUstu && !patientContextLoading && kanalUstuEval?.eligibleCanalTeeth.some((n) => n >= 51)) {
-      setShowPrimaryTeeth(true);
+    if (!patientContextLoading && sutKanalVar) setShowPrimaryTeeth(true);
+  }, [patientContextLoading, sutKanalVar]);
+
+  const taslagiAc = (liste, i) => {
+    const t = liste[i];
+    setTaslaklar(liste);
+    setAktif(i);
+    setSelectedIslem(t.islem);
+    setDisNo(t.disNo);
+    parseManualDisNo(t.disNo); // seçili dişler; adet aşağıda taslaktan gelir
+    if (parseExplicitTeeth(t.disNo).some((n) => n >= 51)) setShowPrimaryTeeth(true);
+    setAdet(t.adet);
+    setBirimUcret(t.birimUcret);
+    setImplantBrand(t.implantBrand);
+    setPrimsiz(t.primsiz);
+    setTeslimAnswer(t.teslimAnswer);
+    setTeslimFormu(t.teslimFormu);
+    setDikis(t.dikis);
+    setBaslik(t.baslik);
+    setAbutmentDisler(t.abutmentDisler);
+    setBirlikteYanit(t.birlikteYanit);
+    setLabAction(t.labAction);
+    setSimantasyonAnswer(t.simantasyonAnswer);
+    setSimScope(t.simScope);
+    setSimMaterial(t.simMaterial);
+    setCustomSiman(t.customSiman);
+    setNot(t.not);
+    setPlanItemId(t.planItemId);
+  };
+
+  const islemeGec = (i) => {
+    if (i === aktif) return;
+    const liste = tumTaslaklar();
+    const hedef = liste[i];
+    const dolu = liste.filter((t) => t === hedef || !bosTaslak(t));
+    taslagiAc(dolu, dolu.indexOf(hedef));
+  };
+
+  const yeniIslemEkle = () => {
+    const liste = tumTaslaklar();
+    const hata = islemHatasi(liste, aktif, ortak);
+    if (hata) {
+      showToast(hata, 'error');
+      return;
     }
-  }, [isKanalUstu, patientContextLoading, kanalUstuEval]);
+    taslagiAc([...liste, yeniTaslak(arsiv)], liste.length);
+  };
 
-  const isDentinFlow = Boolean(procMeta.deliveryFollowUp) && !anamnez;
-  // Dentin provasında lab sorusu teslim sorusunun içinde (DentinDeliveryChoice) sorulur
-  const showLabQuestion = !anamnez && !arsiv && !isDentinFlow && hasLabAutomation(selectedIslem);
-  // Dentin provası teslim edilmediyse siman sorusu sorulmaz (teslim kaydı eklenmez)
-  const showSimanQuestion =
-    procMeta.needsSimanQuestion &&
-    !(procMeta.deliveryFollowUp && teslimAnswer !== 'Teslim Edildi') &&
-    !(procMeta.isResimantasyon && teslimAnswer === 'Teslim Edilmedi (Beklemede)');
+  const islemiCikar = (i) => {
+    const kalan = tumTaslaklar().filter((_, k) => k !== i);
+    if (i === aktif) taslagiAc(kalan, Math.max(0, i - 1));
+    else {
+      setTaslaklar(kalan);
+      if (i < aktif) setAktif(aktif - 1);
+    }
+  };
 
-  // Protez teslim edildiyse teslim formu sorulur (simantasyon tipinden bağımsız; resimantasyonda sorulmaz)
-  const showTeslimFormu =
-    (procMeta.isDeliveryStage || Boolean(procMeta.deliveryFollowUp)) &&
-    !anamnez &&
-    !arsiv &&
-    teslimAnswer === 'Teslim Edildi';
-
-  // İmplant ve iyileşme başlığında dikiş sorulur; "Evet"te Sütür Atma kaydı işlemin arkasına eklenir
-  const showDikis = dikisSorulur(selectedIslem) && !anamnez && !arsiv && !tarihBelirsiz;
-  // İmplant satırına yalnızca yönetici yazabilir (veritabanı yetkisi)
-  const showBaslik = isAdmin && baslikSorulur(selectedIslem) && !anamnez && !arsiv && !tarihBelirsiz;
-
-  const showAbutment = isIlkOlcuIslem(selectedIslem) && parseRecordTeeth(disNo).length > 0;
-
-  // Kesilmiş diş implantlarla birlikte mi ilerliyor? Birleştirilmiş işte yanıt hazır gelir
-  const birlikte = useMemo(
-    () =>
-      anamnez || arsiv || !hasta.trim() || isKayitsizDisHasta(hasta)
-        ? { disler: [], varsayilan: [] }
-        : birlikteAdaylari({ records: activePatientRecords, islem: selectedIslem, disNo }),
-    [anamnez, arsiv, hasta, activePatientRecords, selectedIslem, disNo]
-  );
-  const birlikteAnahtar = `${hasta.trim()}|${selectedIslem}`;
-  const birlikteDisler =
-    birlikteYanit?.anahtar === birlikteAnahtar
-      ? birlikteYanit.disler.filter((d) => birlikte.disler.includes(d))
-      : birlikte.varsayilan;
-  const showBirlikte = birlikte.disler.length > 0;
+  // Bütün işlemlerin prim ve ücret toplamı
+  const cokIslem = taslaklar.length > 1;
+  const previewTotalPrim = tumTaslaklar().reduce((top, t, i, liste) => top + islemSorulari(t, ortak, liste.slice(0, i)).toplamPrim, 0);
+  const previewTotalFee = tumTaslaklar().reduce((top, t) => top + islemSorulari(t, ortak).toplamUcret, 0);
 
   // Dentin provasında teslim yanıtı, ücreti otomatik eklenecek teslim kaydının ücretine çevirir
   const applyTeslimAnswer = (ans) => {
@@ -588,34 +660,6 @@ export default function QuickAddTab({
     (showBirlikte ? 1 : 0);
   const conditionalCount = conditionalQuestionCount + (isKanalUstu ? 1 : 0);
 
-  const donemPrimsiz = !anamnez && hekimPrimsizDonemde(doctors, doktorId, tarihBelirsiz ? 'Belirsiz' : tarih);
-
-  const previewUnitPrim = useMemo(() => {
-    if (!selectedIslem || primsiz || donemPrimsiz || anamnez || !doktorId) return 0;
-    if (procMeta.asksDelivery && teslimAnswer !== 'Teslim Edildi') return 0;
-    // Dentin provası teslim edildiyse prim otomatik eklenen teslim kaydında görünür
-    if (procMeta.deliveryFollowUp) {
-      const fu = getToothBasedUnitPrim(procMeta.deliveryFollowUp, disNo, adet, tarife);
-      return fu !== null ? fu : 0;
-    }
-    if (isKanalUstu && (kanalUstuEval?.primBlocked || kanalUstuEval?.isMixedPrimEligibility)) {
-      return 0;
-    }
-    const u = getToothBasedUnitPrim(selectedIslem, disNo, adet, tarife);
-    return u !== null ? u : 0;
-  }, [selectedIslem, primsiz, donemPrimsiz, anamnez, doktorId, procMeta, teslimAnswer, tarife, isKanalUstu, kanalUstuEval, disNo, adet]);
-
-  const previewTotalPrim = useMemo(() => {
-    const qty = Math.max(1, Number(adet) || 1);
-    return Math.round(qty * previewUnitPrim * 100) / 100;
-  }, [adet, previewUnitPrim]);
-
-  const previewTotalFee = useMemo(() => {
-    if (anamnez) return 0;
-    const qty = Math.max(1, Number(adet) || 1);
-    return qty * Math.max(0, Number(birimUcret) || 0);
-  }, [adet, birimUcret, anamnez]);
-
   const previewOdontogramMap = useMemo(() => {
     const cloned = {};
     Object.entries(activeOdontogramMap || {}).forEach(([k, v]) => {
@@ -639,7 +683,6 @@ export default function QuickAddTab({
   );
 
   // Hareketli protez çizimi: hastanın mevcut protezleri + şu an girilen (çene / diş seçilince görünür)
-  const ceneGerekli = useMemo(() => hareketliCeneGerekli(selectedIslem), [selectedIslem]);
   const hareketliCizim = useMemo(() => {
     const taslak =
       ceneGerekli && disNo.trim()
@@ -652,194 +695,99 @@ export default function QuickAddTab({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    const isKayitsiz = kayitsiz && !lockedPatient;
-    const targetHasta = isKayitsiz ? KAYITSIZ_DIS_HASTA : hasta.trim();
-    if (!targetHasta) {
+    if (!ortak.hasta) {
       showToast('Lütfen hasta adı veya protokol no giriniz.', 'error');
       return;
     }
-    if (!selectedIslem) {
-      showToast('Lütfen listeden bir işlem seçiniz.', 'error');
-      return;
-    }
-    if (ceneGerekli && !isKayitsiz && getSelectedToothCount(disNo) === 0) {
-      showToast('Protezin çenesini seçiniz: şemadan Üst Çene, Alt Çene, Tüm Çene ya da dişler.', 'error');
-      return;
-    }
-    if (isKanalUstu && !patientContextLoading) {
-      const kanalErr = getKanalUstuDolguValidationError(kanalUstuEval, {
-        allowMixedPrim: primsiz || donemPrimsiz || anamnez,
-      });
-      if (kanalErr) {
-        showToast(kanalErr, 'error');
+    const hepsi = tumTaslaklar();
+    const dolu = hepsi.filter((t) => !bosTaslak(t));
+    const liste = dolu.length > 0 ? dolu : [aktifTaslak];
+    for (let i = 0; i < liste.length; i += 1) {
+      const hata = islemHatasi(liste, i, ortak);
+      if (hata) {
+        if (liste[i] !== aktifTaslak) taslagiAc(liste, i);
+        showToast(liste.length > 1 && liste[i].islem ? `${liste[i].islem}: ${hata}` : hata, 'error');
         return;
       }
-    }
-    if (isDentinFlow) {
-      const dentinErr = getDentinDeliveryError(
-        { teslim: teslimAnswer, labAction: arsiv ? 'none' : labAction },
-        procMeta.deliveryFollowUp
-      );
-      if (dentinErr) {
-        showToast(dentinErr, 'error');
-        return;
-      }
-    } else if (showLabQuestion) {
-      const rptErr = getRptStageError(selectedIslem, labAction);
-      if (rptErr) {
-        showToast(rptErr, 'error');
-        return;
-      }
-    }
-    if (procMeta.asksDelivery && !teslimAnswer && !anamnez) {
-      showToast('Lütfen "Protez hastaya teslim edildi mi?" sorusunu yanıtlayınız.', 'error');
-      return;
-    }
-    if (showTeslimFormu) {
-      const formErr = getTeslimFormuError(teslimFormu);
-      if (formErr) {
-        showToast(formErr, 'error');
-        return;
-      }
-    }
-    if (showSimanQuestion && !simantasyonAnswer && !anamnez) {
-      showToast('Lütfen "Simante edildi mi?" sorusunu yanıtlayınız.', 'error');
-      return;
     }
 
-    if (showDikis && getDikisError(dikis)) {
-      showToast(getDikisError(dikis), 'error');
-      return;
-    }
-    if (showBaslik && getBaslikError(baslik, disNo)) {
-      showToast(getBaslikError(baslik, disNo), 'error');
-      return;
-    }
-    if (showBirlikte && getBirlikteError(birlikteDisler)) {
-      showToast(getBirlikteError(birlikteDisler), 'error');
-      return;
-    }
-
-    let simText = '';
-    if (showSimanQuestion && simantasyonAnswer === 'Evet') {
-      const scopeVal = simScope || 'Belirsiz';
-      const matVal =
-        simMaterial === 'Diğer'
-          ? customSiman.trim() || 'Diğer'
-          : simMaterial || 'Belirsiz';
-      simText = `Simante Edildi (${scopeVal} - ${matVal})`;
-    }
-
-    const effectiveTarih = tarihBelirsiz ? 'Belirsiz' : tarih;
     const isArsivKayit = arsiv && !anamnez;
-    const effectiveSaat =
-      !tarihBelirsiz && !isArsivKayit && startTime ? (endTime ? `${startTime} - ${endTime}` : startTime) : '';
-
     const kisiBilgisi = isKayitsiz
       ? [kayitsizAd.trim() && `Kişi: ${kayitsizAd.trim()}`, kayitsizTel.trim() && `Tel: ${kayitsizTel.trim()}`]
           .filter(Boolean)
           .join(' · ')
       : '';
-    const finalNot = buildNoteWithTags({
-      not: [kisiBilgisi, not.trim()].filter(Boolean).join(' — '),
-      isPrimsiz: primsiz || isArsivKayit,
-      isAnamnez: anamnez,
-      isArsiv: isArsivKayit,
-      implantBrand: procMeta.isImplantPlacement ? implantBrand : '',
-      isTarihBelirsiz: tarihBelirsiz,
-    });
 
-    // Sonradan seçimi kaldırılan diş etikete yazılmaz
-    const abutmentli = showAbutment ? parseRecordTeeth(disNo).filter((d) => abutmentDisler.includes(d)) : [];
-
-    showLoading('İşlem kaydediliyor...');
+    showLoading(liste.length > 1 ? `${liste.length} işlem kaydediliyor...` : 'İşlem kaydediliyor...');
     try {
-      const res = await addRecord({
-        tarih: effectiveTarih,
-        saat: effectiveSaat,
-        hasta: targetHasta,
-        doktorId,
-        disNo: disNo.trim(),
-        islem: selectedIslem,
-        adet: Number(adet) || 1,
-        birimUcret: anamnez ? 0 : Math.max(0, Number(birimUcret) || 0),
-        not: abutmentli.length
-          ? setAbutmentTag(finalNot, abutmentli)
-          : showBirlikte
-          ? setBirlikteTag(finalNot, birlikteDisler)
-          : finalNot,
-        primsiz: primsiz || isArsivKayit,
-        anamnez,
-        arsiv: isArsivKayit,
-        teslimDurumu: procMeta.asksDelivery ? teslimAnswer : '',
-        teslimFormu: showTeslimFormu ? teslimFormu : '',
-        simantasyonDurumu: simText,
-        dikis: showDikis ? dikis : null,
-        baslik: showBaslik ? baslik : null,
-        labAction: isArsivKayit
-          ? ''
-          : isDentinFlow
-          ? resolveDentinLabAction({ teslim: teslimAnswer, labAction })
-          : showLabQuestion
-          ? labAction
-          : '',
-        planItemId: planItemId ?? undefined,
-      });
+      const sonuclar = [];
+      try {
+        // Sırayla: sonraki işlem öncekinin kaydına bakar (ör. kanal dolumu, ardından kanal üstü dolgu)
+        for (const t of liste) {
+          sonuclar.push({ islem: t.islem, res: await addRecord(islemKaydi(t, ortak, kisiBilgisi)) });
+        }
+      } catch (err) {
+        if (sonuclar.length === 0) throw err;
+        // Kaydedilenler listeden düşer; kalanlar formda durur, yeniden kaydedilince çiftlenmez
+        const kalan = liste.slice(sonuclar.length);
+        hekimKorunsunRef.current = true;
+        taslagiAc(kalan, 0);
+        showToast(
+          [
+            `Kaydedildi: ${sonuclar.map((x) => x.islem).join(', ')}.`,
+            ...sonuclar.flatMap(({ res }) => [res.dikisHata, res.baslikHata, res.birlikteHata]).filter(Boolean),
+            `Kaydedilemedi: ${kalan[0].islem} (${err.message || 'bilinmeyen hata'}). Kalan işlemler formda duruyor, düzeltip yeniden kaydedin.`,
+          ].join(' '),
+          'error'
+        );
+        if (!lockedPatient) fetchPatientContext(hasta);
+        await onSaved?.(sonuclar.at(-1).res.record, { kismi: true });
+        return;
+      }
 
       const payVal = Number(paymentAmount) || 0;
       const totalCardVal = Number(paymentTotalAmount) || 0;
+      let odemeHatasi = '';
       if (takePayment && (payVal > 0 || totalCardVal > 0) && !anamnez) {
-        await addPayment({
-          hasta: targetHasta,
-          tarih: tarihBelirsiz ? toIsoDateLocal(new Date()) : tarih,
-          toplamTutar: totalCardVal,
-          tutar: payVal,
-          odemeYontemi: paymentMethod,
-          ortoTur: isOrtoKategori(procMeta.kategori) ? 'orto' : '',
-          aciklama: `${selectedIslem} işlemi ile birlikte alınan ödeme${kisiBilgisi ? ` (${kisiBilgisi})` : ''}`,
-        });
+        try {
+          await addPayment({
+            hasta: ortak.hasta,
+            tarih: tarihBelirsiz ? toIsoDateLocal(new Date()) : tarih,
+            toplamTutar: totalCardVal,
+            tutar: payVal,
+            odemeYontemi: paymentMethod,
+            ortoTur: liste.every((t) => isOrtoKategori(detectProcedureMeta(t.islem, tarife).kategori)) ? 'orto' : '',
+            aciklama: `${liste.map((t) => t.islem).join(' + ')} ${liste.length > 1 ? 'işlemleri' : 'işlemi'} ile birlikte alınan ödeme${kisiBilgisi ? ` (${kisiBilgisi})` : ''}`,
+          });
+        } catch (err) {
+          // İşlemler yazıldı: form açık kalıp yeniden kaydedilirse işlemler çiftlenirdi
+          odemeHatasi = ` Ödeme eklenemedi, hasta kartından ayrıca girin (${err.message || 'bilinmeyen hata'}).`;
+        }
       }
 
-      showToast(res.message || 'İşlem kaydedildi.', res.lab?.error || res.dikisHata || res.baslikHata || res.birlikteHata ? 'error' : 'success');
+      const hataVar =
+        Boolean(odemeHatasi) ||
+        sonuclar.some(({ res }) => res.lab?.error || res.dikisHata || res.baslikHata || res.birlikteHata);
+      showToast(kayitMesaji(sonuclar) + odemeHatasi, hataVar ? 'error' : 'success');
 
       // Reset form fields while preserving date & doctor
+      hekimKorunsunRef.current = false;
       if (!lockedPatient) setHasta('');
       setKayitsiz(false);
       setKayitsizAd('');
       setKayitsizTel('');
-      setDisNo('');
-      setSelectedTeeth([]);
-      setSelectedArch('');
-      setSelectedIslem('');
-      setAdet(1);
-      setBirimUcret(0);
-      setNot('');
       // Tarih ve hekim korunduğu gibi arşiv seçimi de korunur: eski tarihe art arda girilen kayıtlarda
       // prim / lab yanlışlıkla açılmasın
-      const keepArsiv = isArsivKayit;
-      setArsiv(keepArsiv);
-      setPrimsiz(keepArsiv);
+      setArsiv(isArsivKayit);
+      taslagiAc([yeniTaslak(isArsivKayit)], 0);
       setAnamnez(false);
       setTarihBelirsiz(false);
-      setImplantBrand('');
-      setTeslimAnswer('');
-      setTeslimFormu('');
-      setDikis(EMPTY_DIKIS);
-      setBaslik(EMPTY_BASLIK);
-      setAbutmentDisler([]);
-      setBirlikteYanit(null);
-      setLabAction(keepArsiv ? 'none' : 'done');
-      setSimantasyonAnswer('');
-      setSimScope('');
-      setSimMaterial('');
-      setCustomSiman('');
       setTakePayment(false);
       setPaymentTotalAmount('');
       setPaymentAmount('');
-      setPlanItemId(null);
 
       if (!lockedPatient) hastaInputRef.current?.focus();
-      await onSaved?.(res.record);
+      await onSaved?.(sonuclar.at(-1).res.record);
     } catch (err) {
       showToast(err.message || 'Kayıt eklenemedi.', 'error');
     } finally {
@@ -998,7 +946,10 @@ export default function QuickAddTab({
               inputRef={hastaInputRef}
               id="hastaInput"
               value={hasta}
-              onChange={setHasta}
+              onChange={(val) => {
+                hekimKorunsunRef.current = false;
+                setHasta(val);
+              }}
               options={patients}
               disabled={Boolean(lockedPatient)}
               placeholder="Örn: Ahmet Yılmaz"
@@ -1090,6 +1041,17 @@ export default function QuickAddTab({
         <div className="shrink-0 empty:hidden">
           <IslemSaglikUyarisi hasta={kayitsiz ? '' : hasta} islem={selectedIslem} />
         </div>
+
+        {/* BİRLİKTE KAYDEDİLECEK İŞLEMLER — gün, saat, hekim ve hasta ortak; her işlem ayrı kayıt olur */}
+        <IslemSekmeleri
+          baslik="Birlikte kaydedilecek işlemler:"
+          islemler={tumTaslaklar()}
+          aktif={aktif}
+          onSec={islemeGec}
+          onCikar={islemiCikar}
+          onEkle={yeniIslemEkle}
+          cikarEtiketi="listeden çıkar"
+        />
 
         {/* ÇALIŞMA ALANI — xl+: SOL detaylı işlem listesi (5/12) | SAĞ büyük odontogram + ücret/kayıt (7/12) */}
         <div
@@ -1521,8 +1483,11 @@ export default function QuickAddTab({
           >
             <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 flex items-center justify-between gap-3">
               <div>
-                <div className="text-sm font-bold text-emerald-800">Hekim Sabit Primi</div>
+                <div className="text-sm font-bold text-emerald-800">
+                  Hekim Sabit Primi{cokIslem && ` (${taslaklar.length} işlem)`}
+                </div>
                 <div className="text-sm text-emerald-700">
+                  {cokIslem && 'Bu işlem: '}
                   {adet} × {formatTL(previewUnitPrim)}
                 </div>
                 {procMeta.deliveryFollowUp && teslimAnswer === 'Teslim Edildi' && !anamnez && (
@@ -1549,8 +1514,11 @@ export default function QuickAddTab({
 
             <div className="rounded-xl border border-sky-200 bg-sky-50/70 px-4 py-3 flex items-center justify-between gap-3">
               <div>
-                <div className="text-sm font-bold text-sky-800">Toplam Hasta Ücreti</div>
+                <div className="text-sm font-bold text-sky-800">
+                  Toplam Hasta Ücreti{cokIslem && ` (${taslaklar.length} işlem)`}
+                </div>
                 <div className="text-sm text-sky-700">
+                  {cokIslem && 'Bu işlem: '}
                   {adet} × {formatTL(anamnez ? 0 : birimUcret)}
                 </div>
               </div>
@@ -1564,7 +1532,7 @@ export default function QuickAddTab({
               className="w-full min-h-[60px] inline-flex items-center justify-center gap-2 bg-teal-600 hover:bg-teal-700 text-white font-bold text-base sm:text-lg px-6 py-3.5 rounded-xl shadow-sm transition"
             >
               <Plus className="w-5 h-5" />
-              İşlemi Kaydet
+              {cokIslem ? `Kaydet (${taslaklar.length} işlem)` : 'İşlemi Kaydet'}
             </button>
           </div>
           </div>

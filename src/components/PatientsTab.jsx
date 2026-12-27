@@ -970,9 +970,12 @@ export default function PatientsTab({
                 lockedPatientPlans={d.treatmentPlans || []}
                 prefill={addModalPrefill}
                 compactHeader
-                onSaved={async () => {
-                  setShowRecordModal(false);
-                  setAddModalPrefill(null);
+                onSaved={async (_kayit, { kismi = false } = {}) => {
+                  // İşlemlerin bir kısmı kaydedilemediyse pencere kalanlarla açık kalır
+                  if (!kismi) {
+                    setShowRecordModal(false);
+                    setAddModalPrefill(null);
+                  }
                   await onPatientRecordAdded?.();
                 }}
                 showLoading={showLoading}

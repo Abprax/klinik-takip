@@ -31,6 +31,7 @@ import {
 import ActiveProtezQuickBar from './ActiveProtezQuickBar';
 import AutocompleteInput from './AutocompleteInput';
 import DoctorSelect from './DoctorSelect';
+import IslemSekmeleri from './IslemSekmeleri';
 import Odontogram from './Odontogram';
 import { BulasiciUyariBanner, SaglikKutusu, useHastaSaglik } from './SaglikUyari';
 import { KanalUstuDolguBanner } from './SharedUI';
@@ -757,52 +758,20 @@ export default function AppointmentModal({
         )}
 
         {/* RANDEVUDAKİ İŞLEMLER — birden çok işlem aynı saate birlikte kaydedilir */}
-        <div className="shrink-0 flex flex-wrap items-center gap-2">
-          {cokIslem && <span className="text-sm font-semibold text-slate-600">Bu randevudaki işlemler:</span>}
-          {cokIslem &&
-            tumTaslaklar().map((t, i) => (
-              <span
-                key={t.id || `yeni-${i}`}
-                className={`inline-flex items-center max-w-full rounded-xl border text-sm font-semibold ${
-                  i === aktif
-                    ? 'border-teal-600 bg-teal-600 text-white'
-                    : 'border-slate-200 bg-white text-slate-700 hover:border-teal-400'
-                }`}
-              >
-                <button
-                  type="button"
-                  aria-pressed={i === aktif}
-                  onClick={() => islemeGec(i)}
-                  className="min-w-0 truncate py-1.5 pl-3 pr-1.5"
-                >
-                  {i + 1}. {t.islem || 'İşlem seçin'}
-                  {t.disNo ? ` · ${t.disNo}` : ''}
-                </button>
-                {!(t.id && editingAppt?.durum === 'Tamamlandı') && (
-                  <button
-                    type="button"
-                    title="İşlemi randevudan çıkar"
-                    aria-label={`${t.islem || 'Boş işlem'}: randevudan çıkar`}
-                    onClick={() => islemiCikar(i)}
-                    className={`shrink-0 p-1 mr-1 rounded-lg ${i === aktif ? 'hover:bg-teal-700' : 'text-slate-400 hover:bg-rose-50 hover:text-rose-600'}`}
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                )}
-              </span>
-            ))}
-          <button
-            type="button"
-            onClick={yeniIslemEkle}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-teal-400 bg-teal-50/50 px-3 py-1.5 text-sm font-semibold text-teal-800 hover:bg-teal-100 transition"
-          >
-            <Plus className="w-4 h-4" />
-            Başka işlem ekle
-          </button>
+        <IslemSekmeleri
+          baslik="Bu randevudaki işlemler:"
+          islemler={tumTaslaklar()}
+          aktif={aktif}
+          onSec={islemeGec}
+          onCikar={islemiCikar}
+          onEkle={yeniIslemEkle}
+          cikarilabilir={(t) => !(t.id && editingAppt?.durum === 'Tamamlandı')}
+          cikarEtiketi="randevudan çıkar"
+        >
           {cokIslem && durum === 'Tamamlandı' && (
             <span className="text-sm font-semibold text-violet-900">Kaydedince işlemler sırayla sorulacak.</span>
           )}
-        </div>
+        </IslemSekmeleri>
 
         {/* ÇALIŞMA ALANI — xl+: SOL tam boy detaylı işlem listesi (5/12) | SAĞ odontogram + diğer alanlar (7/12) */}
         <div className="grid grid-cols-1 xl:grid-cols-12 xl:grid-rows-1 gap-4 2xl:gap-5 xl:flex-1 xl:min-h-0">
