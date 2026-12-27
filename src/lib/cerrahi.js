@@ -138,6 +138,16 @@ export const implantDisleri = (disNo) => {
 /** Başlık sorusunun yanıtından ({ answer, haric }) başlık takılan dişler */
 export const baslikTakilanDisler = (disNo, baslik) =>
   baslik?.answer === 'Evet' ? implantDisleri(disNo).filter((d) => !(baslik.haric || []).includes(d)) : [];
+/**
+ * Kayıtlı başlıklardan sorunun yanıtı (kayıt düzenlenirken). kayitli: başlık takılı dişler, okunamadıysa undefined.
+ * Kayda düzenlemede eklenen diş, yeni kayıttaki gibi "Evet"e dahildir; başlıklı diş kalmadıysa yanıt "Hayır"dır.
+ */
+export function baslikYaniti(kayitli, eskiDisNo, disNo = eskiDisNo) {
+  if (!kayitli) return { answer: '', haric: [] };
+  const evet = { answer: 'Evet', haric: implantDisleri(eskiDisNo).filter((d) => !kayitli.includes(d)) };
+  const takili = implantDisleri(eskiDisNo).some((d) => kayitli.includes(d)) && baslikTakilanDisler(disNo, evet).length > 0;
+  return takili ? evet : { answer: 'Hayır', haric: [] };
+}
 const kesisir = (a, b) => a.length === 0 || b.length === 0 || a.some((d) => b.includes(d));
 const tarihAzalan = (a, b) => b.tarih.localeCompare(a.tarih);
 

@@ -1526,6 +1526,27 @@ export async function getPatientProfileByName(hastaAdi) {
   return found ? mapPatientRow(found) : null;
 }
 
+/**
+ * İmplant kayıtlarına, ameliyatta iyileşme başlığı takılan dişleri ekler (baslikDisler): diş şeması ve kayıt düzenleme okur.
+ * Okunamazsa hasta detayı yine açılır; alan boş kalır (undefined = bilinmiyor).
+ */
+async function baslikDisleriEkle(records) {
+  const implantKayitlari = records.filter((r) => isImplantPlacementProcedure(r.islem));
+  if (implantKayitlari.length === 0) return;
+  const { data, error } = await supabase
+    .from('implantlar')
+    .select('kayit_id, dis_no')
+    .eq('iyilesme_basligi', true)
+    .in('kayit_id', implantKayitlari.map((r) => r.id));
+  if (error) {
+    console.warn('İyileşme başlıkları okunamadı:', error.message || error);
+    return;
+  }
+  implantKayitlari.forEach((r) => {
+    r.baslikDisler = (data || []).filter((b) => b.kayit_id === r.id).map((b) => b.dis_no || '');
+  });
+}
+
 export async function getPatientDetail(hastaAdi) {
   const target = String(hastaAdi || '').trim();
   if (!target) throw new Error('Hasta adı belirtilmelidir.');
@@ -1583,6 +1604,7 @@ export async function getPatientDetail(hastaAdi) {
     .filter((r) => String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') === targetLower)
     .map(mapRecordRow)
     .sort(sortRecordsByDateDesc);
+  await baslikDisleriEkle(records);
 
   const ownPayments = (oRows || [])
     .filter((r) => String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') === targetLower)
@@ -2584,6 +2606,27 @@ async function baslikIsaretle({ baslik, kayitId, disNo }) {
   return error
     ? `İyileşme başlığı işaretlenemedi, Cerrahi Takibi'nde "Ölçüleri Gir" ile işaretleyin (${cerrahiHatasi(error).message}).`
     : '';
+}
+
+/** Kayıt düzenlenirken yanıt değişti: takılan dişler işaretlenir, artık takılı olmayanların işareti kalkar (ölçüleri durur). */
+async function baslikGuncelle({ baslik, kayitId, disNo }) {
+  if (!baslik?.answer) return '';
+  const { data, error } = await supabase
+    .from('implantlar')
+    .select('id, dis_no')
+    .eq('kayit_id', kayitId)
+    .eq('iyilesme_basligi', true);
+  const takilan = baslikTakilanDisler(disNo, baslik);
+  const kalkan = (data || []).filter((r) => !takilan.includes(r.dis_no)).map((r) => r.id);
+  let hata = error;
+  if (!hata && kalkan.length > 0) {
+    ({ error: hata } = await supabase
+      .from('implantlar')
+      .update({ iyilesme_basligi: false, updated_at: new Date().toISOString() })
+      .in('id', kalkan));
+  }
+  if (hata) return `İyileşme başlığı güncellenemedi, kaydı yeniden düzenleyin (${cerrahiHatasi(hata).message}).`;
+  return baslikIsaretle({ baslik, kayitId, disNo });
 }
 
 // ---------------------------------------------------------------------------
@@ -3778,6 +3821,7 @@ export async function updateRecord(payload) {
     isUpdate: true,
   };
   await syncRecordToAppointment(updatedRecord);
+  const baslikHata = baslikSorulur(islem) ? await baslikGuncelle({ baslik: payload?.baslik, kayitId: id, disNo }) : '';
 
   let followUpRecord = null;
   if (createFollowUp) {
@@ -3838,6 +3882,7 @@ export async function updateRecord(payload) {
   if (labResult?.message) message += ` ${labResult.message}`;
   if (kanalAdim?.message) message += ` ${kanalAdim.message}`;
   if (followUpWarning) message += followUpWarning;
+  if (baslikHata) message += ` ${baslikHata}`;
 
   return {
     success: true,

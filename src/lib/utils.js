@@ -1841,7 +1841,8 @@ export function computePatientOdontogram(records) {
         st.ponticType = '';
         st.implant = true;
         if (isImplantPlace) {
-          st.implantStage = '';
+          // İyileşme başlığı ameliyatta takıldıysa ayrı işlem kaydı yoktur; bilgi implant satırından gelir
+          st.implantStage = (r.baslikDisler || []).includes(String(num)) ? 'healing' : '';
           st.prepared = false;
           st.crown = '';
         }

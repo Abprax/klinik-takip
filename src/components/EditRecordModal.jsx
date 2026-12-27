@@ -37,7 +37,9 @@ import {
 } from '../lib/utils';
 import { hekimPrimsizDonemde } from '../lib/primsizDonem';
 import { isIlkOlcuIslem } from '../lib/labFlows';
+import { baslikSorulur, baslikTakilanDisler, baslikYaniti } from '../lib/cerrahi';
 import AbutmentDisleriChoice from './AbutmentDisleriChoice';
+import BaslikChoice, { getBaslikError } from './BaslikChoice';
 import DoctorSelect from './DoctorSelect';
 import Odontogram from './Odontogram';
 import { KanalUstuDolguBanner } from './SharedUI';
@@ -68,6 +70,7 @@ export default function EditRecordModal({
   record,
   tarife = [],
   doctors = [],
+  isAdmin = false,
   onClose,
   onSave,
   onRevise,
@@ -99,6 +102,9 @@ export default function EditRecordModal({
   const [simMaterial, setSimMaterial] = useState('');
   const [customSiman, setCustomSiman] = useState('');
   const [simLegacyText, setSimLegacyText] = useState('');
+  // İyileşme başlığı: kayıtlı dişler (undefined: okunmadı) ve kullanıcının değiştirdiği yanıt (null: dokunulmadı)
+  const [kayitliBaslik, setKayitliBaslik] = useState(undefined);
+  const [baslikSecim, setBaslikSecim] = useState(null);
   const [formError, setFormError] = useState('');
   const [not, setNot] = useState('');
   const [noteMeta, setNoteMeta] = useState({
@@ -160,6 +166,8 @@ export default function EditRecordModal({
     setSimMaterial(sim.material);
     setCustomSiman(sim.custom);
     setSimLegacyText(sim.legacyText);
+    setKayitliBaslik(record.baslikDisler);
+    setBaslikSecim(null);
     setFormError('');
     setNot(meta.cleanNote);
     setNoteMeta({
@@ -192,6 +200,8 @@ export default function EditRecordModal({
         const res = await getPatientDetail(hasta.trim());
         if (!cancelled) {
           setPatientRecords(res?.records || []);
+          const kendisi = (res?.records || []).find((r) => r.id === record.id);
+          if (kendisi?.baslikDisler) setKayitliBaslik(kendisi.baslikDisler);
           setPatientRecordsLoaded(true);
         }
       } catch {
@@ -298,6 +308,13 @@ export default function EditRecordModal({
     }
   }, [isRevKanalUstu, patientRecordsLoaded, revKanalUstuEval, revBirimPrim]);
 
+  // İmplant satırına yalnızca yönetici yazabilir (veritabanı yetkisi)
+  const showBaslik = isAdmin && baslikSorulur(islem) && !noteMeta.isAnamnez && !noteMeta.isArsiv && !tarihBelirsiz;
+  const baslikValue = useMemo(
+    () => baslikSecim || baslikYaniti(kayitliBaslik, record?.disNo, disNo),
+    [baslikSecim, kayitliBaslik, record?.disNo, disNo]
+  );
+
   const previewOdontogramMap = useMemo(() => {
     const others = (patientRecords || []).filter((r) => r.id !== record?.id);
     if (record && disNo.trim() && islem.trim()) {
@@ -307,6 +324,7 @@ export default function EditRecordModal({
         disNo: disNo.trim(),
         islem: islem.trim(),
         teslimDurumu,
+        baslikDisler: baslikTakilanDisler(disNo, baslikValue),
         not: buildNoteWithTags({
           not: not.trim(),
           isPrimsiz: noteMeta.isPrimsiz,
@@ -320,7 +338,7 @@ export default function EditRecordModal({
       return computePatientOdontogram([...others, liveRec]);
     }
     return computePatientOdontogram(others);
-  }, [patientRecords, record, disNo, islem, tarihBelirsiz, tarih, teslimDurumu, not, noteMeta]);
+  }, [patientRecords, record, disNo, islem, tarihBelirsiz, tarih, teslimDurumu, not, noteMeta, baslikValue]);
 
   if (!record) return null;
 
@@ -510,6 +528,20 @@ export default function EditRecordModal({
       }
     }
 
+    // Okunamamış ve yanıtlanmamış başlık bilgisine dokunulmaz
+    const baslikYanitli = showBaslik && Boolean(baslikValue.answer);
+    if (baslikYanitli) {
+      const baslikErr = getBaslikError(baslikValue, disNo);
+      if (baslikErr) {
+        setFormError(baslikErr);
+        return;
+      }
+    }
+    const takilan = baslikTakilanDisler(disNo, baslikValue);
+    const baslikDegisti =
+      baslikYanitli &&
+      (!kayitliBaslik || takilan.length !== kayitliBaslik.length || takilan.some((d) => !kayitliBaslik.includes(d)));
+
     let finalSim = '';
     if (showTeslimFormu && mustAnswerTeslimFormu) {
       const formErr = getTeslimFormuError(teslimFormuValue);
@@ -567,6 +599,7 @@ export default function EditRecordModal({
       not: finalNot,
       labAction: isDentinFlow && dentinTouched ? resolveDentinLabAction(dentinValue) : '',
       teslimFormu: showTeslimFormu ? teslimFormuValue : '',
+      baslik: baslikDegisti ? baslikValue : null,
     });
   };
 
@@ -956,6 +989,8 @@ export default function EditRecordModal({
                 </div>
               </div>
             )}
+
+            {showBaslik && <BaslikChoice value={baslikValue} onChange={setBaslikSecim} disNo={disNo} compact />}
 
             {isDentinFlow && (
               <DentinDeliveryChoice

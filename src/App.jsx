@@ -1135,6 +1135,7 @@ export default function App() {
       const res = await updateRecord(payload);
       showToast(res.message || 'Kayıt güncellendi.', 'success');
       setPatientsLoaded(false);
+      if (payload.baslik) loadCerrahi();
       await loadAppData(year, month);
       if (currentPatientDetail) await handleOpenPatientDetail(currentPatientDetail.hastaAdi);
       if (scheduleLoaded) await loadSchedule(scheduleView, scheduleDate);
@@ -2455,6 +2456,7 @@ export default function App() {
         record={editingRecord}
         tarife={tarife}
         doctors={doctors}
+        isAdmin={isAdmin}
         onClose={() => setEditingRecord(null)}
         onSave={handleSaveEditRecord}
         onRevise={handleReviseRecord}
