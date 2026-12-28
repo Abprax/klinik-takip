@@ -6,7 +6,7 @@ import DoctorSelect, { DoctorBadge } from './DoctorSelect';
 import FilmUploadForm from './FilmUploadForm';
 import XrayViewer from './XrayViewer';
 
-export function LightboxModal({ film, imageUrl, onClose, onEdit, onDelete }) {
+export function LightboxModal({ film, imageUrl, onEnsureFilmUrl, onClose, onEdit, onDelete }) {
   if (!film) return null;
   return (
     <div className="always-dark fixed inset-0 z-[60] flex flex-col bg-slate-950 text-white">
@@ -49,7 +49,7 @@ export function LightboxModal({ film, imageUrl, onClose, onEdit, onDelete }) {
         </div>
       </div>
 
-      <XrayViewer src={imageUrl} calibrationKey={film.storagePath || String(film.id || '')} filmType={film.filmTuru || ''} className="flex-1 min-h-0" />
+      <XrayViewer src={imageUrl} calibrationKey={film.storagePath || String(film.id || '')} filmType={film.filmTuru || ''} film={film} onEnsureFilmUrl={onEnsureFilmUrl} className="flex-1 min-h-0" />
 
       {film.not && (
         <div className="px-4 py-2.5 text-xs sm:text-sm text-slate-300 text-center border-t border-white/10">

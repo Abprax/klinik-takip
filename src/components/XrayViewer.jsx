@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Contrast,
+  Copy,
+  Download,
   Hand,
   Maximize2,
   Minimize2,
@@ -13,10 +15,12 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { FILM_CIHAZ_OLCEKLERI } from '../lib/constants';
+import { filmiKaydet, filmiKopyala } from '../lib/filmDosya';
+import { isAndroidNative } from '../lib/updater';
 
 // Röntgen görüntüleyici: tekerlek/pinch ile zoom, sürükleyerek kaydırma,
 // cetvel ile ölçüm (bilinen bir uzunlukla kalibre edilir), parlaklık/kontrast/negatif.
-// Canvas kullanılmaz (imzalı URL'lerde CORS sorunu çıkmasın diye); filtreler CSS ile,
+// Görüntülemede canvas kullanılmaz (imzalı URL'lerde CORS sorunu çıkmasın diye); filtreler CSS ile,
 // ölçümler görüntü piksel koordinatında bir SVG katmanında tutulur.
 
 const MIN_SCALE_FACTOR = 0.5; // sığdırma ölçeğinin en az yarısı
@@ -66,6 +70,8 @@ export default function XrayViewer({
   src,
   calibrationKey = '',
   filmType = '',
+  film = null,
+  onEnsureFilmUrl,
   className = '',
   emptyText = 'Görsel yükleniyor...',
 }) {
@@ -95,6 +101,29 @@ export default function XrayViewer({
   const [invert, setInvert] = useState(false);
   const [showAdjust, setShowAdjust] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+
+  const [dosyaIslemi, setDosyaIslemi] = useState(false);
+  const [dosyaMesaji, setDosyaMesaji] = useState(null); // { text, hata }
+  useEffect(() => {
+    if (!dosyaMesaji) return undefined;
+    const t = setTimeout(() => setDosyaMesaji(null), 4000);
+    return () => clearTimeout(t);
+  }, [dosyaMesaji]);
+  useEffect(() => setDosyaMesaji(null), [calibrationKey]);
+
+  // Ekranda küçük önizleme olsa bile tam çözünürlüklü dosya alınır
+  const dosyaUrlGetir = async () => (film && onEnsureFilmUrl ? onEnsureFilmUrl(film) : src);
+  const dosyaIslemiYap = async (islem, basariMesaji) => {
+    setDosyaIslemi(true);
+    setDosyaMesaji(null);
+    try {
+      if ((await islem()) !== false) setDosyaMesaji({ text: basariMesaji });
+    } catch (err) {
+      setDosyaMesaji({ text: err?.message || 'İşlem başarısız oldu.', hata: true });
+    } finally {
+      setDosyaIslemi(false);
+    }
+  };
 
   const pointersRef = useRef(new Map());
   const gestureRef = useRef(null);
@@ -442,6 +471,38 @@ export default function XrayViewer({
           <Contrast className="w-4 h-4" />
           <span className="hidden sm:inline">Negatif</span>
         </button>
+
+        {/* Android uygulamasının WebView'i dosya indirmeyi desteklemiyor */}
+        {src && !isAndroidNative() && (
+          <>
+            <span className="w-px h-5 bg-slate-700 mx-0.5" />
+            <button
+              type="button"
+              disabled={dosyaIslemi}
+              onClick={() => dosyaIslemiYap(() => filmiKopyala(dosyaUrlGetir), 'Film kopyalandı')}
+              className={`${toolBtn(false)} disabled:opacity-50`}
+              title="Filmi panoya kopyala"
+            >
+              <Copy className="w-4 h-4" />
+              <span className="hidden sm:inline">Kopyala</span>
+            </button>
+            <button
+              type="button"
+              disabled={dosyaIslemi}
+              onClick={() => dosyaIslemiYap(() => filmiKaydet(dosyaUrlGetir, film), 'Film kaydedildi')}
+              className={`${toolBtn(false)} disabled:opacity-50`}
+              title="Filmi bu cihaza farklı kaydet"
+            >
+              <Download className="w-4 h-4" />
+              <span className="hidden sm:inline">Kaydet</span>
+            </button>
+          </>
+        )}
+        {dosyaMesaji && (
+          <span role="status" className={`text-xs font-semibold ${dosyaMesaji.hata ? 'text-rose-300' : 'text-teal-300'}`}>
+            {dosyaMesaji.text}
+          </span>
+        )}
 
         <button
           type="button"

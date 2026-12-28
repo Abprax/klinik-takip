@@ -627,6 +627,8 @@ export default function AnamnezModal({
               src={viewerUrl}
               calibrationKey={viewerFilm?.storagePath || ''}
               filmType={viewerFilm?.filmTuru || ''}
+              film={viewerFilm}
+              onEnsureFilmUrl={onEnsureFilmUrl}
               className="flex-1 min-h-0"
               emptyText={viewerFilm || xrayImageUrl ? 'Film yükleniyor...' : 'Film seçilmedi'}
             />

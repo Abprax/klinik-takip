@@ -2627,6 +2627,7 @@ export default function App() {
             ? filmUrlCache[lightboxFilm.storagePath] || filmUrlCache[lightboxFilm.thumbPath] || ''
             : ''
         }
+        onEnsureFilmUrl={ensureFilmUrl}
         onClose={() => setLightboxFilm(null)}
         onEdit={(film) => setEditingFilm(film)}
         onDelete={handleAskDeleteFilm}
