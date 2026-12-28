@@ -309,7 +309,7 @@ export default function EditRecordModal({
   }, [isRevKanalUstu, patientRecordsLoaded, revKanalUstuEval, revBirimPrim]);
 
   // İmplant satırına yalnızca yönetici yazabilir (veritabanı yetkisi)
-  const showBaslik = isAdmin && baslikSorulur(islem) && !noteMeta.isAnamnez && !noteMeta.isArsiv && !tarihBelirsiz;
+  const showBaslik = isAdmin && baslikSorulur(islem) && !noteMeta.isAnamnez && !tarihBelirsiz;
   const baslikValue = useMemo(
     () => baslikSecim || baslikYaniti(kayitliBaslik, record?.disNo, disNo),
     [baslikSecim, kayitliBaslik, record?.disNo, disNo]

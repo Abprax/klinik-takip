@@ -2764,7 +2764,7 @@ export async function addRecord(payload) {
   const dikis = !anamnez && !arsiv && !isUnknownDate && dikisSorulur(islem) ? payload?.dikis : null;
   if (dikis?.answer === 'Evet' && !dikis.doktorId) throw new Error('Dikişi atan hekimi seçiniz.');
   not = dikisNotu(not, dikis);
-  const baslik = !anamnez && !arsiv && !isUnknownDate && baslikSorulur(islem) ? payload?.baslik : null;
+  const baslik = !anamnez && !isUnknownDate && baslikSorulur(islem) ? payload?.baslik : null;
 
   await assertKanalAraSeansAyniGun({ hasta, tarih, disNo, islem, anamnez });
 

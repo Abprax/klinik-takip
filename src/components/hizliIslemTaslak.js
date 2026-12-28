@@ -129,8 +129,8 @@ export function islemSorulari(t, ortak, oncekiler = []) {
     showTeslimFormu: (meta.isDeliveryStage || Boolean(meta.deliveryFollowUp)) && !anamnez && !arsiv && teslimEdildi,
     // İmplant ve iyileşme başlığında dikiş sorulur; "Evet"te Sütür Atma kaydı işlemin arkasına eklenir
     showDikis: dikisSorulur(t.islem) && tarihliKayit,
-    // İmplant satırına yalnızca yönetici yazabilir (veritabanı yetkisi)
-    showBaslik: Boolean(ortak.isAdmin) && baslikSorulur(t.islem) && tarihliKayit,
+    // İmplant satırına yalnızca yönetici yazabilir (veritabanı yetkisi). Geçmiş arşiv implantında da sorulur
+    showBaslik: Boolean(ortak.isAdmin) && baslikSorulur(t.islem) && !anamnez && !tarihBelirsiz,
     showAbutment: isIlkOlcuIslem(t.islem) && parseRecordTeeth(t.disNo).length > 0,
     birlikte,
     birlikteAnahtar,

@@ -97,4 +97,16 @@ describe('işlem ekle: birden çok işlem', () => {
       ])
     ).toBe('2 işlem kaydedildi. B: Dikiş kaydı eklendi.');
   });
+
+  it('geçmiş arşiv implantında iyileşme başlığı sorulur, dikiş sorulmaz', () => {
+    const arsiv = { ...ortak, tarih: '2026-05-05', arsiv: true };
+    const implant = t(IMPLANT, '24, 26, 27');
+    expect(islemSorulari(implant, arsiv)).toMatchObject({ showBaslik: true, showDikis: false });
+    expect(islemHatasi([implant], 0, arsiv)).toMatch(/İyileşme başlığı/);
+    const baslik = { answer: 'Evet', haric: ['24'] };
+    expect(islemHatasi([{ ...implant, baslik }], 0, arsiv)).toBe('');
+    expect(islemKaydi({ ...implant, baslik }, arsiv)).toMatchObject({ arsiv: true, baslik, dikis: null });
+    expect(islemSorulari(implant, { ...arsiv, anamnez: true }).showBaslik).toBe(false);
+    expect(islemSorulari(implant, { ...arsiv, tarihBelirsiz: true }).showBaslik).toBe(false);
+  });
 });
