@@ -408,6 +408,7 @@ export async function parseWhatsAppZipFile(file, existingPatients = []) {
       matchedPatient: matchRes.matchedPatient || '',
       confidence: matchRes.confidence || 0,
       candidates: matchRes.candidates || [],
+      ayniAdli: Boolean(matchRes.ayniAdli),
     });
   }
 

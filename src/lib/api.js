@@ -5331,7 +5331,8 @@ export async function approvePendingFilmsBulk(
     const matchRes = matchPatientName(sourceText, livePatients);
     const cleanName = String(matchRes?.parsed?.parsedName || item.parsedName || '').trim();
 
-    if (!cleanName || matchRes?.parsed?.isLikelyNoise) {
+    // Aynı adlı birden fazla hasta varsa film elle onaylanır
+    if (!cleanName || matchRes?.parsed?.isLikelyNoise || matchRes.ayniAdli) {
       skippedCount += 1;
       onProgress?.(i + 1, sorted.length);
       continue;

@@ -386,6 +386,26 @@ export function scorePatientCandidate(queryName, candidateName) {
   };
 }
 
+function adTabani(hastaAdi) {
+  return normalizeTurkishForMatch(String(hastaAdi || '').replace(/\s*\([^()]*\)\s*$/, ''));
+}
+
+/**
+ * Aynı ad soyadı taşıyan hastalar ("Ayşe Kaya" ve "Ayşe Kaya (2)"). Birden fazlaysa film otomatik bağlanmaz.
+ * Aynı kural veritabanında da vardır: supabase_ayni_adli_film.sql
+ */
+export function ayniAdliHastalar(hastaAdi, hastalar = []) {
+  const taban = adTabani(hastaAdi);
+  if (!taban) return [];
+  const bulunan = new Map();
+  (hastalar || []).forEach((h) => {
+    const ad = String(h || '').trim();
+    const key = ad.toLocaleLowerCase('tr-TR');
+    if (!bulunan.has(key) && adTabani(ad) === taban) bulunan.set(key, ad);
+  });
+  return [...bulunan.values()];
+}
+
 export function matchPatientName(
   rawCaption,
   existingPatients = [],
@@ -403,6 +423,7 @@ export function matchPatientName(
       matchedPatient: null,
       confidence: 0,
       candidates: [],
+      ayniAdli: false,
     };
   }
 
@@ -417,9 +438,14 @@ export function matchPatientName(
 
   const top1 = scored[0] || null;
   const top2 = scored[1] || null;
+  const ayniAdli =
+    Boolean(top1) &&
+    top1.score >= autoThreshold &&
+    ayniAdliHastalar(top1.hastaAdi, uniqueNames).length > 1;
 
   if (
     top1 &&
+    !ayniAdli &&
     top1.score >= autoThreshold &&
     (!top2 || top1.score - top2.score >= minGap || top1.score >= 0.99)
   ) {
@@ -429,6 +455,7 @@ export function matchPatientName(
       matchedPatient: top1.hastaAdi,
       confidence: top1.score,
       candidates: scored,
+      ayniAdli,
     };
   }
 
@@ -439,6 +466,7 @@ export function matchPatientName(
       matchedPatient: null,
       confidence: top1.score,
       candidates: scored,
+      ayniAdli,
     };
   }
 
@@ -448,5 +476,6 @@ export function matchPatientName(
     matchedPatient: null,
     confidence: top1 ? top1.score : 0,
     candidates: scored,
+    ayniAdli,
   };
 }

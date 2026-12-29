@@ -76,7 +76,7 @@ export default function WhatsAppZipImportModal({
           selected: !alreadyImported && !isDuplicate,
           hasta: isAuto ? it.matchedPatient : it.parsedName || '',
           not: it.parsedNote || '',
-          destination: isAuto ? 'direct' : unmatchedMode,
+          destination: isAuto ? 'direct' : it.ayniAdli ? 'queue' : unmatchedMode,
         };
       });
 
@@ -98,7 +98,7 @@ export default function WhatsAppZipImportModal({
     setUnmatchedMode(nextMode);
     setRows((prev) =>
       prev.map((r) =>
-        r.action === 'auto_match' && r.matchedPatient
+        (r.action === 'auto_match' && r.matchedPatient) || r.ayniAdli
           ? r
           : { ...r, destination: nextMode }
       )

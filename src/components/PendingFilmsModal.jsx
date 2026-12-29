@@ -13,8 +13,8 @@ import {
 } from 'lucide-react';
 import { FILM_TYPES } from '../lib/constants';
 import { approvePendingFilm, approvePendingFilmsBulk, rejectPendingFilm } from '../lib/api';
-import { normalizeTurkishForMatch } from '../lib/patientNameMatcher';
-import { formatDateTimeTR, sorumluOlabilenler, toIsoDateLocal } from '../lib/utils';
+import { ayniAdliHastalar, normalizeTurkishForMatch } from '../lib/patientNameMatcher';
+import { formatDateTR, formatDateTimeTR, sorumluOlabilenler, toIsoDateLocal } from '../lib/utils';
 import AutocompleteInput from './AutocompleteInput';
 import DoctorSelect from './DoctorSelect';
 import PhoneInput from './PhoneInput';
@@ -71,7 +71,11 @@ export default function PendingFilmsModal({
     setSelectedId(activeItem.id);
     const hasSuggested = Boolean(activeItem.suggestedPatient);
     setMode(hasSuggested ? 'existing' : 'new');
-    setExistingHasta(activeItem.suggestedPatient || '');
+    // Aynı adlı birden fazla hasta varsa öneri seçili gelmez: hastayı kullanıcı seçer
+    const adaylar = (activeItem.matchCandidates || []).map((c) => c.hastaAdi);
+    const ayniAdli =
+      ayniAdliHastalar(activeItem.suggestedPatient, [...(patients || []), ...adaylar]).length > 1;
+    setExistingHasta(ayniAdli ? '' : activeItem.suggestedPatient || '');
     setHastaAdi(activeItem.parsedName || '');
     setTelefon('');
     setTcNo('');
@@ -162,7 +166,7 @@ export default function PendingFilmsModal({
     if (!Array.isArray(pendingFilms) || pendingFilms.length === 0 || bulkProgress) return;
     if (
       !window.confirm(
-        `Bekleyen ${pendingFilms.length} film tarih sırasıyla akıllı olarak işlenecek:\n\n• Benzer yazımlar ve aynı hastanın kontrol filmleri tek kartta birleştirilir.\n• Doktor ataması yapılmaz (sonra manuel seçebilirsiniz).\n\nDevam edilsin mi?`
+        `Bekleyen ${pendingFilms.length} film tarih sırasıyla akıllı olarak işlenecek:\n\n• Benzer yazımlar ve aynı hastanın kontrol filmleri tek kartta birleştirilir.\n• Doktor ataması yapılmaz (sonra manuel seçebilirsiniz).\n• Aynı adlı birden fazla hasta varsa film kuyrukta kalır, elle onaylanır.\n\nDevam edilsin mi?`
       )
     ) {
       return;
@@ -182,7 +186,7 @@ export default function PendingFilmsModal({
         `${res.createdCount} yeni hasta açıldı`,
         `${res.mergedCount} film mevcut hastaya birleştirildi`,
       ];
-      if (res.skippedCount > 0) summary.push(`${res.skippedCount} isimsiz kayıt kuyrukta bırakıldı`);
+      if (res.skippedCount > 0) summary.push(`${res.skippedCount} isimsiz veya aynı adlı hastası olan kayıt kuyrukta bırakıldı`);
       if (res.errorCount > 0) summary.push(`${res.errorCount} hata oluştu`);
 
       showToast?.(summary.join(', ') + '.', res.errorCount > 0 ? 'error' : 'success');
@@ -375,7 +379,11 @@ export default function PendingFilmsModal({
                             : 'border-indigo-200 bg-white text-indigo-900 hover:bg-indigo-100'
                         }`}
                       >
-                        {cand.hastaAdi} ({Math.round((Number(cand.score) || 0) * 100)}%)
+                        {cand.hastaAdi} (
+                        {cand.dogumTarihi
+                          ? `doğum: ${formatDateTR(cand.dogumTarihi)}`
+                          : `${Math.round((Number(cand.score) || 0) * 100)}%`}
+                        )
                       </button>
                     ))}
                   </div>
