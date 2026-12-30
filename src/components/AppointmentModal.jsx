@@ -9,7 +9,7 @@ import {
   TOMOGRAFI_REFERRAL_NOTE,
 } from '../lib/procedureCatalog';
 import { getPatientDetail, getPlanliKardesRandevular } from '../lib/api';
-import { dikisSorulur, findCerrahiItem, isIyilesmeBasligi } from '../lib/cerrahi';
+import { cekimSorulur, dikisSorulur, findCerrahiItem, isIyilesmeBasligi } from '../lib/cerrahi';
 import { isHamMacrodentalRandevu, MACRODENTAL_ETIKET, macrodentalIslemOner } from '../lib/macrodentalIslem';
 import { hekimPrimsizDonemde } from '../lib/primsizDonem';
 import { ayniIslem } from '../lib/randevuIslemleri';
@@ -868,7 +868,7 @@ export default function AppointmentModal({
 
           {asksDikisAfterSave && (
             <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 px-3 py-2 text-sm font-semibold text-indigo-900">
-              Kaydedince dikiş atılıp atılmadığı ayrıca sorulacak.
+              Kaydedince {cekimSorulur(islem) ? 'çekimi kimin yaptığı ve dikiş atılıp atılmadığı' : 'dikiş atılıp atılmadığı'} ayrıca sorulacak.
             </div>
           )}
 

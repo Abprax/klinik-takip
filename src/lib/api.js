@@ -74,6 +74,10 @@ import {
   dikisSorulur,
   baslikSorulur,
   baslikTakilanDisler,
+  BASKA_HEKIM,
+  CEKIM_ISLEM,
+  cekimiKayitsizDisler,
+  cekimSorulur,
   SUTUR_ISLEM,
   ekIslemAdedi,
   ondalikSayi,
@@ -83,7 +87,7 @@ import { hesaplaOdemeDurumu, tahsilatToplami } from './odemeTakip';
 import { primsizDonemde } from './primsizDonem';
 import { MESAJ_BEKLEME_GUN, ODEME_ARAMA_TUR, ODEME_MESAJ_TUR } from './borcTakip';
 import { cakisanRandevular } from './randevuCakisma';
-import { ayniIslem, kaydinRandevusu, planliKardesler, randevuKayitlari } from './randevuIslemleri';
+import { ayniIslem, immediatCekimi, kaydinRandevusu, planliKardesler, randevuKayitlari } from './randevuIslemleri';
 import {
   birlikteAdaylari,
   birlikteIslemleri,
@@ -2310,6 +2314,22 @@ async function syncRecordToAppointment(rec, durationMinutes = 30) {
   const suturDuzenleme = rec.isUpdate && isSutur(rec.islem);
   const appts = (dayAppts || []).filter((a) => !suturDuzenleme || isSutur(a.islem));
   if (suturDuzenleme && appts.length === 0) return;
+  // İmmediat implantla eklenen çekimin kendi satırı yoktur: düzenlenince implant randevusuna dokunmaz
+  if (rec.isUpdate) {
+    const eskiIslem = rec.oldIslem || rec.islem;
+    const eskiSaat = parseTimeRange(rec.oldSaat || rec.saat || '').start;
+    const saattekiler = appts.filter(
+      (a) =>
+        String(a.hasta || '').trim().toLocaleLowerCase('tr-TR') === hastaLower &&
+        String(a.baslangic_saati || '').trim() === eskiSaat
+    );
+    if (
+      saattekiler.some((a) => immediatCekimi(eskiIslem, a.islem)) &&
+      !saattekiler.some((a) => ayniIslem(a.islem, eskiIslem))
+    ) {
+      return;
+    }
+  }
 
   if (!rec.saat) {
     // Saatsiz kayıt randevu oluşturmaz; yalnızca önceden saati olan kaydın randevusu silinir
@@ -2593,6 +2613,43 @@ async function suturKaydiEkle({ dikis, tarih, saat, hasta, disNo }) {
 }
 
 /**
+ * İmmediat implantta "Çekimi kim yaptı?": işlemle aynı saatte, çeken hekim adına primli "Çekim" kaydı.
+ * Ücret implantın içindedir. Çekimi zaten kayıtlı dişe ikinci kayıt (ve prim) açılmaz.
+ * Ana işlem zaten yazıldığı için hata fırlatmaz: { message, hata }.
+ */
+async function cekimKaydiEkle({ cekimDoktorId, tarih, saat, hasta, disNo, adet }) {
+  if (!cekimDoktorId) return { message: '', hata: '' };
+  if (cekimDoktorId === BASKA_HEKIM) {
+    return { message: 'Çekim kaydını dişi çeken hekim kendi hesabından ya da yönetici girmeli.', hata: '' };
+  }
+  try {
+    const kalan = cekimiKayitsizDisler(await guncelHastaKayitlari(hasta), disNo);
+    const disli = parseRecordTeeth(disNo).length > 0;
+    if (disli && kalan.length === 0) return { message: 'Çekim zaten kayıtlı, yeniden eklenmedi.', hata: '' };
+    const res = await addRecord({
+      tarih,
+      saat,
+      hasta,
+      doktorId: cekimDoktorId,
+      disNo: kalan.join(', '),
+      islem: CEKIM_ISLEM,
+      adet: kalan.length || adet || 1,
+      birimUcret: 0,
+      birlestir: false,
+      randevusuz: true,
+    });
+    const prim = Number(res.record?.toplamPrim) || 0;
+    return {
+      message: `Çekim kaydı eklendi${res.primOnayda ? `. ${PRIM_ONAY_MESAJI}` : ` (prim ${prim} ₺).`}`,
+      hata: '',
+    };
+  } catch (err) {
+    const hata = `Çekim kaydı eklenemedi, Hızlı Ekle'den "${CEKIM_ISLEM}" girin (${err?.message || 'bilinmeyen hata'}).`;
+    return { message: hata, hata };
+  }
+}
+
+/**
  * "İyileşme başlığı takıldı mı?" → Evet: başlık takılan dişler implant satırına işaretlenir (ayrı işlem kaydı açılmaz).
  * Ana işlem zaten yazıldığı için hata fırlatmaz; hata metni döner.
  */
@@ -2765,6 +2822,7 @@ export async function addRecord(payload) {
   if (dikis?.answer === 'Evet' && !dikis.doktorId) throw new Error('Dikişi atan hekimi seçiniz.');
   not = dikisNotu(not, dikis);
   const baslik = !anamnez && !isUnknownDate && baslikSorulur(islem) ? payload?.baslik : null;
+  const cekimDoktorId = !anamnez && !arsiv && !isUnknownDate && cekimSorulur(islem) ? payload?.cekimDoktorId : '';
 
   await assertKanalAraSeansAyniGun({ hasta, tarih, disNo, islem, anamnez });
 
@@ -2872,8 +2930,8 @@ export async function addRecord(payload) {
   }
 
   await ensurePatientExists(hasta, { doktorId: doktorId || '' });
-  if (arsiv) {
-    // Arşiv kaydı randevu listesine işlenmez
+  if (arsiv || payload?.randevusuz) {
+    // Arşiv kaydı ve immediat implantın çekimi randevu listesine işlenmez
   } else if (!birlesen) {
     await syncRecordToAppointment(
       {
@@ -2886,6 +2944,7 @@ export async function addRecord(payload) {
     );
   } else if (!anamnez) await randevuDislerineEkle(savedRecord);
   const dikisHata = await suturKaydiEkle({ dikis, tarih, saat: savedRecord.saat, hasta, disNo });
+  const cekim = await cekimKaydiEkle({ cekimDoktorId, tarih, saat: savedRecord.saat, hasta, disNo, adet });
   const baslikHata = await baslikIsaretle({ baslik, kayitId: savedRecord.id, disNo });
   let followUpRecord = null;
   if (followUpIslem) {
@@ -2973,6 +3032,7 @@ export async function addRecord(payload) {
   const msg = [
     baseMsg,
     dikisHata || (dikis?.answer === 'Evet' ? 'Dikiş kaydı eklendi.' : ''),
+    cekim.message,
     baslikHata,
     primOnayda ? PRIM_ONAY_MESAJI : '',
     birlikte?.message,
@@ -2987,6 +3047,7 @@ export async function addRecord(payload) {
     success: true,
     message: msg,
     dikisHata,
+    cekimHata: cekim.hata,
     baslikHata,
     birlikteHata: birlikte?.hata ? birlikte.message : '',
     birlikteKayitlar: birlikte?.kayitlar || [],
@@ -4872,7 +4933,7 @@ export async function deleteTreatmentPlanItem(id) {
 
 export async function completeTreatmentPlanItem(
   planItem,
-  { doktorId, tarih, teslimDurumu: dentinTeslim = '', labAction = '', teslimFormu = '', dikis = null, baslik = null } = {}
+  { doktorId, tarih, teslimDurumu: dentinTeslim = '', labAction = '', teslimFormu = '', dikis = null, cekimDoktorId = '', baslik = null } = {}
 ) {
   if (!planItem?.id) throw new Error('Plan kalemi bulunamadı.');
   // Ekran eski kalmış olabilir: başka yoldan tamamlanmış kalem için ikinci kayıt (ve prim) açılmaz
@@ -4933,6 +4994,7 @@ export async function completeTreatmentPlanItem(
     teslimFormu,
     labAction: meta.deliveryFollowUp ? labAction : '',
     dikis,
+    cekimDoktorId,
     baslik,
     skipPlanSync: true,
   });
@@ -5872,8 +5934,8 @@ export async function saveAppointment(payload) {
             islem,
             kategori: detectProcedureMeta(islem, tarifeList).kategori,
           };
-          // Ameliyatla eklenen dikiş kaydı randevuyla taşınır; işlemi, dişi ve dikişi atan hekim değişmez
-          if (isSutur(r.islem) && !isSutur(oldAppt.islem)) {
+          // Ameliyatla eklenen dikiş / çekim kaydı randevuyla taşınır; işlemi, dişi ve yapan hekim değişmez
+          if ((isSutur(r.islem) && !isSutur(oldAppt.islem)) || immediatCekimi(r.islem, oldAppt.islem)) {
             const { error: suturErr } = await supabase
               .from('kayitlar')
               .update({ tarih, saat: newSaatRange, hasta })
@@ -6091,7 +6153,7 @@ export async function saveAppointmentWithExtras({ ekIslemler = [], silinecekler 
 
 export async function completeAppointmentWithPrim(
   appt,
-  { withPrim, labAction = '', teslimFormu = '', simantasyonDurumu = '', dikis: dikisYaniti = null, baslik: baslikYaniti = null }
+  { withPrim, labAction = '', teslimFormu = '', simantasyonDurumu = '', dikis: dikisYaniti = null, cekimDoktorId = '', baslik: baslikYaniti = null }
 ) {
   const dikis = dikisSorulur(appt?.islem) ? dikisYaniti : null;
   const baslik = baslikSorulur(appt?.islem) ? baslikYaniti : null;
@@ -6231,6 +6293,10 @@ export async function completeAppointmentWithPrim(
   const dikisHata = alreadyExists
     ? ''
     : await suturKaydiEkle({ dikis, tarih: appt.tarih, saat: saatRange, hasta: appt.hasta, disNo: appt.disNo });
+  const cekim =
+    insertedRecordId && cekimSorulur(appt.islem)
+      ? await cekimKaydiEkle({ cekimDoktorId, tarih: appt.tarih, saat: saatRange, hasta: appt.hasta, disNo: appt.disNo, adet })
+      : { message: '', hata: '' };
   const baslikHata = insertedRecordId
     ? await baslikIsaretle({ baslik, kayitId: insertedRecordId, disNo: appt.disNo })
     : '';
@@ -6291,6 +6357,7 @@ export async function completeAppointmentWithPrim(
     : null;
   const ekMesajlar = [
     dikisHata || (!alreadyExists && dikis?.answer === 'Evet' ? 'Dikiş kaydı eklendi.' : ''),
+    cekim.message,
     baslikHata,
     birlikte?.message,
     labResult?.message,
@@ -6314,6 +6381,7 @@ export async function completeAppointmentWithPrim(
     toplamPrim: (primOnayda ? 0 : toplamPrim) + followUpPrim + (birlikte?.prim || 0),
     message: ekMesajlar ? `${baseMsg} ${ekMesajlar}` : baseMsg,
     dikisHata,
+    cekimHata: cekim.hata,
     baslikHata,
     birlikteHata: birlikte?.hata ? birlikte.message : '',
     lab: labResult,
@@ -9653,6 +9721,7 @@ export async function saveAmeliyat({
   not = '',
   gecmis = false,
   dikis = null,
+  cekimDoktorId = '',
 }) {
   if (gecmis) tarih = 'Belirsiz';
   else {
@@ -9661,6 +9730,7 @@ export async function saveAmeliyat({
     if (!doktorId) throw new Error('Ameliyatı yapan hekimi seçiniz.');
     if (!['Evet', 'Hayır'].includes(dikis?.answer)) throw new Error('"Dikiş atıldı mı?" sorusunu yanıtlayınız.');
     if (dikis.answer === 'Evet' && !dikis.doktorId) throw new Error('Dikişi atan hekimi seçiniz.');
+    if (implantlar.some((i) => i.immediat) && !cekimDoktorId) throw new Error('"Çekimi kim yaptı?" sorusunu yanıtlayınız.');
   }
   const bosDis = ekIslemler.find((e) => e.islem === CERRAHI_ISLEM.sokum && !String(e.disNo || '').trim());
   if (bosDis) throw new Error('Sökülen implantın dişini seçiniz.');
@@ -9707,6 +9777,7 @@ export async function saveAmeliyat({
 
   let yazilan = 0;
   let kayitSaati = saat;
+  let cekimMesaji = '';
   try {
     for (const is of isler) {
       const res = await addRecord({
@@ -9742,6 +9813,19 @@ export async function saveAmeliyat({
       const disNo = [...new Set(isler.flatMap((i) => parseRecordTeeth(i.disNo)))].join(', ');
       const dikisHata = await suturKaydiEkle({ dikis, tarih, saat: kayitSaati, hasta: item.hasta, disNo });
       if (dikisHata) throw new Error(dikisHata);
+      const cekilen = implantlar.filter((i) => i.immediat);
+      if (cekilen.length) {
+        const cekim = await cekimKaydiEkle({
+          cekimDoktorId,
+          tarih,
+          saat: kayitSaati,
+          hasta: item.hasta,
+          disNo: cekilen.map((i) => i.dis).join(', '),
+          adet: cekilen.length,
+        });
+        if (cekim.hata) throw new Error(cekim.hata);
+        cekimMesaji = cekim.message;
+      }
     }
     await implantRefleriniOgren(implantlar);
     if (gecmis) return { success: true, message: `${item.hasta}: geçmiş işlem kaydedildi.` };
@@ -9760,7 +9844,7 @@ export async function saveAmeliyat({
       { kismi: true }
     );
   }
-  return { success: true, message: `${item.hasta}: ameliyat kaydedildi.` };
+  return { success: true, message: `${item.hasta}: ameliyat kaydedildi. ${cekimMesaji}`.trim() };
 }
 
 // --- Ameliyat sonrası bilgilendirme formunun teslimi ---------------------------

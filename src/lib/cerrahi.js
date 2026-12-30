@@ -78,6 +78,25 @@ export const dikisSorulur = (islem) => isImplantPlacementProcedure(islem) || isI
 /** Kaydedilirken "İyileşme başlığı takıldı mı?" sorulan işlemler: implant, immediat implant */
 export const baslikSorulur = (islem) => isImplantPlacementProcedure(islem);
 
+export const CEKIM_ISLEM = 'Çekim';
+/** Doktor hesabında "Başka hekim çekti" yanıtı: o hekim adına kayıt açılamaz */
+export const BASKA_HEKIM = 'baska';
+export const isCekim = (islem) => trLower(islem).includes('çekim');
+/** Kaydedilirken "Çekimi kim yaptı?" sorulan işlem: immediat implant */
+export const cekimSorulur = (islem) => trLower(islem) === trLower(CERRAHI_ISLEM.immediat);
+/** Dişlerden klinikte çekimi henüz kaydedilmemiş olanlar (bir diş bir kez çekilir; ikinci kayıt ikinci prim olurdu) */
+export function cekimiKayitsizDisler(records, disNo) {
+  const kayitli = new Set(
+    (records || [])
+      .filter((r) => {
+        const meta = parseNoteMetadata(r.not);
+        return isCekim(r.islem) && !meta.isAnamnez && !meta.revisedTo;
+      })
+      .flatMap((r) => parseRecordTeeth(r.disNo))
+  );
+  return parseRecordTeeth(disNo).filter((d) => !kayitli.has(d));
+}
+
 export const isCerrahiAmeliyat = (islem) => AMELIYAT.has(trLower(islem));
 export const isGreftIslemi = (islem) => GREFT.has(trLower(islem));
 export const isCerrahUzmanlik = (uzmanlik) => trLower(uzmanlik) === trLower(CERRAHI_UZMANLIK);

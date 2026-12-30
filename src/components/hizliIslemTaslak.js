@@ -1,6 +1,6 @@
 // "İşlem Ekle" formundaki tek bir işlemin (taslak) kuralları. Aynı hastaya birden çok işlem birlikte girilebilir:
 // her işlem ayrı kayıttır; gün, saat, hekim, hasta, anamnez ve arşiv seçimi (ortak) hepsinde aynıdır.
-import { baslikSorulur, dikisSorulur } from '../lib/cerrahi';
+import { baslikSorulur, cekimiKayitsizDisler, cekimSorulur, dikisSorulur, isCekim } from '../lib/cerrahi';
 import { getRptStageError, isIlkOlcuIslem } from '../lib/labFlows';
 import { hekimPrimsizDonemde } from '../lib/primsizDonem';
 import { detectProcedureMeta, getDefaultImplantBrand, getImplantBrandFee } from '../lib/procedureCatalog';
@@ -21,6 +21,7 @@ import {
 } from '../lib/utils';
 import { EMPTY_BASLIK, getBaslikError } from './BaslikChoice';
 import { getBirlikteError } from './BirlikteChoice';
+import { getCekimError } from './CekimChoice';
 import { getDentinDeliveryError, resolveDentinLabAction } from './DentinDeliveryChoice';
 import { EMPTY_DIKIS, getDikisError } from './DikisChoice';
 import { hasLabAutomation } from './LabActionChoice';
@@ -37,6 +38,7 @@ export const yeniTaslak = (arsiv = false) => ({
   teslimAnswer: '',
   teslimFormu: '',
   dikis: EMPTY_DIKIS,
+  cekimDoktorId: '',
   baslik: EMPTY_BASLIK,
   abutmentDisler: [],
   birlikteYanit: null, // { anahtar, disler }: hasta ve işleme özel yanıt
@@ -129,6 +131,12 @@ export function islemSorulari(t, ortak, oncekiler = []) {
     showTeslimFormu: (meta.isDeliveryStage || Boolean(meta.deliveryFollowUp)) && !anamnez && !arsiv && teslimEdildi,
     // İmplant ve iyileşme başlığında dikiş sorulur; "Evet"te Sütür Atma kaydı işlemin arkasına eklenir
     showDikis: dikisSorulur(t.islem) && tarihliKayit,
+    // İmmediat implantta çekimi yapan hekim sorulur; çekim zaten kayıtlıysa sorulmaz
+    showCekim:
+      cekimSorulur(t.islem) &&
+      tarihliKayit &&
+      (parseRecordTeeth(t.disNo).length === 0 ||
+        cekimiKayitsizDisler([...records, ...oncekiler], t.disNo).length > 0),
     // İmplant satırına yalnızca yönetici yazabilir (veritabanı yetkisi). Geçmiş arşiv implantında da sorulur
     showBaslik: Boolean(ortak.isAdmin) && baslikSorulur(t.islem) && !anamnez && !tarihBelirsiz,
     showAbutment: isIlkOlcuIslem(t.islem) && parseRecordTeeth(t.disNo).length > 0,
@@ -157,6 +165,15 @@ export function islemHatasi(liste, i, ortak) {
   if (liste.some((d, k) => k !== i && ayniIslem(d.islem, t.islem))) {
     return `“${t.islem}” zaten eklendi. Aynı işlemin bütün dişlerini tek işlemde seçin.`;
   }
+  // İmmediat implantın çekimi "Çekimi kim yaptı?" sorusuyla eklenir; ayrıca girilirse ikinci prim olurdu
+  const disler = parseRecordTeeth(t.disNo);
+  if (
+    isCekim(t.islem) &&
+    !anamnez &&
+    liste.slice(0, i).some((o) => cekimSorulur(o.islem) && parseRecordTeeth(o.disNo).some((d) => disler.includes(d)))
+  ) {
+    return 'Bu dişin çekimi immediat implantla birlikte kaydediliyor; çekim işlemini kaldırın.';
+  }
   const s = islemSorulari(t, ortak, liste.slice(0, i));
   if (s.ceneGerekli && !ortak.kayitsiz && getSelectedToothCount(t.disNo) === 0) {
     return 'Protezin çenesini seçiniz: şemadan Üst Çene, Alt Çene, Tüm Çene ya da dişler.';
@@ -183,6 +200,7 @@ export function islemHatasi(liste, i, ortak) {
   return (
     (s.showTeslimFormu && getTeslimFormuError(t.teslimFormu)) ||
     (s.showSimanQuestion && !t.simantasyonAnswer && !anamnez && 'Lütfen "Simante edildi mi?" sorusunu yanıtlayınız.') ||
+    (s.showCekim && getCekimError(t.cekimDoktorId)) ||
     (s.showDikis && getDikisError(t.dikis)) ||
     (s.showBaslik && getBaslikError(t.baslik, t.disNo)) ||
     (s.showBirlikte && getBirlikteError(s.birlikteDisler)) ||
@@ -235,6 +253,7 @@ export function islemKaydi(t, ortak, kisiBilgisi = '') {
     teslimFormu: s.showTeslimFormu ? t.teslimFormu : '',
     simantasyonDurumu,
     dikis: s.showDikis ? t.dikis : null,
+    cekimDoktorId: s.showCekim ? t.cekimDoktorId : '',
     baslik: s.showBaslik ? t.baslik : null,
     labAction,
     planItemId: t.planItemId ?? undefined,

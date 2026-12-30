@@ -78,6 +78,8 @@ try {
     tarife(I.kapaliSinus, 500, 8000),
     tarife(I.greft, 0, 0),
     tarife(I.membran, 0, 0),
+    tarife('Çekim', 100, 700), // hasta bedeli immediat implantın içindedir, çekim kaydına yazılmaz
+    tarife('Çekim — Ön Diş (Anterior)', 50, 0),
   ];
 
   // Varsayılanlar bir kez işlenir; aynı anda gelen çağrılar Membran'ı çoğaltmaz
@@ -190,6 +192,46 @@ try {
     [I.immediat, 'Sütür Atma', 'Çekim']
   );
   assert.deepEqual(db.randevular.filter((r) => r.hasta === 'Sekiz Hasta').map((r) => r.islem), [I.immediat]);
+
+  // İmmediat implant: çekim ayrı kayıttır, primi dişi çeken hekime yazılır; ikinci kez eklenmez
+  const satirlar = (hasta) =>
+    db.kayitlar.filter((r) => r.hasta === hasta && r.tarih !== 'Belirsiz').map((r) => [r.islem, r.doktor_id, r.dis_no, r.toplam_prim, r.toplam_ucret]);
+  const hayir = { answer: 'Hayır', doktorId: '' };
+  const cek = { ...imp('14'), immediat: true };
+  await assert.rejects(isle('On Hasta', { implantlar: [cek], dikis: hayir }), /Çekimi kim yaptı/);
+  await isle('On Hasta', { implantlar: [cek, { ...cek, dis: '11', marka: 'Venüs' }, imp('36')], dikis: hayir, cekimDoktorId: 'hekim2' });
+  const on = satirlar('On Hasta');
+  assert.deepEqual(on.filter((r) => r[0] === 'Çekim'), [['Çekim', 'hekim2', '14, 11', 150, 0]]);
+  assert.deepEqual(on.filter((r) => r[0] === I.immediat).map((r) => [r[1], r[3]]), [['cerrah', 1500], ['cerrah', 1500]]);
+
+  const immediat = (hasta, ek = {}) =>
+    A.addRecord({ tarih: '2026-01-10', saat: '10:00 - 10:30', hasta, doktorId: 'cerrah', disNo: '14', islem: I.immediat, adet: 1, dikis: hayir, cekimDoktorId: 'hekim2', ...ek });
+  // Çekim önceden girilmişse (hangi çekim türü olursa olsun) ikinci kayıt ve prim yok
+  await A.addRecord({ tarih: '2026-01-10', saat: '09:00 - 09:30', hasta: 'Onbir Hasta', doktorId: 'hekim2', disNo: '14', islem: 'Kök Artığı / Komplike Çekim', adet: 1 });
+  assert.match((await immediat('Onbir Hasta')).message, /zaten kayıtlı/);
+  assert.deepEqual(satirlar('Onbir Hasta').map((r) => r[0]), ['Kök Artığı / Komplike Çekim', I.immediat]);
+  // İmplant primsiz olsa da çeken hekimin primi işlenir; doktor hesabında "başka hekim" kayıt açmaz
+  await immediat('Oniki Hasta', { primsiz: true });
+  assert.deepEqual(satirlar('Oniki Hasta').map((r) => [r[0], r[3]]), [[I.immediat, 0], ['Çekim', 100]]);
+  await immediat('Onüç Hasta', { cekimDoktorId: 'baska' });
+  assert.deepEqual(satirlar('Onüç Hasta').map((r) => r[0]), [I.immediat]);
+
+  // "Geldi": çekim randevu açmaz, randevuyla taşınır, düzenlenince randevuyu değiştirmez, randevuyla silinir
+  const r14 = { id: 'r14', tarih: '2026-01-10', baslangicSaati: '15:00', bitisSaati: '15:30', hasta: 'Ondört Hasta', doktorId: 'cerrah', disNo: '14', islem: I.immediat, not: '' };
+  db.randevular.push({ ...randevu, id: 'r14', hasta: r14.hasta, islem: I.immediat, dis_no: '14', baslangic_saati: '15:00', bitis_saati: '15:30', not_text: '' });
+  await A.completeAppointmentWithPrim(r14, { withPrim: true, dikis: { answer: 'Evet', doktorId: 'cerrah' }, cekimDoktorId: 'hekim2' });
+  const beklenen = [[I.immediat, 'cerrah', '14', 1500, 0], ['Sütür Atma', 'cerrah', '14', 0, 0], ['Çekim', 'hekim2', '14', 100, 0]];
+  assert.deepEqual(satirlar(r14.hasta), beklenen);
+  await A.saveAppointment({ ...r14, baslangicSaati: '16:00', bitisSaati: '16:30', durum: 'Tamamlandı' });
+  assert.deepEqual(satirlar(r14.hasta), beklenen);
+  const cekim14 = db.kayitlar.find((r) => r.hasta === r14.hasta && r.islem === 'Çekim');
+  assert.equal(cekim14.saat, '16:00 - 16:30');
+  const randevu14 = () => db.randevular.filter((r) => r.hasta === r14.hasta).map((r) => [r.islem, r.doktor_id, r.baslangic_saati]);
+  await A.updateRecord({ id: cekim14.id, tarih: cekim14.tarih, saat: cekim14.saat, hasta: r14.hasta, doktorId: 'hekim3', disNo: '14', islem: 'Çekim', adet: 1, birimPrim: 100, birimUcret: 0, not: '' });
+  assert.equal(db.kayitlar.find((r) => r.id === cekim14.id).doktor_id, 'hekim3');
+  assert.deepEqual(randevu14(), [[I.immediat, 'cerrah', '16:00']]);
+  await A.deleteAppointment('r14');
+  assert.deepEqual(satirlar(r14.hasta), []);
 } finally {
   await vite.close();
 }

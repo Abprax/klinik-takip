@@ -4,7 +4,7 @@ import { MONTHS_TR } from './lib/constants';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { APP_VERSION, checkForAppUpdate, isNativeUpdatable } from './lib/updater';
 import { DEFAULT_UI_ZOOM, applyUiZoom, readUiZoom, saveUiZoom, stepUiZoom } from './lib/uiZoom';
-import { baslikSorulur, cerrahiRandevuTaslagi, dikisSorulur, findCerrahiItem, hesaplaCerrahiDurum, isAmeliyatRandevusu } from './lib/cerrahi';
+import { baslikSorulur, cekimSorulur, cerrahiRandevuTaslagi, dikisSorulur, findCerrahiItem, hesaplaCerrahiDurum, isAmeliyatRandevusu } from './lib/cerrahi';
 import { isHamMacrodentalRandevu, macrodentalIslemOner } from './lib/macrodentalIslem';
 import { findOrtoItem, isOrtoKategori, ORTO_CENELER, ortoVarsayilanIslem } from './lib/orto';
 import { detectProcedureMeta, getDeliveryFollowUpIslem, getOrtoPrimOrani } from './lib/procedureCatalog';
@@ -102,6 +102,7 @@ import DentinDeliveryChoice, {
   TESLIM_EDILDI,
 } from './components/DentinDeliveryChoice';
 import TeslimFormuChoice, { getTeslimFormuError } from './components/TeslimFormuChoice';
+import CekimChoice, { getCekimError } from './components/CekimChoice';
 import DikisChoice, { EMPTY_DIKIS, getDikisError } from './components/DikisChoice';
 import AbutmentDisleriChoice from './components/AbutmentDisleriChoice';
 import BirlikteChoice, { getBirlikteError } from './components/BirlikteChoice';
@@ -1562,6 +1563,7 @@ export default function App() {
     arrivalRptError ||
     (arrivalShowTeslimFormu ? getTeslimFormuError(arrivalPrompt.teslimFormu) : '') ||
     (arrivalShowSiman ? getSimanError(arrivalPrompt.siman) : '') ||
+    (arrivalPrompt?.needsCekim ? getCekimError(arrivalPrompt.cekimDoktorId) : '') ||
     (arrivalPrompt?.needsDikis ? getDikisError(arrivalPrompt.dikis) : '') ||
     (arrivalPrompt?.needsBaslik ? getBaslikError(arrivalPrompt.baslik, arrivalPrompt.appt.disNo) : '') ||
     (arrivalPrompt?.birlikteAdaylar.length ? getBirlikteError(arrivalPrompt.birlikte) : '');
@@ -1582,6 +1584,7 @@ export default function App() {
         teslimFormu: arrivalShowTeslimFormu ? arrivalPrompt?.teslimFormu || '' : '',
         simantasyonDurumu: arrivalShowSiman ? buildSimanText(arrivalPrompt?.siman) : '',
         dikis: arrivalPrompt?.needsDikis ? arrivalPrompt.dikis : null,
+        cekimDoktorId: arrivalPrompt?.needsCekim ? arrivalPrompt.cekimDoktorId : '',
         baslik: arrivalPrompt?.needsBaslik ? arrivalPrompt.baslik : null,
       });
       setScheduleAppointments((prev) =>
@@ -1590,7 +1593,7 @@ export default function App() {
       setPatientsLoaded(false);
       await loadAppData(year, month);
       loadTodayDashboard({ silent: true });
-      showToast(res.message || 'İşlem kaydedildi.', res.lab?.error || res.dikisHata || res.baslikHata || res.birlikteHata ? 'error' : 'success');
+      showToast(res.message || 'İşlem kaydedildi.', res.lab?.error || res.dikisHata || res.cekimHata || res.baslikHata || res.birlikteHata ? 'error' : 'success');
       refreshChangeRequestCount();
       await refreshOpenPatientDetail();
       await kardesIslemSor(appt);
@@ -1846,6 +1849,8 @@ export default function App() {
       siman: { ...EMPTY_SIMAN },
       needsDikis,
       dikis: EMPTY_DIKIS,
+      needsCekim: cekimSorulur(appt.islem),
+      cekimDoktorId: '',
       // İmplant satırına yalnızca yönetici yazabilir (veritabanı yetkisi)
       needsBaslik: isAdmin && baslikSorulur(appt.islem),
       baslik: EMPTY_BASLIK,
@@ -2786,6 +2791,15 @@ export default function App() {
               <SimanChoice
                 value={arrivalPrompt.siman}
                 onChange={(v) => setArrivalPrompt((s) => (s ? { ...s, siman: v } : s))}
+                compact
+              />
+            )}
+            {arrivalPrompt.needsCekim && (
+              <CekimChoice
+                id="randevuCekimDoktor"
+                value={arrivalPrompt.cekimDoktorId}
+                onChange={(v) => setArrivalPrompt((s) => (s ? { ...s, cekimDoktorId: v } : s))}
+                doctors={doctors}
                 compact
               />
             )}

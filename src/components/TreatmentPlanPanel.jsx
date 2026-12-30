@@ -43,9 +43,10 @@ import DentinDeliveryChoice, {
 } from './DentinDeliveryChoice';
 import TeslimFormuChoice, { getTeslimFormuError } from './TeslimFormuChoice';
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
+import CekimChoice, { getCekimError } from './CekimChoice';
 import DikisChoice, { EMPTY_DIKIS, getDikisError } from './DikisChoice';
 import BaslikChoice, { EMPTY_BASLIK, getBaslikError } from './BaslikChoice';
-import { baslikSorulur, dikisSorulur } from '../lib/cerrahi';
+import { baslikSorulur, cekimSorulur, dikisSorulur } from '../lib/cerrahi';
 import { useRole } from '../lib/role';
 import { KanalUstuDolguBanner } from './SharedUI';
 import TreatmentPlanBrushModal from './TreatmentPlanBrushModal';
@@ -276,6 +277,8 @@ export default function TreatmentPlanPanel({
         isDelivery,
         asksDikis,
         dikis: EMPTY_DIKIS,
+        asksCekim: cekimSorulur(item.islem),
+        cekimDoktorId: '',
         asksBaslik,
         baslik: EMPTY_BASLIK,
         value: followUpIslem ? { teslim: '', labAction: '' } : null,
@@ -293,13 +296,14 @@ export default function TreatmentPlanPanel({
         labAction: dentinValue ? resolveDentinLabAction(dentinValue) : '',
         teslimFormu: prompt?.teslimFormu || '',
         dikis: prompt?.dikis || null,
+        cekimDoktorId: prompt?.cekimDoktorId || '',
         baslik: prompt?.baslik || null,
       });
       showToast(
         res?.message && res.message !== 'İşlem başarıyla kaydedildi.'
           ? res.message
           : `"${item.islem}" yapılan işlemlere aktarıldı.`,
-        res?.dikisHata || res?.baslikHata ? 'error' : 'success'
+        res?.dikisHata || res?.cekimHata || res?.baslikHata ? 'error' : 'success'
       );
       await onChanged?.();
     } catch (err) {
@@ -505,6 +509,7 @@ export default function TreatmentPlanPanel({
   const dentinPromptError = dentinPrompt
     ? (dentinPrompt.value ? getDentinDeliveryError(dentinPrompt.value, dentinPrompt.followUpIslem) : '') ||
       (promptShowsTeslimFormu ? getTeslimFormuError(dentinPrompt.teslimFormu) : '') ||
+      (dentinPrompt.asksCekim ? getCekimError(dentinPrompt.cekimDoktorId) : '') ||
       (dentinPrompt.asksDikis ? getDikisError(dentinPrompt.dikis) : '') ||
       (dentinPrompt.asksBaslik ? getBaslikError(dentinPrompt.baslik, dentinPrompt.item.disNo) : '')
     : '';
@@ -530,6 +535,15 @@ export default function TreatmentPlanPanel({
               <TeslimFormuChoice
                 value={dentinPrompt.teslimFormu}
                 onChange={(v) => setDentinPrompt((s) => (s ? { ...s, teslimFormu: v } : s))}
+                compact
+              />
+            )}
+            {dentinPrompt.asksCekim && (
+              <CekimChoice
+                id="planCekimDoktor"
+                value={dentinPrompt.cekimDoktorId}
+                onChange={(v) => setDentinPrompt((s) => (s ? { ...s, cekimDoktorId: v } : s))}
+                doctors={doctors}
                 compact
               />
             )}
@@ -567,6 +581,7 @@ export default function TreatmentPlanPanel({
                     value: dentinPrompt.value,
                     teslimFormu: promptShowsTeslimFormu ? dentinPrompt.teslimFormu : '',
                     dikis: dentinPrompt.asksDikis ? dentinPrompt.dikis : null,
+                    cekimDoktorId: dentinPrompt.cekimDoktorId,
                     baslik: dentinPrompt.asksBaslik ? dentinPrompt.baslik : null,
                   })
                 }

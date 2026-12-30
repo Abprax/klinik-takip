@@ -2,11 +2,14 @@
 // Bir randevuda yapılacak her işlem `randevular` tablosunda ayrı satırdır: gün, saat, hasta ve hekim ortaktır,
 // işlem / diş / not satıra özeldir. Prim, orto, cerrahi, protez ve lab akışları tek işlemli satırla çalışmaya
 // devam eder. Buradaki kurallar "hangi satır, hangi işlem kaydına ait" sorusunu yanıtlar.
-import { isSutur } from './cerrahi';
+import { cekimSorulur, isCekim, isSutur } from './cerrahi';
 import { parseTimeRange } from './utils';
 
 const kucuk = (v) => String(v || '').trim().toLocaleLowerCase('tr-TR');
 export const ayniIslem = (a, b) => Boolean(kucuk(a)) && kucuk(a) === kucuk(b);
+
+/** Kayıt, immediat implantla birlikte eklenen çekim mi? (kendi randevu satırı yoktur, hekimi farklı olabilir) */
+export const immediatCekimi = (kayitIslem, randevuIslem) => cekimSorulur(randevuIslem) && isCekim(kayitIslem);
 
 /** Aynı randevunun henüz yapılmamış öteki işlemleri (aynı gün, saat, hasta ve hekim). */
 export function planliKardesler(appt, randevular = []) {
@@ -40,10 +43,13 @@ export function randevuKayitlari(appt, kayitlar = [], { kardesVar = false, tamam
   });
   const ayni = saattekiler.filter((r) => ayniIslem(r.islem, appt.islem));
   if (ayni.length > 0) {
-    // İşlemin arkasına eklenen dikiş kaydı da randevuyla birlikte hareket eder
-    const dikisler =
-      dikisSorulan && !kardesVar ? saattekiler.filter((r) => isSutur(r.islem) && !ayni.includes(r)) : [];
-    return [...ayni, ...dikisler];
+    // İşlemin arkasına eklenen dikiş ve çekim kaydı da randevuyla birlikte hareket eder
+    const ekler = kardesVar
+      ? []
+      : saattekiler.filter(
+          (r) => !ayni.includes(r) && ((dikisSorulan && isSutur(r.islem)) || immediatCekimi(r.islem, appt.islem))
+        );
+    return [...ayni, ...ekler];
   }
   return tamamlanmis && !kardesVar ? saattekiler : [];
 }

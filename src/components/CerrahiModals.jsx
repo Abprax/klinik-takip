@@ -54,6 +54,7 @@ import { buildWaMeUrl, normalizeTurkishPhoneToE164 } from '../lib/whatsappRemind
 import AutocompleteInput from './AutocompleteInput';
 import { bilgiDurumGorunumu } from './CerrahiShared';
 import DoctorSelect from './DoctorSelect';
+import CekimChoice from './CekimChoice';
 import DikisChoice, { EMPTY_DIKIS } from './DikisChoice';
 import { ChipGroup, Field, ORTO_INPUT as INPUT, OrtoModal as Modal } from './OrtoShared';
 import PhoneInput from './PhoneInput';
@@ -532,6 +533,7 @@ function ameliyatForm(item, randevu, cerrahId) {
     not: notMeta.cleanNote,
     gecmis: false,
     dikis: EMPTY_DIKIS,
+    cekimDoktorId: '',
     seciliMevcut: [], // işlem yapılacak, hastada zaten olan implant dişleri
   };
 }
@@ -916,6 +918,15 @@ function AmeliyatModal({ item, randevu, items, katalog, tarife = [], doctors, ce
       <Field label="Not">
         <input type="text" value={f.not} onChange={(e) => set({ not: e.target.value })} placeholder="Örn: 35 Ncm tork, kapama vidası takıldı" className={INPUT} />
       </Field>
+      {!f.gecmis && f.implantlar.some((i) => i.immediat) && (
+        <CekimChoice
+          id="ameliyatCekimDoktor"
+          value={f.cekimDoktorId}
+          onChange={(cekimDoktorId) => set({ cekimDoktorId })}
+          doctors={doctors}
+          compact
+        />
+      )}
       {!f.gecmis && (
         <DikisChoice
           id="ameliyatDikisDoktor"

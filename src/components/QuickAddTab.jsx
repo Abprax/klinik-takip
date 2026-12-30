@@ -40,7 +40,7 @@ import {
   toIsoDateLocal,
 } from '../lib/utils';
 import { addPayment, addRecord, getPatientDetail } from '../lib/api';
-import { baslikSorulur, dikisSorulur } from '../lib/cerrahi';
+import { baslikSorulur, cekimSorulur, dikisSorulur } from '../lib/cerrahi';
 import { buildProtezVakalari } from '../lib/protezVakalari';
 import ActiveProtezQuickBar from './ActiveProtezQuickBar';
 import AbutmentDisleriChoice from './AbutmentDisleriChoice';
@@ -48,6 +48,7 @@ import AutocompleteInput from './AutocompleteInput';
 import BirlikteChoice from './BirlikteChoice';
 import DoctorSelect from './DoctorSelect';
 import IslemSekmeleri from './IslemSekmeleri';
+import CekimChoice from './CekimChoice';
 import DikisChoice, { EMPTY_DIKIS } from './DikisChoice';
 import BaslikChoice, { EMPTY_BASLIK } from './BaslikChoice';
 import Odontogram from './Odontogram';
@@ -117,6 +118,7 @@ export default function QuickAddTab({
   const [teslimAnswer, setTeslimAnswer] = useState('');
   const [teslimFormu, setTeslimFormu] = useState('');
   const [dikis, setDikis] = useState(EMPTY_DIKIS);
+  const [cekimDoktorId, setCekimDoktorId] = useState('');
   const [baslik, setBaslik] = useState(EMPTY_BASLIK);
   const [abutmentDisler, setAbutmentDisler] = useState([]);
   const [birlikteYanit, setBirlikteYanit] = useState(null); // { anahtar, disler }: hasta ve işleme özel yanıt
@@ -396,6 +398,7 @@ export default function QuickAddTab({
     }
     setSelectedIslem(islemAdi);
     if (!dikisSorulur(islemAdi)) setDikis(EMPTY_DIKIS);
+    if (!cekimSorulur(islemAdi)) setCekimDoktorId('');
     if (!baslikSorulur(islemAdi)) setBaslik(EMPTY_BASLIK);
     if (!isIlkOlcuIslem(islemAdi)) setAbutmentDisler([]);
     setLabAction(arsiv ? 'none' : 'done');
@@ -517,6 +520,7 @@ export default function QuickAddTab({
     teslimAnswer,
     teslimFormu,
     dikis,
+    cekimDoktorId,
     baslik,
     abutmentDisler,
     birlikteYanit,
@@ -551,6 +555,7 @@ export default function QuickAddTab({
     showSimanQuestion,
     showTeslimFormu,
     showDikis,
+    showCekim,
     showBaslik,
     showAbutment,
     birlikte,
@@ -584,6 +589,7 @@ export default function QuickAddTab({
     setTeslimAnswer(t.teslimAnswer);
     setTeslimFormu(t.teslimFormu);
     setDikis(t.dikis);
+    setCekimDoktorId(t.cekimDoktorId);
     setBaslik(t.baslik);
     setAbutmentDisler(t.abutmentDisler);
     setBirlikteYanit(t.birlikteYanit);
@@ -655,6 +661,7 @@ export default function QuickAddTab({
     (showTeslimFormu ? 1 : 0) +
     (showLabQuestion ? 1 : 0) +
     (showDikis ? 1 : 0) +
+    (showCekim ? 1 : 0) +
     (showBaslik ? 1 : 0) +
     (showAbutment ? 1 : 0) +
     (showBirlikte ? 1 : 0);
@@ -735,7 +742,7 @@ export default function QuickAddTab({
         showToast(
           [
             `Kaydedildi: ${sonuclar.map((x) => x.islem).join(', ')}.`,
-            ...sonuclar.flatMap(({ res }) => [res.dikisHata, res.baslikHata, res.birlikteHata]).filter(Boolean),
+            ...sonuclar.flatMap(({ res }) => [res.dikisHata, res.cekimHata, res.baslikHata, res.birlikteHata]).filter(Boolean),
             `Kaydedilemedi: ${kalan[0].islem} (${err.message || 'bilinmeyen hata'}). Kalan işlemler formda duruyor, düzeltip yeniden kaydedin.`,
           ].join(' '),
           'error'
@@ -767,7 +774,7 @@ export default function QuickAddTab({
 
       const hataVar =
         Boolean(odemeHatasi) ||
-        sonuclar.some(({ res }) => res.lab?.error || res.dikisHata || res.baslikHata || res.birlikteHata);
+        sonuclar.some(({ res }) => res.lab?.error || res.dikisHata || res.cekimHata || res.baslikHata || res.birlikteHata);
       showToast(kayitMesaji(sonuclar) + odemeHatasi, hataVar ? 'error' : 'success');
 
       // Reset form fields while preserving date & doctor
@@ -1263,6 +1270,10 @@ export default function QuickAddTab({
                 ))}
               </div>
             </div>
+          )}
+
+          {showCekim && (
+            <CekimChoice id="hizliCekimDoktor" value={cekimDoktorId} onChange={setCekimDoktorId} doctors={doctors} />
           )}
 
           {showDikis && (
