@@ -63,7 +63,7 @@ basmak zorunda kalmasın: her kontrolde film çekildiği için film gelince kont
 - Yalnızca bugünkü ya da ileri tarihli, "Planlandı" durumundaki randevu takibi bırakır. Randevu silinir, iptal edilir
   ya da günü geçtiği halde işlemi girilmezse takip kendiliğinden geri başlar.
 - Takip kaldığı yerden sürer: arada kontrol günü geçtiyse kontrol gecikmiş görünür.
-- **Başlık süresi:** başlığın takıldığı günden sonra 10 gün (öneri, onay bekliyor). Bu sürede 1. ölçü için "randevu
+- **Başlık süresi:** başlığın takıldığı günden sonra 10 gün (Egemen onayladı). Bu sürede 1. ölçü için "randevu
   verilecek" uyarısı çıkmaz. Dikiş atıldıysa dikiş alımı hatırlatması bugünkü gibi 7-10. günde çıkar.
 
 ### Film eksik
@@ -98,7 +98,8 @@ basmak zorunda kalmasın: her kontrolde film çekildiği için film gelince kont
   Klinikteki hesaplar okur, yalnızca yönetici yazar. Tam yedeklemeye ve geri yüklemeye eklenir.
 - Tablo yoksa ya da okunamazsa otomatik kural çalışır, elle karar düğmeleri gizlenir.
 - Film eklenince, onaylanınca, düzenlenince, silinince ya da taşınınca cerrahi verisi yenilenir.
-- Hasta bilgilendirme formundaki "en az 4,5 ay, genellikle 6 ay" ifadesi "6 ay" olur.
+- Hasta bilgilendirme formundaki "en az 4,5 ay, genellikle 6 ay" ifadesi "6 ay" olur; ilk kontrol
+  tarihi de dikişten değil ameliyattan 1 ay sonrası yazılır.
 - Canlıya SQL uygulanmadan önce tam yedek alınır, erişim kuralları geri alınan işlemle (ROLLBACK) denenir.
 - Güncellenmemiş EXE ve APK eski davranışı sürdürür, veriyi bozmaz.
 
