@@ -46,4 +46,4 @@ Kalem bazında indirim dağıtımı, teklif çıktısı, taksit, eski teklifleri
    `src/lib/__tests__/teklifFiyati.test.js`.
 3. `src/lib/api.js`: `setTeklifFiyati`, `teklifiKartaIsle`, hasta eşlemesi, kabul iletisi, bekleyen teklif tutarı.
 4. Ekranlar: plan panelindeki şerit, hızlı planlama altındaki alan, ödeme kartındaki bilgi satırı.
-5. Veri: Fadime ve Ömer Altuntaş'ın kart tutarları teklife çevrilir; Kadriye Ak'a 37.000 TL yazılır.
+5. Veri: karta toplam yazılarak girilmiş, karar bekleyen teklifler plana verilen fiyat olarak çevrilir.

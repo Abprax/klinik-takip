@@ -7,7 +7,7 @@ const kabul = { durum: 'kabul', kararTarihi: '2026-12-31' };
 const fiyat = (ek = {}) => ({ fiyat: 37000, listeToplami: 41000, kartToplami: 0, odemeId: '', ...ek });
 
 describe('indirimHesapla', () => {
-  it('Kadriye Ak örneği: 41.000 listeye 37.000 → 4.000 (%9,8)', () => {
+  it('41.000 listeye 37.000 → 4.000 (%9,8)', () => {
     const r = indirimHesapla(41000, 37000);
     expect(r.tutar).toBe(4000);
     expect(r.yuzde).toBeCloseTo(9.756, 2);
