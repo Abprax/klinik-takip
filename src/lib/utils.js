@@ -1215,6 +1215,15 @@ export function setAdetTag(notText, adet = 0) {
   return adet >= 1 ? `[Adet: ${adet}] ${raw}`.trim() : raw;
 }
 
+/**
+ * Plan kaleminin yapılan işlemle diş diş kapatılacak dişleri. Detpol tek seanstır: "Tüm Çene" yazılsa da
+ * boş döner, kayıtta hangi dişler yazılı olursa olsun kalem bütün olarak kapanır.
+ */
+export function getPlanKapanisDisleri(plan) {
+  if (/^detpol/i.test(String(plan?.islem || '').trim())) return [];
+  return parseRecordTeeth(plan?.disNo);
+}
+
 export function getSelectedToothCount(disNoStr) {
   return parseRecordTeeth(disNoStr).length;
 }

@@ -129,6 +129,7 @@ import {
   getDisSimantasyonUnitPrim,
   getKanalUstuDolguValidationError,
   getNearest15MinSlot,
+  getPlanKapanisDisleri,
   getProcedureDefaultFee,
   getProcedureUnitPrim,
   getProtezDeliveryUnitPrim,
@@ -3162,7 +3163,7 @@ async function syncTreatmentPlansOnRecordAdded({ hasta, islem, disNo, recordId, 
   let done = 0;
 
   const completeOne = async (plan, { force }) => {
-    const planTeeth = parseRecordTeeth(plan.disNo);
+    const planTeeth = getPlanKapanisDisleri(plan);
     if (planTeeth.length === 0) {
       // Dişsiz plan (örn. Detpol): açıkça seçildiyse ya da işlem adı birebir aynıysa tamamlanır
       const exact =

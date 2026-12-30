@@ -84,6 +84,17 @@ const PROSTHESIS_BRUSH_IDS = SABIT_PROTEZ_BRUSHES.map((b) => b.id);
 const hareketliTuru = (id) => HAREKETLI_TURLERI.find((t) => t.id === id) || null;
 const digerTuru = (id) => DIGER_TURLERI.find((t) => t.id === id) || null;
 
+// Detpol dişe işaretlenmez: düğmeye basınca iki çene birden tek seans olarak plana girer
+const DETPOL = {
+  id: 'detpol',
+  label: 'Detpol',
+  islem: 'Detpol (Diş Taşı Temizliği & Polisaj)',
+  disNo: 'Tüm Çene (Alt + Üst)',
+  badge: 'Det',
+  colorCls: 'border-teal-300 bg-teal-50 text-teal-800',
+  activeCls: 'border-teal-700 bg-teal-700 text-white ring-2 ring-teal-500/30',
+};
+
 const CENELER = [
   { id: 'ust', label: 'Üst Çene', teeth: FDI_UPPER },
   { id: 'alt', label: 'Alt Çene', teeth: FDI_LOWER },
@@ -124,6 +135,7 @@ export default function TreatmentPlanBrushModal({
   const [hareketli, setHareketli] = useState(BOS_HAREKETLI);
   // Çene bazlı "diğer protez" (gece plağı, geçici): 'ust:gece_plagi' biçiminde anahtarlar
   const [digerProtez, setDigerProtez] = useState([]);
+  const [detpol, setDetpol] = useState(false);
   const [destekModu, setDestekModu] = useState(false);
   const [feeOverrides, setFeeOverrides] = useState({});
   const [showPrimaryTeeth, setShowPrimaryTeeth] = useState(false);
@@ -143,6 +155,7 @@ export default function TreatmentPlanBrushModal({
     setVerilenFiyat('');
     setHareketli(BOS_HAREKETLI);
     setDigerProtez([]);
+    setDetpol(false);
     setDestekModu(false);
     setFeeOverrides({});
     setShiftTargetTooth(null);
@@ -241,8 +254,23 @@ export default function TreatmentPlanBrushModal({
         });
       });
     });
+
+    if (detpol) {
+      items.push({
+        itemKey: DETPOL.id,
+        brushId: DETPOL.id,
+        badge: DETPOL.badge,
+        label: DETPOL.label,
+        islem: DETPOL.islem,
+        disNo: DETPOL.disNo,
+        teeth: [],
+        adet: 1,
+        defaultFee: getProcedureDefaultFee(DETPOL.islem, tarife),
+        removal: { type: 'detpol' },
+      });
+    }
     return items;
-  }, [draftMap, hareketli, digerProtez, tarife]);
+  }, [draftMap, hareketli, digerProtez, detpol, tarife]);
 
   const resolvedPlanItems = useMemo(
     () =>
@@ -267,8 +295,8 @@ export default function TreatmentPlanBrushModal({
   const { previewOdontogramMap, hareketliCizim } = useMemo(() => {
     const today = toIsoDateLocal(new Date());
 
-    // Diğer protezler (gece plağı, geçici) şemada bir şey boyamaz; önizlemeye girmez
-    const syntheticDraftRecords = resolvedPlanItems.filter((it) => it.removal?.type !== 'diger').map((it, idx) => ({
+    // Diğer protezler (gece plağı, geçici) ve detpol şemada bir şey boyamaz; önizlemeye girmez
+    const syntheticDraftRecords = resolvedPlanItems.filter((it) => !['diger', 'detpol'].includes(it.removal?.type)).map((it, idx) => ({
       // Sıfır dolgulu sıra: önizlemede söküm, aynı günkü yeni protezden önce işlensin
       id: `draft-plan-${String(idx).padStart(3, '0')}-${it.itemKey}`,
       tarih: today,
@@ -338,6 +366,7 @@ export default function TreatmentPlanBrushModal({
     setDraftMap({});
     setHareketli(BOS_HAREKETLI);
     setDigerProtez([]);
+    setDetpol(false);
     setFeeOverrides({});
     setShiftTargetTooth(null);
     setDestekModu(false);
@@ -403,6 +432,7 @@ export default function TreatmentPlanBrushModal({
     if (!removal) return;
     if (removal.type === 'hareketli') setHareketli((prev) => ({ ...prev, [removal.ceneId]: null }));
     else if (removal.type === 'diger') setDigerProtez((prev) => prev.filter((k) => k !== removal.key));
+    else if (removal.type === 'detpol') setDetpol(false);
   };
 
   const handleToggleTooth = (num) => {
@@ -687,6 +717,25 @@ export default function TreatmentPlanBrushModal({
                 </button>
               );
             })}
+
+            <button
+              type="button"
+              onClick={() => setDetpol((v) => !v)}
+              aria-pressed={detpol}
+              title="Alt ve üst çene birlikte plana eklenir"
+              className={`px-2.5 py-2 rounded-xl border text-sm font-semibold transition flex items-center gap-2 text-left ${
+                detpol ? DETPOL.activeCls : `${DETPOL.colorCls} hover:opacity-90`
+              }`}
+            >
+              <span
+                className={`w-6 h-6 rounded-lg flex items-center justify-center text-xs font-extrabold shrink-0 ${
+                  detpol ? 'bg-white/20 text-white' : 'bg-white/90 text-slate-800'
+                }`}
+              >
+                {DETPOL.badge}
+              </span>
+              <span className="truncate">{DETPOL.label}</span>
+            </button>
 
             <button
               type="button"
