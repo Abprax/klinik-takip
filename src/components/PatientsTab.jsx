@@ -242,6 +242,7 @@ export default function PatientsTab({
   onRefreshOverview,
   onTeklifHaberVer,
   onTeklifKarar,
+  onTeklifDegisti,
   onEditRecord,
   onDeleteRecord,
   onOpenLightbox,
@@ -915,6 +916,16 @@ export default function PatientsTab({
           tarife={tarife}
           patientRecords={d.records || []}
           plans={d.treatmentPlans || []}
+          teklif={profile.teklifTakip || null}
+          teklifFiyat={profile.teklifFiyat || null}
+          payments={d.payments || []}
+          onTeklifHaberVer={
+            onTeklifHaberVer
+              ? () => onTeklifHaberVer([{ ...profile, hastaAdi: d.hastaAdi }], 'tekil')
+              : undefined
+          }
+          onTeklifKarar={onTeklifKarar}
+          onTeklifDegisti={onTeklifDegisti}
           onCompletePlan={(planItem) => openRecordModalForPlan(planItem)}
           onChanged={async () => {
             await onPatientRecordAdded?.();

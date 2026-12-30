@@ -130,3 +130,52 @@ export function sonHaberMetni(teklif) {
   const tip = HABER_TIPI_ETIKET[teklif.sonHaberTipi] || 'Haber verildi';
   return `${isoToTr(teklif.sonHaberTarihi)} · ${tip}`;
 }
+
+const kurus = (n) => Math.round((Number(n) || 0) * 100) / 100;
+
+/** Elle yazılan fiyatı okur: "37.000", "37 000 ₺", "37000,50" → sayı. Okunamazsa 0. */
+export function fiyatOku(metin) {
+  let v = String(metin ?? '').replace(/[\s₺]/g, '');
+  if (/^\d{1,3}(\.\d{3})+(,\d*)?$/.test(v)) v = v.replace(/\./g, '');
+  const n = Number(v.replace(',', '.'));
+  return Number.isFinite(n) && n > 0 ? kurus(n) : 0;
+}
+
+/** Plan panelindeki fiyat şeridi görünür mü? Görünürse karar düğmeleri ödeme kartında tekrarlanmaz. */
+export function teklifSeridiGorunur(teklifFiyat, plans = []) {
+  return Boolean(teklifFiyat) || plans.some((p) => p.durum === 'Planlandı' || p.durum === 'Onaylandı');
+}
+
+/** Listeye göre indirim { tutar, yuzde }; liste yoksa ya da fiyat listeden düşük değilse null. */
+export function indirimHesapla(liste, fiyat) {
+  const tutar = kurus(kurus(liste) - kurus(fiyat));
+  if (!(kurus(liste) > 0) || !(kurus(fiyat) > 0) || tutar < 1) return null;
+  return { tutar, yuzde: (tutar / kurus(liste)) * 100 };
+}
+
+/**
+ * Hastaya verilen fiyatın plan ve ödeme kartı karşısındaki durumu.
+ *  teklifFiyat: { fiyat, listeToplami, kartToplami, odemeId } (hasta kartından) | null
+ *  guncelListe: planın bugünkü liste toplamı
+ *  kartSatirlari: hastanın kendi ödeme kartı satırları
+ * Kabul / redden sonra liste, fiyatın verildiği andaki listedir: tamamlanan kalemler indirimi değiştirmez.
+ */
+export function teklifFiyatOzeti({ teklif = null, teklifFiyat = null, guncelListe = 0, kartSatirlari = [] } = {}) {
+  const durum = teklif?.durum || '';
+  const fiyat = kurus(teklifFiyat?.fiyat);
+  const guncel = kurus(guncelListe);
+  const verilen = kurus(teklifFiyat?.listeToplami);
+  const kararVerildi = durum === 'kabul' || durum === 'red';
+  const liste = fiyat > 0 && kararVerildi ? verilen : guncel;
+  const genel = kartSatirlari.filter((p) => !p.ortoTur);
+  const kartArtisi = kurus(genel.reduce((t, p) => t + (Number(p.toplamTutar) || 0), 0) - kurus(teklifFiyat?.kartToplami));
+  const satirVar = Boolean(teklifFiyat?.odemeId) && genel.some((p) => p.id === teklifFiyat.odemeId);
+  return {
+    durum,
+    fiyat,
+    liste,
+    indirim: indirimHesapla(liste, fiyat),
+    planDegisti: durum === 'bekliyor' && fiyat > 0 && Math.abs(guncel - verilen) >= 1,
+    kartaIslenmedi: durum === 'kabul' && fiyat > 0 && !satirVar && kartArtisi < fiyat,
+  };
+}

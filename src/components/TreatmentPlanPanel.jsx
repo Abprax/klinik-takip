@@ -47,8 +47,11 @@ import CekimChoice, { getCekimError } from './CekimChoice';
 import DikisChoice, { EMPTY_DIKIS, getDikisError } from './DikisChoice';
 import BaslikChoice, { EMPTY_BASLIK, getBaslikError } from './BaslikChoice';
 import { baslikSorulur, cekimSorulur, dikisSorulur } from '../lib/cerrahi';
+import { computeOfferList } from '../lib/paymentCard';
 import { useRole } from '../lib/role';
+import { teklifSeridiGorunur } from '../lib/teklifTakip';
 import { KanalUstuDolguBanner } from './SharedUI';
+import TeklifFiyatSeridi from './TeklifFiyatSeridi';
 import TreatmentPlanBrushModal from './TreatmentPlanBrushModal';
 import UnifiedProcedurePicker from './UnifiedProcedurePicker';
 
@@ -113,6 +116,13 @@ export default function TreatmentPlanPanel({
   tarife = [],
   patientRecords = [],
   plans = [],
+  // Hastaya verilen fiyat ve karar takibi (hasta kartından); payments hastanın ödeme kartı satırlarıdır
+  teklif = null,
+  teklifFiyat = null,
+  payments = [],
+  onTeklifHaberVer,
+  onTeklifKarar,
+  onTeklifDegisti,
   // "Yapıldı İşle": hastanın normal "Yeni İşlem Ekle" penceresini plan bilgileriyle açar
   onCompletePlan,
   onChanged,
@@ -120,7 +130,7 @@ export default function TreatmentPlanPanel({
   hideLoading,
   showToast,
 }) {
-  const { isAdmin } = useRole();
+  const { isAdmin, isDoctor } = useRole();
   const [showForm, setShowForm] = useState(false);
   const [showBrushModal, setShowBrushModal] = useState(false);
   const [islem, setIslem] = useState('');
@@ -499,9 +509,21 @@ export default function TreatmentPlanPanel({
     }
   };
 
-  const activeTotal = mergedPlans
-    .filter((p) => p.durum === 'Planlandı' || p.durum === 'Onaylandı')
-    .reduce((s, p) => s + p.toplamUcret, 0);
+  // Ortak hesapta kart satırları birlikte gelir; teklif yalnızca bu hastanın satırlarıyla karşılaştırılır
+  const kartSatirlari = useMemo(() => {
+    const ad = String(hastaAdi || '').trim().toLocaleLowerCase('tr-TR');
+    return payments.filter((p) => String(p.hasta || '').trim().toLocaleLowerCase('tr-TR') === ad);
+  }, [payments, hastaAdi]);
+  const teklifListesi = useMemo(
+    () =>
+      computeOfferList({
+        treatmentPlans: plans,
+        tarife,
+        kartSatirlari,
+        bekleyenFiyat: teklif?.durum === 'bekliyor' ? teklifFiyat : null,
+      }),
+    [plans, tarife, kartSatirlari, teklif, teklifFiyat]
+  );
 
   const promptShowsTeslimFormu = Boolean(
     dentinPrompt && (dentinPrompt.isDelivery || dentinPrompt.value?.teslim === TESLIM_EDILDI)
@@ -792,11 +814,6 @@ export default function TreatmentPlanPanel({
               Tedavi Planı ({mergedPlans.length})
             </h3>
           </div>
-          {activeTotal > 0 && (
-            <p className="text-sm text-slate-500 mt-0.5">
-              Bekleyen / Onaylı Plan Toplamı: <strong className="text-indigo-700">{formatTL(activeTotal)}</strong>
-            </p>
-          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -817,6 +834,26 @@ export default function TreatmentPlanPanel({
           </button>
         </div>
       </div>
+
+      {teklifSeridiGorunur(teklifFiyat, plans) && (
+        <TeklifFiyatSeridi
+          key={hastaAdi}
+          hastaAdi={hastaAdi}
+          teklif={teklif}
+          teklifFiyat={teklifFiyat}
+          listeToplami={teklifListesi.liste}
+          kartToplam={teklifListesi.kartToplam}
+          kartSatirlari={kartSatirlari}
+          planOnaySecenegi={plans.some((p) => p.durum === 'Planlandı')}
+          readOnly={isDoctor}
+          onHaberVer={onTeklifHaberVer}
+          onKarar={onTeklifKarar ? (payload) => onTeklifKarar({ ...payload, hasta: hastaAdi }) : undefined}
+          onChanged={onTeklifDegisti}
+          showLoading={showLoading}
+          hideLoading={hideLoading}
+          showToast={showToast}
+        />
+      )}
 
       {showForm && (
         <form
@@ -1056,6 +1093,7 @@ export default function TreatmentPlanPanel({
         tarife={tarife}
         patientRecords={patientRecords}
         plans={plans}
+        teklifListesi={teklifListesi}
         onClose={() => setShowBrushModal(false)}
         onSaved={onChanged}
         showLoading={showLoading}

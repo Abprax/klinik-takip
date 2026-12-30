@@ -10,7 +10,10 @@ import {
   X,
 } from 'lucide-react';
 import { FDI_LOWER, FDI_PRIMARY_LOWER, FDI_PRIMARY_UPPER, FDI_UPPER } from '../lib/constants';
-import { addTreatmentPlanItemsBatch } from '../lib/api';
+import { addTreatmentPlanItemsBatch, setTeklifFiyati } from '../lib/api';
+import { computePlanListTotal } from '../lib/paymentCard';
+import { useRole } from '../lib/role';
+import { fiyatOku, indirimHesapla } from '../lib/teklifTakip';
 import { buildProtezVakalari } from '../lib/protezVakalari';
 import {
   formatDisNoFdi,
@@ -26,6 +29,7 @@ import {
 import { IMPLANT_SOKUMU_ISLEM, KRON_KOPRU_SOKUMU_ISLEM } from '../lib/procedureCatalog';
 import { ANAMNEZ_PROTEZ_GRUPLARI } from './AnamnezModal';
 import DoctorSelect from './DoctorSelect';
+import { EkTedaviUyarisi, IndirimMetni } from './TeklifFiyatSeridi';
 import Odontogram from './Odontogram';
 import { hareketliProtezCizimi } from './ProtezVakalariPanel';
 
@@ -106,6 +110,8 @@ export default function TreatmentPlanBrushModal({
   tarife = [],
   patientRecords = [],
   plans = [],
+  // { liste, kartToplam }: verilen fiyatın kapsadığı mevcut bekleyen kalemler ve karttaki anlaşma
+  teklifListesi = { liste: 0, kartToplam: 0 },
   onClose,
   onSaved,
   showLoading,
@@ -127,11 +133,14 @@ export default function TreatmentPlanBrushModal({
   const [tarih, setTarih] = useState('');
   const [durum, setDurum] = useState('Planlandı');
   const [not, setNot] = useState('');
+  const [verilenFiyat, setVerilenFiyat] = useState('');
+  const { isDoctor } = useRole();
 
   useEffect(() => {
     if (!open) return;
     setActiveBrush('dolgu');
     setDraftMap({});
+    setVerilenFiyat('');
     setHareketli(BOS_HAREKETLI);
     setDigerProtez([]);
     setDestekModu(false);
@@ -298,6 +307,13 @@ export default function TreatmentPlanBrushModal({
   const existingOdontogramMap = useMemo(
     () => computePatientOdontogram(patientRecords || []),
     [patientRecords]
+  );
+
+  // Verilen fiyat, fiyatı henüz konuşulmamış önceki kalemleri de kapsar
+  const mevcutListe = teklifListesi.liste;
+  const listeToplami = useMemo(
+    () => mevcutListe + computePlanListTotal(resolvedPlanItems.map((it) => ({ ...it, durum: 'Planlandı' })), tarife),
+    [mevcutListe, resolvedPlanItems, tarife]
   );
 
   if (!open) return null;
@@ -536,6 +552,11 @@ export default function TreatmentPlanBrushModal({
       showToast?.('Lütfen diş şemasından en az bir işlem işaretleyin.', 'error');
       return;
     }
+    const fiyat = fiyatOku(verilenFiyat);
+    if (verilenFiyat.trim() && !fiyat) {
+      showToast?.('Hastaya verilen fiyat okunamadı. Örnek: 37000', 'error');
+      return;
+    }
     const effectiveDoctorId = doktorId || '';
     const effectiveTarih = tarih || '';
     const cleanNote = not.trim();
@@ -554,8 +575,21 @@ export default function TreatmentPlanBrushModal({
         not: it.destek?.length ? setDestekTag(cleanNote, it.destek) : cleanNote,
       }));
       const res = await addTreatmentPlanItemsBatch(payloadItems);
+      // Plan kaydedildi: fiyat yazılamazsa plan kaybolmuş gibi görünmesin, yalnızca fiyat yeniden girilsin
+      let fiyatSonucu = null;
+      let fiyatHatasi = '';
+      if (fiyat) {
+        try {
+          fiyatSonucu = await setTeklifFiyati({ hasta: hastaAdi, fiyat, listeToplami, kabulEdildi: durum === 'Onaylandı' });
+        } catch (err) {
+          fiyatHatasi = ` Hastaya verilen fiyat yazılamadı, plan panelinden girin: ${err.message || err}`;
+        }
+      }
       hideLoading?.();
-      showToast?.(res.message || 'Tedavi planı kaydedildi.', 'success');
+      showToast?.(
+        [res.message || 'Tedavi planı kaydedildi.', fiyatSonucu?.message].filter(Boolean).join(' ') + fiyatHatasi,
+        fiyatHatasi ? 'error' : 'success'
+      );
       await onSaved?.();
       onClose?.();
     } catch (err) {
@@ -937,7 +971,7 @@ export default function TreatmentPlanBrushModal({
         </div>
 
         {/* Alt Özet & Kaydet */}
-        <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="text-sm text-indigo-950 flex-1">
             <div className="font-bold">Seçilen Tedavi Planı Özeti</div>
             {resolvedPlanItems.length === 0 ? (
@@ -950,11 +984,42 @@ export default function TreatmentPlanBrushModal({
               </div>
             )}
           </div>
+          {!isDoctor && resolvedPlanItems.length > 0 && (
+            <div className="shrink-0 tabular-nums">
+              <label htmlFor="brushVerilenFiyat" className="block text-xs font-semibold text-indigo-950 mb-1">
+                Hastaya verilen fiyat (₺, opsiyonel)
+              </label>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <input
+                  id="brushVerilenFiyat"
+                  type="text"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  value={verilenFiyat}
+                  onChange={(e) => setVerilenFiyat(e.target.value)}
+                  placeholder={listeToplami > 0 ? listeToplami.toLocaleString('tr-TR') : ''}
+                  className="w-full sm:w-36 rounded-lg border border-indigo-300 bg-white px-2.5 py-1.5 text-sm font-bold text-right tabular-nums outline-none focus:border-indigo-500"
+                />
+                <span className="text-xs text-indigo-950">
+                  {listeToplami > 0 && (
+                    <span className="block">
+                      Liste: {formatTL(listeToplami)}
+                      {mevcutListe > 0 && ' (mevcut planla)'}
+                    </span>
+                  )}
+                  <IndirimMetni indirim={indirimHesapla(listeToplami, fiyatOku(verilenFiyat))} />
+                </span>
+              </div>
+              <div className="mt-1 max-w-sm">
+                <EkTedaviUyarisi kartToplam={teklifListesi.kartToplam} />
+              </div>
+            </div>
+          )}
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={onClose}
-              className="px-5 py-2.5 text-sm sm:text-base font-medium text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50"
+              className="shrink-0 px-4 sm:px-5 py-2.5 text-sm sm:text-base font-medium text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50"
             >
               Vazgeç
             </button>
@@ -962,7 +1027,7 @@ export default function TreatmentPlanBrushModal({
               type="button"
               onClick={handleSave}
               disabled={resolvedPlanItems.length === 0}
-              className={`px-5 py-2.5 text-sm sm:text-base font-semibold text-white rounded-xl inline-flex items-center gap-1.5 transition ${
+              className={`flex-1 sm:flex-none justify-center px-4 sm:px-5 py-2.5 text-sm sm:text-base font-semibold text-white rounded-xl inline-flex items-center gap-1.5 transition ${
                 resolvedPlanItems.length === 0
                   ? 'bg-slate-300 cursor-not-allowed'
                   : 'bg-indigo-600 hover:bg-indigo-700'

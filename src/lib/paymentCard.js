@@ -213,6 +213,28 @@ export function computeRecommendedTotal(treatmentPlans = [], tarife = [], { excl
   );
 }
 
+/** Henüz yapılmamış (bekleyen / onaylı) plan kalemlerinin liste toplamı: hastaya verilen fiyat bununla karşılaştırılır. */
+export function computePlanListTotal(treatmentPlans = [], tarife = []) {
+  return computeRecommendedTotal(
+    treatmentPlans.filter((p) => p.durum === 'Planlandı' || p.durum === 'Onaylandı'),
+    tarife
+  );
+}
+
+/**
+ * Hastaya verilecek fiyatın karşılaştırılacağı liste. Kartta anlaşılan toplam varsa eski kalemlerin fiyatı zaten
+ * konuşulmuştur: teklif yalnızca son toplamdan sonra eklenen kalemleri kapsar.
+ *  kartSatirlari: hastanın kendi kart satırları; bekleyenFiyat: karar bekleyen teklifin fiyatı (o günkü kart esastır)
+ */
+export function computeOfferList({ treatmentPlans = [], tarife = [], kartSatirlari = [], bekleyenFiyat = null }) {
+  const toplamlar = kartSatirlari.filter((r) => !r.ortoTur && roundCurrency(r.toplamTutar) !== 0);
+  const kartToplam = roundCurrency(toplamlar.reduce((sum, r) => sum + Number(r.toplamTutar), 0));
+  const anlasmaVar = (bekleyenFiyat ? Number(bekleyenFiyat.kartToplami) || 0 : kartToplam) > 0;
+  const sonToplam = toplamlar.reduce((son, r) => (String(r.createdAt || '') > son ? String(r.createdAt) : son), '');
+  const kapsam = anlasmaVar ? treatmentPlans.filter((p) => String(p.createdAt || '') > sonToplam) : treatmentPlans;
+  return { liste: computePlanListTotal(kapsam, tarife), kartToplam };
+}
+
 /** İptal edilmemiş plan kalemlerini işlem adına göre gruplar (çok olandan aza). */
 export function groupPlanItems(treatmentPlans = [], tarife = []) {
   const groups = new Map();

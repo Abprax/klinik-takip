@@ -271,8 +271,8 @@ export default function TeklifHaberVerModal({ open, mode = 'tekil', patients = [
 
 const KARAR_SECENEKLERI = [
   { value: 'bekliyor', label: 'Karar Bekliyor', tarihEtiketi: 'Teklif tarihi' },
-  { value: 'kabul', label: 'Kabul', tarihEtiketi: 'Kabul tarihi' },
-  { value: 'red', label: 'Red', tarihEtiketi: 'Red tarihi' },
+  { value: 'kabul', label: 'Kabul etti', tarihEtiketi: 'Kabul tarihi' },
+  { value: 'red', label: 'Reddetti', tarihEtiketi: 'Red tarihi' },
 ];
 
 const KARAR_RENK = {
@@ -292,8 +292,8 @@ const KARAR_RENK = {
 
 /**
  * Karar butonları + küçük satır içi düzenleme formu.
- * bekliyor: Haber Ver · Kabul · Red · Düzenle   |   kabul / red: Düzenle
- * Düzenle: durum seçici (Karar Bekliyor / Kabul / Red), tarih, red nedeni, plan onayı, Kaydet · Vazgeç · Kaldır.
+ * bekliyor: Haber Ver · Kabul etti · Reddetti · Düzenle   |   kabul / red: Düzenle
+ * Düzenle: durum seçici (Karar Bekliyor / Kabul etti / Reddetti), tarih, red nedeni, plan onayı, Kaydet · Vazgeç · Kaldır.
  * onKarar({ durum, tarih, teklifTarihi?, redNedeni, planlariOnayla }) → Promise; durum null = takibi kaldır.
  */
 export function TeklifKararButonlari({
@@ -371,7 +371,11 @@ export function TeklifKararButonlari({
   const renk = KARAR_RENK[durumSec] || KARAR_RENK.kabul;
 
   return (
-    <div className={`flex flex-col gap-1.5 ${align === 'end' ? 'items-end' : 'items-start'}`}>
+    <div
+      className={`flex flex-col gap-1.5 ${
+        align === 'end' ? 'items-end' : align === 'responsive' ? 'items-start sm:items-end' : 'items-start'
+      }`}
+    >
       <div className="flex flex-wrap items-center gap-1.5">
         {durum === 'bekliyor' && (
           <>
@@ -389,14 +393,14 @@ export function TeklifKararButonlari({
               onClick={() => ac('kabul')}
               className={`${btn} bg-white hover:bg-emerald-50 border-emerald-300 text-emerald-700`}
             >
-              Kabul
+              Kabul etti
             </button>
             <button
               type="button"
               onClick={() => ac('red')}
               className={`${btn} bg-white hover:bg-rose-50 border-rose-300 text-rose-700`}
             >
-              Red
+              Reddetti
             </button>
           </>
         )}

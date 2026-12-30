@@ -295,6 +295,18 @@ function mapTarifeRow(row) {
   };
 }
 
+/** Hastaya verilen fiyat; verilmemişse null. */
+function mapTeklifFiyat(row) {
+  const fiyat = Number(row?.teklif_fiyati) || 0;
+  if (fiyat <= 0) return null;
+  return {
+    fiyat,
+    listeToplami: Number(row.teklif_liste_toplami) || 0,
+    kartToplami: Number(row.teklif_kart_toplami) || 0,
+    odemeId: row.teklif_odeme_id || '',
+  };
+}
+
 function mapPatientRow(row) {
   return {
     id: row.id,
@@ -313,6 +325,7 @@ function mapPatientRow(row) {
       const { cleanNote, teklif } = parseTeklifTakip(row.not_text);
       return { not: cleanNote, teklifTakip: teklif };
     })(),
+    teklifFiyat: mapTeklifFiyat(row),
     ortakHesap: row.ortak_hesap || '',
     createdAt: row.created_at || '',
   };
@@ -1380,6 +1393,7 @@ export async function getPatientsOverview() {
     const teklifParsed = parseTeklifTakip(r.not_text);
     entry.not = teklifParsed.cleanNote;
     entry.teklifTakip = teklifParsed.teklif;
+    entry.teklifFiyat = mapTeklifFiyat(r);
     entry.hatirlatmaIletisim = r.hatirlatma_iletisim === true;
     entry.ortakHesap = r.ortak_hesap || '';
     entry.odemeSozleri = sozlerByHasta.get(r.id) || [];
@@ -1492,7 +1506,8 @@ export async function getPatientsOverview() {
       return {
         ...item,
         teklifTakip: item.teklifTakip || null,
-        bekleyenPlanTutari: planToplam > 0 ? planToplam : Math.max(0, effectiveTotal),
+        // Karar bekleyen hastada hastaya verilen fiyat esastır; yoksa planın liste toplamı
+        bekleyenPlanTutari: item.teklifFiyat?.fiyat || (planToplam > 0 ? planToplam : Math.max(0, effectiveTotal)),
         ortakHesap: shared ? item.ortakHesap : '',
         ortakUyeler: shared ? shared.names.filter((n) => n !== item.hastaAdi) : [],
         kartToplam: roundCurrency(item.kartToplam),
@@ -1919,9 +1934,9 @@ export async function savePatientProfile(payload) {
 
 /**
  * Hastanın teklif takip kaydını günceller. patchOrUpdater: nesne (mevcut kayda birleştirilir),
- * fonksiyon (mevcut → yeni) veya null (kaydı tamamen siler).
+ * fonksiyon (mevcut → yeni) veya null (kaydı tamamen siler). ekAlanlar: aynı anda yazılacak hasta sütunları.
  */
-export async function updatePatientTeklifTakip(hastaAdi, patchOrUpdater) {
+export async function updatePatientTeklifTakip(hastaAdi, patchOrUpdater, ekAlanlar = {}) {
   const name = String(hastaAdi || '').trim();
   if (!name) throw new Error('Hasta adı belirtilmelidir.');
   let row = await findPatientRowByName(name);
@@ -1940,12 +1955,26 @@ export async function updatePatientTeklifTakip(hastaAdi, patchOrUpdater) {
 
   const { data, error } = await supabase
     .from('hastalar')
-    .update({ not_text: buildNoteWithTeklifTakip(cleanNote, normalized) })
+    .update({ ...ekAlanlar, not_text: buildNoteWithTeklifTakip(cleanNote, normalized) })
     .eq('id', row.id)
     .select('*')
     .single();
   if (error) throw error;
-  return { success: true, teklifTakip: normalized, profile: mapPatientRow(data) };
+  return {
+    success: true,
+    teklifTakip: normalized,
+    profile: mapPatientRow(data),
+    kartMesaji: teklifKartMesaji(mapTeklifFiyat(row), mapTeklifFiyat(data)),
+  };
+}
+
+const tlMetni = (n) => `${(Number(n) || 0).toLocaleString('tr-TR')} ₺`;
+
+/** Kabul / geri almada veritabanının ödeme kartına yaptığı işlem (supabase_teklif_fiyati.sql). */
+function teklifKartMesaji(once, sonra) {
+  if (sonra?.odemeId && sonra.odemeId !== once?.odemeId) return `${tlMetni(sonra.fiyat)} ödeme kartına işlendi.`;
+  if (once?.odemeId && sonra && !sonra.odemeId && once.fiyat === sonra.fiyat) return 'Ödeme kartına işlenen tutar geri alındı.';
+  return '';
 }
 
 const TEKLIF_KARAR_MESAJ = {
@@ -1953,6 +1982,56 @@ const TEKLIF_KARAR_MESAJ = {
   kabul: 'Teklif kabul edildi olarak kaydedildi.',
   red: 'Teklif reddedildi olarak kaydedildi.',
 };
+
+function bekleyenTeklif(base, acikTarih, todayIso) {
+  if (base.durum === 'bekliyor') return acikTarih ? { ...base, teklifTarihi: acikTarih } : base;
+  // Kabul sonrası yeni teklif: sıfırdan başlar. Red → tekrar bekleme: haber geçmişi korunur, gün sayacı yeniden başlar.
+  const temel = base.durum === 'kabul' ? { haberSayisi: 0 } : base;
+  return { ...temel, durum: 'bekliyor', teklifTarihi: acikTarih || todayIso, kararTarihi: '', redNedeni: '' };
+}
+
+/**
+ * Hastaya verilen fiyatı yazar ve hastayı "Karar Bekliyor" yapar. Tutar borç değildir; kabulde veritabanı
+ * onu ödeme kartına işler. Kabul edilmiş teklifte yeni fiyat YENİ tekliftir: önceki kart satırı yerinde kalır.
+ * kabulEdildi: hasta planı girişte onayladıysa teklif hemen kabul edilir.
+ */
+export async function setTeklifFiyati({ hasta, fiyat, listeToplami = 0, kabulEdildi = false }) {
+  const tutar = roundCurrency(Number(fiyat) || 0);
+  if (!(tutar > 0)) throw new Error('Lütfen hastaya verilen fiyatı giriniz.');
+  const res = await updatePatientTeklifTakip(
+    hasta,
+    (cur) => bekleyenTeklif(cur || { haberSayisi: 0 }, '', toIsoDateLocal(new Date())),
+    { teklif_fiyati: tutar, teklif_liste_toplami: roundCurrency(listeToplami), teklif_odeme_id: null }
+  );
+  if (kabulEdildi) {
+    const karar = await setTeklifKarar({ hasta, durum: 'kabul' });
+    return { ...karar, message: `Hastaya verilen fiyat: ${tlMetni(tutar)}. ${karar.message}` };
+  }
+  return {
+    success: true,
+    message: `Hastaya verilen fiyat kaydedildi: ${tlMetni(tutar)}. Hasta kabul edene kadar borç sayılmaz.`,
+    teklifTakip: res.teklifTakip,
+  };
+}
+
+/** Kabul edilmiş ama kartta satırı olmayan teklif tutarını ödeme kartına işler. */
+export async function teklifiKartaIsle(hasta) {
+  const row = await findPatientRowByName(String(hasta || '').trim());
+  const teklif = row ? parseTeklifTakip(row.not_text).teklif : null;
+  const fiyat = mapTeklifFiyat(row);
+  if (teklif?.durum !== 'kabul' || !fiyat) throw new Error('Kabul edilmiş bir teklif bulunamadı.');
+  const { payment } = await addPayment({
+    hasta: row.hasta_adi,
+    tarih: teklif.kararTarihi || toIsoDateLocal(new Date()),
+    toplamTutar: fiyat.fiyat,
+    tutar: 0,
+    odemeYontemi: 'Nakit',
+    aciklama: 'Kabul edilen teklif',
+  });
+  const { error } = await supabase.from('hastalar').update({ teklif_odeme_id: payment.id }).eq('id', row.id);
+  if (error) throw error;
+  return { success: true, message: `${tlMetni(fiyat.fiyat)} ödeme kartına işlendi.` };
+}
 
 /** Karar durumunu değiştirir: bekliyor | kabul | red | null (takipten çıkar). */
 export async function setTeklifKarar({
@@ -1976,14 +2055,7 @@ export async function setTeklifKarar({
   const res = await updatePatientTeklifTakip(hasta, (cur) => {
     const base = cur || { haberSayisi: 0 };
     mevcutDurum = cur?.durum || null;
-    if (durum === 'bekliyor') {
-      if (base.durum === 'bekliyor') {
-        return acikTeklifTarihi ? { ...base, teklifTarihi: acikTeklifTarihi } : base;
-      }
-      // Kabul sonrası yeni teklif: sıfırdan başlar. Red → tekrar bekleme: haber geçmişi korunur, gün sayacı yeniden başlar.
-      const temel = base.durum === 'kabul' ? { haberSayisi: 0 } : base;
-      return { ...temel, durum, teklifTarihi: acikTeklifTarihi || todayIso, kararTarihi: '', redNedeni: '' };
-    }
+    if (durum === 'bekliyor') return bekleyenTeklif(base, acikTeklifTarihi, todayIso);
     return {
       ...base,
       durum,
@@ -1994,6 +2066,7 @@ export async function setTeklifKarar({
   });
   let message = TEKLIF_KARAR_MESAJ[durum];
   if (mevcutDurum === durum) message = 'Teklif bilgileri güncellendi.';
+  if (res.kartMesaji) message += ` ${res.kartMesaji}`;
   // İsteğe bağlı: kabulde "Planlandı" kalemleri "Onaylandı" yapılır (hata kararı bozmaz).
   if (durum === 'kabul' && planlariOnayla) {
     try {
@@ -2024,10 +2097,14 @@ async function autoKabulTeklifSafe(hasta, tarih) {
     const gun = ISO_DATE_RE.test(String(tarih || '')) ? tarih : toIsoDateLocal(new Date());
     // Teklif tarihinden önceye girilen geçmiş kayıtlar kararı kapatmaz.
     if (teklif.teklifTarihi && gun < teklif.teklifTarihi) return null;
-    await updatePatientTeklifTakip(name, (cur) =>
+    const res = await updatePatientTeklifTakip(name, (cur) =>
       cur?.durum === 'bekliyor' ? { ...cur, durum: 'kabul', kararTarihi: gun, redNedeni: '' } : cur
     );
-    return { durum: 'kabul', kararTarihi: gun };
+    return {
+      durum: 'kabul',
+      kararTarihi: gun,
+      mesaj: ['Bekleyen teklif kabul edildi olarak işaretlendi.', res.kartMesaji].filter(Boolean).join(' '),
+    };
   } catch {
     return null;
   }
@@ -2105,7 +2182,7 @@ export async function markTeklifHaberVerildi({ hasta, tip = 'arama', tarih = '',
 async function getKararBekleyenHastalar(todayIso) {
   const { data: rows, error } = await supabase
     .from('hastalar')
-    .select('id, hasta_adi, telefon, telefon2, hatirlatma_iletisim, not_text')
+    .select('id, hasta_adi, telefon, telefon2, hatirlatma_iletisim, not_text, teklif_fiyati')
     .like('not_text', '%[TeklifTakip:%');
   if (error) return [];
   const bekleyen = (rows || [])
@@ -2138,7 +2215,7 @@ async function getKararBekleyenHastalar(todayIso) {
         telefon2: row.telefon2 || '',
         hatirlatmaIletisim: row.hatirlatma_iletisim === true,
         teklifTakip: teklif,
-        bekleyenTutar: plan > 0 ? plan : Math.max(0, roundCurrency(kartTotals.get(key) || 0)),
+        bekleyenTutar: Number(row.teklif_fiyati) > 0 ? roundCurrency(row.teklif_fiyati) : plan > 0 ? plan : Math.max(0, roundCurrency(kartTotals.get(key) || 0)),
         gecenGun: teklifGunFarki(teklif.teklifTarihi, todayIso),
       };
     })
@@ -3039,7 +3116,7 @@ export async function addRecord(payload) {
     labResult?.message,
     kanalAdim?.message,
     planSync?.message,
-    teklifKabul ? 'Bekleyen teklif kabul edildi olarak işaretlendi.' : '',
+    teklifKabul?.mesaj || '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -4539,7 +4616,7 @@ export async function addPayment(payload) {
     message = `${tutar} ₺ ödeme kaydedildi.`;
   }
 
-  if (teklifKabul) message += ' Bekleyen teklif kabul edildi olarak işaretlendi.';
+  if (teklifKabul) message += ` ${teklifKabul.mesaj}`;
 
   return {
     success: true,
@@ -6363,7 +6440,7 @@ export async function completeAppointmentWithPrim(
     labResult?.message,
     kanalAdim?.message,
     planSync?.message,
-    teklifKabul ? 'Bekleyen teklif kabul edildi olarak işaretlendi.' : '',
+    teklifKabul?.mesaj || '',
   ]
     .filter(Boolean)
     .join(' ');

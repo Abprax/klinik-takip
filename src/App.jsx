@@ -2306,6 +2306,7 @@ export default function App() {
             onRefreshOverview={loadPatientsOverview}
             onTeklifHaberVer={openTeklifHaberVer}
             onTeklifKarar={handleTeklifKarar}
+            onTeklifDegisti={refreshTeklifViews}
             onEditRecord={(rec) => setEditingRecord(rec)}
             onDeleteRecord={handleAskDeleteRecord}
             onOpenLightbox={handleOpenLightbox}

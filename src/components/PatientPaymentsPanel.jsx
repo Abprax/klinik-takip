@@ -37,7 +37,7 @@ import { formatTL, toIsoDateLocal } from '../lib/utils';
 import { useRole } from '../lib/role';
 import PaymentTotalPanel from './PaymentTotalPanel';
 import { TeklifKararButonlari } from './TeklifHaberVerModal';
-import { isoToTr, sonHaberMetni, teklifGunFarki } from '../lib/teklifTakip';
+import { isoToTr, sonHaberMetni, teklifGunFarki, teklifSeridiGorunur } from '../lib/teklifTakip';
 import SettlementModal from './SettlementModal';
 
 const INPUT_CLASS =
@@ -427,6 +427,9 @@ export default function PatientPaymentsPanel({
   const hasAnyTotal = ledger.hasCardTotal || ledger.ortoToplam !== 0;
   // Teklif takibi (karar bekleyen hasta) — hasta notundaki gizli etiketten gelir.
   const teklif = patientProfile?.teklifTakip || null;
+  const teklifFiyat = patientProfile?.teklifFiyat || null;
+  // Karar düğmeleri tek yerde: plan panelinde fiyat şeridi varsa kart yalnızca bilgi verir
+  const kararBurada = !readOnly && !teklifSeridiGorunur(teklifFiyat, treatmentPlans);
   const teklifTodayIso = toIsoDateLocal(new Date());
   const hasPlanlandi = treatmentPlans.some((p) => p.durum === 'Planlandı');
   const teklifKarar = (payload) => onTeklifKarar?.({ ...payload, hasta: hastaAdi });
@@ -436,7 +439,10 @@ export default function PatientPaymentsPanel({
   // Yalnızca kullanıcının yapması gereken bir şey varsa gösterilen tek satırlık bilgi
   let notice = null;
   if (!totalPanel && !isFormOpen) {
-    if (!ledger.hasCardTotal && recommendedTotal > 0) {
+    // Fiyat verilmişse anlaşılan tutarı plan panelindeki şerit yönetir
+    if (!ledger.hasCardTotal && teklifFiyat) {
+      notice = null;
+    } else if (!ledger.hasCardTotal && recommendedTotal > 0) {
       notice = {
         text: `Tedavi planı hazır (tahmini ${formatTL(recommendedTotal)}); anlaşılan tutar henüz karta yazılmadı.`,
         action: 'Anlaşılan Tutarı Belirle',
@@ -454,7 +460,7 @@ export default function PatientPaymentsPanel({
         action: 'Anlaşılan Tutarı Belirle',
         onAction: () => openTotalPanel({ scope: '' }),
       };
-    } else if (newPlanTotal > 0 && !newPlanNoticeHidden) {
+    } else if (newPlanTotal > 0 && !newPlanNoticeHidden && !(teklifFiyat && teklif?.durum === 'bekliyor')) {
       const items = formatPlanItems(newPlanGroups);
       notice = {
         text: `Plana sonradan eklenen işlem karta yansımadı: ${items} (${formatTL(newPlanTotal)}).`,
@@ -705,15 +711,21 @@ export default function PatientPaymentsPanel({
       {teklif?.durum === 'bekliyor' && (
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2 text-sm">
           <div className="min-w-0">
-            <span className="font-bold text-amber-900">
-              Karar Bekliyor · {teklifGunFarki(teklif.teklifTarihi, teklifTodayIso)} gün
+            <span className="font-bold text-amber-900 tabular-nums">
+              {teklifFiyat ? `Verilen teklif: ${formatTL(teklifFiyat.fiyat)}` : 'Karar Bekliyor'}
             </span>
-            <span className="text-xs text-amber-800/80">
+            <span className="text-xs text-amber-900/80">
+              {teklifFiyat ? ' · Karar bekliyor' : ''} · {teklifGunFarki(teklif.teklifTarihi, teklifTodayIso)} gün
               {teklif.teklifTarihi ? ` · Teklif: ${isoToTr(teklif.teklifTarihi)}` : ''}
               {teklif.sonHaberTarihi ? ` · Son haber: ${sonHaberMetni(teklif)}` : ''}
             </span>
           </div>
-          {!readOnly && (
+          {teklifFiyat && (
+            <span className="px-2 py-0.5 rounded-md border border-amber-200 bg-white text-xs font-semibold text-amber-900">
+              Borç değil · Kabul edilince işlenir
+            </span>
+          )}
+          {kararBurada && (
             <TeklifKararButonlari
               teklif={teklif}
               planOnaySecenegi={hasPlanlandi}
@@ -728,7 +740,7 @@ export default function PatientPaymentsPanel({
           <span>
             <span className="font-semibold">Teklif Kabul Tarihi:</span> {isoToTr(teklif.kararTarihi) || '—'}
           </span>
-          {!readOnly && onTeklifKarar && (
+          {kararBurada && onTeklifKarar && (
             <TeklifKararButonlari teklif={teklif} planOnaySecenegi={hasPlanlandi} onKarar={teklifKarar} />
           )}
         </div>
@@ -739,7 +751,7 @@ export default function PatientPaymentsPanel({
             <span className="font-semibold">Teklif Red Tarihi:</span> {isoToTr(teklif.kararTarihi) || '—'}
             {teklif.redNedeni && <span className="text-rose-700/80"> · {teklif.redNedeni}</span>}
           </div>
-          {!readOnly && (
+          {kararBurada && (
             <TeklifKararButonlari teklif={teklif} planOnaySecenegi={hasPlanlandi} onKarar={teklifKarar} />
           )}
         </div>
@@ -798,6 +810,7 @@ export default function PatientPaymentsPanel({
           ledger={ledger}
           recommendedTotal={recommendedTotal}
           planGroups={planGroups}
+          kararBekliyor={teklif?.durum === 'bekliyor'}
           tarife={tarife}
           initial={totalPanel}
           onClose={() => setTotalPanel(null)}

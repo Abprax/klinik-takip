@@ -25,6 +25,7 @@ export default function PaymentTotalPanel({
   ledger,
   recommendedTotal,
   planGroups,
+  kararBekliyor = false,
   tarife,
   initial = {},
   onClose,
@@ -178,6 +179,13 @@ export default function PaymentTotalPanel({
           <X className="w-4 h-4" />
         </button>
       </div>
+
+      {kararBekliyor && (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+          Hasta karar bekliyor: buraya yazılan tutar hemen borç olur. Kabul etmediyse fiyatı Tedavi Planı'ndaki "Fiyat Ver"
+          ile yazın.
+        </p>
+      )}
 
       {isShared && !firstRow && (
         <label className="block sm:max-w-xs">
