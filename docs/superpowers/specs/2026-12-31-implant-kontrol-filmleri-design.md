@@ -19,6 +19,9 @@ basmak zorunda kalmasın: her kontrolde film çekildiği için film gelince kont
 3. Her kontrolde film çekilir; filmsiz kapatılan kontrolde "film eksik" uyarısı çıkar.
 4. Elle müdahale her zaman mümkündür.
 5. Durum film tarihinden anlık hesaplanır (Yaklaşım 1).
+6. Başlığı ameliyatta takılan implantta 1. ölçü işlemi ya da randevusu girilince kontrol takibi bırakılır. Başlığı
+   takılmamış implantta iyileşme başlığı işlemi ya da randevusu girilince bırakılır ve başlık süresi beklenir.
+   İşlem ya da randevu silinirse takip geri başlar.
 
 ## Kurallar
 
@@ -45,6 +48,23 @@ basmak zorunda kalmasın: her kontrolde film çekildiği için film gelince kont
 - Periapikalde diş numarası yazıyorsa ve hiçbiri beklenen implantın dişi değilse kontrolü kapatmaz.
 - Aynı gün çekilen filmler tek kontroldür.
 - Onay bekleyen film, hasta kartına bağlanana kadar kontrolü kapatmaz.
+
+### Takibin bırakılması ve geri başlaması
+| İmplant | Takibi bırakan işlem / randevu | Sonra |
+|---|---|---|
+| Başlığı ameliyatta takıldı | 1. ölçü | Protez takibi |
+| Başlığı takılmadı | İyileşme başlığı | Başlık süresi beklenir, sonra 1. ölçü |
+
+- Bırakılınca hem aylık kontrol hem "Üst Yapı Zamanı" hatırlatması kalkar. Film şeridi görünmeye devam eder.
+- 1. ölçüden sonraki implant üstü adımlar da (2. ölçü, prova, teslim) takibi bırakır. Başlığı takılmamış implanta
+  doğrudan ölçü girilirse yine bırakılır.
+- Diş diş uygulanır: bir implanta ölçü girilince ötekilerin kontrolü sürer. Randevuda diş numarası yoksa hastanın
+  bekleyen bütün implantları için geçerlidir.
+- Yalnızca bugünkü ya da ileri tarihli, "Planlandı" durumundaki randevu takibi bırakır. Randevu silinir, iptal edilir
+  ya da günü geçtiği halde işlemi girilmezse takip kendiliğinden geri başlar.
+- Takip kaldığı yerden sürer: arada kontrol günü geçtiyse kontrol gecikmiş görünür.
+- **Başlık süresi:** başlığın takıldığı günden sonra 10 gün (öneri, onay bekliyor). Bu sürede 1. ölçü için "randevu
+  verilecek" uyarısı çıkmaz. Dikiş atıldıysa dikiş alımı hatırlatması bugünkü gibi 7-10. günde çıkar.
 
 ### Film eksik
 - "Kontrol Muayenesi" kaydı kontrolü tarihine bakılmadan kapatır. Kaydın 7 gün öncesi ile 7 gün sonrası arasında
@@ -97,6 +117,10 @@ basmak zorunda kalmasın: her kontrolde film çekildiği için film gelince kont
 - Say / sayma / otomatiğe dön; tarih elle değişince geçmiş kontroller aynı kalır.
 - Filmsiz kontrol "film eksik" verir; 7 gün içinde gelen film uyarıyı kaldırır ve ikinci kontrol oluşturmaz.
 - Film silinince ya da başka hastaya taşınınca kontrol yeniden açılır.
+- Başlıklı implantta 1. ölçü, başlıksızda iyileşme başlığı: işlem de randevu da takibi bırakır; silinince, iptal
+  edilince ya da randevunun günü işlemsiz geçince takip geri başlar.
+- İki implanttan birine ölçü girilince ötekinin kontrolü sürer; diş numarasız randevu ikisini de bırakır.
+- Başlık süresi dolmadan 1. ölçü uyarısı çıkmaz, dolunca çıkar; dikiş alımı hatırlatması etkilenmez.
 
 ## Kapsam dışı
 Otomatik WhatsApp gönderimi (mesaj bugünkü gibi elle gönderilir), filmden yapay zekâ ile kemik ölçümü, geçmiş
