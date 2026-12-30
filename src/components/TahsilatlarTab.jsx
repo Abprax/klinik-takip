@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Plus, RefreshCw } from 'lucide-react';
+import { Plus, RefreshCw } from 'lucide-react';
 import { getTahsilatlar } from '../lib/api';
 import { formatPaymentDateLabel, isApproxPaymentDate } from '../lib/paymentCard';
-import { ayAdi, ayKaydir, ayOzeti, gunBasligi, son12Ay, sonTahsilatAyi } from '../lib/tahsilat';
+import { ayAdi, ayOzeti, gunBasligi, son12Ay, sonTahsilatAyi } from '../lib/tahsilat';
 import { toIsoDateLocal } from '../lib/utils';
+import AyGezgini, { IKON_DUGME } from './AyGezgini';
 import { Cip, DUGME_SADE, DUGME_TEAL, HastaAdi, Kart } from './BugunOrtak';
 import { TutarGozu, tutarYaz, useTutarGizli } from './OzetSeridi';
 
-const IKON_DUGME =
-  'inline-flex items-center justify-center shrink-0 w-11 h-11 sm:w-8 sm:h-8 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 disabled:opacity-40 transition';
 const YONTEM = 'inline-flex items-center gap-1 min-h-11 sm:min-h-0 px-2.5 py-1.5 sm:py-1 rounded-lg border text-xs font-semibold tabular-nums transition';
 
 /** Son 12 ay; çubuğa basınca o aya gidilir */
@@ -131,29 +130,7 @@ export default function TahsilatlarTab({ ay: seciliAy, onAy, onOdemeAl, onOpenPa
     <div className="space-y-3">
       <Kart>
         <div className="px-2 sm:px-5 py-2.5 border-b border-slate-100 flex items-center justify-between gap-2">
-          <div className="min-w-0 flex flex-wrap items-center gap-1">
-            <button type="button" onClick={() => ayaGit(ayKaydir(ay, -1))} aria-label="Önceki ay" title="Önceki ay" className={IKON_DUGME}>
-              <ChevronLeft className="w-4 h-4" aria-hidden="true" />
-            </button>
-            <h2 aria-live="polite" className="min-w-[7.5rem] sm:min-w-[8.5rem] text-center text-base sm:text-lg font-bold text-slate-900 tabular-nums">
-              {ayAdi(ay)}
-            </h2>
-            <button
-              type="button"
-              onClick={() => ayaGit(ayKaydir(ay, 1))}
-              disabled={ay >= buAy && ay >= sonAy}
-              aria-label="Sonraki ay"
-              title="Sonraki ay"
-              className={IKON_DUGME}
-            >
-              <ChevronRight className="w-4 h-4" aria-hidden="true" />
-            </button>
-            {ay !== buAy && (
-              <button type="button" onClick={() => ayaGit(buAy)} className={DUGME_TEAL}>
-                Bu Ay
-              </button>
-            )}
-          </div>
+          <AyGezgini ay={ay} buAy={buAy} sonAy={sonAy} onAy={ayaGit} />
           <div className="shrink-0 flex items-center gap-1">
             <TutarGozu gizli={gizli} onToggle={gizliDegistir} className="w-11 h-11 sm:w-8 sm:h-8" />
             <button type="button" onClick={yukle} disabled={yukleniyor} aria-label="Tahsilatları yenile" title="Yenile" className={IKON_DUGME}>

@@ -10947,6 +10947,13 @@ export async function getTahsilatlar() {
   return data.map(mapPaymentRow);
 }
 
+/** Finans > Primler: prim getiren bütün işlem kayıtları (yalnızca yönetici) */
+export async function getPrimKayitlari() {
+  const { data, error } = await fetchAllRows(() => supabase.from('kayitlar').select('*').gt('toplam_prim', 0).order('id'));
+  if (error) throw error;
+  return data.map(mapRecordRow);
+}
+
 // --- Borçlar: ödeme mesajları, aramalar ve ödeme sözleri ----------------------
 
 const ODEME_SIRADA_MESAJI = 'Bu hastanın sırada bekleyen bir ödeme mesajı zaten var.';

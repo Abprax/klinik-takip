@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Banknote, CheckCircle2, ClipboardPen, HandCoins, Layers, Plus, Scissors, Settings, Smile, Users } from 'lucide-react';
+import { Banknote, CheckCircle2, ClipboardPen, HandCoins, Layers, Percent, Plus, Scissors, Settings, Smile, Users } from 'lucide-react';
 import { MONTHS_TR } from './lib/constants';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { APP_VERSION, checkForAppUpdate, isNativeUpdatable } from './lib/updater';
@@ -129,6 +129,7 @@ const QuickAddTab = lazy(() => import('./components/QuickAddTab'));
 const ReceteTab = lazy(() => import('./components/ReceteTab'));
 const ReportTab = lazy(() => import('./components/ReportTab'));
 const ScheduleTab = lazy(() => import('./components/ScheduleTab'));
+const PrimlerTab = lazy(() => import('./components/PrimlerTab'));
 const TahsilatlarTab = lazy(() => import('./components/TahsilatlarTab'));
 const TariffTab = lazy(() => import('./components/TariffTab'));
 
@@ -169,6 +170,7 @@ const TAB_TO_PATH = {
   protez: '/protez',
   finans: '/finans',
   borclar: '/borclar',
+  primler: '/primler',
   eksik: '/eksik-bilgiler',
   randevu: '/randevu-vardiya',
   rapor: '/aylik-kayitlar',
@@ -193,6 +195,7 @@ const HASTA_LISTELERI = ['orto', 'cerrahi', 'protez', 'eksik'];
 const FINANS_ALT_SEKMELERI = [
   { id: 'finans', label: 'Tahsilatlar', Icon: Banknote },
   { id: 'borclar', label: 'Borçlar', Icon: HandCoins },
+  { id: 'primler', label: 'Primler', Icon: Percent },
   { id: 'tarife', label: 'Tarife', Icon: Settings },
 ];
 const FINANS_SEKMELERI = FINANS_ALT_SEKMELERI.map((s) => s.id);
@@ -209,6 +212,7 @@ const PATH_TO_TAB = {
   '/protez': 'protez',
   '/finans': 'finans',
   '/borclar': 'borclar',
+  '/primler': 'primler',
   '/eksik-bilgiler': 'eksik',
   '/randevu-vardiya': 'randevu',
   '/aylik-kayitlar': 'rapor',
@@ -332,6 +336,7 @@ export default function App() {
   const [scheduleAppointments, setScheduleAppointments] = useState([]);
   const [waRemindersOpen, setWaRemindersOpen] = useState(false);
   const [tahsilatAyi, setTahsilatAyi] = useState(''); // '' = içinde bulunulan ay
+  const [primGorunumu, setPrimGorunumu] = useState({ ay: '', hekim: '', alan: 'tarih', yon: 'azalan' });
   const [odemeAlAcik, setOdemeAlAcik] = useState(false);
   const [odemeIstegi, setOdemeIstegi] = useState(''); // kartı ödeme formu açık olarak açılacak hasta
   const [waRemindersTab, setWaRemindersTab] = useState('yaklasan');
@@ -2215,6 +2220,19 @@ export default function App() {
             }}
             onHastaDegisti={() => setPatientsLoaded(false)}
             showToast={showToast}
+          />
+        )}
+
+        {visibleTab === 'primler' && isAdmin && (
+          <PrimlerTab
+            gorunum={primGorunumu}
+            onGorunum={setPrimGorunumu}
+            doctors={doctors}
+            onOpenPatient={(hastaAdi) => {
+              handleSwitchTab('hastalar');
+              acilanListeRef.current = 'primler';
+              handleOpenPatientDetail(hastaAdi);
+            }}
           />
         )}
 
