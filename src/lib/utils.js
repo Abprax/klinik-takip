@@ -1845,6 +1845,10 @@ export function computePatientOdontogram(records) {
           st.implantStage = (r.baslikDisler || []).includes(String(num)) ? 'healing' : '';
           st.prepared = false;
           st.crown = '';
+          // İmmediat implantta ayrı çekim kaydı yoktur: çekilen dişin kanalı / dolgusu / postu da gider
+          st.canal = '';
+          st.filling = '';
+          st.post = false;
         }
         if (meta.implantBrand) st.implantBrand = meta.implantBrand;
         if (dateLabel) st.implantDate = dateLabel;

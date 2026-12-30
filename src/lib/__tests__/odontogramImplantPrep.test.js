@@ -218,3 +218,19 @@ describe('odontogram: tarihi belirsiz çoklu implant kaydı', () => {
     expect(map[24].implantStage).toBe('healing');
   });
 });
+
+describe('odontogram: immediat implant (ayrı çekim kaydı yok)', () => {
+  const anamnez = { not: '[Anamnez] [Tarih Belirsiz]', saat: '' };
+
+  it('çekilen dişin kanalı, dolgusu ve postu implantın üstüne çizilmez', () => {
+    const map = computePatientOdontogram([
+      rec('Dolgu (Anamnez)', '14, 15', '2026-12-11', anamnez),
+      rec('Kanal Tedavisi (Anamnez)', '14, 15', '2026-12-11', anamnez),
+      rec('Fiber Post', '14, 15', '2026-12-12'),
+      rec('İmmediat İmplant Yerleştirme', '14', '2026-12-19', { baslikDisler: ['14'] }),
+    ]);
+    expect(map[14]).toMatchObject({ implant: true, implantStage: 'healing', canal: '', filling: '', post: false });
+    expect(map[14].history).toHaveLength(4);
+    expect(map[15]).toMatchObject({ implant: false, canal: 'done', filling: 'dolgu', post: true });
+  });
+});
