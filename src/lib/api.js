@@ -187,6 +187,7 @@ import {
   getRptStage,
   isLabActionNotDelivered,
   isLabItemConsumedByProcedure,
+  isLabStepPassed,
   isLabKarariItem,
   isPermanentDeliveryInfo,
   isRptAction,
@@ -7604,6 +7605,12 @@ function teethOverlap(itemDisNo, targetTeeth) {
   return itemTeeth.some((t) => targetTeeth.includes(t));
 }
 
+/** Gönderim bekleyen giden işi, beklenen iş açmadan gönderilmiş sayar (iş klinikte zaten ilerlemiş). */
+async function closeWaitingGiden(id) {
+  const { error } = await supabase.from('lab_isleri').update({ durum: 'gitti' }).eq('id', id).eq('yon', 'giden');
+  if (error) throw error;
+}
+
 export async function applyLabAutomation({ hasta, doktorId = '', islem, disNo = '', tarih = '', action = '' }) {
   const info = getLabAutomationForProcedure(islem);
   if (!info || !action || action === 'none') return null;
@@ -7675,6 +7682,11 @@ export async function applyLabAutomation({ hasta, doktorId = '', islem, disNo = 
   for (const it of openArrived) {
     await closeLabGelen(it.id, { nextStageName: step, tarih: isoTarih });
   }
+  // Bu aşama yapıldıysa önceki aşamanın gönderimi laba çoktan gidip gelmiştir
+  for (const it of items) {
+    if (it.yon !== 'giden' || it.durum !== 'bekleniyor') continue;
+    if (isLabStepPassed(it, { islem, disNo, tarih: isoTarih })) await closeWaitingGiden(it.id);
+  }
 
   if (!step) {
     return {
@@ -7689,6 +7701,29 @@ export async function applyLabAutomation({ hasta, doktorId = '', islem, disNo = 
   );
   if (duplicate) {
     return { step, closedCount: openArrived.length, created: null, message: `Lab: "${step}" zaten gönderim bekliyor.` };
+  }
+
+  // Geçmiş tarihli kayıt: hastada sonraki aşama zaten yapılmışsa bu aşamanın gönderimi yeniden açılmaz
+  const { data: recRows, error: recErr } = await fetchAllRows(() =>
+    supabase.from(kayitOkumaTablosu()).select('*').ilike('hasta', escapeLikePattern(cleanHasta)).order('id')
+  );
+  if (recErr) throw recErr;
+  const gecildi = (recRows || []).some(
+    (r) =>
+      String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') === hastaLower &&
+      !String(r.not_text || '').includes('[Anamnez]') &&
+      isLabStepPassed(
+        { protezTuru, isAdi: step, disNo, tarih: isoTarih },
+        { islem: r.islem, disNo: r.dis_no, tarih: r.tarih, not: r.not_text }
+      )
+  );
+  if (gecildi) {
+    return {
+      step,
+      closedCount: openArrived.length,
+      created: null,
+      message: `Lab: sonraki aşama yapılmış, "${step}" gönderimi açılmadı.`,
+    };
   }
 
   const rptStage = getRptStage(action);
@@ -7870,13 +7905,11 @@ export async function syncLabWithClinicRecords() {
         teethOverlap(it.disNo, parseRecordTeeth(rec.dis_no)) &&
         isPermanentDeliveryRec(rec, it.protezTuru)
     );
-    if (!delivered) continue;
-    const { error: closeErr } = await supabase
-      .from('lab_isleri')
-      .update({ durum: 'gitti' })
-      .eq('id', it.id)
-      .eq('yon', 'giden');
-    if (closeErr) throw closeErr;
+    const passed = recs.some((rec) =>
+      isLabStepPassed(it, { islem: rec.islem, disNo: rec.dis_no, tarih: rec.tarih, not: rec.not_text })
+    );
+    if (!delivered && !passed) continue;
+    await closeWaitingGiden(it.id);
     syncedCount += 1;
   }
   return { syncedCount };

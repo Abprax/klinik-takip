@@ -696,6 +696,32 @@ export function isLabItemConsumedByProcedure(item, islem) {
   }
 }
 
+/** Klinik kayıt lab işinin bütün dişlerini kapsıyor mu; diş yazılmamışsa yalnızca iki taraf da dişsiz ya da tüm çene ise */
+function labTeethCovered(itemDisNo, recDisNo) {
+  const item = parseRecordTeeth(itemDisNo);
+  const rec = parseRecordTeeth(recDisNo);
+  if (item.length > 0 && rec.length > 0) return item.every((t) => rec.includes(t));
+  return [item, rec].every((t) => t.length === 0 || t.length === 32);
+}
+
+/**
+ * Gönderim bekleyen iş klinikte geçilmiş mi: bu işten dönecek kalem daha ileri tarihli bir aşamada kullanıldıysa
+ * iş laba çoktan gidip gelmiştir (ör. altyapı provası sonradan girildi, dentin provası da yapılmış).
+ * Dişlerin bir kısmı ilerlediyse iş açık kalır. Kalıcı teslim ayrı kuralla kapanır (syncLabWithClinicRecords).
+ */
+export function isLabStepPassed(item, { islem, disNo, tarih, not = '' }) {
+  const info = getLabAutomationForProcedure(islem);
+  if (!info || info.nextStep === item.isAdi || isPermanentDeliveryInfo(info)) return false;
+  const isoOk = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
+  if (!isoOk(item.tarih) || !isoOk(tarih) || tarih <= item.tarih) return false;
+  if (!labTeethCovered(item.disNo, getLabDisNo(islem, disNo, not))) return false;
+  const step = getLabType(item.protezTuru)?.flow.steps.find((s) => s.name === item.isAdi);
+  const donenler = [...(step?.expects || []), ...(step?.variants || []).flatMap((v) => v.expects)];
+  return donenler.some(
+    (isAdi) => isAdi !== 'Geçici Protez' && isLabItemConsumedByProcedure({ protezTuru: item.protezTuru, isAdi }, islem)
+  );
+}
+
 /**
  * Lab işinin kapanışında hastaya işlenecek klinik kayıtları planlar.
  * delivered: true → "Teslim Edildi"; false → sonraki aşamaya / RPT'ye geçildi.
