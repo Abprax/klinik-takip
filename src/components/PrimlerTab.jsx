@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, RefreshCw } from 'lucide-react';
-import { getPrimKayitlari } from '../lib/api';
-import { gunAdi, HEKIMSIZ, islemGunu, primOzeti, sonPrimAyi } from '../lib/primListesi';
+import { ArrowDown, ArrowUp, Check, Download, Pencil, RefreshCw, X } from 'lucide-react';
+import { getPrimKayitlari, primsizYap, setPrimKontrol } from '../lib/api';
+import { exportWorkbookToExcel } from '../lib/excelExport';
+import { gunAdi, HEKIMSIZ, islemGunu, primExcelSayfalari, primOzeti, sonPrimAyi } from '../lib/primListesi';
 import { ayAdi } from '../lib/tahsilat';
 import { formatDisNoFdi, formatDoctorName, toIsoDateLocal } from '../lib/utils';
 import AyGezgini, { IKON_DUGME } from './AyGezgini';
-import { DUGME_SADE, HastaAdi, Kart } from './BugunOrtak';
+import { DUGME, DUGME_SADE, DUGME_TEAL, HastaAdi, Kart } from './BugunOrtak';
 import { DoctorBadge } from './DoctorSelect';
 import { TutarGozu, tutarYaz, useTutarGizli } from './OzetSeridi';
+import { ConfirmModal } from './SharedUI';
 
 const SECENEK =
   'inline-flex items-center gap-1 min-h-11 sm:min-h-0 px-2.5 py-1.5 sm:py-1 rounded-lg border text-xs font-semibold tabular-nums transition';
@@ -19,14 +21,22 @@ const SIRALAMALAR = [
   { alan: 'prim', ad: 'Prim', azalan: 'büyükten küçüğe', artan: 'küçükten büyüğe' },
 ];
 
+const ISARET_DUGME =
+  'inline-flex items-center justify-center w-11 h-11 sm:w-8 sm:h-8 rounded-lg border disabled:opacity-50 transition';
+const ISARETLER = [
+  { durum: 'dogru', ad: 'Doğru', Icon: Check, renk: 'border-emerald-600 bg-emerald-600 text-white' },
+  { durum: 'yanlis', ad: 'Yanlış', Icon: X, renk: 'border-rose-600 bg-rose-600 text-white' },
+];
+
 /** gunlu: gün başlığı yoksa işlemin günü satırın kendisinde yazar */
-function PrimSatiri({ kayit, gunlu, doctors, tutar, onOpenPatient }) {
+function PrimSatiri({ kayit, gunlu, doctors, tutar, bekliyor, onIsaretle, onEditRecord, onOpenPatient }) {
+  const yanlis = kayit.kontrol === 'yanlis';
   return (
     <li
-      className={`px-4 sm:px-5 py-2.5 hover:bg-slate-50/80 transition grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 ${
+      className={`px-4 sm:px-5 py-2.5 transition grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 ${yanlis ? 'bg-rose-50' : 'hover:bg-slate-50/80'} ${
         gunlu
-          ? 'lg:grid-cols-[10rem_minmax(0,1.2fr)_minmax(0,1.6fr)_minmax(0,1fr)_7rem_6rem]'
-          : 'lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1.6fr)_minmax(0,1fr)_7rem_6rem]'
+          ? 'lg:grid-cols-[9.5rem_minmax(0,1.2fr)_minmax(0,1.5fr)_minmax(0,1fr)_6.5rem_5.5rem_6.5rem]'
+          : 'lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1.5fr)_minmax(0,1fr)_6.5rem_5.5rem_6.5rem]'
       }`}
     >
       {gunlu && (
@@ -43,13 +53,43 @@ function PrimSatiri({ kayit, gunlu, doctors, tutar, onOpenPatient }) {
           <span className="px-1.5 py-0.5 rounded-md text-xs font-semibold bg-slate-100 text-slate-600">Diş: {formatDisNoFdi(kayit.disNo)}</span>
         )}
       </span>
-      <span className="order-5 lg:order-none col-span-2 lg:col-span-1 min-w-0">
-        <DoctorBadge doktorId={kayit.doktorId} doctors={doctors} size="md" />
+      <span className="order-5 lg:order-none col-span-2 flex items-center justify-between gap-2 lg:contents">
+        <span className="min-w-0">
+          <DoctorBadge doktorId={kayit.doktorId} doctors={doctors} size="md" />
+        </span>
+        <span className="shrink-0 flex items-center justify-end gap-1 lg:order-last">
+          {ISARETLER.map(({ durum, ad, Icon, renk }) => {
+            const secili = kayit.kontrol === durum;
+            return (
+              <button
+                key={durum}
+                type="button"
+                disabled={bekliyor}
+                aria-pressed={secili}
+                aria-label={`${ad}: ${kayit.hasta}, ${kayit.islem}`}
+                title={secili ? 'İşareti kaldır' : ad}
+                onClick={() => onIsaretle(kayit, secili ? '' : durum)}
+                className={`${ISARET_DUGME} ${secili ? renk : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-500'}`}
+              >
+                <Icon className="w-4 h-4" aria-hidden="true" />
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => onEditRecord(kayit)}
+            aria-label={`Kaydı düzenle: ${kayit.hasta}, ${kayit.islem}`}
+            title="Kaydı düzenle"
+            className={`${ISARET_DUGME} border-transparent text-slate-400 hover:text-teal-700 hover:bg-teal-50`}
+          >
+            <Pencil className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </span>
       </span>
       <span className="order-4 lg:order-none text-xs sm:text-sm text-slate-500 tabular-nums whitespace-nowrap text-right">
         {kayit.adet} × {tutar(kayit.birimPrim)}
       </span>
-      <span className="order-2 lg:order-none text-sm sm:text-base font-extrabold text-emerald-700 tabular-nums whitespace-nowrap text-right">
+      <span className={`order-2 lg:order-none text-sm sm:text-base font-extrabold tabular-nums whitespace-nowrap text-right ${yanlis ? 'text-rose-700 line-through' : 'text-emerald-700'}`}>
         {tutar(kayit.toplamPrim)}
       </span>
     </li>
@@ -59,11 +99,16 @@ function PrimSatiri({ kayit, gunlu, doctors, tutar, onOpenPatient }) {
 /**
  * Finans > Primler: ayın prim getiren işlemleri.
  *  gorunum: { ay, hekim, alan, yon }; ay boşsa içinde bulunulan ay. App'te durur ki hasta kartından dönünce aynı liste açık kalsın.
+ *  refreshKey: kayıt başka bir pencerede değişince artar, liste yeniden okunur.
+ *  Doğru / yanlış işareti tutarı değiştirmez; yanlışlar ayrı bir onayla primsiz yapılır.
  */
-export default function PrimlerTab({ gorunum, onGorunum, doctors, onOpenPatient }) {
+export default function PrimlerTab({ gorunum, onGorunum, doctors, refreshKey, onOpenPatient, onEditRecord, onDegisti, showToast }) {
   const [kayitlar, setKayitlar] = useState(null);
   const [hata, setHata] = useState(false);
   const [yukleniyor, setYukleniyor] = useState(true);
+  const [bekleyenler, setBekleyenler] = useState([]); // işareti kaydedilmekte olan kayıtlar
+  const [onayAcik, setOnayAcik] = useState(false);
+  const [calisiyor, setCalisiyor] = useState(false);
   const [gizli, gizliDegistir] = useTutarGizli();
   const istekRef = useRef(0);
   const tutar = tutarYaz(gizli);
@@ -90,7 +135,7 @@ export default function PrimlerTab({ gorunum, onGorunum, doctors, onOpenPatient 
     return () => {
       istekRef.current += 1;
     };
-  }, [yukle]);
+  }, [yukle, refreshKey]);
 
   const ozet = useMemo(() => primOzeti(kayitlar || [], ay, { hekim, alan, yon }), [kayitlar, ay, hekim, alan, yon]);
   const sonAy = useMemo(() => sonPrimAyi(kayitlar || []), [kayitlar]);
@@ -98,8 +143,61 @@ export default function PrimlerTab({ gorunum, onGorunum, doctors, onOpenPatient 
   const degistir = (yeni) => onGorunum({ ...gorunum, ...yeni });
   const ayaGit = (yeni) => degistir({ ay: yeni === buAy ? '' : yeni });
   const hekimAdi = (id) => (id === HEKIMSIZ ? 'Hekim atanmamış' : formatDoctorName(doctors.find((d) => d.id === id)));
+
+  const isaretle = async (kayit, kontrol) => {
+    const yaz = (deger) => setKayitlar((liste) => liste.map((k) => (k.id === kayit.id ? { ...k, kontrol: deger } : k)));
+    setBekleyenler((b) => [...b, kayit.id]);
+    yaz(kontrol);
+    try {
+      await setPrimKontrol(kayit, kontrol);
+    } catch (err) {
+      yaz(kayit.kontrol);
+      showToast(err?.message || 'İşaret kaydedilemedi.', 'error');
+    } finally {
+      setBekleyenler((b) => b.filter((id) => id !== kayit.id));
+    }
+  };
+
+  const yanlislariPrimsizYap = async () => {
+    setOnayAcik(false);
+    setCalisiyor(true);
+    try {
+      const { adet, atlanan } = await primsizYap(ozet.liste.filter((k) => k.kontrol === 'yanlis'));
+      showToast(
+        `${adet} işlem primsiz yapıldı.${atlanan > 0 ? ` ${atlanan} kayıt bu sırada değiştiği için atlandı.` : ''}`,
+        atlanan > 0 ? 'error' : 'success'
+      );
+    } catch (err) {
+      showToast(err?.message || 'Primler sıfırlanamadı.', 'error');
+    } finally {
+      // Yarıda kalsa da sıfırlananlar listeden düşsün
+      await Promise.all([yukle(), onDegisti()]);
+      setCalisiyor(false);
+    }
+  };
+
+  const excelIndir = async () => {
+    try {
+      const ad = ['Primler', ayAdi(ay), hekim && hekimAdi(hekim)].filter(Boolean).join('_').replace(/[\s.]+/g, '_');
+      await exportWorkbookToExcel({ fileName: `${ad}.xlsx`, sheets: primExcelSayfalari(ozet, hekimAdi) });
+    } catch (err) {
+      showToast(err?.message || 'Excel oluşturulamadı.', 'error');
+    }
+  };
+  const bakilmayan = ozet.adet - ozet.dogru.adet - ozet.yanlis.adet;
+
   const satir = (k, gunlu) => (
-    <PrimSatiri key={k.id} kayit={k} gunlu={gunlu} doctors={doctors} tutar={tutar} onOpenPatient={onOpenPatient} />
+    <PrimSatiri
+      key={k.id}
+      kayit={k}
+      gunlu={gunlu}
+      doctors={doctors}
+      tutar={tutar}
+      bekliyor={calisiyor || bekleyenler.includes(k.id)}
+      onIsaretle={isaretle}
+      onEditRecord={onEditRecord}
+      onOpenPatient={onOpenPatient}
+    />
   );
 
   return (
@@ -117,7 +215,19 @@ export default function PrimlerTab({ gorunum, onGorunum, doctors, onOpenPatient 
 
         {kayitlar && (
           <div className="p-4 sm:p-5">
-            <div className="text-2xl sm:text-3xl font-extrabold text-slate-900 tabular-nums leading-tight">{tutar(ozet.toplam)}</div>
+            <div className="flex items-center justify-between gap-3">
+              <div className="text-2xl sm:text-3xl font-extrabold text-slate-900 tabular-nums leading-tight">{tutar(ozet.toplam)}</div>
+              <button
+                type="button"
+                onClick={excelIndir}
+                disabled={ozet.liste.length === 0}
+                title="Ekrandaki listeyi Excel olarak indir"
+                className={`${DUGME_TEAL} disabled:opacity-40`}
+              >
+                <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
+                Excel İndir
+              </button>
+            </div>
             <p className="mt-1 text-xs sm:text-sm font-medium text-slate-600 tabular-nums">
               {ozet.adet > 0 ? `${ozet.adet} primli işlem` : 'Primli işlem yok'}
               {hekim && ` · ${hekimAdi(hekim)}`}
@@ -135,6 +245,33 @@ export default function PrimlerTab({ gorunum, onGorunum, doctors, onOpenPatient 
                     {h.ad} · {tutar(h.toplam)}
                   </button>
                 ))}
+              </div>
+            )}
+            {bakilmayan < ozet.adet && (
+              <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs sm:text-sm font-medium text-slate-600 tabular-nums">
+                <p>
+                  <b className="font-semibold text-emerald-700">{ozet.dogru.adet} doğru</b> ·{' '}
+                  <b className="font-semibold text-rose-700">
+                    {ozet.yanlis.adet} yanlış{ozet.yanlis.adet > 0 && ` (${tutar(ozet.yanlis.toplam)})`}
+                  </b>{' '}
+                  · {bakilmayan} bakılmadı
+                  {ozet.yanlis.adet > 0 && (
+                    <>
+                      {' '}
+                      · Yanlışlar çıkınca <b className="font-bold text-slate-900">{tutar(ozet.toplam - ozet.yanlis.toplam)}</b>
+                    </>
+                  )}
+                </p>
+                {ozet.yanlis.adet > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setOnayAcik(true)}
+                    disabled={calisiyor || bekleyenler.length > 0}
+                    className={`${DUGME} border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-800 disabled:opacity-50`}
+                  >
+                    {calisiyor ? 'Sıfırlanıyor...' : `${ozet.yanlis.adet} yanlışı primsiz yap`}
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -209,6 +346,14 @@ export default function PrimlerTab({ gorunum, onGorunum, doctors, onOpenPatient 
           Tarihi belirsiz {ozet.belirsiz.adet} kayıtta {tutar(ozet.belirsiz.toplam)} prim var; hiçbir ayın toplamına girmez.
         </p>
       )}
+      <ConfirmModal
+        open={onayAcik}
+        title="Yanlışları primsiz yap"
+        message={`${ayAdi(ay)}${hekim ? `, ${hekimAdi(hekim)}` : ''}: yanlış işaretli ${ozet.yanlis.adet} işlemin primi (${tutar(ozet.yanlis.toplam)}) 0 ₺ olacak ve bu listeden çıkacak. İşlem kayıtları ve hasta ücretleri değişmez.`}
+        confirmLabel="Primsiz Yap"
+        onConfirm={yanlislariPrimsizYap}
+        onCancel={() => setOnayAcik(false)}
+      />
     </div>
   );
 }

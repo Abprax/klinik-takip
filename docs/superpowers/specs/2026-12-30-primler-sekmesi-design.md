@@ -23,10 +23,22 @@ Ay sonunda hakedişi kalem kalem kontrol edebilmek: hangi gün, hangi hasta, han
 - Hasta adı hasta kartını açar; kart kapanınca aynı ay, hekim ve sıralamaya dönülür.
 - Tutar gizleme Tahsilatlar ve ana sayfayla ortaktır.
 
+## Doğru / yanlış işareti ve Excel (ek istek, 2026-12-30)
+Egemen listeyi klinik sahibine gösterip bazı işlemleri eleyecek. İşaret Excel'de değil sayfada durur: Excel'deki
+işaret programa dönmez, her satır bir de elle düzeltilirdi.
+- Her satırda ✓ ve ✗. Aynı düğmeye tekrar basınca işaret kalkar. İşaret veritabanında durur (`prim_kontrolleri`,
+  yalnızca yönetici), cihazdan bağımsızdır ve tek başına hiçbir tutarı değiştirmez.
+- Üstte doğru / yanlış / bakılmayan sayısı ve yanlışlar çıkınca kalan tutar yazar. Ay toplamı değişmez.
+- "N yanlışı primsiz yap": onaydan sonra ekrandaki yanlışların primi 0 olur, kayda [Primsiz] etiketi konur.
+  Kayıt ve hasta ücreti değişmez.
+- İşaret, konduğu andaki prim için geçerlidir; prim sonradan değişirse kayıt yeniden "bakılmadı" olur.
+- Kalem düğmesi kaydı düzenleme penceresini açar (tutarı ya da hekimi yanlış olanlar için).
+- Excel ekrandaki ay, hekim ve sıralamayı aynen verir; Kontrol sütunu, toplam satırları ve ikinci sayfada hekim özeti vardır.
+
 ## Yaklaşımlar
 1. **Finans altında yeni alt sekme (seçilen):** para işleri tek yerde, Tahsilatlar'ın ay ve gün düzeni kullanılır; veritabanı değişmez.
 2. Kayıtlar & Rapor'a süzgeç eklemek: liste bütün kayıtları gösterir (Aralık 2026'da 591 kaydın 59'u primli), kalabalık kalır.
 3. Doktor Takip içinde göstermek: tüm hekimler tek listede görünmez.
 
 ## Kapsam dışı
-Hekime ödenen primin takibi, Excel çıktısı (Rapor'da var), prim tutarını bu sayfadan düzeltme.
+Hekime ödenen primin takibi.

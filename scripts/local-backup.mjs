@@ -83,6 +83,7 @@ async function run() {
     'cerrahi_hastalar',
     'cerrahi_bilgilendirmeler',
     'kayitlar',
+    'prim_kontrolleri',
     'implantlar',
     'implant_katalog',
     'odemeler',
@@ -101,7 +102,7 @@ async function run() {
     'wa_gelen_mesajlar',
   ];
 
-  const ISTEGE_BAGLI = { orto_donemler: 'supabase_orto_donem.sql', odeme_sozleri: 'supabase_borclar.sql', doktor_primsiz_donemleri: 'supabase_primsiz_donem.sql', wa_gelen_mesajlar: 'supabase_gelen_mesajlar.sql' };
+  const ISTEGE_BAGLI = { orto_donemler: 'supabase_orto_donem.sql', odeme_sozleri: 'supabase_borclar.sql', doktor_primsiz_donemleri: 'supabase_primsiz_donem.sql', wa_gelen_mesajlar: 'supabase_gelen_mesajlar.sql', prim_kontrolleri: 'supabase_prim_kontrol.sql' };
   const tables = {};
   let hadError = false;
   const PAGE_SIZE = 1000;

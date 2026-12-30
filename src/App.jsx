@@ -2228,6 +2228,14 @@ export default function App() {
             gorunum={primGorunumu}
             onGorunum={setPrimGorunumu}
             doctors={doctors}
+            refreshKey={doctorsRefreshKey}
+            onEditRecord={(rec) => setEditingRecord(rec)}
+            onDegisti={async () => {
+              setPatientsLoaded(false);
+              await loadAppData(year, month);
+              loadTodayDashboard({ silent: true });
+            }}
+            showToast={showToast}
             onOpenPatient={(hastaAdi) => {
               handleSwitchTab('hastalar');
               acilanListeRef.current = 'primler';

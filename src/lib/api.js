@@ -90,6 +90,7 @@ import {
 } from './cerrahi';
 import { katalogBirlestir, ogrenilecekler, refDuzelt } from './implantKatalog';
 import { hesaplaOdemeDurumu, tahsilatToplami } from './odemeTakip';
+import { gecerliKontrol, primsizNot } from './primListesi';
 import { primsizDonemde } from './primsizDonem';
 import { MESAJ_BEKLEME_GUN, ODEME_ARAMA_TUR, ODEME_MESAJ_TUR } from './borcTakip';
 import { cakisanRandevular } from './randevuCakisma';
@@ -10196,6 +10197,7 @@ const BACKUP_TABLES = [
   { name: 'cerrahi_hastalar', order: 'created_at' },
   { name: 'cerrahi_bilgilendirmeler', order: 'created_at' },
   { name: 'kayitlar', order: 'created_at' },
+  { name: 'prim_kontrolleri', order: 'created_at', istegeBagli: true },
   { name: 'implantlar', order: 'created_at' },
   { name: 'implant_katalog', order: 'created_at' },
   { name: 'odemeler', order: 'created_at' },
@@ -10361,6 +10363,13 @@ export async function restoreBackupData(backupJson) {
     const rows = withUser(implantRows).map(({ id: _id, ...rest }) => rest);
     await upsertInChunks('implantlar', rows, { onConflict: 'kayit_id,dis_no' });
     stats.implantlar = rows.length;
+  }
+
+  const primKontrolRows = rowsOf('prim_kontrolleri');
+  if (primKontrolRows.length > 0) {
+    const rows = withUser(primKontrolRows).map(({ id: _id, ...rest }) => rest);
+    await upsertInChunks('prim_kontrolleri', rows, { onConflict: 'kayit_id' });
+    stats.prim_kontrolleri = rows.length;
   }
 
   const katalogRows = rowsOf('implant_katalog');
@@ -11066,9 +11075,50 @@ export async function getTahsilatlar() {
 
 /** Finans > Primler: prim getiren bütün işlem kayıtları (yalnızca yönetici) */
 export async function getPrimKayitlari() {
-  const { data, error } = await fetchAllRows(() => supabase.from('kayitlar').select('*').gt('toplam_prim', 0).order('id'));
+  const { data, error } = await fetchAllRows(() =>
+    supabase.from('kayitlar').select('*, prim_kontrolleri(durum, prim)').gt('toplam_prim', 0).order('id')
+  );
   if (error) throw error;
-  return data.map(mapRecordRow);
+  return data.map((row) => ({ ...mapRecordRow(row), kontrol: primKontrolu(row) }));
+}
+
+// Kayıt başına tek işaret; ilişki dizi olarak da dönebilir
+const primKontrolu = (row) => gecerliKontrol([row.prim_kontrolleri || []].flat()[0], Number(row.toplam_prim) || 0);
+
+/** durum: 'dogru' | 'yanlis' | '' (işareti kaldırır). Kaydın primine dokunmaz. */
+export async function setPrimKontrol(kayit, durum) {
+  const tablo = supabase.from('prim_kontrolleri');
+  const { error } = durum
+    ? await tablo.upsert({ kayit_id: kayit.id, durum, prim: kayit.toplamPrim }, { onConflict: 'kayit_id' })
+    : await tablo.delete().eq('kayit_id', kayit.id);
+  if (error) throw error;
+}
+
+/**
+ * Yanlış işaretli kayıtların primini 0 yapar ve [Primsiz] etiketi koyar; hasta ücreti değişmez.
+ * İşaret ve tutar yeniden okunur: bu sırada başka cihazda değişen kayıt atlanır.
+ */
+export async function primsizYap(kayitlar) {
+  let adet = 0;
+  for (let i = 0; i < kayitlar.length; i += 100) {
+    const idler = kayitlar.slice(i, i + 100).map((k) => k.id);
+    const { data, error } = await supabase
+      .from('kayitlar')
+      .select('id, not_text, toplam_prim, prim_kontrolleri(durum, prim)')
+      .in('id', idler);
+    if (error) throw error;
+    for (const row of data.filter((r) => primKontrolu(r) === 'yanlis')) {
+      const { data: yazilan, error: yazErr } = await supabase
+        .from('kayitlar')
+        .update({ birim_prim: 0, toplam_prim: 0, not_text: primsizNot(row.not_text) })
+        .eq('id', row.id)
+        .eq('toplam_prim', row.toplam_prim)
+        .select('id');
+      if (yazErr) throw yazErr;
+      adet += yazilan.length;
+    }
+  }
+  return { adet, atlanan: kayitlar.length - adet };
 }
 
 // --- Borçlar: ödeme mesajları, aramalar ve ödeme sözleri ----------------------

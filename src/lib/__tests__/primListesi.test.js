@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { gunAdi, primOzeti, sonPrimAyi } from '../primListesi.js';
+import { gecerliKontrol, gunAdi, primExcelSayfalari, primOzeti, primsizNot, sonPrimAyi } from '../primListesi.js';
 
 const kayit = (id, tarih, toplamPrim, doktorId = 'a', ek = {}) => ({
   id, tarih, saat: '', hasta: 'Örnek Hasta', islem: 'Detpol', doktorId, adet: 1, birimPrim: toplamPrim, toplamPrim, not: '', ...ek,
@@ -89,4 +89,62 @@ it('gunAdi günü haftanın günüyle yazar', () => {
 it('sonPrimAyi primi olan son ayı verir', () => {
   expect(sonPrimAyi(KAYITLAR)).toBe('2026-12');
   expect(sonPrimAyi([])).toBe('');
+});
+
+describe('doğru / yanlış işareti', () => {
+  const ISARETLI = [
+    kayit(1, '2026-12-05', 150, 'a', { kontrol: 'dogru' }),
+    kayit(2, '2026-12-05', 1000, 'b', { kontrol: 'yanlis' }),
+    kayit(3, '2026-12-06', 100, 'a', { kontrol: 'yanlis' }),
+    kayit(4, '2026-12-07', 50, 'a', { kontrol: '' }),
+    kayit(5, '2026-11-07', 70, 'a', { kontrol: 'yanlis' }),
+  ];
+
+  it('toplam değişmez, yanlışlar ayrı toplanır', () => {
+    const o = primOzeti(ISARETLI, '2026-12');
+    expect(o.toplam).toBe(1300);
+    expect(o.dogru).toEqual({ toplam: 150, adet: 1 });
+    expect(o.yanlis).toEqual({ toplam: 1100, adet: 2 });
+  });
+
+  it('hekim süzgeci yanlışları da daraltır', () => {
+    expect(primOzeti(ISARETLI, '2026-12', { hekim: 'a' }).yanlis).toEqual({ toplam: 100, adet: 1 });
+  });
+
+  it('işaretten sonra primi değişen kaydın işareti düşer', () => {
+    expect(gecerliKontrol({ durum: 'dogru', prim: '150' }, 150)).toBe('dogru');
+    expect(gecerliKontrol({ durum: 'dogru', prim: '150' }, 300)).toBe('');
+    expect(gecerliKontrol(null, 150)).toBe('');
+  });
+
+  it('primsiz notu diğer etiketleri korur, iki kez eklenmez', () => {
+    expect(primsizNot('[Marka: OMNIcon] sağ alt')).toBe('[Primsiz] [Marka: OMNIcon] sağ alt');
+    expect(primsizNot('[Primsiz] not')).toBe('[Primsiz] not');
+    expect(primsizNot('')).toBe('[Primsiz]');
+  });
+
+  it('Excel: ekrandaki sırayla satırlar, altta toplam / yanlış / kalan ve hekim özeti', () => {
+    const [liste, hekimler] = primExcelSayfalari(primOzeti(ISARETLI, '2026-12', { alan: 'prim' }), (id) => `Dt. ${id.toUpperCase()}`);
+    expect(liste.name).toBe('Primler');
+    expect(liste.rows[0]).toEqual({
+      Tarih: '05.12.2026', Gün: 'Cumartesi', Hekim: 'Dt. B', Hasta: 'Örnek Hasta', İşlem: 'Detpol', Diş: '', Adet: 1,
+      'Birim Prim (₺)': 1000, 'Toplam Prim (₺)': 1000, Kontrol: 'Yanlış',
+    });
+    expect(liste.rows.slice(0, 4).map((r) => r.Kontrol)).toEqual(['Yanlış', 'Doğru', 'Yanlış', '']);
+    expect(liste.rows.slice(4).map((r) => [r.İşlem, r['Toplam Prim (₺)']])).toEqual([
+      ['TOPLAM', 1300], ['Yanlış işaretlenenler', -1100], ['KALAN', 200],
+    ]);
+    expect(hekimler.rows).toEqual([
+      { Hekim: 'Dt. B', 'İşlem Sayısı': 1, 'Toplam Prim (₺)': 1000, 'Yanlış (₺)': 1000, 'Kalan (₺)': 0 },
+      { Hekim: 'Dt. A', 'İşlem Sayısı': 3, 'Toplam Prim (₺)': 300, 'Yanlış (₺)': 100, 'Kalan (₺)': 200 },
+      { Hekim: 'TOPLAM', 'İşlem Sayısı': 4, 'Toplam Prim (₺)': 1300, 'Yanlış (₺)': 1100, 'Kalan (₺)': 200 },
+    ]);
+  });
+
+  it('Excel: yanlış yoksa yalnızca toplam yazar; seçili hekimin özeti yalnızca kendisidir', () => {
+    const [liste, hekimler] = primExcelSayfalari(primOzeti(KAYITLAR, '2026-12', { hekim: 'a' }), (id) => id);
+    expect(liste.rows.at(-1)).toMatchObject({ İşlem: 'TOPLAM', 'Toplam Prim (₺)': 250 });
+    expect(liste.rows).toHaveLength(3);
+    expect(hekimler.rows.map((r) => r.Hekim)).toEqual(['a', 'TOPLAM']);
+  });
 });

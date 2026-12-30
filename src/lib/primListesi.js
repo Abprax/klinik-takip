@@ -1,7 +1,7 @@
-// Finans > Primler: ayın prim getiren işlemleri, hekim süzgeci ve sıralama.
+// Finans > Primler: ayın prim getiren işlemleri, hekim süzgeci, sıralama, doğru / yanlış işareti ve Excel çıktısı.
 // Saf modüldür (veritabanı / React bağımlılığı yoktur).
 import { MONTHS_TR } from './constants.js';
-import { hasTarihBelirsizTag, parseNoteMetadata, parseSortTime } from './utils.js';
+import { formatDateTR, formatDisNoFdi, hasPrimsizTag, hasTarihBelirsizTag, parseNoteMetadata, parseSortTime } from './utils.js';
 
 const GUNLER = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
 /** Hekimi atanmamış kayıtların süzgeç değeri ('' = bütün hekimler) */
@@ -13,6 +13,14 @@ export const islemGunu = (k) => (ayi(k) && !hasTarihBelirsizTag(k.not) ? k.tarih
 const hekimi = (k) => k.doktorId || HEKIMSIZ;
 const topla = (liste) => ({ toplam: liste.reduce((t, k) => t + k.toplamPrim, 0), adet: liste.length });
 const primliler = (kayitlar) => kayitlar.filter((k) => k.toplamPrim > 0 && !parseNoteMetadata(k.not).revisedTo);
+
+const isaretliler = (liste, kontrol) => topla(liste.filter((k) => k.kontrol === kontrol));
+
+/** İşaret, konduğu andaki prim için geçerlidir: tutar sonradan değiştiyse kayıt yeniden bakılmamış sayılır. */
+export const gecerliKontrol = (isaret, toplamPrim) => (isaret && Number(isaret.prim) === toplamPrim ? isaret.durum : '');
+
+/** Notun geri kalanına dokunmadan [Primsiz] etiketi ekler */
+export const primsizNot = (not) => (hasPrimsizTag(not) ? not : `[Primsiz] ${not || ''}`.trim());
 
 /** Günü ya da saati bilinmeyen kayıt, yön ne olursa olsun sonda durur. */
 const tariheGore = (isaret) => (a, b) => {
@@ -52,6 +60,8 @@ export function primOzeti(kayitlar, ay, { hekim = '', alan = 'tarih', yon = 'aza
 
   return {
     ...topla(liste),
+    dogru: isaretliler(liste, 'dogru'),
+    yanlis: isaretliler(liste, 'yanlis'),
     tumu: topla(aydakiler),
     hekimler,
     liste,
@@ -64,9 +74,49 @@ export function sonPrimAyi(kayitlar) {
   return primliler(kayitlar).map(ayi).sort().pop() || '';
 }
 
+const haftaGunu = (gun) => (gun ? GUNLER[new Date(`${gun}T00:00:00Z`).getUTCDay()] : '');
+
 /** "30 Aralık Çarşamba" (yıl sayfa başlığında yazar) */
 export function gunAdi(gun) {
   if (!gun) return 'Tarih belirsiz';
-  const [y, a, g] = gun.split('-').map(Number);
-  return `${g} ${MONTHS_TR[a - 1]} ${GUNLER[new Date(Date.UTC(y, a - 1, g)).getUTCDay()]}`;
+  const [, a, g] = gun.split('-').map(Number);
+  return `${g} ${MONTHS_TR[a - 1]} ${haftaGunu(gun)}`;
+}
+
+const KONTROL_ADI = { dogru: 'Doğru', yanlis: 'Yanlış' };
+
+/** Ekranda açık olan liste (ay, hekim ve sıralama aynen) + hekim özeti */
+export function primExcelSayfalari(ozet, hekimAdi) {
+  const rows = ozet.liste.map((k) => ({
+    Tarih: formatDateTR(k.tarih, k.not),
+    Gün: haftaGunu(islemGunu(k)),
+    Hekim: hekimAdi(hekimi(k)),
+    Hasta: k.hasta,
+    İşlem: k.islem,
+    Diş: formatDisNoFdi(k.disNo),
+    Adet: k.adet,
+    'Birim Prim (₺)': k.birimPrim,
+    'Toplam Prim (₺)': k.toplamPrim,
+    Kontrol: KONTROL_ADI[k.kontrol] || '',
+  }));
+  const altSatir = (ad, tutar) => rows.push({ İşlem: ad, 'Toplam Prim (₺)': tutar });
+  altSatir('TOPLAM', ozet.toplam);
+  if (ozet.yanlis.adet > 0) {
+    altSatir('Yanlış işaretlenenler', -ozet.yanlis.toplam);
+    altSatir('KALAN', ozet.toplam - ozet.yanlis.toplam);
+  }
+
+  const ozetSatiri = (ad, liste) => {
+    const { toplam, adet } = topla(liste);
+    const yanlis = isaretliler(liste, 'yanlis').toplam;
+    return { Hekim: ad, 'İşlem Sayısı': adet, 'Toplam Prim (₺)': toplam, 'Yanlış (₺)': yanlis, 'Kalan (₺)': toplam - yanlis };
+  };
+  const hekimSatirlari = ozet.hekimler
+    .map(({ doktorId }) => [hekimAdi(doktorId), ozet.liste.filter((k) => hekimi(k) === doktorId)])
+    .filter(([, liste]) => liste.length > 0)
+    .map(([ad, liste]) => ozetSatiri(ad, liste));
+  return [
+    { name: 'Primler', rows },
+    { name: 'Hekim Özeti', rows: [...hekimSatirlari, ozetSatiri('TOPLAM', ozet.liste)] },
+  ];
 }
