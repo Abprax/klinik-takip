@@ -21,6 +21,8 @@ const ikiHane = (n) => String(Math.floor(n)).padStart(2, '0');
 // OMNIcon: "C-" + çap (3.7 → 37) + boy (11.5 → 11). Kaynak: hangimplant.com.tr ve klinikteki sticker'lar.
 const OMNICON_CAP = [3.2, 3.7, 4.3, 5];
 const OMNICON_BOY = [8, 10, 11.5, 13];
+// 6 mm yayımlanan listede yok ama klinikte kullanılıyor: ölçü seçilebilir, REF'i sticker'dan yazılınca öğrenilir.
+const OMNICON_BOY_REFSIZ = [6];
 
 export const SABIT_KATALOG = OMNICON_CAP.flatMap((cap) =>
   OMNICON_BOY.map((boy) => ({ marka: 'OMNIcon', ref: `C-${Math.round(cap * 10)}${ikiHane(boy)}`, cap, boy }))
@@ -32,7 +34,7 @@ export const SABIT_KATALOG = OMNICON_CAP.flatMap((cap) =>
  *  kesin: false → elle yazılır, liste öneri olarak çıkar (ör. Venüs'ün başka serisi de var).
  */
 export const MARKA_OLCULERI = {
-  OMNIcon: { cap: OMNICON_CAP, boy: OMNICON_BOY, kesin: true },
+  OMNIcon: { cap: OMNICON_CAP, boy: [...OMNICON_BOY_REFSIZ, ...OMNICON_BOY], kesin: true },
   // Venüscon: Ø3.2 (8-16), Ø3.7 / 4.3 / 5 (6-16). Merkürhex serisinde 4.2 / 4.7 / 5.2 da vardır.
   'Venüs': { cap: [3.2, 3.7, 4.2, 4.3, 4.7, 5, 5.2], boy: [6, 8, 10, 11, 13, 16], kesin: false },
 };
