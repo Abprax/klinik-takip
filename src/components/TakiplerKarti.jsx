@@ -5,7 +5,7 @@ import { cerrahiMesaji } from '../lib/cerrahi';
 import { ortoKontrolMesaji } from '../lib/orto';
 import { protezMesaji } from '../lib/protezTakip';
 import { useRole } from '../lib/role';
-import { sonHaberMetni } from '../lib/teklifTakip';
+import { bekleyenToplamMetni, sonHaberMetni } from '../lib/teklifTakip';
 import { useMedya } from '../lib/useMedya';
 import { buildWaMeUrl, normalizeTurkishPhoneToE164 } from '../lib/whatsappReminderUtils';
 import { BAGLANTI, Cip, DUGME_IKON, DUGME_SADE, DUGME_SARI, DUGME_TEAL, HastaAdi, Kart } from './BugunOrtak';
@@ -80,7 +80,14 @@ function KararSatiri({ k, tutar, acik, onAcik, onOpenPatient, onHaberVer, onKara
       <div className="flex items-center justify-between gap-2">
         <HastaAdi hasta={k.hastaAdi} onOpenPatient={onOpenPatient} />
         <span className="flex items-center gap-2 shrink-0">
-          {k.bekleyenTutar > 0 && <span className="text-sm font-semibold text-slate-700 tabular-nums">{tutar(k.bekleyenTutar)}</span>}
+          {k.bekleyenTutarlar[0] > 0 && (
+            <span
+              title={k.bekleyenTutarlar.length > 1 ? 'Seçenek A / Seçenek B' : undefined}
+              className="text-sm font-semibold text-slate-700 tabular-nums"
+            >
+              {k.bekleyenTutarlar.map((t) => tutar(t)).join(' / ')}
+            </span>
+          )}
           <Cip renk={renk}>{k.gecenGun} gün</Cip>
         </span>
       </div>
@@ -99,7 +106,11 @@ function KararSatiri({ k, tutar, acik, onAcik, onOpenPatient, onHaberVer, onKara
       </div>
       {acik && (
         <div className="mt-1.5">
-          <TeklifKararButonlari teklif={k.teklifTakip} onKarar={(payload) => onKarar?.({ ...payload, hasta: k.hastaAdi })} />
+          <TeklifKararButonlari
+            teklif={k.teklifTakip}
+            secenekler={k.teklifFiyat?.fiyat ? [] : k.teklifFiyat?.secenekler}
+            onKarar={(payload) => onKarar?.({ ...payload, hasta: k.hastaAdi })}
+          />
         </div>
       )}
     </div>
@@ -266,7 +277,7 @@ export default function TakiplerKarti({
           )}
           {kararda && !isDoctor && liste.length > 0 && (
             <span className="text-sm text-slate-600 tabular-nums">
-              Toplam {tutar(liste.reduce((t, k) => t + (Number(k.bekleyenTutar) || 0), 0))}
+              Toplam {bekleyenToplamMetni(liste.map((k) => k.bekleyenTutarlar), tutar)}
             </span>
           )}
           {hedef && (

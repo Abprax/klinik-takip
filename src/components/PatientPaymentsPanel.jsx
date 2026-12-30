@@ -37,7 +37,15 @@ import { formatTL, toIsoDateLocal } from '../lib/utils';
 import { useRole } from '../lib/role';
 import PaymentTotalPanel from './PaymentTotalPanel';
 import { TeklifKararButonlari } from './TeklifHaberVerModal';
-import { isoToTr, sonHaberMetni, teklifGunFarki, teklifSeridiGorunur } from '../lib/teklifTakip';
+import {
+  aktifSecenekler,
+  isoToTr,
+  kesinPlanlar,
+  secenekEtiketi,
+  sonHaberMetni,
+  teklifGunFarki,
+  teklifSeridiGorunur,
+} from '../lib/teklifTakip';
 import SettlementModal from './SettlementModal';
 
 const INPUT_CLASS =
@@ -64,7 +72,7 @@ export default function PatientPaymentsPanel({
   ortoHastalar = [],
   onOpenPatient,
   recordsTotalUcret = 0,
-  treatmentPlans = [],
+  treatmentPlans: tumPlanlar = [],
   patientRecords = [],
   tarife = [],
   payments = [],
@@ -152,6 +160,8 @@ export default function PatientPaymentsPanel({
       ) !== 0,
     [payments, hastaAdi]
   );
+  // Hasta iki seçenekten birini seçmediyse kart yalnızca kesin olan ortak kalemlerle hesap yapar
+  const treatmentPlans = useMemo(() => kesinPlanlar(tumPlanlar), [tumPlanlar]);
   const planGroups = useMemo(() => groupPlanItems(treatmentPlans, tarife), [treatmentPlans, tarife]);
   const planAdet = planGroups.reduce((sum, g) => sum + g.adet, 0);
   const planTamamlanan = planGroups.reduce((sum, g) => sum + g.tamamlanan, 0);
@@ -429,9 +439,9 @@ export default function PatientPaymentsPanel({
   const teklif = patientProfile?.teklifTakip || null;
   const teklifFiyat = patientProfile?.teklifFiyat || null;
   // Karar düğmeleri tek yerde: plan panelinde fiyat şeridi varsa kart yalnızca bilgi verir
-  const kararBurada = !readOnly && !teklifSeridiGorunur(teklifFiyat, treatmentPlans);
+  const kararBurada = !readOnly && !teklifSeridiGorunur(teklifFiyat, tumPlanlar);
   const teklifTodayIso = toIsoDateLocal(new Date());
-  const hasPlanlandi = treatmentPlans.some((p) => p.durum === 'Planlandı');
+  const hasPlanlandi = tumPlanlar.some((p) => p.durum === 'Planlandı');
   const teklifKarar = (payload) => onTeklifKarar?.({ ...payload, hasta: hastaAdi });
   const paidPercent =
     ledger.effectiveTotal > 0 ? Math.min(100, (ledger.totalOdenen / ledger.effectiveTotal) * 100) : 0;
@@ -440,7 +450,7 @@ export default function PatientPaymentsPanel({
   let notice = null;
   if (!totalPanel && !isFormOpen) {
     // Fiyat verilmişse anlaşılan tutarı plan panelindeki şerit yönetir
-    if (!ledger.hasCardTotal && teklifFiyat) {
+    if (!ledger.hasCardTotal && (teklifFiyat || aktifSecenekler(tumPlanlar).length > 1)) {
       notice = null;
     } else if (!ledger.hasCardTotal && recommendedTotal > 0) {
       notice = {
@@ -712,7 +722,13 @@ export default function PatientPaymentsPanel({
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2 text-sm">
           <div className="min-w-0">
             <span className="font-bold text-amber-900 tabular-nums">
-              {teklifFiyat ? `Verilen teklif: ${formatTL(teklifFiyat.fiyat)}` : 'Karar Bekliyor'}
+              {!teklifFiyat
+                ? 'Karar Bekliyor'
+                : `Verilen teklif: ${
+                    teklifFiyat.fiyat
+                      ? formatTL(teklifFiyat.fiyat)
+                      : teklifFiyat.secenekler.map((s) => `${secenekEtiketi(s.kod)} ${formatTL(s.fiyat)}`).join(' / ')
+                  }`}
             </span>
             <span className="text-xs text-amber-900/80">
               {teklifFiyat ? ' · Karar bekliyor' : ''} · {teklifGunFarki(teklif.teklifTarihi, teklifTodayIso)} gün

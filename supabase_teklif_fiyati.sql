@@ -4,7 +4,8 @@
 --   * Teklif "kabul" olunca tutar ödeme kartına anlaşılan toplam olarak BİR KEZ yazılır. Tetikleyicide
 --     yapılır: kabul doktor hesabından ya da eski EXE/APK sürümünden gelse de sonuç aynıdır.
 --   * Karar durumu hastalar.not_text içindeki [TeklifTakip:{...}] etiketinden okunur.
--- Tekrar çalıştırılabilir; mevcut veriyi değiştirmez.
+-- Tekrar çalıştırılabilir; mevcut veriyi değiştirmez. Ardından supabase_plan_secenekleri.sql çalıştırılmalıdır:
+-- tetikleyicinin güncel hali oradadır.
 -- =====================================================================
 
 alter table public.hastalar

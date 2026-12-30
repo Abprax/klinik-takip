@@ -3,12 +3,12 @@ import {
   computePatientOdontogram,
   formatDateTR,
   formatDateTimeTR,
-  formatTL,
   isImplantPlacementProcedure,
   parseNoteMetadata,
   parseRecordTeeth,
 } from '../lib/utils';
 import { implantOlcuMetni } from '../lib/cerrahi';
+import { SecenekRozeti } from './PlanSecenek';
 import { RecordItemCard } from './SharedUI';
 
 const PROTEZ_DURUMU = { takildi: 'Takıldı', cikti: 'Çıktı', devam: 'Üst yapı devam ediyor' };
@@ -138,10 +138,13 @@ export default function ToothDetailModal({
               {plannedItems.map((p) => (
                 <div key={p.id} className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="text-sm font-bold text-slate-800">{p.islem}</div>
+                    <div className="flex flex-wrap items-center gap-1.5 text-sm font-bold text-slate-800">
+                      {p.islem}
+                      {p.secenek && <SecenekRozeti kod={p.secenek} />}
+                    </div>
                     <div className="text-xs text-slate-500">
                       {p.durum === 'Onaylandı' ? 'Hasta onayladı' : 'Planlandı'}
-                      {p.disNo ? ` • Diş: ${p.disNo}` : ''} • {formatTL(p.toplamUcret)}
+                      {p.disNo ? ` • Diş: ${p.disNo}` : ''}
                       {p.tarih ? ` • ${formatDateTR(p.tarih)}` : ''}
                     </div>
                     {p.not && <div className="text-xs text-slate-500">{p.not}</div>}

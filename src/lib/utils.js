@@ -1143,6 +1143,7 @@ export function canMergePlanItems(a, b) {
   if (lower(a.islem) !== lower(b.islem) || !lower(a.islem)) return false;
   if (String(a.durum || 'Planlandı') !== String(b.durum || 'Planlandı')) return false;
   if (Math.abs((Number(a.birimUcret) || 0) - (Number(b.birimUcret) || 0)) > 0.001) return false;
+  if ((a.secenek || '') !== (b.secenek || '')) return false;
   const da = String(a.doktorId || '').trim();
   const db = String(b.doktorId || '').trim();
   if (da && db && da !== db) return false;

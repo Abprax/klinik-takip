@@ -1,6 +1,7 @@
 import { roundMoney } from './money.js';
 import { isOrtoKategori } from './orto.js';
 import { detectProcedureMeta } from './procedureCatalog.js';
+import { aktifSecenekler } from './teklifTakip.js';
 import {
   formatDateTR,
   formatTL,
@@ -201,6 +202,14 @@ export function planItemTotal(plan, tarife = []) {
   return toplam > 0 ? toplam : roundCurrency(getProcedureDefaultFee(plan?.islem, tarife) * planAdet(plan));
 }
 
+// Ayrıca ücretlendirilmeyen adımlar: liste ücreti olmaması eksik sayılmaz
+const UCRETSIZ_ISLEM_RE = /muayene|kontrol|konsültasyon|tomografi|pansuman|kanal başlangıcı|kanal ara seansı|sütür alımı/;
+
+/** Kalemin liste ücreti girilmemiş mi? Girilmemişse "normal fiyat" eksik kalır ve indirim gösterilmez. */
+export function planUcretiEksik(plan, tarife = []) {
+  return planItemTotal(plan, tarife) <= 0 && !UCRETSIZ_ISLEM_RE.test(trKey(plan?.islem));
+}
+
 /**
  * İptal edilmemiş plan kalemlerinin tavsiye edilen (liste / plan) toplamı.
  * Orto ücreti karta ayrıca yazıldıysa `excludeOrto` ile orto kalemleri dışarıda bırakılır.
@@ -225,14 +234,79 @@ export function computePlanListTotal(treatmentPlans = [], tarife = []) {
  * Hastaya verilecek fiyatın karşılaştırılacağı liste. Kartta anlaşılan toplam varsa eski kalemlerin fiyatı zaten
  * konuşulmuştur: teklif yalnızca son toplamdan sonra eklenen kalemleri kapsar.
  *  kartSatirlari: hastanın kendi kart satırları; bekleyenFiyat: karar bekleyen teklifin fiyatı (o günkü kart esastır)
+ * Dönen grup: { liste, eksik, adet, tutar, kalemler }. adet ve tutar yapılan kalemleri de sayar (plan değişti mi?).
+ * Seçilmemiş iki seçenek varsa `secenekler` dolu gelir; her birine ortak kalemler dahildir.
  */
 export function computeOfferList({ treatmentPlans = [], tarife = [], kartSatirlari = [], bekleyenFiyat = null }) {
   const toplamlar = kartSatirlari.filter((r) => !r.ortoTur && roundCurrency(r.toplamTutar) !== 0);
   const kartToplam = roundCurrency(toplamlar.reduce((sum, r) => sum + Number(r.toplamTutar), 0));
   const anlasmaVar = (bekleyenFiyat ? Number(bekleyenFiyat.kartToplami) || 0 : kartToplam) > 0;
   const sonToplam = toplamlar.reduce((son, r) => (String(r.createdAt || '') > son ? String(r.createdAt) : son), '');
-  const kapsam = anlasmaVar ? treatmentPlans.filter((p) => String(p.createdAt || '') > sonToplam) : treatmentPlans;
-  return { liste: computePlanListTotal(kapsam, tarife), kartToplam };
+  const kapsam = (anlasmaVar ? treatmentPlans.filter((p) => String(p.createdAt || '') > sonToplam) : treatmentPlans).filter(
+    isActivePlan
+  );
+  const grup = (plans) => {
+    const kalemler = plans.filter((p) => p.durum !== 'Tamamlandı');
+    return {
+      liste: computePlanListTotal(kalemler, tarife),
+      eksik: kalemler.filter((p) => planUcretiEksik(p, tarife)).length,
+      adet: plans.reduce((sum, p) => sum + planAdet(p), 0),
+      tutar: roundCurrency(plans.reduce((sum, p) => sum + planItemTotal(p, tarife), 0)),
+      kalemler,
+    };
+  };
+  const kodlar = aktifSecenekler(kapsam);
+  return {
+    ...grup(kapsam),
+    kartToplam,
+    secenekler:
+      kodlar.length < 2 ? [] : kodlar.map((kod) => ({ kod, ...grup(kapsam.filter((p) => !p.secenek || p.secenek === kod)) })),
+  };
+}
+
+/**
+ * Fiyat penceresinin satırları: aynı gruptaki aynı ücretli aynı işlemler tek satırda.
+ * Satır: { key, kod, islem, adet, disNo, birim, tarifeBirim, ucretsiz, kalemler: [{ id, adet, yazilmadi }] }
+ */
+export function fiyatSatirlari(kalemler = [], tarife = []) {
+  const satirlar = new Map();
+  kalemler.forEach((p) => {
+    const adet = planAdet(p);
+    const birim = roundCurrency(planItemTotal(p, tarife) / adet);
+    const kod = p.secenek || '';
+    const key = `${kod}|${trKey(p.islem)}|${birim}`;
+    if (!satirlar.has(key)) {
+      const tarifeBirim = roundCurrency(getProcedureDefaultFee(p.islem, tarife));
+      satirlar.set(key, {
+        key, kod, islem: p.islem, adet: 0, disler: [], birim, tarifeBirim, kalemler: [],
+        ucretsiz: UCRETSIZ_ISLEM_RE.test(trKey(p.islem)),
+      });
+    }
+    const s = satirlar.get(key);
+    s.adet += adet;
+    if (p.disNo) s.disler.push(p.disNo);
+    s.kalemler.push({ id: p.id, adet, yazilmadi: roundCurrency(p.toplamUcret) <= 0 });
+  });
+  return [...satirlar.values()].map(({ disler, ...s }) => ({ ...s, disNo: disler.join(', ') }));
+}
+
+/** Liste ücretleri değişince planın alacağı hâl (kaydetmeden önceki hesap için). */
+export function ucretleriUygula(plans = [], degisenler = []) {
+  const yeni = new Map(degisenler.map((d) => [d.id, d]));
+  return plans.map((p) => {
+    const d = yeni.get(p.id);
+    return d ? { ...p, birimUcret: d.birimUcret, toplamUcret: roundCurrency(d.birimUcret * d.adet) } : p;
+  });
+}
+
+/** Planı hazır, hastaya henüz fiyat verilmemiş mi? (karar takibi, kart toplamı ya da ödeme yok) */
+export function fiyatBekliyorMu({ teklif = null, teklifFiyat = null, plans = [], kartSatirlari = [] }) {
+  return (
+    !teklif &&
+    !teklifFiyat &&
+    plans.some((p) => p.durum === 'Planlandı' || p.durum === 'Onaylandı') &&
+    !kartSatirlari.some((r) => roundCurrency(r.toplamTutar) !== 0 || roundCurrency(r.tutar) !== 0)
+  );
 }
 
 /** İptal edilmemiş plan kalemlerini işlem adına göre gruplar (çok olandan aza). */
@@ -250,6 +324,13 @@ export function groupPlanItems(treatmentPlans = [], tarife = []) {
   return [...groups.values()]
     .map((g) => ({ ...g, birimFiyat: roundCurrency(g.toplam / g.adet) }))
     .sort((a, b) => b.adet - a.adet || a.islem.localeCompare(b.islem, 'tr-TR'));
+}
+
+/** Seçeneğin adı işlemlerinden türetilir: en çok iki işlem, fazlası "+1". */
+export function planAltBasligi(plans = []) {
+  const gruplar = groupPlanItems(plans);
+  const ad = gruplar.slice(0, 2).map((g) => `${g.adet} ${g.islem.replace(/\s*\(.*\)$/, '')}`).join(', ');
+  return gruplar.length > 2 ? `${ad} +${gruplar.length - 2}` : ad;
 }
 
 /** "2 İmplant, 1 Dolgu" biçiminde işlem özeti. */

@@ -10,10 +10,12 @@ import {
   buildWaMeUrl,
   DEFAULT_TEKLIF_WP_TEMPLATE,
   renderTeklifWpMessage,
+  secenekEtiketi,
   sonHaberMetni,
 } from '../lib/teklifTakip';
+import { SECENEK_RENK } from './PlanSecenek';
 import { normalizeTurkishPhoneToE164, pickReminderPhoneRaw } from '../lib/whatsappReminderUtils';
-import { toIsoDateLocal } from '../lib/utils';
+import { formatTL, toIsoDateLocal } from '../lib/utils';
 
 /** Hasta nesnesinden hatırlatma için doğru telefonu seçer. */
 export function teklifTelefonu(p) {
@@ -294,7 +296,8 @@ const KARAR_RENK = {
  * Karar butonları + küçük satır içi düzenleme formu.
  * bekliyor: Haber Ver · Kabul etti · Reddetti · Düzenle   |   kabul / red: Düzenle
  * Düzenle: durum seçici (Karar Bekliyor / Kabul etti / Reddetti), tarih, red nedeni, plan onayı, Kaydet · Vazgeç · Kaldır.
- * onKarar({ durum, tarih, teklifTarihi?, redNedeni, planlariOnayla }) → Promise; durum null = takibi kaldır.
+ * secenekler ([{ kod, fiyat }]) doluysa kabulde hangisinin seçildiği sorulur; ilkSecenek formu o seçenekle açar.
+ * onKarar({ durum, tarih, teklifTarihi?, redNedeni, planlariOnayla, secenek }) → Promise; durum null = takibi kaldır.
  */
 export function TeklifKararButonlari({
   teklif,
@@ -303,10 +306,14 @@ export function TeklifKararButonlari({
   planOnaySecenegi = false,
   align = 'end',
   showEdit = true,
+  secenekler = [],
+  ilkSecenek = '',
+  kabulDugmesi = true,
 }) {
-  const [form, setForm] = useState(null); // { edit: boolean } | null
+  const [form, setForm] = useState(ilkSecenek ? { edit: false } : null); // { edit: boolean } | null
   const [durumSec, setDurumSec] = useState('kabul');
-  const [tarih, setTarih] = useState('');
+  const [secenekSec, setSecenekSec] = useState(ilkSecenek);
+  const [tarih, setTarih] = useState(ilkSecenek ? toIsoDateLocal(new Date()) : '');
   const [neden, setNeden] = useState('');
   const [planOnay, setPlanOnay] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -351,6 +358,9 @@ export function TeklifKararButonlari({
     }
   };
 
+  const secimSorulur = durumSec === 'kabul' && secenekler.length > 0;
+  const secimEksik = secimSorulur && !secenekler.some((s) => s.kod === secenekSec && s.fiyat > 0);
+
   const kaydet = () =>
     gonder({
       durum: durumSec,
@@ -358,6 +368,7 @@ export function TeklifKararButonlari({
       ...(durumSec === 'bekliyor' ? { teklifTarihi: tarih } : {}),
       redNedeni: durumSec === 'red' ? neden : '',
       planlariOnayla: durumSec === 'kabul' && planOnaySecenegi && planOnay,
+      secenek: secimSorulur ? secenekSec : '',
     });
 
   const kaldir = () => {
@@ -388,13 +399,15 @@ export function TeklifKararButonlari({
                 Haber Ver
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => ac('kabul')}
-              className={`${btn} bg-white hover:bg-emerald-50 border-emerald-300 text-emerald-700`}
-            >
-              Kabul etti
-            </button>
+            {kabulDugmesi && (
+              <button
+                type="button"
+                onClick={() => ac('kabul')}
+                className={`${btn} bg-white hover:bg-emerald-50 border-emerald-300 text-emerald-700`}
+              >
+                Kabul etti
+              </button>
+            )}
             <button
               type="button"
               onClick={() => ac('red')}
@@ -431,6 +444,25 @@ export function TeklifKararButonlari({
               ))}
             </select>
           )}
+          {secimSorulur && (
+            <div role="group" aria-label="Kabul edilen seçenek" className="basis-full flex flex-wrap items-center gap-1.5">
+              <span className="basis-full text-xs font-semibold text-slate-800">Hangi seçenek kabul edildi?</span>
+              {secenekler.map((s) => (
+                <button
+                  key={s.kod}
+                  type="button"
+                  aria-pressed={secenekSec === s.kod}
+                  disabled={!s.fiyat}
+                  onClick={() => setSecenekSec(s.kod)}
+                  className={`min-h-10 sm:min-h-0 px-2.5 py-1.5 rounded-lg border text-xs font-semibold tabular-nums disabled:opacity-60 ${
+                    secenekSec === s.kod ? SECENEK_RENK[s.kod].aktif : SECENEK_RENK[s.kod].sade
+                  }`}
+                >
+                  {secenekEtiketi(s.kod)} · {s.fiyat ? formatTL(s.fiyat) : 'Fiyat girilmedi'}
+                </button>
+              ))}
+            </div>
+          )}
           <span className={`text-xs font-bold ${renk.text}`}>{secenek.tarihEtiketi}</span>
           <input
             type="date"
@@ -456,7 +488,7 @@ export function TeklifKararButonlari({
               Planları onayla
             </label>
           )}
-          <button type="button" disabled={busy} onClick={kaydet} className={`${btn} ${renk.btn}`}>
+          <button type="button" disabled={busy || secimEksik} onClick={kaydet} className={`${btn} ${renk.btn}`}>
             Kaydet
           </button>
           <button type="button" onClick={() => setForm(null)} className="text-xs text-slate-400 hover:text-slate-600">

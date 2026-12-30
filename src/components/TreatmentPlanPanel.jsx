@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import DisSemasi from './DisSemasi';
-import { CheckCircle2, ClipboardCheck, Paintbrush, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Check, CheckCircle2, ClipboardCheck, Paintbrush, Pencil, Plus, Trash2, X } from 'lucide-react';
 import {
   detectProcedureMeta,
   getDefaultImplantBrand,
@@ -24,7 +24,6 @@ import {
   computePatientOdontogram,
   evaluateKanalUstuDolgu,
   formatDateTR,
-  formatTL,
   getKanalUstuDolguValidationError,
   getProcedureDefaultFee,
   getSelectedToothCount,
@@ -47,9 +46,10 @@ import CekimChoice, { getCekimError } from './CekimChoice';
 import DikisChoice, { EMPTY_DIKIS, getDikisError } from './DikisChoice';
 import BaslikChoice, { EMPTY_BASLIK, getBaslikError } from './BaslikChoice';
 import { baslikSorulur, cekimSorulur, dikisSorulur } from '../lib/cerrahi';
-import { computeOfferList } from '../lib/paymentCard';
+import { computeOfferList, planAltBasligi } from '../lib/paymentCard';
 import { useRole } from '../lib/role';
-import { teklifSeridiGorunur } from '../lib/teklifTakip';
+import { aktifSecenekler, teklifSeridiGorunur } from '../lib/teklifTakip';
+import { PLAN_GRUPLARI, PlanGrubuSecici, SECENEK_RENK, SecenekRozeti } from './PlanSecenek';
 import { KanalUstuDolguBanner } from './SharedUI';
 import TeklifFiyatSeridi from './TeklifFiyatSeridi';
 import TreatmentPlanBrushModal from './TreatmentPlanBrushModal';
@@ -140,15 +140,19 @@ export default function TreatmentPlanPanel({
   const [doktorId, setDoktorId] = useState(defaultDoktorId || '');
   const [tarih, setTarih] = useState('');
   const [durum, setDurum] = useState('Planlandı');
+  const [secenek, setSecenek] = useState('');
   const [not, setNot] = useState('');
+  const [secilmeyenAcik, setSecilmeyenAcik] = useState(false);
   // Dentin provası kalemi tamamlanırken teslim / lab soruları
   const [dentinPrompt, setDentinPrompt] = useState(null);
-  // Plan kalemi düzenleme penceresi: { id, islem, tarih, doktorId, disNo, adet, birimUcret, durum, not, implantBrand, mergedIds }
+  // Plan kalemi düzenleme penceresi: { id, islem, tarih, doktorId, disNo, adet, birimUcret, durum, secenek, ilkSecenek, not, implantBrand, mergedIds }
   const [editDraft, setEditDraft] = useState(null);
   const [implantBrand, setImplantBrand] = useState('');
 
   const implantBrands = useMemo(() => getImplantBrandList(tarife), [tarife]);
   const mergedPlans = useMemo(() => buildMergedPlans(plans, tarife), [plans, tarife]);
+  const secenekliPlan = plans.some((p) => p.secenek);
+  const semadaIki = aktifSecenekler(plans).length > 1;
   // Gömülü (impacted) dişler: düz "Çekim" bu dişlere girilirse gömülü çekime çevrilir
   const patientOdontogram = useMemo(() => computePatientOdontogram(patientRecords || []), [patientRecords]);
   const getImpactedTeeth = (disNoVal) =>
@@ -254,6 +258,7 @@ export default function TreatmentPlanPanel({
         adet,
         birimUcret,
         durum,
+        secenek,
         not: isImplantPlace ? withBrandTag(not, implantBrand) : not,
       });
       showToast(res.message || 'Plan eklendi.', 'success');
@@ -264,6 +269,7 @@ export default function TreatmentPlanPanel({
       setBirimUcret(0);
       setNot('');
       setTarih('');
+      setSecenek('');
       setShowForm(false);
       await onChanged?.();
     } catch (err) {
@@ -403,6 +409,8 @@ export default function TreatmentPlanPanel({
       adet: item.adet || 1,
       birimUcret: item.birimUcret ?? 0,
       durum: item.durum || 'Planlandı',
+      secenek: item.secenek || '',
+      ilkSecenek: item.secenek || '',
       not: isImpl ? stripBrandTag(item.not) : item.not || '',
       implantBrand: isImpl ? brandFromNote || getDefaultImplantBrand(tarife) : '',
     });
@@ -475,6 +483,8 @@ export default function TreatmentPlanPanel({
         adet: editDraft.adet,
         birimUcret: editDraft.birimUcret,
         durum: editDraft.durum,
+        // Yalnızca değişince gönderilir: yeni seçenek etiketi önceki kabulün etiketlerini kapatır
+        ...(editDraft.secenek === editDraft.ilkSecenek ? {} : { secenek: editDraft.secenek }),
         not: isEditImplantPlace ? withBrandTag(editDraft.not, editDraft.implantBrand) : editDraft.not,
       };
       // Birleşik satırsa ana kalem güncellenir, fazladan kopyalar silinir (tek kaleme indirgenir)
@@ -535,6 +545,103 @@ export default function TreatmentPlanPanel({
       (dentinPrompt.asksDikis ? getDikisError(dentinPrompt.dikis) : '') ||
       (dentinPrompt.asksBaslik ? getBaslikError(dentinPrompt.baslik, dentinPrompt.item.disNo) : '')
     : '';
+
+  const planSatiri = (p) => (
+    <div
+      key={p._mergedIds.join('-')}
+      className={`px-4 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 lg:gap-4 bg-white hover:bg-slate-50/70 ${
+        p.secilmedi ? '' : p.durum === 'Tamamlandı' || p.durum === 'İptal' ? 'opacity-70' : ''
+      }`}
+    >
+      <div className="min-w-0 space-y-0.5 lg:space-y-0 lg:flex lg:items-center lg:gap-3 lg:flex-wrap">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {!p.secilmedi && (
+            <span
+              className={`px-2 py-0.5 rounded-md text-xs font-bold border ${
+                STATUS_BADGES[p.durum] || STATUS_BADGES.Planlandı
+              }`}
+            >
+              {p.durum}
+            </span>
+          )}
+          {p._mergedIds.length > 1 && (
+            <span
+              title="Aynı gün girilen aynı işlem kalemleri tek satırda birleştirildi"
+              className="px-1.5 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200"
+            >
+              {p._mergedIds.length} kalem birleşik
+            </span>
+          )}
+          {p.tarih && (
+            <span className="text-xs text-slate-500">{formatDateTR(p.tarih)}</span>
+          )}
+          {p.doktorId && <DoctorBadge doktorId={p.doktorId} doctors={doctors} size="md" />}
+          {p.disNo && (
+            <span className="px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-100 text-slate-700">
+              Diş: <DisSemasi disNo={p.disNo} size="xs" />
+            </span>
+          )}
+        </div>
+        <div
+          className={`text-sm sm:text-[0.9375rem] font-bold ${
+            p.secilmedi ? 'line-through decoration-slate-400 text-slate-600' : 'text-slate-800'
+          }`}
+        >
+          {p.islem} <span className="font-normal text-slate-500">({p.adet} adet)</span>
+        </div>
+        {p.not && <p className="text-xs sm:text-sm text-slate-500">{p.not}</p>}
+      </div>
+
+      {!p.secilmedi && (
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          {p.durum !== 'Tamamlandı' && p.durum !== 'İptal' && (
+            <>
+              <button
+                type="button"
+                onClick={() => handleCompleteClick(p)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold transition"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                Yapıldı İşle
+              </button>
+              {p.durum === 'Planlandı' && (
+                <button
+                  type="button"
+                  onClick={() => handleStatusChange(p, 'Onaylandı')}
+                  className="px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-800 text-xs sm:text-sm font-semibold hover:bg-indigo-100"
+                >
+                  Onayla
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => handleStatusChange(p, 'İptal')}
+                className="px-2 py-1.5 rounded-lg border border-slate-200 text-slate-600 text-xs sm:text-sm hover:bg-slate-100"
+              >
+                İptal
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={() => openEdit(p)}
+            title="Plan Kalemini Düzenle"
+            className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg"
+          >
+            <Pencil className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => handleDelete(p)}
+            title="Plan Kalemini Sil"
+            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
@@ -662,7 +769,6 @@ export default function TreatmentPlanPanel({
               <ImplantBrandButtons
                 brands={implantBrands}
                 value={editDraft.implantBrand}
-                tarife={tarife}
                 onChange={(brand) =>
                   patchEdit({ implantBrand: brand, birimUcret: getImplantBrandFee(brand, tarife) })
                 }
@@ -748,20 +854,12 @@ export default function TreatmentPlanPanel({
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold outline-none"
                 />
               </div>
-              <div>
-                <label htmlFor="editPlanUcret" className="block text-sm font-semibold text-slate-600 mb-1">
-                  Birim Ücret (₺)
-                </label>
-                <input
-                  id="editPlanUcret"
-                  type="number"
-                  min={0}
-                  step="any"
-                  value={editDraft.birimUcret}
-                  onChange={(e) => patchEdit({ birimUcret: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold outline-none"
-                />
-              </div>
+            </div>
+
+            <div>
+              <span className="block text-sm font-semibold text-slate-600 mb-1">Plan Grubu</span>
+              <PlanGrubuSecici value={editDraft.secenek} onChange={(kod) => patchEdit({ secenek: kod })} />
+              <p className="text-xs text-slate-600 mt-1">Mevcut planı seçeneklere ayırmak için kalemleri A ve B olarak işaretleyin.</p>
             </div>
 
             <div>
@@ -778,15 +876,7 @@ export default function TreatmentPlanPanel({
               />
             </div>
 
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-sm text-slate-500">
-                Toplam:{' '}
-                <strong className="text-indigo-700">
-                  {formatTL(
-                    Math.max(1, Number(editDraft.adet) || 1) * Math.max(0, Number(editDraft.birimUcret) || 0)
-                  )}
-                </strong>
-              </span>
+            <div className="flex justify-end">
               <div className="flex gap-2">
                 <button
                   type="button"
@@ -811,7 +901,7 @@ export default function TreatmentPlanPanel({
           <div className="flex items-center gap-2">
             <ClipboardCheck className="w-5 h-5 text-indigo-600" />
             <h3 className="text-base sm:text-lg font-bold text-slate-900">
-              Tedavi Planı ({mergedPlans.length})
+              Tedavi Planı ({mergedPlans.filter((p) => !p.secilmedi).length})
             </h3>
           </div>
         </div>
@@ -841,10 +931,10 @@ export default function TreatmentPlanPanel({
           hastaAdi={hastaAdi}
           teklif={teklif}
           teklifFiyat={teklifFiyat}
-          listeToplami={teklifListesi.liste}
-          kartToplam={teklifListesi.kartToplam}
+          plans={plans}
+          tarife={tarife}
+          guncel={teklifListesi}
           kartSatirlari={kartSatirlari}
-          planOnaySecenegi={plans.some((p) => p.durum === 'Planlandı')}
           readOnly={isDoctor}
           onHaberVer={onTeklifHaberVer}
           onKarar={onTeklifKarar ? (payload) => onTeklifKarar({ ...payload, hasta: hastaAdi }) : undefined}
@@ -881,12 +971,17 @@ export default function TreatmentPlanPanel({
             <ImplantBrandButtons
               brands={implantBrands}
               value={implantBrand}
-              tarife={tarife}
               onChange={handleImplantBrandChange}
             />
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          <div>
+            <span className="block text-sm font-semibold text-slate-600 mb-1">Plan Grubu</span>
+            <PlanGrubuSecici value={secenek} onChange={setSecenek} />
+            <p className="text-xs text-slate-600 mt-1">Mevcut planı seçeneklere ayırmak için kalemleri A ve B olarak işaretleyin.</p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div>
               <label className="block text-sm font-semibold text-slate-600 mb-1">Diş No / Bölge</label>
               <input
@@ -904,19 +999,6 @@ export default function TreatmentPlanPanel({
                 min={1}
                 value={adet}
                 onChange={(e) => setAdet(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-semibold text-slate-600 mb-1">
-                Tahmini Birim Ücret (₺)
-              </label>
-              <input
-                type="number"
-                min={0}
-                step="any"
-                value={birimUcret}
-                onChange={(e) => setBirimUcret(e.target.value)}
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold outline-none"
               />
             </div>
@@ -988,100 +1070,65 @@ export default function TreatmentPlanPanel({
       )}
 
       {plans.length === 0 ? (
-        <p className="text-sm text-slate-400">Henüz tedavi planı oluşturulmamış.</p>
+        <p className="text-sm text-slate-500">Henüz tedavi planı oluşturulmamış.</p>
+      ) : !secenekliPlan ? (
+        <div className="divide-y divide-slate-100 border border-slate-100 rounded-xl overflow-hidden">{mergedPlans.map(planSatiri)}</div>
       ) : (
-        <div className="divide-y divide-slate-100 border border-slate-100 rounded-xl overflow-hidden">
-          {mergedPlans.map((p) => (
-            <div
-              key={p._mergedIds.join('-')}
-              className={`px-4 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 lg:gap-4 bg-white hover:bg-slate-50/70 ${
-                p.durum === 'Tamamlandı' || p.durum === 'İptal' ? 'opacity-70' : ''
-              }`}
-            >
-              <div className="min-w-0 space-y-0.5 lg:space-y-0 lg:flex lg:items-center lg:gap-3 lg:flex-wrap">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span
-                    className={`px-2 py-0.5 rounded-md text-xs font-bold border ${
-                      STATUS_BADGES[p.durum] || STATUS_BADGES.Planlandı
-                    }`}
-                  >
-                    {p.durum}
-                  </span>
-                  {p._mergedIds.length > 1 && (
-                    <span
-                      title="Aynı gün girilen aynı işlem kalemleri tek satırda birleştirildi"
-                      className="px-1.5 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200"
-                    >
-                      {p._mergedIds.length} kalem birleşik
+        <div className="space-y-3">
+          {PLAN_GRUPLARI.map((kod) => {
+            const kalemler = mergedPlans.filter((p) => p.secenek === kod);
+            if (kalemler.length === 0) return null;
+            const secildi = Boolean(kod) && teklifFiyat?.secilen === kod;
+            const secilmedi = kalemler.some((p) => p.secilmedi);
+            const acik = !secilmedi || secilmeyenAcik;
+            return (
+              <div
+                key={kod || 'ortak'}
+                className={`rounded-xl border overflow-hidden ${secilmedi ? 'border-slate-200 bg-slate-50/60' : SECENEK_RENK[kod].kenar}`}
+              >
+                <div
+                  className={`px-3.5 py-2 flex flex-wrap items-center gap-2 ${acik ? 'border-b' : ''} ${
+                    secilmedi ? 'border-slate-200' : SECENEK_RENK[kod].baslik
+                  }`}
+                >
+                  {kod ? (
+                    <>
+                      <SecenekRozeti kod={kod} notr={secilmedi} />
+                      {/* Seçilmeyen kalemler iptal sayılır; ad yine işlemlerden türetilir */}
+                      <span className="text-sm font-semibold text-slate-800">
+                        {planAltBasligi(kalemler.map((p) => (p.secilmedi ? { ...p, durum: 'Planlandı' } : p)))}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="text-sm font-bold text-slate-800">Ortak İşlemler</span>
+                  )}
+                  {secildi && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-emerald-300 bg-emerald-100 text-emerald-900 text-xs font-bold">
+                      <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                      Seçildi
                     </span>
                   )}
-                  {p.tarih && (
-                    <span className="text-xs text-slate-500">{formatDateTR(p.tarih)}</span>
-                  )}
-                  {p.doktorId && <DoctorBadge doktorId={p.doktorId} doctors={doctors} size="md" />}
-                  {p.disNo && (
-                    <span className="px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-100 text-slate-700">
-                      Diş: <DisSemasi disNo={p.disNo} size="xs" />
+                  {secilmedi && (
+                    <span className="px-2 py-0.5 rounded-md border border-slate-300 bg-slate-200 text-slate-800 text-xs font-bold">
+                      Seçilmedi
                     </span>
                   )}
-                </div>
-                <div className="text-sm sm:text-[0.9375rem] font-bold text-slate-800">
-                  {p.islem}{' '}
-                  <span className="font-normal text-slate-500">
-                    ({p.adet} adet • {formatTL(p.toplamUcret)})
-                  </span>
-                </div>
-                {p.not && <p className="text-xs sm:text-sm text-slate-500">{p.not}</p>}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                {p.durum !== 'Tamamlandı' && p.durum !== 'İptal' && (
-                  <>
+                  {!kod && semadaIki && <span className="ml-auto text-xs text-slate-600">İki seçenekte de yapılır</span>}
+                  {secilmedi && (
                     <button
                       type="button"
-                      onClick={() => handleCompleteClick(p)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold transition"
+                      aria-expanded={acik}
+                      onClick={() => setSecilmeyenAcik((v) => !v)}
+                      className="ml-auto min-h-10 sm:min-h-0 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700"
                     >
-                      <CheckCircle2 className="w-4 h-4" />
-                      Yapıldı İşle
+                      {acik ? 'Gizle' : `Göster (${kalemler.length})`}
                     </button>
-                    {p.durum === 'Planlandı' && (
-                      <button
-                        type="button"
-                        onClick={() => handleStatusChange(p, 'Onaylandı')}
-                        className="px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-800 text-xs sm:text-sm font-semibold hover:bg-indigo-100"
-                      >
-                        Onayla
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => handleStatusChange(p, 'İptal')}
-                      className="px-2 py-1.5 rounded-lg border border-slate-200 text-slate-600 text-xs sm:text-sm hover:bg-slate-100"
-                    >
-                      İptal
-                    </button>
-                  </>
-                )}
-                <button
-                  type="button"
-                  onClick={() => openEdit(p)}
-                  title="Plan Kalemini Düzenle"
-                  className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg"
-                >
-                  <Pencil className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDelete(p)}
-                  title="Plan Kalemini Sil"
-                  className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                  )}
+                </div>
+                {acik && <div className="divide-y divide-slate-100">{kalemler.map(planSatiri)}</div>}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -1093,7 +1140,6 @@ export default function TreatmentPlanPanel({
         tarife={tarife}
         patientRecords={patientRecords}
         plans={plans}
-        teklifListesi={teklifListesi}
         onClose={() => setShowBrushModal(false)}
         onSaved={onChanged}
         showLoading={showLoading}
@@ -1104,14 +1150,13 @@ export default function TreatmentPlanPanel({
   );
 }
 
-function ImplantBrandButtons({ brands, value, tarife, onChange }) {
+function ImplantBrandButtons({ brands, value, onChange }) {
   return (
     <div>
       <span className="block text-sm font-semibold text-slate-600 mb-1">İmplant Markası</span>
       <div className="flex flex-wrap gap-1.5">
         {brands.map((brand) => {
           const active = value === brand;
-          const fee = brand === 'Diğer' ? null : getImplantBrandFee(brand, tarife);
           return (
             <button
               key={brand}
@@ -1124,7 +1169,6 @@ function ImplantBrandButtons({ brands, value, tarife, onChange }) {
               }`}
             >
               {brand}
-              {fee ? <span className={active ? 'text-slate-200' : 'text-slate-400'}> · {formatTL(fee)}</span> : null}
             </button>
           );
         })}

@@ -42,6 +42,7 @@ import {
 import { addPayment, addRecord, getPatientDetail } from '../lib/api';
 import { baslikSorulur, cekimSorulur, dikisSorulur } from '../lib/cerrahi';
 import { buildProtezVakalari } from '../lib/protezVakalari';
+import { kesinPlanlar } from '../lib/teklifTakip';
 import ActiveProtezQuickBar from './ActiveProtezQuickBar';
 import AbutmentDisleriChoice from './AbutmentDisleriChoice';
 import AutocompleteInput from './AutocompleteInput';
@@ -683,7 +684,7 @@ export default function QuickAddTab({
   const activePlannedOdontogramMap = useMemo(
     () =>
       computePlannedOdontogram(
-        Array.isArray(lockedPatientPlans) ? lockedPatientPlans : fetchedPlans,
+        kesinPlanlar(Array.isArray(lockedPatientPlans) ? lockedPatientPlans : fetchedPlans),
         activeOdontogramMap
       ),
     [lockedPatientPlans, fetchedPlans, activeOdontogramMap]

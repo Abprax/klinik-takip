@@ -70,7 +70,17 @@ import OrtoPanel from './OrtoPanel';
 import { OrtoTag } from './OrtoShared';
 import { HastaMesajlari } from './GelenMesajlar';
 import PatientPaymentsPanel from './PatientPaymentsPanel';
-import { sonHaberYakinMi, teklifGunFarki, teklifGunRenk } from '../lib/teklifTakip';
+import {
+  aktifSecenekler,
+  bekleyenToplamMetni,
+  secenekEtiketi,
+  semadakiPlanlar,
+  sonHaberYakinMi,
+  teklifGunFarki,
+  teklifGunRenk,
+} from '../lib/teklifTakip';
+import { planAltBasligi } from '../lib/paymentCard';
+import { SECENEK_RENK } from './PlanSecenek';
 import PatientProfileModal from './PatientProfileModal';
 import ProtezVakalariPanel, { hareketliProtezCizimi, useProtezVakalari, vakaToothMarkers } from './ProtezVakalariPanel';
 import QuickAddTab from './QuickAddTab';
@@ -281,6 +291,7 @@ export default function PatientsTab({
   const [onlyOrto, setOnlyOrto] = useState(false);
   const [onlyCerrahi, setOnlyCerrahi] = useState(false);
   const [onlyKararBekliyor, setOnlyKararBekliyor] = useState(false);
+  const [onlyFiyatBekliyor, setOnlyFiyatBekliyor] = useState(false);
   // Toplu teklif takibi seçimi: elle değiştirilenler (ad → seçili mi); diğerleri varsayılana göre
   const [teklifSecimOverride, setTeklifSecimOverride] = useState(() => new Map());
   const [showExcelModal, setShowExcelModal] = useState(false);
@@ -293,6 +304,7 @@ export default function PatientsTab({
   const [addModalPrefill, setAddModalPrefill] = useState(null);
   // Diş şemasında aktif tedavi planlarını (kesikli "plan" katmanı + P rozeti) göster / gizle
   const [showPlansOnChart, setShowPlansOnChart] = useState(true);
+  const [semaSecenegi, setSemaSecenegi] = useState('A'); // seçilmemiş iki seçenek şemada üst üste çizilmez
   // "Yapıldı İşle": plan kaleminin bilgileriyle normal Yeni İşlem Ekle penceresini aç
   const openRecordModalForPlan = (planItem, disNoOverride) => {
     if (!planItem) return;
@@ -399,6 +411,7 @@ export default function PatientsTab({
       if (onlyOrto && !ortoByName.has(p.hastaAdi.trim().toLocaleLowerCase('tr-TR'))) return false;
       if (onlyCerrahi && !cerrahiByName.has(p.hastaAdi.trim().toLocaleLowerCase('tr-TR'))) return false;
       if (onlyKararBekliyor && p.teklifTakip?.durum !== 'bekliyor') return false;
+      if (onlyFiyatBekliyor && !p.fiyatBekliyor) return false;
       if (!q) return true;
       return (
         p.hastaAdi.toLocaleLowerCase('tr-TR').includes(q) ||
@@ -446,7 +459,7 @@ export default function PatientsTab({
       }
       return compareByDate(a, b, sortMode);
     });
-  }, [patientsOverview, searchQuery, doctorFilter, onlyDebtors, onlyOdemeyen, onlyOrto, ortoByName, onlyCerrahi, cerrahiByName, onlyKararBekliyor, sortMode]);
+  }, [patientsOverview, searchQuery, doctorFilter, onlyDebtors, onlyOdemeyen, onlyOrto, ortoByName, onlyCerrahi, cerrahiByName, onlyKararBekliyor, onlyFiyatBekliyor, sortMode]);
 
   // Toplu teklif takibi: son 3 gün içinde haber verilenler varsayılan işaretsiz gelir (elle işaretlenebilir).
   const todayIsoList = toIsoDateLocal(new Date());
@@ -536,8 +549,9 @@ export default function PatientsTab({
     const vakaMarkers = vakaToothMarkers(protezVaka.data);
     const profile = d.profile || {};
     const odoMap = computePatientOdontogram(d.records);
-    const plannedOdoMap = computePlannedOdontogram(d.treatmentPlans || [], odoMap);
-    const hasActivePlans = Object.keys(plannedOdoMap).length > 0;
+    const semaSecenekleri = aktifSecenekler(d.treatmentPlans || []);
+    const plannedOdoMap = computePlannedOdontogram(semadakiPlanlar(d.treatmentPlans || [], semaSecenegi), odoMap);
+    const hasActivePlans = semaSecenekleri.length > 1 || Object.keys(plannedOdoMap).length > 0;
     const hareketliCizim = hareketliProtezCizimi(protezVaka.data, odoMap);
     let hasPrimary = Object.keys(plannedOdoMap).some(
       (n) => FDI_PRIMARY_UPPER.includes(Number(n)) || FDI_PRIMARY_LOWER.includes(Number(n))
@@ -1074,6 +1088,30 @@ export default function PatientsTab({
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 ml-auto">
+              {semaSecenekleri.length > 1 && (
+                <div role="group" aria-label="Şemada gösterilen seçenek" className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 gap-0.5">
+                  {semaSecenekleri.map((kod) => {
+                    const secili = showPlansOnChart && semaSecenegi === kod;
+                    return (
+                      <button
+                        key={kod}
+                        type="button"
+                        aria-pressed={secili}
+                        title={planAltBasligi(d.treatmentPlans.filter((p) => p.secenek === kod))}
+                        onClick={() => {
+                          setSemaSecenegi(kod);
+                          setShowPlansOnChart(true);
+                        }}
+                        className={`min-h-10 sm:min-h-0 px-2.5 py-1 rounded-md border text-sm font-semibold ${
+                          secili ? SECENEK_RENK[kod].aktif : 'border-transparent text-slate-700 hover:bg-white'
+                        }`}
+                      >
+                        {secenekEtiketi(kod)}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
               {hasActivePlans && (
                 <button
                   type="button"
@@ -1587,6 +1625,10 @@ export default function PatientsTab({
                 <input type="checkbox" checked={onlyCerrahi} onChange={(e) => setOnlyCerrahi(e.target.checked)} className="w-4 h-4 accent-indigo-600" />
                 <span className="text-sm font-semibold text-slate-700 whitespace-nowrap">Cerrahi</span>
               </label>
+              <label title="Aktif tedavi planı olup henüz fiyat verilmemiş hastalar" className="inline-flex items-center gap-2 cursor-pointer select-none px-3 py-2 rounded-xl border border-slate-200 bg-slate-50">
+                <input type="checkbox" checked={onlyFiyatBekliyor} onChange={(e) => setOnlyFiyatBekliyor(e.target.checked)} className="w-4 h-4 accent-indigo-600" />
+                <span className="text-sm font-semibold text-slate-700 whitespace-nowrap">Fiyat Bekliyor</span>
+              </label>
               <label title="Fiyat verilmiş, henüz karar vermemiş hastalar" className="inline-flex items-center gap-2 cursor-pointer select-none px-3 py-2 rounded-xl border border-slate-200 bg-slate-50">
                 <input
                   type="checkbox"
@@ -1655,7 +1697,7 @@ export default function PatientsTab({
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
               <span className="font-bold text-amber-900">
                 {sortedPatients.length} hasta karar bekliyor · Toplam{' '}
-                {formatTL(sortedPatients.reduce((s, p) => s + (Number(p.bekleyenPlanTutari) || 0), 0))}
+                {bekleyenToplamMetni(sortedPatients.map((p) => p.bekleyenTutarlar), formatTL)}
               </span>
               <button
                 type="button"
@@ -1731,6 +1773,11 @@ export default function PatientsTab({
                       <DoctorBadge doktorId={p.doktorId} doctors={doctors} size="md" />
                       <OrtoTag item={ortoByName.get(p.hastaAdi.trim().toLocaleLowerCase('tr-TR'))} />
                       <CerrahiTag item={cerrahiByName.get(p.hastaAdi.trim().toLocaleLowerCase('tr-TR'))} />
+                      {p.fiyatBekliyor && (
+                        <span className="px-1.5 py-0.5 rounded-md border border-indigo-300 bg-indigo-50 text-indigo-800 text-xs font-semibold">
+                          Fiyat Bekliyor
+                        </span>
+                      )}
                       {p.teklifTakip?.durum === 'red' && (
                         <span className="px-1.5 py-0.5 rounded-md bg-rose-100 border border-rose-300 text-rose-700 text-xs font-bold">
                           Teklifi Reddetti

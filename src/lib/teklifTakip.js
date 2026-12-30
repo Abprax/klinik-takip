@@ -141,6 +141,67 @@ export function fiyatOku(metin) {
   return Number.isFinite(n) && n > 0 ? kurus(n) : 0;
 }
 
+const aktifPlan = (p) => p?.durum === 'Planlandı' || p?.durum === 'Onaylandı';
+
+/** Hastaya sunulabilecek iki seçenek; boş kod ortak kalemdir (iki seçeneğin fiyatına da dahil). */
+export const PLAN_SECENEKLERI = ['A', 'B'];
+
+export function secenekEtiketi(kod) {
+  return kod ? `Seçenek ${kod}` : 'Ortak';
+}
+
+/** Yapılacak kalemi olan seçenekler. İkisi de varsa hasta henüz seçmemiştir. */
+export function aktifSecenekler(plans = []) {
+  return PLAN_SECENEKLERI.filter((kod) => plans.some((p) => aktifPlan(p) && p.secenek === kod));
+}
+
+/** Seçilmemiş iki seçenek varken yalnızca kesin olan ortak kalemler; yoksa planın tamamı. */
+export function kesinPlanlar(plans = []) {
+  return aktifSecenekler(plans).length < 2 ? plans : plans.filter((p) => !p.secenek);
+}
+
+/** Şemada çizilecek kalemler: iki seçenek varken ortak + seçili olan. Seçenekler üst üste çizilmez. */
+export function semadakiPlanlar(plans = [], kod = 'A') {
+  return aktifSecenekler(plans).length < 2 ? plans : plans.filter((p) => !p.secenek || p.secenek === kod);
+}
+
+/** Bekleyen planın yazılı toplamı; iki seçenek varsa ortak + ucuz olan (ikisi toplanmaz). */
+export function bekleyenPlanToplami(plans = []) {
+  const topla = (kod) =>
+    plans.filter((p) => (p.secenek || '') === kod).reduce((t, p) => t + (Number(p.toplamUcret) || 0), 0);
+  const kodlar = PLAN_SECENEKLERI.filter((kod) => plans.some((p) => p.secenek === kod));
+  return kurus(topla('') + (kodlar.length ? Math.min(...kodlar.map(topla)) : 0));
+}
+
+/** Veritabanındaki teklif_secenekler → [{ kod, fiyat, liste, eksik, adet, tutar }] */
+export function fiyatlariOku(ham) {
+  if (!Array.isArray(ham)) return [];
+  return ham
+    .map((s) => ({
+      kod: PLAN_SECENEKLERI.includes(s?.kod) ? s.kod : '',
+      fiyat: kurus(s?.fiyat),
+      liste: kurus(s?.liste),
+      eksik: Number(s?.eksik) || 0,
+      adet: Number(s?.adet) || 0,
+      tutar: kurus(s?.tutar),
+    }))
+    .filter((s) => s.fiyat > 0);
+}
+
+/** Hastanın önündeki tutarlar: tek fiyat ya da seçim yapılmamışsa iki seçeneğin fiyatı. */
+export function teklifTutarlari(teklifFiyat) {
+  if (!teklifFiyat) return [];
+  if (teklifFiyat.fiyat > 0) return [teklifFiyat.fiyat];
+  return (teklifFiyat.secenekler || []).map((s) => s.fiyat);
+}
+
+/** Hastaların bekleyen tutarları → "42.000 ₺" ya da seçim yapılmamış seçenek varsa "42.000 ₺ – 57.000 ₺". */
+export function bekleyenToplamMetni(tutarlar, bicim) {
+  const topla = (sec) => kurus(tutarlar.reduce((t, l) => t + (l?.length ? sec(...l) : 0), 0));
+  const [enAz, enCok] = [topla(Math.min), topla(Math.max)];
+  return enAz === enCok ? bicim(enAz) : `${bicim(enAz)} – ${bicim(enCok)}`;
+}
+
 /** Plan panelindeki fiyat şeridi görünür mü? Görünürse karar düğmeleri ödeme kartında tekrarlanmaz. */
 export function teklifSeridiGorunur(teklifFiyat, plans = []) {
   return Boolean(teklifFiyat) || plans.some((p) => p.durum === 'Planlandı' || p.durum === 'Onaylandı');
@@ -153,29 +214,79 @@ export function indirimHesapla(liste, fiyat) {
   return { tutar, yuzde: (tutar / kurus(liste)) * 100 };
 }
 
+const BOS_LISTE = { liste: 0, eksik: 0, adet: 0, tutar: 0, secenekler: [] };
+
+/** Fiyat verildiği andaki plan ile bugünkü plan aynı mı? Yapılan kalemler de sayılır: işlem yapmak planı değiştirmez. */
+function planAyni(verilen, guncel) {
+  if (!guncel) return false;
+  // Eski kayıt: yalnızca liste toplamı saklandı
+  if (!verilen.adet) return Math.abs(guncel.liste - verilen.liste) < 1;
+  return verilen.adet === guncel.adet && Math.abs(verilen.tutar - guncel.tutar) < 1;
+}
+
+function fiyatSatiri(kod, verilen, guncel, sabit) {
+  const degisti = Boolean(verilen) && !sabit && !planAyni(verilen, guncel);
+  // Plan değişmediyse karşılaştırma fiyatın verildiği andaki listeyledir: yapılan kalem indirimi değiştirmez
+  const esas = verilen && !degisti ? verilen : guncel || verilen;
+  const fiyat = verilen?.fiyat || 0;
+  const eksik = esas?.eksik || 0;
+  return { kod, fiyat, liste: esas?.liste || 0, eksik, indirim: eksik ? null : indirimHesapla(esas?.liste, fiyat), degisti };
+}
+
 /**
  * Hastaya verilen fiyatın plan ve ödeme kartı karşısındaki durumu.
- *  teklifFiyat: { fiyat, listeToplami, kartToplami, odemeId } (hasta kartından) | null
- *  guncelListe: planın bugünkü liste toplamı
+ *  teklifFiyat: hasta kartından { fiyat, listeToplami, listeEksik, kartToplami, odemeId, secilen, adet, tutar, secenekler } | null
+ *  guncel: computeOfferList sonucu (planın bugünkü listesi; iki seçenek varsa secenekler dolu)
  *  kartSatirlari: hastanın kendi ödeme kartı satırları
- * Kabul / redden sonra liste, fiyatın verildiği andaki listedir: tamamlanan kalemler indirimi değiştirmez.
+ * secenekler doluysa hasta henüz seçmemiştir; seçince tek fiyat kalır.
  */
-export function teklifFiyatOzeti({ teklif = null, teklifFiyat = null, guncelListe = 0, kartSatirlari = [] } = {}) {
+export function teklifFiyatOzeti({ teklif = null, teklifFiyat = null, guncel = BOS_LISTE, kartSatirlari = [] } = {}) {
   const durum = teklif?.durum || '';
   const fiyat = kurus(teklifFiyat?.fiyat);
-  const guncel = kurus(guncelListe);
-  const verilen = kurus(teklifFiyat?.listeToplami);
-  const kararVerildi = durum === 'kabul' || durum === 'red';
-  const liste = fiyat > 0 && kararVerildi ? verilen : guncel;
+  const sabit = durum === 'kabul' || durum === 'red';
+  const sunulan = teklifFiyat?.secenekler || [];
+  const guncelSecenekler = guncel.secenekler || [];
+  // Kabul edilmiş tek fiyatta plandaki etiketlere bakılmaz
+  const secenekli = !fiyat ? sunulan.length > 0 || guncelSecenekler.length > 0 : !sabit && guncelSecenekler.length > 0;
+
   const genel = kartSatirlari.filter((p) => !p.ortoTur);
-  const kartArtisi = kurus(genel.reduce((t, p) => t + (Number(p.toplamTutar) || 0), 0) - kurus(teklifFiyat?.kartToplami));
+  const kartArtisi = kurus(genel.reduce((x, p) => x + (Number(p.toplamTutar) || 0), 0) - kurus(teklifFiyat?.kartToplami));
   const satirVar = Boolean(teklifFiyat?.odemeId) && genel.some((p) => p.id === teklifFiyat.odemeId);
+
+  const tek = fiyatSatiri(
+    '',
+    fiyat > 0
+      ? {
+          fiyat,
+          liste: kurus(teklifFiyat.listeToplami),
+          eksik: teklifFiyat.listeEksik ?? (sabit ? 0 : guncel.eksik),
+          adet: teklifFiyat.adet || 0,
+          tutar: teklifFiyat.tutar || 0,
+        }
+      : null,
+    guncel,
+    sabit
+  );
+  const secenekler = secenekli
+    ? PLAN_SECENEKLERI.map((kod) => {
+        const v = sunulan.find((s) => s.kod === kod);
+        const g = guncelSecenekler.find((s) => s.kod === kod);
+        return v || g ? fiyatSatiri(kod, v, g, sabit) : null;
+      }).filter(Boolean)
+    : [];
+  const verildi = fiyat > 0 || sunulan.length > 0;
   return {
     durum,
-    fiyat,
-    liste,
-    indirim: indirimHesapla(liste, fiyat),
-    planDegisti: durum === 'bekliyor' && fiyat > 0 && Math.abs(guncel - verilen) >= 1,
+    fiyat: secenekli ? 0 : fiyat,
+    liste: tek.liste,
+    eksik: tek.eksik,
+    indirim: tek.indirim,
+    secilen: teklifFiyat?.secilen || '',
+    secenekler,
+    planDegisti:
+      durum === 'bekliyor' &&
+      verildi &&
+      (secenekli ? secenekler.some((s) => s.degisti || !s.fiyat) || guncelSecenekler.length !== sunulan.length : tek.degisti),
     kartaIslenmedi: durum === 'kabul' && fiyat > 0 && !satirVar && kartArtisi < fiyat,
   };
 }
