@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { cerrahiDurumlari, CERRAHI_ISLEM, hesaplaCerrahiDurum } from '../cerrahi';
+import { cerrahiDurumlari, CERRAHI_ISLEM, cerrahiRandevuluListe, hesaplaCerrahiDurum } from '../cerrahi';
+import { takipRandevusu } from '../protezTakip';
 
 const BASLIK = 'İyileşme Başlığı Açma';
 const OLCU = 'İmplant Üstü Porselen — Ölçü Postu ile Ölçü (1. Ölçü)';
@@ -154,6 +155,34 @@ describe('takibin bırakılması', () => {
   it('başka dişin başlık randevusu kontrolü randevulu göstermez', () => {
     const d = durum('2027-01-27', [implant('36, 46'), dikisAlindi], { appointments: [randevu('2027-02-05', BASLIK, '36')] });
     expect(gorev(d, 'kontrol').randevu).toBeNull();
+  });
+
+  it.each(['ilk ölçü', 'İ.ÖLÇÜ', '1.ölçü'])('serbest yazılmış "%s" randevusu ölçü randevusu sayılır', (ad) => {
+    const a = takipRandevusu(randevu('2027-02-05', ad, ''), [implant()]);
+    expect(a.islem).toBe(ad);
+    const d = durum('2027-01-27', undefined, { appointments: [a] });
+    expect([gorev(d, 'kontrol'), d.kontrolFilmleri.birakildi, d.randevular]).toEqual([undefined, true, []]);
+    expect(cerrahiRandevuluListe({ appointments: [a], todayIso: '2027-01-27' })).toEqual([]);
+  });
+
+  it('serbest yazılmış başka iş ve implantı olmayan hastanın randevusu değişmez', () => {
+    const dolgu = randevu('2027-02-05', 'dolgu', '');
+    expect(takipRandevusu(dolgu, [implant()])).toBe(dolgu);
+    const olcu = randevu('2027-02-05', 'ilk ölçü', '');
+    expect(takipRandevusu(olcu, [])).toBe(olcu);
+  });
+
+  it('süren protezin serbest yazılmış provası öteki implantın takibini bırakmaz', () => {
+    const kayitlar = [
+      kayit('e', '2026-08-01', CERRAHI_ISLEM.implant, '46'),
+      kayit('o', '2026-12-10', OLCU, '46'),
+      kayit('o2', '2026-12-20', 'İmplant Üstü Porselen — Abutment Seçimi ve Abutment Ölçüsü (2. Ölçü)', '46'),
+      implant(),
+      dikisAlindi,
+    ];
+    const a = takipRandevusu(randevu('2027-02-05', 'metal prova', ''), kayitlar);
+    expect(a.takip).toMatchObject({ disNo: '46' });
+    expect(gorev(durum('2027-01-27', kayitlar, { appointments: [a] }), 'kontrol')).toBeTruthy();
   });
 
   it('diş numarasız randevu bekleyen bütün implantları bırakır', () => {

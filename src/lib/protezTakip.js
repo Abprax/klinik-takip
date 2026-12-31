@@ -4,12 +4,12 @@
 //
 // Kart açılmaz; liste hastanın protez vakalarından (kayıt + lab hareketi) ve cerrahiden geçen işlerden
 // (başlığı takılmış, ölçüsü alınmamış dişler) her seferinde hesaplanır.
-import { ILK_OLCU_ISLEM } from './cerrahi';
+import { ILK_OLCU_ISLEM, takibiBirakan } from './cerrahi';
 import { macrodentalIslemOner } from './macrodentalIslem';
 import { gunEkle, gunFarki, randevuSirala } from './orto';
 import { IMPLANT_RESIMANTASYON_ISLEM, SABIT_PROTEZ_RESIMANTASYON_ISLEM } from './procedureCatalog';
 import { asamaAnahtari, buildProtezVakalari, classifyProtezIslem, VAKA_AILE_LABEL, vakaSiradakiAsama } from './protezVakalari';
-import { isKayitsizDisHasta, parseRecordTeeth } from './utils';
+import { isImplantPlacementProcedure, isKayitsizDisHasta, parseRecordTeeth } from './utils';
 
 export const HAREKETSIZ_GUN = 60;
 export const TESLIM_GUN = 30;
@@ -49,6 +49,17 @@ export function randevuTuru(randevu, records = []) {
     cls = classifyProtezIslem(oneri.islem);
   }
   return cls && cls.kind !== 'cerrahi' ? { tur: 'protez', aile: cls.aile } : { tur: 'diger' };
+}
+
+/**
+ * İmplantlı hastanın serbest yazılmış randevusu ("ilk ölçü") ölçü / başlık anlamına geliyorsa anlamı `takip` alanına
+ * eklenir; randevunun kendi adı değişmez. records: hastanın kayıtları.
+ */
+export function takipRandevusu(a, records) {
+  if (takibiBirakan(a) || !records.some((r) => isImplantPlacementProcedure(r.islem))) return a;
+  const oneri = macrodentalIslemOner(a.islem, { records, tarih: a.tarih });
+  const takip = { islem: oneri.islem, disNo: a.disNo || (oneri.disler || []).join(', ') };
+  return takibiBirakan(takip) ? { ...a, takip } : a;
 }
 
 /** Teslim edilmiş vaka: protez sonradan çıktıysa ya da işi labdaysa yeniden açıktır. */

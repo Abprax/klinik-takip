@@ -73,7 +73,8 @@ import {
   gunEkle,
   isCerrahiAmeliyat,
   isCerrahUzmanlik,
-  isImplantUstuSonrasi,
+  isProtezAsamasiRandevusu,
+  takibiBirakan,
   isIyilesmeBasligi,
   isSutur,
   DIKIS_ATILMADI,
@@ -122,6 +123,7 @@ import {
   varsayilanAralik,
 } from './orto';
 import { macrodentalIslemOner } from './macrodentalIslem';
+import { takipRandevusu } from './protezTakip';
 import { ortoListeyeGecmisEkle, pekistirmeDonemi, telDonemi } from './ortoDonem';
 import {
   addDaysIso,
@@ -9569,14 +9571,22 @@ export async function getCerrahiData() {
   const kararByFilm = new Map((kararRes.error ? [] : kararRes.data || []).map((k) => [k.film_id, k.karar]));
 
   const cerrahlar = new Set(doctors.filter((d) => isCerrahUzmanlik(d.uzmanlik)).map((d) => d.id));
+  const hastaKey = (s) => String(s || '').trim().toLocaleLowerCase('tr-TR');
+  const kayitByHasta = new Map();
+  records.forEach((r) => {
+    const k = hastaKey(r.hasta);
+    if (!kayitByHasta.has(k)) kayitByHasta.set(k, []);
+    kayitByHasta.get(k).push(r);
+  });
   const appointments = (randevuRes.data || [])
     .map(mapAppointmentRow)
+    .map((a) => takipRandevusu(a, kayitByHasta.get(hastaKey(a.hasta)) || []))
     .filter(
       (a) =>
         cerrahlar.has(a.doktorId) ||
         a.islem === CERRAHI_ISLEM.kontrol ||
         a.islem.toLocaleLowerCase('tr-TR').includes('implant') ||
-        isIyilesmeBasligi(a.islem) ||
+        takibiBirakan(a) ||
         detectProcedureMeta(a.islem).kategori === CERRAHI_KATEGORI
     );
 
@@ -9643,7 +9653,7 @@ export async function getCerrahiData() {
       appointments: appointments.filter(
         (a) =>
           !isKayitsizDisHasta(a.hasta) &&
-          !isImplantUstuSonrasi(a.islem) &&
+          !isProtezAsamasiRandevusu(a) &&
           (cerrahlar.has(a.doktorId) || a.islem !== CERRAHI_ISLEM.kontrol)
       ),
     }),

@@ -27,6 +27,7 @@ const FILTRELER = [
   { id: 'onhazirlik', label: 'Muayene / Tomo / Karar', test: (i) => ['muayene', 'tomo', 'karar'].includes(i.asama) },
   { id: 'dikis', label: 'Dikiş', test: acil(['dikis']) },
   { id: 'kontrol', label: 'Aylık Kontrol', test: acil(['kontrol']) },
+  { id: 'filmeksik', label: 'Film Eksik', test: (i) => i.filmEksik },
   { id: 'ustyapi', label: 'Üst Yapı Zamanı', test: acil(['ust_yapi', 'implant']) },
   { id: 'iyilesen', label: 'İyileşme Bekleyen', test: (i) => i.gorevler.some((g) => ['ust_yapi', 'implant'].includes(g.tur)) },
   { id: 'bilgi', label: 'Bilgilendirme Verilmedi', test: (i) => i.bilgiEksik.length > 0 },
@@ -384,7 +385,7 @@ export default function CerrahiTab({
                       )}
                       {i.bilgiEksik.length > 0 && <BilgiEksikBadge />}
                       {i.gorevler.map((g) => (
-                        <GorevBadge key={`${g.tur}${g.kaynak}`} gorev={g} />
+                        <GorevBadge key={`${g.tur}${g.kaynak}${g.dis}`} gorev={g} />
                       ))}
                     </div>
                     {isDoctor ? (

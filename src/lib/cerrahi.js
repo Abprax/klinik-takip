@@ -166,6 +166,12 @@ export function baslikYaniti(kayitli, eskiDisNo, disNo = eskiDisNo) {
 const kesisir = (a, b) => a.length === 0 || b.length === 0 || a.some((d) => b.includes(d));
 const tarihAzalan = (a, b) => b.tarih.localeCompare(a.tarih);
 
+/** İmplant takibini bıraktırabilen randevu: ölçü ve sonrası ya da iyileşme başlığı. takip: serbest yazılmış adın anlamı */
+export const takibiBirakan = (a) => isImplantUstuSonrasi((a.takip || a).islem) || isIyilesmeBasligi((a.takip || a).islem);
+/** İyileşme başlığından sonraki protez aşaması randevusu mu (serbest yazılmış olabilir) */
+export const isProtezAsamasiRandevusu = (a) => isImplantUstuSonrasi((a.takip || a).islem);
+const randevuDisleri = (a) => disler((a.takip || a).disNo);
+
 /** Bir hastanın kartı + kayıtlarından güncel cerrahi durumu */
 /**
  * Ameliyatın bilgilendirme formu: elle verildiyse (elden / WhatsApp) o kayıt,
@@ -307,10 +313,9 @@ export function hesaplaCerrahiDurum({
 
   const planliTumu = appointments.filter((a) => a.durum === 'Planlandı' && a.tarih >= todayIso).sort(randevuSirala);
   // İyileşme başlığından sonraki protez aşaması randevuları (1. ölçü, prova, teslim vb.) cerrahi randevusu değildir
-  const planli = planliTumu.filter((a) => !isImplantUstuSonrasi(a.islem));
+  const planli = planliTumu.filter((a) => !isProtezAsamasiRandevusu(a));
 
   const gorevler = [];
-  const takibiBirakan = (a) => isImplantUstuSonrasi(a.islem) || isIyilesmeBasligi(a.islem);
   const ekle = ({ birakan = null, bekleyenDis, ...g }) => {
     const kalanGun = gunFarki(todayIso, g.tarih);
     const sonGun = gunFarki(todayIso, g.son);
@@ -329,7 +334,7 @@ export function hesaplaCerrahiDurum({
         (g.olcuRandevusu ? planliTumu : planli).find(
           (a) =>
             a.tarih <= sinir &&
-            (g.tur === 'dikis' || !takibiBirakan(a) || kesisir(disler(a.disNo), disler(bekleyenDis ?? g.dis)))
+            (g.tur === 'dikis' || !takibiBirakan(a) || kesisir(randevuDisleri(a), disler(bekleyenDis ?? g.dis)))
         ) ||
         null,
     });
@@ -423,8 +428,7 @@ export function hesaplaCerrahiDurum({
   const birakanRandevu = (i) =>
     planliTumu.find(
       (a) =>
-        (isImplantUstuSonrasi(a.islem) || (!i.baslik && isIyilesmeBasligi(a.islem))) &&
-        kesisir(disler(a.disNo), disKumesi(i))
+        (isProtezAsamasiRandevusu(a) || (!i.baslik && takibiBirakan(a))) && kesisir(randevuDisleri(a), disKumesi(i))
     ) || null;
   const bekleyenGruplar = new Map();
   yerlestirme.forEach((r) => {
@@ -690,7 +694,7 @@ export function cerrahiRandevuluListe({ items = [], appointments = [], hastalar 
   const hastaByName = new Map(hastalar.map((h) => [trLower(h.hasta), h]));
   const kartsiz = new Map();
   appointments
-    .filter((a) => a.durum === 'Planlandı' && a.tarih >= todayIso && !isImplantUstuSonrasi(a.islem))
+    .filter((a) => a.durum === 'Planlandı' && a.tarih >= todayIso && !isProtezAsamasiRandevusu(a))
     .forEach((a) => {
       const key = trLower(a.hasta);
       if (!key || listede.has(key)) return;

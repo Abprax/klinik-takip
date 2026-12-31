@@ -130,7 +130,7 @@ export default function CerrahiPanel({ item, klinikAdi, tabloHazir = true, onAct
       {item.gorevler.length > 0 && (
         <div className="space-y-1.5">
           {item.gorevler.map((g) => (
-            <div key={`${g.tur}${g.kaynak}`} className="flex flex-wrap items-center justify-between gap-2">
+            <div key={`${g.tur}${g.kaynak}${g.dis}`} className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <GorevBadge gorev={g} />
                 {g.dis && <span className="text-sm text-slate-600">Diş: <DisSemasi disNo={g.dis} size="xs" /></span>}
