@@ -227,6 +227,12 @@ export function gunFarki(fromIso, toIso) {
   return Math.round((toUtc(toIso) - toUtc(fromIso)) / 86400000);
 }
 
+export function gunEkle(iso, n) {
+  if (!ISO.test(iso || '')) return '';
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+}
+
 /** "2h" / "1a" aralığını tarihe ekler. Ay sonunda taşma olmaz (31 Oca + 1 ay = 28/29 Şub). */
 export function aralikEkle(iso, aralik) {
   const m = /^(\d{1,2})([ha])$/.exec(String(aralik || ''));

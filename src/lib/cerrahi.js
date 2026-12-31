@@ -3,10 +3,11 @@
 //
 // Takip, işlem kayıtlarından türetilir: bir kayıt silinir / düzeltilirse takip de düzelir.
 // Cerrahi kartı yalnızca kayıtlardan bilinemeyenleri tutar (ameliyat öncesi aşama, plan, elle verilen tarih).
-import { aralikEkle, gunFarki, randevuluSirala, randevuSirala } from './orto.js';
+import { aralikEkle, gunEkle, gunFarki, randevuluSirala, randevuSirala } from './orto.js';
 import { detectProcedureMeta, isIyilesmeBasligi, isPrimsizCerrahi, IYILESME_BASLIGI_ISLEM } from './procedureCatalog.js';
 import { formatDateTR, isImplantPlacementProcedure, parseNoteMetadata, parseRecordTeeth } from './utils.js';
 
+export { gunEkle };
 export const CERRAHI_KATEGORI = 'Cerrahi & İmplantoloji';
 export const CERRAHI_UZMANLIK = 'Ağız, Diş ve Çene Cerrahisi';
 
@@ -134,11 +135,6 @@ export const BILGI_GUN = 14;
 export const CERRAHI_BILGI_TUR = 'cerrahi_bilgi';
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
-export function gunEkle(iso, n) {
-  if (!ISO.test(iso || '')) return '';
-  const [y, m, d] = iso.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
-}
 
 /** Sadece implant: en az 3 ay. Greft / sinüs lifting varsa en az 4,5 ay, genelde 6 ay. */
 export function iyilesmeSuresi(tarih, greftli) {
