@@ -7,13 +7,13 @@ const rec = (hasta, tarih, islem, disNo = '', not = '') => ({ hasta, tarih, isle
 const randevu = (hasta, tarih, islem, durum = 'Planlandı') => ({ id: hasta + tarih, hasta, tarih, islem, durum, baslangicSaati: '10:00', kategori: 'Ortodonti' });
 const kur = ({ records = [], izRandevulari = [], ...x }) => {
   const appointments = izRandevulari.filter((a) => a.durum === 'Planlandı' && a.tarih >= todayIso);
-  const liste = buildOrtoListe({ todayIso, records, appointments, izRandevulari, doktorId: 'orto', primYuzde: 55, ...x });
+  const liste = buildOrtoListe({ todayIso, records, appointments, izRandevulari, doktorId: 'orto', ...x });
   return ortoListeyeGecmisEkle(liste, { todayIso, records });
 };
 const tek = (x) => kur(x).items[0];
 const kart = (x) => ({
   id: 'k1', hastaId: 'h1', hasta: 'A', asama: 'aktif', tedaviTuru: '', cene: '', baslangicTarihi: '', sonKontrol: '',
-  sonrakiKontrol: '', kontrolAraligi: '1a', primYuzde: 55, ...x,
+  sonrakiKontrol: '', kontrolAraligi: '1a', ...x,
 });
 
 describe('otomatik orto kartı', () => {

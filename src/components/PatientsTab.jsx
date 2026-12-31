@@ -312,7 +312,6 @@ export default function PatientsTab({
     setAddModalPrefill({
       islem: planItem.islem,
       disNo: disNoOverride ? String(disNoOverride) : planItem.disNo || '',
-      birimUcret: planItem.birimUcret,
       doktorId: planItem.doktorId || '',
       not: planItem.not || '',
       planItemId: planItem.id,
@@ -906,7 +905,6 @@ export default function PatientsTab({
           patientNames={patientNameOptions}
           ortoHastalar={ortoData?.items || []}
           onOpenPatient={(name) => onOpenPatientDetail(name)}
-          recordsTotalUcret={d.recordsTotalUcret || 0}
           treatmentPlans={d.treatmentPlans || []}
           patientRecords={d.records || []}
           tarife={tarife}

@@ -1,87 +1,33 @@
 // Kliniğin tüm ekranlarında (Hızlı İşlem, Kayıt Düzenleme, Revize, Randevu, Tedavi Planı, Tarife)
 // tek tip olarak kullanılan detaylı ve kategorilendirilmiş diş hekimliği işlem kataloğu.
-import { roundMoney } from './money.js';
 
 export const TOMOGRAFI_REFERRAL_NOTE = 'Hasta tomografiye yönlendirildi.';
 
 // ---------------------------------------------------------------------------
-// İMPLANT MARKA FİYATLARI — "tarife" tablosunda ayrı kategori olarak tutulur
-// (islem_adi = marka adı, hasta_ucreti = implant başına hasta ücreti).
+// İMPLANT MARKALARI — tarifeye sonradan eklenmiş markalar "tarife" tablosunda ayrı kategoride durur
 // ---------------------------------------------------------------------------
 export const IMPLANT_BRAND_CATEGORY = 'İmplant Markaları';
-export const IMPLANT_BRAND_SUBCATEGORY = 'İmplant Marka Fiyatı';
 export const DEFAULT_IMPLANT_BRAND = 'OMNIcon';
-export const DEFAULT_IMPLANT_BRAND_PRICES = [
-  { marka: 'OMNIcon', hastaUcreti: 10000, aciklama: 'Yerli (Varsayılan)' },
-  { marka: 'Medigma', hastaUcreti: 25000, aciklama: 'Alman' },
-];
 // Sabit liste (constants.IMPLANT_BRANDS ile aynı; constants bu dosyayı import ettiği için burada)
-const BASE_IMPLANT_BRANDS = ['OMNIcon', 'Venüs', 'Macros', 'Medigma', 'Straumann', 'Osstem', 'Nobel', 'Diğer'];
+const BASE_IMPLANT_BRANDS = ['OMNIcon', 'Medigma', 'Venüs', 'Macros', 'Straumann', 'Osstem', 'Nobel', 'Diğer'];
 
 export const isImplantBrandTariffRow = (row) =>
   String(row?.kategori || '').trim() === IMPLANT_BRAND_CATEGORY;
 
 const brandKey = (s) => String(s || '').trim().toLocaleLowerCase('tr-TR');
 
-// ---------------------------------------------------------------------------
-// ORTODONTİ PRİM ORANI (Arda Hoca) — "tarife" tablosunda gizli sistem satırı olarak tutulur
-// (birim_prim = yüzde oran, 0-100). Ortodonti tarife primleri = hasta ücreti × oran / 100.
-// ---------------------------------------------------------------------------
-export const ORTO_PRIM_ORANI_CATEGORY = 'Ortodonti Ayarları';
-export const ORTO_PRIM_ORANI_ISLEM = 'Ortodonti Prim Oranı (%)';
-export const DEFAULT_ORTO_PRIM_ORANI = 55;
+// Kaldırılan ortodonti yüzdesinin tarifedeki satırı; veritabanında durur, hiçbir listede görünmez
+const ORTO_PRIM_ORANI_CATEGORY = 'Ortodonti Ayarları';
+const ORTO_PRIM_ORANI_ISLEM = 'Ortodonti Prim Oranı (%)';
 
-export const isOrtoPrimOraniTariffRow = (row) =>
+const isOrtoPrimOraniTariffRow = (row) =>
   String(row?.kategori || '').trim() === ORTO_PRIM_ORANI_CATEGORY ||
   brandKey(row?.islemAdi || row?.islem_adi) === brandKey(ORTO_PRIM_ORANI_ISLEM);
 
 /** İşlem seçicilerde / işlem listelerinde görünmeyen sistem satırları (implant marka + orto prim oranı). */
 export const isHiddenMetaTariffRow = (row) => isImplantBrandTariffRow(row) || isOrtoPrimOraniTariffRow(row);
 
-/** Tarifedeki Ortodonti prim oranı (%); satır yoksa ya da geçersizse varsayılan 55. */
-export function getOrtoPrimOrani(tarife = []) {
-  const row = (tarife || []).find(isOrtoPrimOraniTariffRow);
-  const v = Number(row?.birimPrim ?? row?.birim_prim);
-  return row && Number.isFinite(v) && v >= 0 && v <= 100 ? v : DEFAULT_ORTO_PRIM_ORANI;
-}
-
-/** Ortodonti satırı için hasta ücretinden prim: ücret × oran / 100 (2 basamak). */
-export const hesaplaOrtoPrim = (ucret, oran) =>
-  roundMoney(((Number(ucret) || 0) * (Number(oran) || 0)) / 100);
-
-/** Tarifedeki implant marka satırları ({ id, marka, hastaUcreti, isDefault, isVirtual }). Yoksa varsayılanlar. */
-export function getImplantBrandTariffRows(tarife = []) {
-  const rows = (tarife || [])
-    .filter(isImplantBrandTariffRow)
-    .map((r) => ({
-      id: r.id,
-      marka: String(r.islemAdi || r.islem_adi || '').trim(),
-      hastaUcreti: Number(r.hastaUcreti ?? r.hasta_ucreti) || 0,
-      isVirtual: false,
-    }))
-    .filter((r) => r.marka);
-  const keys = new Set(rows.map((r) => brandKey(r.marka)));
-  DEFAULT_IMPLANT_BRAND_PRICES.forEach((d) => {
-    if (!keys.has(brandKey(d.marka))) rows.push({ id: null, marka: d.marka, hastaUcreti: d.hastaUcreti, isVirtual: true });
-  });
-  const order = (m) => {
-    const i = DEFAULT_IMPLANT_BRAND_PRICES.findIndex((d) => brandKey(d.marka) === brandKey(m));
-    return i === -1 ? 99 : i;
-  };
-  return rows
-    .map((r) => {
-      const def = DEFAULT_IMPLANT_BRAND_PRICES.find((d) => brandKey(d.marka) === brandKey(r.marka));
-      return {
-        ...r,
-        isDefault: brandKey(r.marka) === brandKey(DEFAULT_IMPLANT_BRAND),
-        isBuiltIn: Boolean(def),
-        aciklama: def?.aciklama || '',
-      };
-    })
-    .sort((a, b) => order(a.marka) - order(b.marka) || a.marka.localeCompare(b.marka, 'tr'));
-}
-
-/** Seçicilerde gösterilecek marka listesi: OMNIcon, Medigma, tarifedekiler, sabit liste, en sonda "Diğer". */
+/** Seçicilerde gösterilecek marka listesi: sabit liste, tarifedekiler, en sonda "Diğer". */
 export function getImplantBrandList(tarife = []) {
   const out = [];
   const seen = new Set();
@@ -92,29 +38,9 @@ export function getImplantBrandList(tarife = []) {
     seen.add(k);
     out.push(s);
   };
-  DEFAULT_IMPLANT_BRAND_PRICES.forEach((d) => push(d.marka));
-  getImplantBrandTariffRows(tarife).forEach((r) => push(r.marka));
   BASE_IMPLANT_BRANDS.forEach(push);
+  (tarife || []).filter(isImplantBrandTariffRow).forEach((r) => push(r.islemAdi || r.islem_adi));
   return [...out, 'Diğer'];
-}
-
-/** Markanın tarifede özel fiyatı var mı? */
-export function hasImplantBrandFee(brand, tarife = []) {
-  const k = brandKey(brand);
-  return Boolean(k) && getImplantBrandTariffRows(tarife).some((r) => brandKey(r.marka) === k);
-}
-
-/** Markanın tarifedeki hasta ücreti; tarifede yoksa "İmplant Yerleştirme" ücreti. */
-export function getImplantBrandFee(brand, tarife = []) {
-  const k = brandKey(brand);
-  if (k) {
-    const row = getImplantBrandTariffRows(tarife).find((r) => brandKey(r.marka) === k);
-    if (row) return row.hastaUcreti;
-  }
-  const impl = (tarife || []).find(
-    (t) => !isImplantBrandTariffRow(t) && brandKey(t.islemAdi || t.islem_adi) === 'implant yerleştirme'
-  );
-  return Number(impl?.hastaUcreti ?? impl?.hasta_ucreti) || 0;
 }
 
 export function getDefaultImplantBrand(tarife = []) {
@@ -593,7 +519,7 @@ export const HIDDEN_FROM_PICKER = [
   'Simantasyon',
 ];
 
-// Yeniden adlandırılan işlemler: yeni ad → eski tarife satırı (fiyat/prim devamlılığı için)
+// Yeniden adlandırılan işlemler: yeni ad → eski tarife satırı (prim devamlılığı için)
 export const RENAMED_PROCEDURE_ALIASES = {
   'alveolit pansumanı / sütür alımı': 'Alveolit Pansumanı / Dikiş Alımı',
 };
@@ -601,114 +527,114 @@ export const RENAMED_PROCEDURE_ALIASES = {
 // Güncel Tarife Kataloğu (standart işlemler). alt_kategori, PROCEDURE_TREE'den eşitlenir (aşağıda).
 const RAW_DEFAULT_TARIFE = [
   // 1. Muayene & Teşhis (4)
-  { islem_adi: 'İlk Muayene & Teşhis', kategori: 'Muayene & Teşhis', alt_kategori: 'Muayene', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
-  { islem_adi: 'Kontrol Muayenesi', kategori: 'Muayene & Teşhis', alt_kategori: 'Muayene', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
-  { islem_adi: 'Konsültasyon', kategori: 'Muayene & Teşhis', alt_kategori: 'Muayene', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
-  { islem_adi: '3D Tomografi (CBCT)', kategori: 'Muayene & Teşhis', alt_kategori: 'Merkeze Yönlendirme', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
+  { islem_adi: 'İlk Muayene & Teşhis', kategori: 'Muayene & Teşhis', alt_kategori: 'Muayene', birim_prim: 0, seans_bazli: true },
+  { islem_adi: 'Kontrol Muayenesi', kategori: 'Muayene & Teşhis', alt_kategori: 'Muayene', birim_prim: 0, seans_bazli: true },
+  { islem_adi: 'Konsültasyon', kategori: 'Muayene & Teşhis', alt_kategori: 'Muayene', birim_prim: 0, seans_bazli: true },
+  { islem_adi: '3D Tomografi (CBCT)', kategori: 'Muayene & Teşhis', alt_kategori: 'Merkeze Yönlendirme', birim_prim: 0, seans_bazli: true },
 
   // 2. Koruyucu & Pedodonti (9)
-  { islem_adi: 'Fissür Örtücü (Sealant)', kategori: 'Koruyucu & Pedodonti', alt_kategori: 'Koruyucu', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Topikal Flor Uygulaması', kategori: 'Koruyucu & Pedodonti', alt_kategori: 'Koruyucu', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
-  { islem_adi: 'Yer Tutucu (Sabit)', kategori: 'Koruyucu & Pedodonti', alt_kategori: 'Pedodonti', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
-  { islem_adi: 'Yer Tutucu (Hareketli)', kategori: 'Koruyucu & Pedodonti', alt_kategori: 'Pedodonti', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
-  { islem_adi: 'Süt Dişi Dolgusu (Kompomer/Kompozit)', kategori: 'Koruyucu & Pedodonti', alt_kategori: 'Pedodonti', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Süt Dişi Amputasyonu (Pulpotomi)', kategori: 'Koruyucu & Pedodonti', alt_kategori: 'Pedodonti', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Süt Dişi Kanal Tedavisi (Pulpektomi)', kategori: 'Koruyucu & Pedodonti', alt_kategori: 'Pedodonti', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Süt Dişi Çekimi', kategori: 'Koruyucu & Pedodonti', alt_kategori: 'Pedodonti', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Paslanmaz Çelik Kron (PÇK)', kategori: 'Koruyucu & Pedodonti', alt_kategori: 'Pedodonti', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
+  { islem_adi: 'Fissür Örtücü (Sealant)', kategori: 'Koruyucu & Pedodonti', alt_kategori: 'Koruyucu', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Topikal Flor Uygulaması', kategori: 'Koruyucu & Pedodonti', alt_kategori: 'Koruyucu', birim_prim: 0, seans_bazli: true },
+  { islem_adi: 'Yer Tutucu (Sabit)', kategori: 'Koruyucu & Pedodonti', alt_kategori: 'Pedodonti', birim_prim: 0, seans_bazli: true },
+  { islem_adi: 'Yer Tutucu (Hareketli)', kategori: 'Koruyucu & Pedodonti', alt_kategori: 'Pedodonti', birim_prim: 0, seans_bazli: true },
+  { islem_adi: 'Süt Dişi Dolgusu (Kompomer/Kompozit)', kategori: 'Koruyucu & Pedodonti', alt_kategori: 'Pedodonti', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Süt Dişi Amputasyonu (Pulpotomi)', kategori: 'Koruyucu & Pedodonti', alt_kategori: 'Pedodonti', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Süt Dişi Kanal Tedavisi (Pulpektomi)', kategori: 'Koruyucu & Pedodonti', alt_kategori: 'Pedodonti', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Süt Dişi Çekimi', kategori: 'Koruyucu & Pedodonti', alt_kategori: 'Pedodonti', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Paslanmaz Çelik Kron (PÇK)', kategori: 'Koruyucu & Pedodonti', alt_kategori: 'Pedodonti', birim_prim: 0, seans_bazli: false },
 
   // 3. Restoratif / Tedavi (11)
-  { islem_adi: 'Dolgu', kategori: 'Restoratif / Tedavi', alt_kategori: 'Kompozit Dolgu', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Kanal Üstü Dolgu', kategori: 'Restoratif / Tedavi', alt_kategori: 'Kompozit Dolgu', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Estetik Dolgu', kategori: 'Restoratif / Tedavi', alt_kategori: 'Estetik Restorasyon', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Diastema Kapatma (Kompozit Bonding)', kategori: 'Restoratif / Tedavi', alt_kategori: 'Estetik Restorasyon', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Kompozit Lamine Veneer', kategori: 'Restoratif / Tedavi', alt_kategori: 'Estetik Restorasyon', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Beyazlatma (Bleaching)', kategori: 'Restoratif / Tedavi', alt_kategori: 'Estetik Restorasyon', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
-  { islem_adi: 'Kuafaj (Direkt / İndirekt)', kategori: 'Restoratif / Tedavi', alt_kategori: 'Vital Pulpa', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'İnley / Onley Restorasyon', kategori: 'Restoratif / Tedavi', alt_kategori: 'İndirekt Restorasyon', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Geçici Dolgu / Pansuman', kategori: 'Restoratif / Tedavi', alt_kategori: 'Diğer', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Dolgu Tamiri / Polisaj', kategori: 'Restoratif / Tedavi', alt_kategori: 'Diğer', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Dolgu Yükseklik Kontrolü / Oklüzal Uyumlama', kategori: 'Restoratif / Tedavi', alt_kategori: 'Kontrol & Uyumlama', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
+  { islem_adi: 'Dolgu', kategori: 'Restoratif / Tedavi', alt_kategori: 'Kompozit Dolgu', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Kanal Üstü Dolgu', kategori: 'Restoratif / Tedavi', alt_kategori: 'Kompozit Dolgu', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Estetik Dolgu', kategori: 'Restoratif / Tedavi', alt_kategori: 'Estetik Restorasyon', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Diastema Kapatma (Kompozit Bonding)', kategori: 'Restoratif / Tedavi', alt_kategori: 'Estetik Restorasyon', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Kompozit Lamine Veneer', kategori: 'Restoratif / Tedavi', alt_kategori: 'Estetik Restorasyon', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Beyazlatma (Bleaching)', kategori: 'Restoratif / Tedavi', alt_kategori: 'Estetik Restorasyon', birim_prim: 0, seans_bazli: true },
+  { islem_adi: 'Kuafaj (Direkt / İndirekt)', kategori: 'Restoratif / Tedavi', alt_kategori: 'Vital Pulpa', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'İnley / Onley Restorasyon', kategori: 'Restoratif / Tedavi', alt_kategori: 'İndirekt Restorasyon', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Geçici Dolgu / Pansuman', kategori: 'Restoratif / Tedavi', alt_kategori: 'Diğer', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Dolgu Tamiri / Polisaj', kategori: 'Restoratif / Tedavi', alt_kategori: 'Diğer', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Dolgu Yükseklik Kontrolü / Oklüzal Uyumlama', kategori: 'Restoratif / Tedavi', alt_kategori: 'Kontrol & Uyumlama', birim_prim: 0, seans_bazli: true },
 
   // 4. Endodonti (8)
-  { islem_adi: 'Kanal', kategori: 'Endodonti', alt_kategori: 'Kanal Tedavisi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Kanal Dolumu — Tek Kanallı (Obturasyon)', kategori: 'Endodonti', alt_kategori: 'Kanal Tedavisi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Kanal Dolumu — Çok Kanallı (Obturasyon)', kategori: 'Endodonti', alt_kategori: 'Kanal Tedavisi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Kanal Tedavisi Yenileme (Retreatment)', kategori: 'Endodonti', alt_kategori: 'İleri Endodonti', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Apeksifikasyon / MTA Tıkaç', kategori: 'Endodonti', alt_kategori: 'İleri Endodonti', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Kırık Alet Çıkarımı', kategori: 'Endodonti', alt_kategori: 'İleri Endodonti', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Fiber Post / Vidalı Post Uygulaması', kategori: 'Endodonti', alt_kategori: 'Post & Core', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'İnternal Beyazlatma (Devital)', kategori: 'Endodonti', alt_kategori: 'Estetik Endo', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
+  { islem_adi: 'Kanal', kategori: 'Endodonti', alt_kategori: 'Kanal Tedavisi', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Kanal Dolumu — Tek Kanallı (Obturasyon)', kategori: 'Endodonti', alt_kategori: 'Kanal Tedavisi', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Kanal Dolumu — Çok Kanallı (Obturasyon)', kategori: 'Endodonti', alt_kategori: 'Kanal Tedavisi', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Kanal Tedavisi Yenileme (Retreatment)', kategori: 'Endodonti', alt_kategori: 'İleri Endodonti', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Apeksifikasyon / MTA Tıkaç', kategori: 'Endodonti', alt_kategori: 'İleri Endodonti', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Kırık Alet Çıkarımı', kategori: 'Endodonti', alt_kategori: 'İleri Endodonti', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Fiber Post / Vidalı Post Uygulaması', kategori: 'Endodonti', alt_kategori: 'Post & Core', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'İnternal Beyazlatma (Devital)', kategori: 'Endodonti', alt_kategori: 'Estetik Endo', birim_prim: 0, seans_bazli: false },
 
   // 5. Periodontoloji (6)
-  { islem_adi: 'Detpol (Diş Taşı Temizliği & Polisaj)', kategori: 'Periodontoloji', alt_kategori: 'Temel Perio', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
-  { islem_adi: 'Sadece Detartraj', kategori: 'Periodontoloji', alt_kategori: 'Temel Perio', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
-  { islem_adi: 'Sadece Polisaj', kategori: 'Periodontoloji', alt_kategori: 'Temel Perio', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
-  { islem_adi: 'Subgingival Küretaj (Bölge)', kategori: 'Periodontoloji', alt_kategori: 'Cerrahi Olmayan Perio', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Gingivektomi / Gingivoplasti', kategori: 'Periodontoloji', alt_kategori: 'Perio Cerrahi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Flep Operasyonu (Bölge)', kategori: 'Periodontoloji', alt_kategori: 'Perio Cerrahi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Kuron Boyu Uzatma', kategori: 'Periodontoloji', alt_kategori: 'Perio Cerrahi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Periodontal Splint (Diş Sabitleme)', kategori: 'Periodontoloji', alt_kategori: 'Splintleme', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
+  { islem_adi: 'Detpol (Diş Taşı Temizliği & Polisaj)', kategori: 'Periodontoloji', alt_kategori: 'Temel Perio', birim_prim: 0, seans_bazli: true },
+  { islem_adi: 'Sadece Detartraj', kategori: 'Periodontoloji', alt_kategori: 'Temel Perio', birim_prim: 0, seans_bazli: true },
+  { islem_adi: 'Sadece Polisaj', kategori: 'Periodontoloji', alt_kategori: 'Temel Perio', birim_prim: 0, seans_bazli: true },
+  { islem_adi: 'Subgingival Küretaj (Bölge)', kategori: 'Periodontoloji', alt_kategori: 'Cerrahi Olmayan Perio', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Gingivektomi / Gingivoplasti', kategori: 'Periodontoloji', alt_kategori: 'Perio Cerrahi', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Flep Operasyonu (Bölge)', kategori: 'Periodontoloji', alt_kategori: 'Perio Cerrahi', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Kuron Boyu Uzatma', kategori: 'Periodontoloji', alt_kategori: 'Perio Cerrahi', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Periodontal Splint (Diş Sabitleme)', kategori: 'Periodontoloji', alt_kategori: 'Splintleme', birim_prim: 0, seans_bazli: true },
 
   // 6. Cerrahi & İmplantoloji (15)
-  { islem_adi: 'Çekim', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Diş Çekimi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Kök Artığı / Komplike Çekim', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Diş Çekimi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Gömülü Diş Çekimi (Mukoza Retansiyonlu)', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Gömülü Cerrahi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Gömülü Diş Çekimi (Kemik Retansiyonlu)', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Gömülü Cerrahi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'İmplant Yerleştirme', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İmplantoloji', birim_prim: 1000, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'İmmediat İmplant Yerleştirme', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İmplantoloji', birim_prim: 1000, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Kapalı Sinüs Lifting', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İleri Cerrahi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Açık Sinüs Lifting', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İleri Cerrahi', birim_prim: 1000, hasta_ucreti: 0, seans_bazli: false },
-  // Ücret cc (şişe) başınadır, diş sayısıyla çarpılmaz
-  { islem_adi: 'Kemik Grefti', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İleri Cerrahi', birim_prim: 0, hasta_ucreti: 10000, seans_bazli: true },
-  { islem_adi: 'Membran', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İleri Cerrahi', birim_prim: 0, hasta_ucreti: 10000, seans_bazli: false },
-  { islem_adi: 'Kemik Grefti ve Membran', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İleri Cerrahi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: IYILESME_BASLIGI_ISLEM, kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İmplantoloji', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: IMPLANT_SOKUMU_ISLEM, kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İmplantoloji', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Apikal Rezeksiyon', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Ağız Cerrahisi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Kist Enükleasyonu', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Ağız Cerrahisi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Frenektomi', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Yumuşak Doku Cerrahisi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
-  { islem_adi: 'Alveoloplasti / Kemik Düzeltme', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Preprotetik Cerrahi', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Alveolit Pansumanı / Dikiş Alımı', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Kontrol & Bakım', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
-  { islem_adi: 'Sütür Atma', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Dikiş ve Kontrol', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
-  { islem_adi: 'Alveolit Pansumanı / Sütür Alımı', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Dikiş ve Kontrol', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
+  { islem_adi: 'Çekim', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Diş Çekimi', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Kök Artığı / Komplike Çekim', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Diş Çekimi', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Gömülü Diş Çekimi (Mukoza Retansiyonlu)', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Gömülü Cerrahi', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Gömülü Diş Çekimi (Kemik Retansiyonlu)', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Gömülü Cerrahi', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'İmplant Yerleştirme', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İmplantoloji', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'İmmediat İmplant Yerleştirme', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İmplantoloji', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Kapalı Sinüs Lifting', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İleri Cerrahi', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Açık Sinüs Lifting', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İleri Cerrahi', birim_prim: 0, seans_bazli: false },
+  // Miktarı cc ile yazılır, diş sayısıyla çarpılmaz
+  { islem_adi: 'Kemik Grefti', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İleri Cerrahi', birim_prim: 0, seans_bazli: true },
+  { islem_adi: 'Membran', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İleri Cerrahi', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Kemik Grefti ve Membran', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İleri Cerrahi', birim_prim: 0, seans_bazli: false },
+  { islem_adi: IYILESME_BASLIGI_ISLEM, kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İmplantoloji', birim_prim: 0, seans_bazli: false },
+  { islem_adi: IMPLANT_SOKUMU_ISLEM, kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'İmplantoloji', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Apikal Rezeksiyon', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Ağız Cerrahisi', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Kist Enükleasyonu', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Ağız Cerrahisi', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Frenektomi', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Yumuşak Doku Cerrahisi', birim_prim: 0, seans_bazli: true },
+  { islem_adi: 'Alveoloplasti / Kemik Düzeltme', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Preprotetik Cerrahi', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Alveolit Pansumanı / Dikiş Alımı', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Kontrol & Bakım', birim_prim: 0, seans_bazli: true },
+  { islem_adi: 'Sütür Atma', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Dikiş ve Kontrol', birim_prim: 0, seans_bazli: true },
+  { islem_adi: 'Alveolit Pansumanı / Sütür Alımı', kategori: 'Cerrahi & İmplantoloji', alt_kategori: 'Dikiş ve Kontrol', birim_prim: 0, seans_bazli: true },
 
   // 7. Protez (12)
-  { islem_adi: 'Porselen', kategori: 'Protez', alt_kategori: 'Sabit Protez', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Zirkon', kategori: 'Protez', alt_kategori: 'Sabit Protez', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Monolitik Zirkon', kategori: 'Protez', alt_kategori: 'Sabit Protez', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'E-max / Tam Seramik', kategori: 'Protez', alt_kategori: 'Sabit Protez', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Total', kategori: 'Protez', alt_kategori: 'Hareketli Protez', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
-  { islem_adi: 'Vakumlu Total', kategori: 'Protez', alt_kategori: 'Hareketli Protez', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
-  { islem_adi: 'Parsiyel', kategori: 'Protez', alt_kategori: 'Hareketli Protez', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
-  { islem_adi: 'Gece Plağı', kategori: 'Protez', alt_kategori: 'Aparey', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
-  { islem_adi: 'Simantasyon', kategori: 'Protez', alt_kategori: 'Simantasyon', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: KRON_KOPRU_SOKUMU_ISLEM, kategori: 'Protez', alt_kategori: 'Söküm', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: PROTEZ_TAMIR_ISLEM, kategori: 'Protez', alt_kategori: 'Tamir & Bakım', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
-  { islem_adi: 'Protez Besleme (Reline)', kategori: 'Protez', alt_kategori: 'Tamir & Bakım', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
-  { islem_adi: IMPLANT_DESIMANTASYON_ISLEM, kategori: 'Protez', alt_kategori: 'Söküm', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
-  { islem_adi: IMPLANT_RESIMANTASYON_ISLEM, kategori: 'Protez', alt_kategori: 'Tamir & Bakım', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
-  { islem_adi: SABIT_PROTEZ_RESIMANTASYON_ISLEM, kategori: 'Protez', alt_kategori: 'Tamir & Bakım', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Protez Yükseklik Kontrolü / Oklüzal Uyumlama', kategori: 'Protez', alt_kategori: 'Kontrol & Bakım', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
+  { islem_adi: 'Porselen', kategori: 'Protez', alt_kategori: 'Sabit Protez', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Zirkon', kategori: 'Protez', alt_kategori: 'Sabit Protez', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Monolitik Zirkon', kategori: 'Protez', alt_kategori: 'Sabit Protez', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'E-max / Tam Seramik', kategori: 'Protez', alt_kategori: 'Sabit Protez', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Total', kategori: 'Protez', alt_kategori: 'Hareketli Protez', birim_prim: 0, seans_bazli: true },
+  { islem_adi: 'Vakumlu Total', kategori: 'Protez', alt_kategori: 'Hareketli Protez', birim_prim: 0, seans_bazli: true },
+  { islem_adi: 'Parsiyel', kategori: 'Protez', alt_kategori: 'Hareketli Protez', birim_prim: 0, seans_bazli: true },
+  { islem_adi: 'Gece Plağı', kategori: 'Protez', alt_kategori: 'Aparey', birim_prim: 0, seans_bazli: true },
+  { islem_adi: 'Simantasyon', kategori: 'Protez', alt_kategori: 'Simantasyon', birim_prim: 0, seans_bazli: false },
+  { islem_adi: KRON_KOPRU_SOKUMU_ISLEM, kategori: 'Protez', alt_kategori: 'Söküm', birim_prim: 0, seans_bazli: false },
+  { islem_adi: PROTEZ_TAMIR_ISLEM, kategori: 'Protez', alt_kategori: 'Tamir & Bakım', birim_prim: 0, seans_bazli: true },
+  { islem_adi: 'Protez Besleme (Reline)', kategori: 'Protez', alt_kategori: 'Tamir & Bakım', birim_prim: 0, seans_bazli: true },
+  { islem_adi: IMPLANT_DESIMANTASYON_ISLEM, kategori: 'Protez', alt_kategori: 'Söküm', birim_prim: 0, seans_bazli: true },
+  { islem_adi: IMPLANT_RESIMANTASYON_ISLEM, kategori: 'Protez', alt_kategori: 'Tamir & Bakım', birim_prim: 0, seans_bazli: true },
+  { islem_adi: SABIT_PROTEZ_RESIMANTASYON_ISLEM, kategori: 'Protez', alt_kategori: 'Tamir & Bakım', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Protez Yükseklik Kontrolü / Oklüzal Uyumlama', kategori: 'Protez', alt_kategori: 'Kontrol & Bakım', birim_prim: 0, seans_bazli: true },
 
   // 8. Ortodonti (8)
-  { islem_adi: 'Ortodontik Muayene & Analiz', kategori: 'Ortodonti', alt_kategori: 'Teşhis', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
-  { islem_adi: 'Sabit Ortodontik Tedavi (Metal Braket)', kategori: 'Ortodonti', alt_kategori: 'Sabit Ortodonti', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
-  { islem_adi: 'Sabit Ortodontik Tedavi (Estetik Braket)', kategori: 'Ortodonti', alt_kategori: 'Sabit Ortodonti', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
-  { islem_adi: 'Şeffaf Plak (Aligner) — Ölçü', kategori: 'Ortodonti', alt_kategori: 'Şeffaf Plak', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
-  { islem_adi: 'Şeffaf Plak (Aligner) Tedavisi', kategori: 'Ortodonti', alt_kategori: 'Şeffaf Plak', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
-  { islem_adi: 'Ortodontik Aylık Kontrol / Aktivasyon', kategori: 'Ortodonti', alt_kategori: 'Kontrol', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
-  { islem_adi: 'Braket Sökümü (Debonding)', kategori: 'Ortodonti', alt_kategori: 'Pekiştirme', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
-  { islem_adi: 'Pekiştirme Apareyi (Retainer)', kategori: 'Ortodonti', alt_kategori: 'Pekiştirme', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
-  { islem_adi: 'Pekiştirme Plağı (Essix) — Ölçü', kategori: 'Ortodonti', alt_kategori: 'Pekiştirme', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
-  { islem_adi: 'Pekiştirme Plağı (Essix) — Teslim', kategori: 'Ortodonti', alt_kategori: 'Pekiştirme', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
-  { islem_adi: 'Sabit Pekiştirme Teli (Lingual Retainer)', kategori: 'Ortodonti', alt_kategori: 'Pekiştirme', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
-  { islem_adi: 'Braket Kopması / Tel Tamiri', kategori: 'Ortodonti', alt_kategori: 'Acil', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
+  { islem_adi: 'Ortodontik Muayene & Analiz', kategori: 'Ortodonti', alt_kategori: 'Teşhis', birim_prim: 0, seans_bazli: true },
+  { islem_adi: 'Sabit Ortodontik Tedavi (Metal Braket)', kategori: 'Ortodonti', alt_kategori: 'Sabit Ortodonti', birim_prim: 0, seans_bazli: true },
+  { islem_adi: 'Sabit Ortodontik Tedavi (Estetik Braket)', kategori: 'Ortodonti', alt_kategori: 'Sabit Ortodonti', birim_prim: 0, seans_bazli: true },
+  { islem_adi: 'Şeffaf Plak (Aligner) — Ölçü', kategori: 'Ortodonti', alt_kategori: 'Şeffaf Plak', birim_prim: 0, seans_bazli: true },
+  { islem_adi: 'Şeffaf Plak (Aligner) Tedavisi', kategori: 'Ortodonti', alt_kategori: 'Şeffaf Plak', birim_prim: 0, seans_bazli: true },
+  { islem_adi: 'Ortodontik Aylık Kontrol / Aktivasyon', kategori: 'Ortodonti', alt_kategori: 'Kontrol', birim_prim: 0, seans_bazli: true },
+  { islem_adi: 'Braket Sökümü (Debonding)', kategori: 'Ortodonti', alt_kategori: 'Pekiştirme', birim_prim: 0, seans_bazli: true },
+  { islem_adi: 'Pekiştirme Apareyi (Retainer)', kategori: 'Ortodonti', alt_kategori: 'Pekiştirme', birim_prim: 0, seans_bazli: true },
+  { islem_adi: 'Pekiştirme Plağı (Essix) — Ölçü', kategori: 'Ortodonti', alt_kategori: 'Pekiştirme', birim_prim: 0, seans_bazli: true },
+  { islem_adi: 'Pekiştirme Plağı (Essix) — Teslim', kategori: 'Ortodonti', alt_kategori: 'Pekiştirme', birim_prim: 0, seans_bazli: true },
+  { islem_adi: 'Sabit Pekiştirme Teli (Lingual Retainer)', kategori: 'Ortodonti', alt_kategori: 'Pekiştirme', birim_prim: 0, seans_bazli: true },
+  { islem_adi: 'Braket Kopması / Tel Tamiri', kategori: 'Ortodonti', alt_kategori: 'Acil', birim_prim: 0, seans_bazli: false },
 
   // 9. Dış Hasta & Diğer (3)
-  { islem_adi: 'Dış Hasta Simantasyonu', kategori: 'Dış Hasta & Diğer', alt_kategori: 'Dış Hasta', birim_prim: 0, hasta_ucreti: 0, seans_bazli: false },
-  { islem_adi: 'Acil Müdahale / Ağrı Giderme', kategori: 'Dış Hasta & Diğer', alt_kategori: 'Acil', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
-  { islem_adi: 'Sütür Atma / Kanama Kontrolü', kategori: 'Dış Hasta & Diğer', alt_kategori: 'Acil', birim_prim: 0, hasta_ucreti: 0, seans_bazli: true },
+  { islem_adi: 'Dış Hasta Simantasyonu', kategori: 'Dış Hasta & Diğer', alt_kategori: 'Dış Hasta', birim_prim: 0, seans_bazli: false },
+  { islem_adi: 'Acil Müdahale / Ağrı Giderme', kategori: 'Dış Hasta & Diğer', alt_kategori: 'Acil', birim_prim: 0, seans_bazli: true },
+  { islem_adi: 'Sütür Atma / Kanama Kontrolü', kategori: 'Dış Hasta & Diğer', alt_kategori: 'Acil', birim_prim: 0, seans_bazli: true },
 ];
 
 const trKey = (s) => String(s || '').trim().toLocaleLowerCase('tr-TR');
@@ -732,37 +658,19 @@ export const DEFAULT_TARIFE = RAW_DEFAULT_TARIFE.map((row) => {
   return placed && placed.kategori === row.kategori ? { ...row, alt_kategori: placed.altKategori } : row;
 });
 
-// Cerrahın prim almadığı işlemler: tarifede prim girilmiş olsa da 0 ₺'ye çekilir
+// Prim verilmeyen cerrahi işlemler. Aynı liste veritabanında da korunur (supabase_ucret_tarifesi_kaldir.sql)
 const PRIMSIZ_CERRAHI = new Set(
-  ['Kapalı Sinüs Lifting', 'Kemik Grefti', 'Kemik Grefti ve Membran', 'Membran', IYILESME_BASLIGI_ISLEM].map(trKey)
+  [
+    ...IMPLANT_PLACEMENT_PROCEDURES,
+    'Kapalı Sinüs Lifting',
+    'Açık Sinüs Lifting',
+    'Kemik Grefti',
+    'Kemik Grefti ve Membran',
+    'Membran',
+    IYILESME_BASLIGI_ISLEM,
+  ].map(trKey)
 );
 export const isPrimsizCerrahi = (islemName) => PRIMSIZ_CERRAHI.has(trKey(islemName));
-
-const CERRAHI_VARSAYILANLARI = DEFAULT_TARIFE.filter(
-  (d) => d.birim_prim > 0 || d.hasta_ucreti > 0 || isPrimsizCerrahi(d.islem_adi)
-);
-
-/**
- * Tarife satırlarının (mapTarifeRow çıktısı) cerrahi varsayılanlarına göre eksikleri.
- * Yalnızca 0 olan prim / ücret doldurulur, elle girilmiş tutar korunur; primsiz işlemlerin primi 0'a çekilir.
- * duzeltmeler: [{ id, alan, eski, yeni }] · eklenecekler: tarife tablosuna girecek satırlar
- */
-export function cerrahiTarifeEksikleri(tarife = []) {
-  const duzeltmeler = [];
-  CERRAHI_VARSAYILANLARI.forEach((d) =>
-    tarife
-      .filter((t) => trKey(t.islemAdi) === trKey(d.islem_adi))
-      .forEach((t) => {
-        const prim = Number(t.birimPrim) || 0;
-        const ucret = Number(t.hastaUcreti) || 0;
-        const yeniPrim = isPrimsizCerrahi(d.islem_adi) ? 0 : prim || d.birim_prim;
-        if (yeniPrim !== prim) duzeltmeler.push({ id: t.id, alan: 'birimPrim', eski: prim, yeni: yeniPrim });
-        if (!ucret && d.hasta_ucreti) duzeltmeler.push({ id: t.id, alan: 'hastaUcreti', eski: ucret, yeni: d.hasta_ucreti });
-      })
-  );
-  const membranVar = tarife.some((t) => trKey(t.islemAdi) === 'membran');
-  return { duzeltmeler, eklenecekler: membranVar ? [] : DEFAULT_TARIFE.filter((d) => d.islem_adi === 'Membran') };
-}
 
 export const SESSION_ONLY_STANDARD = DEFAULT_TARIFE.filter((t) => t.seans_bazli).map((t) => t.islem_adi);
 
@@ -787,7 +695,7 @@ export function normalizeCategoryName(cat) {
 // Sıra PROCEDURE_TREE'dir (kategori → alt başlık → işlem). Ardından, tarifede olup listede
 // bulunmayan (Tarife sekmesinden sonradan eklenen) işlemler kendi kategorisine eklenir:
 // aynı adlı alt başlık varsa onun sonuna, yoksa yeni bir alt başlık olarak. HIDDEN_FROM_PICKER
-// işlemleri tarifede dursa da seçicide gösterilmez. Fiyat/prim burada ham tarife değeridir;
+// işlemleri tarifede dursa da seçicide gösterilmez. Prim burada ham tarife değeridir;
 // seçici özel kuralları (kanal, RT, kanal üstü dolgu…) utils fonksiyonlarıyla ayrıca uygular.
 export function buildUnifiedProcedureCatalog(tarife = []) {
   const defaultByKey = new Map(DEFAULT_TARIFE.map((d) => [trKey(d.islem_adi), d]));
@@ -819,7 +727,6 @@ export function buildUnifiedProcedureCatalog(tarife = []) {
       protezGroup: kategori === 'Protez' ? protezGroupBySub.get(altKategori) || '' : '',
       isExtra,
       birimPrim: Number(row?.birimPrim ?? row?.birim_prim ?? 0) || 0,
-      hastaUcreti: Number(row?.hastaUcreti ?? row?.hasta_ucreti ?? 0) || 0,
       seansBazli: Boolean(row?.seansBazli ?? row?.seans_bazli),
     };
   };
@@ -840,7 +747,7 @@ export function buildUnifiedProcedureCatalog(tarife = []) {
 
   // Tarifeden sonradan eklenen işlemler
   (tarife || []).forEach((t) => {
-    if (isHiddenMetaTariffRow(t)) return; // marka fiyatları / orto prim oranı işlem değildir
+    if (isHiddenMetaTariffRow(t)) return; // marka ve eski orto oranı satırları işlem değildir
     const name = String(t.islemAdi || t.islem_adi || '').trim();
     const key = trKey(name);
     if (!key || seen.has(key) || HIDDEN_KEYS.has(key) || endoKeys.has(key) || PROTEZ_MATERIAL_KEYS.has(key) || name.includes(' — ')) return;
@@ -1147,8 +1054,8 @@ export function getProtezStageSortOrder(islemName) {
 // ─────────────────────────────────────────────────────────────────────────────
 // GÜNCEL TARİFE LİSTESİ — Tarife sayfası işlem listesiyle birebir aynı olmalı.
 // Protez: her malzeme (ör. "Zirkon Kron / Köprü") kendi tarife satırıdır; teslim
-// aşamasındaki prim/ücret bu satırdan okunur. Diğer kategoriler PROCEDURE_TREE'dir.
-// sources: satır yeni eklenirken fiyat/prim kopyalanacak eski tarife satırları (sırayla).
+// aşamasındaki prim bu satırdan okunur. Diğer kategoriler PROCEDURE_TREE'dir.
+// sources: satır yeni eklenirken primi kopyalanacak eski tarife satırları (sırayla).
 // ─────────────────────────────────────────────────────────────────────────────
 const PROTEZ_MATERIAL_LEGACY_KEY = {
   'Porselen Kron / Köprü': 'Porselen',
@@ -1174,11 +1081,11 @@ const TARIFF_LEGACY_SOURCES = {
   'Kanal Dolumu': ['Kanal Dolumu (Obturasyon)', 'Kanal', 'Kanal Dolumu — Tek Kanallı (Obturasyon)'],
   'Kanal Dolumu (RT)': ['Kanal Tedavisi Yenileme (Retreatment)', 'Kanal'],
   'Alveolit Pansumanı / Sütür Alımı': ['Alveolit Pansumanı / Dikiş Alımı'],
-  // HBP satırı eklenirken prim / ücret eski HBP ya da parsiyel satırından kopyalanır
+  // HBP satırı eklenirken prim eski HBP ya da parsiyel satırından kopyalanır
   [HBP_MATERIAL]: ['Hassas Bağlantılı Protez (HBP)', 'Parsiyel Protez'],
 };
 
-// Eski (artık listede olmayan) tarife adı → yerine geçen güncel satır (prim/ücret okumak için)
+// Eski (artık listede olmayan) tarife adı → yerine geçen güncel satır (primi okumak için)
 export const LEGACY_TARIFF_REPLACEMENTS = (() => {
   const map = {};
   Object.entries(TARIFF_LEGACY_SOURCES).forEach(([name, olds]) =>

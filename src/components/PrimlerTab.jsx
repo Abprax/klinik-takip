@@ -349,7 +349,7 @@ export default function PrimlerTab({ gorunum, onGorunum, doctors, refreshKey, on
       <ConfirmModal
         open={onayAcik}
         title="Yanlışları primsiz yap"
-        message={`${ayAdi(ay)}${hekim ? `, ${hekimAdi(hekim)}` : ''}: yanlış işaretli ${ozet.yanlis.adet} işlemin primi (${tutar(ozet.yanlis.toplam)}) 0 ₺ olacak ve bu listeden çıkacak. İşlem kayıtları ve hasta ücretleri değişmez.`}
+        message={`${ayAdi(ay)}${hekim ? `, ${hekimAdi(hekim)}` : ''}: yanlış işaretli ${ozet.yanlis.adet} işlemin primi (${tutar(ozet.yanlis.toplam)}) 0 ₺ olacak ve bu listeden çıkacak. İşlem kayıtları silinmez.`}
         confirmLabel="Primsiz Yap"
         onConfirm={yanlislariPrimsizYap}
         onCancel={() => setOnayAcik(false)}

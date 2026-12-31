@@ -6,7 +6,6 @@ import {
   ORTO_ASAMALAR,
   ORTO_PEKISTIRME_TURLERI,
   ORTO_TURLER,
-  ORTO_VARSAYILAN_PRIM,
   ortoTurLabel,
   varsayilanAralik,
 } from '../lib/orto';
@@ -32,7 +31,7 @@ function ceneTurleri(item) {
   return { turUst: tur('ust'), turAlt: tur('alt') };
 }
 
-function formFromItem(item, hasta, doctors, defaultPrimYuzde = ORTO_VARSAYILAN_PRIM) {
+function formFromItem(item, hasta, doctors) {
   const ortodontist = doctors.find((d) => d.aktif !== false && isOrtoKategori(d.uzmanlik))?.id || '';
   return {
     id: item?.otomatik ? '' : item?.id || '',
@@ -49,7 +48,6 @@ function formFromItem(item, hasta, doctors, defaultPrimYuzde = ORTO_VARSAYILAN_P
     sonKontrol: item ? item.kartSonKontrol ?? '' : '',
     sonrakiKontrol: item?.elleSonraki ? item.sonrakiKontrol : '',
     kontrolAraligi: item?.kontrolAraligi || '1a',
-    primYuzde: item?.primYuzde ?? defaultPrimYuzde,
     anlasilan: item?.anlasilan ? String(item.anlasilan) : '',
     oncekiOdenen: '',
     not: item?.not || '',
@@ -64,7 +62,6 @@ export default function OrtoKartModal({
   ortoItems = [],
   patients = [],
   doctors = [],
-  defaultPrimYuzde = ORTO_VARSAYILAN_PRIM,
   onClose,
   onSaved,
   showToast,
@@ -76,7 +73,7 @@ export default function OrtoKartModal({
 
   useEffect(() => {
     if (!open) return;
-    setF(formFromItem(item, hasta, doctors, defaultPrimYuzde));
+    setF(formFromItem(item, hasta, doctors));
     setError('');
     setGirilen(0);
     // Yalnızca pencere açılırken doldurulur; arka plan yenilemesi yazılanları silmemeli.
@@ -146,7 +143,7 @@ export default function OrtoKartModal({
       if (siradaki) {
         // Sıradaki dosya: önceki hastanın tedavi bilgisi yanlışlıkla taşınmasın, yalnızca hekim kalır
         setGirilen((n) => n + 1);
-        setF({ ...formFromItem(null, '', doctors, defaultPrimYuzde), doktorId: f.doktorId });
+        setF({ ...formFromItem(null, '', doctors), doktorId: f.doktorId });
         onSaved({ keepOpen: true });
       } else {
         onSaved({ keepOpen: false });
@@ -310,18 +307,15 @@ export default function OrtoKartModal({
       </div>
 
       <div className="rounded-xl border border-slate-200 p-3 space-y-2.5">
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 items-start">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 items-start">
           <Field label="Anlaşılan Ücret (₺)">
             <TutarInput value={f.anlasilan} onChange={(v) => set({ anlasilan: v })} placeholder="Örn: 100.000" className={ORTO_INPUT} />
           </Field>
           {isNew && (
-            <Field label="Bugüne Kadar Ödenen (₺)" hint="Borçtan düşer, hekim payı yazmaz">
+            <Field label="Bugüne Kadar Ödenen (₺)" hint="Borçtan düşer, haftalık tahsilata girmez">
               <TutarInput value={f.oncekiOdenen} onChange={(v) => set({ oncekiOdenen: v })} placeholder="Örn: 40.000" className={ORTO_INPUT} />
             </Field>
           )}
-          <Field label="Hekim Payı (%)">
-            <input type="number" min={0} max={100} step="any" value={f.primYuzde} onChange={(e) => set({ primYuzde: e.target.value })} className={ORTO_INPUT} />
-          </Field>
           <div className="min-w-0">
             <span className="block text-xs font-semibold text-slate-600 mb-1">Kalan Borç</span>
             <div className="py-2 text-base font-extrabold text-slate-900 tabular-nums">{formatTL(kalan)}</div>

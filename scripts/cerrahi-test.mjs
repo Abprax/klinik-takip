@@ -368,26 +368,12 @@ try {
   assert.equal(U.setAdetTag(etiketli), '[Marka: Osstem] kan sulandırıcı');
   assert.equal(U.parseNoteMetadata('not').adet, 0);
 
-  // Ek işlem adedi, malzeme bedeli ve özet
+  // Ek işlem adedi: sinüs taraf başına sayılır
   const acik = (x) => ({ islem: I.acikSinus, disNo: '', ...x });
   assert.deepEqual(
-    [C.ekIslemAdedi(acik()), C.ekIslemAdedi(acik(), 3), C.ekIslemAdedi(acik({ disNo: '16, 17' }), 3), C.ekIslemAdedi(acik({ disNo: '16', adet: '2' }))],
-    [1, 3, 2, 2]
+    [C.ekIslemAdedi(acik()), C.ekIslemAdedi(acik({ adet: '2' })), C.ekIslemAdedi(acik({ disNo: '16, 17' })), C.ekIslemAdedi(acik({ disNo: '16, 26' }))],
+    [1, 2, 1, 2]
   );
-  const prim = (islem) => U.getProcedureUnitPrim(islem, []);
-  const ucret = (islem) => U.getProcedureDefaultFee(islem, []);
-  const bedel = (e) => C.malzemeBedeli(e, ucret);
-  assert.deepEqual(['0,25', '0.5', '1,5', '', 'x'].map((cc) => bedel({ islem: I.greft, cc })), [2500, 5000, 15000, 0, 0]);
-  assert.deepEqual([bedel({ islem: I.greft, cc: '0,5', ucret: '1500' }), bedel({ islem: I.greft, cc: '1', ucret: '0' })], [1500, 0]);
-  assert.deepEqual([bedel({ islem: I.tekMembran, adet: '2' }), bedel({ islem: I.kapaliSinus })], [20000, null]);
-  const ozet = C.ameliyatOzeti({
-    implantlar: [{ dis: '16' }, { dis: '17' }],
-    ekIslemler: [acik(), { islem: I.greft, cc: '0,5' }, { islem: I.tekMembran }, { islem: I.kapaliSinus, disNo: '26' }],
-    birimPrim: prim,
-    birimUcret: ucret,
-  });
-  assert.deepEqual([ozet.prim.map((p) => p.etiket), ozet.toplamPrim], [['İmplant (2)', 'Açık Sinüs (2)'], 4000]);
-  assert.deepEqual(ozet.malzeme, [{ etiket: 'Kemik tozu 0,5 cc', tutar: 5000 }, { etiket: 'Membran (1)', tutar: 10000 }]);
 
   // Defter formatı
   const r = (baslangicSaati, hasta, islem, x = {}) => ({ tarih: '2026-12-19', baslangicSaati, hasta, islem, durum: 'Planlandı', doktorId: 'cerrah', disNo: '', not: '', ...x });

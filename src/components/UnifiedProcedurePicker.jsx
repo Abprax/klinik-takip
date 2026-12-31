@@ -8,7 +8,7 @@ import {
   TOMOGRAFI_REFERRAL_NOTE,
   isHiddenMetaTariffRow,
 } from '../lib/procedureCatalog';
-import { formatTL, getProcedureDefaultFee, getProcedureUnitPrim } from '../lib/utils';
+import { formatTL, getProcedureUnitPrim } from '../lib/utils';
 
 const RECENT_PROCS_KEY = 'klinik_takip_recent_procs_v1';
 
@@ -107,9 +107,9 @@ export default function UnifiedProcedurePicker({
 
   const searchLower = search.trim().toLocaleLowerCase('tr-TR');
 
-  // Katalog (PROCEDURE_TREE sırası) + özel prim/ücret kuralları (kanal, RT, kanal üstü dolgu…)
+  // Katalog (PROCEDURE_TREE sırası) + özel prim kuralları (kanal, RT, kanal üstü dolgu…)
   const catalogByCategory = useMemo(() => {
-    // İmplant marka fiyat satırları işlem değildir, listede gösterilmez
+    // İmplant marka satırları işlem değildir, listede gösterilmez
     const raw = buildUnifiedProcedureCatalog((tarife || []).filter((t) => !isHiddenMetaTariffRow(t)));
     const priced = new Map();
     raw.forEach((items, cat) => {
@@ -118,7 +118,6 @@ export default function UnifiedProcedurePicker({
         items.map((it) => ({
           ...it,
           birimPrim: getProcedureUnitPrim(it.val, tarife) ?? it.birimPrim,
-          hastaUcreti: getProcedureDefaultFee(it.val, tarife) || it.hastaUcreti,
         }))
       );
     });
@@ -260,7 +259,7 @@ export default function UnifiedProcedurePicker({
         .forEach((it) => extraCounts.set(it.altKategori, (extraCounts.get(it.altKategori) || 0) + 1));
       if (extraCounts.size > 0) {
         groups.push({
-          group: 'Tarifeden Eklenenler',
+          group: 'Sonradan Eklenenler',
           subs: Array.from(extraCounts, ([name, count]) => ({ key: `alt:${name}`, label: name, count })),
         });
       }
@@ -310,22 +309,15 @@ export default function UnifiedProcedurePicker({
           label: name,
           altKategori: meta.kategori,
           birimPrim: getProcedureUnitPrim(name, tarife) ?? 0,
-          hastaUcreti: getProcedureDefaultFee(name, tarife),
         };
       });
   }, [recentList, searchLower, tarife]);
 
-  const renderPriceTags = (prim, fee) => {
+  const renderPriceTags = (prim) => {
     if (!showPrices) return null;
     if (isWs) {
       return (
         <div className="flex flex-col items-end gap-1 shrink-0 2xl:flex-row 2xl:items-center 2xl:gap-1.5">
-          {fee > 0 && (
-            <span className="inline-flex items-baseline gap-1 px-2 py-1 rounded-lg bg-slate-100 text-slate-900 text-xs sm:text-sm font-bold whitespace-nowrap">
-              <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Ücret</span>
-              {formatTL(fee)}
-            </span>
-          )}
           {prim > 0 ? (
             <span className="inline-flex items-baseline gap-1 px-2 py-1 rounded-lg bg-teal-50 text-teal-800 ring-1 ring-teal-200 text-xs sm:text-sm font-bold whitespace-nowrap">
               <span className="text-[11px] font-semibold uppercase tracking-wide text-teal-600">Prim</span>
@@ -342,11 +334,6 @@ export default function UnifiedProcedurePicker({
     }
     return (
       <div className="flex items-center gap-1.5 shrink-0">
-        {fee > 0 && (
-          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 text-xs sm:text-sm font-semibold">
-            {formatTL(fee)}
-          </span>
-        )}
         {prim > 0 ? (
           <span className="px-2 py-0.5 rounded-md bg-teal-50 text-teal-800 text-xs sm:text-sm font-bold">
             +{formatTL(prim)}
@@ -386,7 +373,6 @@ export default function UnifiedProcedurePicker({
     : 'pl-4 pr-4 py-1.5 bg-slate-100/80 text-xs sm:text-sm font-bold text-slate-700 border-b border-slate-200/60';
 
   const selectedMeta = value ? detectProcedureMeta(value, tarife) : null;
-  const selectedUnitFee = value ? getProcedureDefaultFee(value, tarife) : 0;
   const selectedUnitPrim = value ? getProcedureUnitPrim(value, tarife) ?? 0 : 0;
 
   const clearSelection = () => {
@@ -448,7 +434,7 @@ export default function UnifiedProcedurePicker({
                       )}
                     </span>
                   </span>
-                  {renderPriceTags(it.birimPrim, it.hastaUcreti)}
+                  {renderPriceTags(it.birimPrim)}
                 </button>
               );
             })}
@@ -485,7 +471,7 @@ export default function UnifiedProcedurePicker({
                           {selected && checkIcon}
                           <span>{it.label}</span>
                         </span>
-                        {renderPriceTags(it.birimPrim, it.hastaUcreti)}
+                        {renderPriceTags(it.birimPrim)}
                       </button>
                     );
                   })}
@@ -522,7 +508,6 @@ export default function UnifiedProcedurePicker({
                                   const fullVal = `${mat.name} — ${stageName}`;
                                   const selected = value === fullVal || value === `${mat.name} — ${stage}`;
                                   const unitPrim = getProcedureUnitPrim(fullVal, tarife) ?? 0;
-                                  const unitFee = getProcedureDefaultFee(fullVal, tarife);
                                   return (
                                     <button
                                       key={fullVal}
@@ -547,7 +532,6 @@ export default function UnifiedProcedurePicker({
                                             selected ? 'text-teal-50' : 'text-slate-500'
                                           }`}
                                         >
-                                          {unitFee > 0 && <span>Ücret {formatTL(unitFee)}</span>}
                                           <span className={selected ? '' : unitPrim > 0 ? 'text-teal-700' : 'text-slate-400'}>
                                             Prim {unitPrim > 0 ? `+${formatTL(unitPrim)}` : '0 ₺'}
                                           </span>
@@ -571,7 +555,6 @@ export default function UnifiedProcedurePicker({
                               const fullVal = `${mat.name} — ${stageName}`;
                               const selected = value === fullVal || value === `${mat.name} — ${stage}`;
                               const unitPrim = getProcedureUnitPrim(fullVal, tarife) ?? 0;
-                              const unitFee = getProcedureDefaultFee(fullVal, tarife);
                               return (
                                 <button
                                   key={fullVal}
@@ -586,7 +569,7 @@ export default function UnifiedProcedurePicker({
                                       {stageName}
                                     </span>
                                   </span>
-                                  {renderPriceTags(unitPrim, unitFee)}
+                                  {renderPriceTags(unitPrim)}
                                 </button>
                               );
                             })}
@@ -599,7 +582,7 @@ export default function UnifiedProcedurePicker({
 
                 {sec.extraItems.length > 0 && (
                   <div className={isWs ? 'border-t border-slate-200' : ''}>
-                    <div className={groupHeaderCls}>Tarifeden Eklenen Protez İşlemleri</div>
+                    <div className={groupHeaderCls}>Sonradan Eklenen Protez İşlemleri</div>
                     {renderFlatRows(sec.extraItems)}
                   </div>
                 )}
@@ -638,7 +621,7 @@ export default function UnifiedProcedurePicker({
                           {selected && checkIcon}
                           <span>{it.label}</span>
                         </span>
-                        {renderPriceTags(it.birimPrim, it.hastaUcreti)}
+                        {renderPriceTags(it.birimPrim)}
                       </button>
                     );
                   })}
@@ -789,11 +772,6 @@ export default function UnifiedProcedurePicker({
             {selectedMeta?.kategori && (
               <span className="px-2 py-0.5 rounded-md bg-white border border-teal-200 text-xs font-semibold text-teal-800">
                 {selectedMeta.kategori}
-              </span>
-            )}
-            {showPrices && selectedUnitFee > 0 && (
-              <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-xs font-bold text-slate-800">
-                Ücret {formatTL(selectedUnitFee)}
               </span>
             )}
             {showPrices && selectedUnitPrim > 0 && (

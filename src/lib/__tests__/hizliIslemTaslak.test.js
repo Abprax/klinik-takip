@@ -15,7 +15,6 @@ const TARIFE = DEFAULT_TARIFE.map((x) => ({
   islemAdi: x.islem_adi,
   kategori: x.kategori,
   birimPrim: /kanal dolumu/i.test(x.islem_adi) ? 500 : x.birim_prim,
-  hastaUcreti: x.hasta_ucreti,
 }));
 
 const ortak = {
@@ -40,13 +39,13 @@ const IMPLANT = 'İmplant Yerleştirme';
 
 describe('işlem ekle: birden çok işlem', () => {
   it('her işlem ayrı kayıttır; gün, saat, hekim ve hasta ortaktır', () => {
-    const a = islemKaydi(t('Detertraj', '', { primsiz: true, birimUcret: 100 }), ortak);
-    const b = islemKaydi(t(KANAL, '16', { birimUcret: 250, planItemId: 'p1' }), ortak);
+    const a = islemKaydi(t('Detertraj', '', { primsiz: true }), ortak);
+    const b = islemKaydi(t(KANAL, '16', { planItemId: 'p1' }), ortak);
     for (const k of [a, b]) {
       expect(k).toMatchObject({ tarih: '2026-12-27', saat: '10:00 - 10:30', hasta: 'Deneme Hasta', doktorId: 'd1' });
     }
-    expect(a).toMatchObject({ primsiz: true, birimUcret: 100, planItemId: undefined });
-    expect(b).toMatchObject({ primsiz: false, birimUcret: 250, disNo: '16', planItemId: 'p1' });
+    expect(a).toMatchObject({ primsiz: true, planItemId: undefined });
+    expect(b).toMatchObject({ primsiz: false, disNo: '16', planItemId: 'p1' });
   });
 
   it('aynı işlem iki kez eklenmez', () => {
@@ -76,11 +75,11 @@ describe('işlem ekle: birden çok işlem', () => {
     expect(islemKaydi(tamam, { ...ortak, isAdmin: false }).baslik).toBeNull();
   });
 
-  it('arşiv: primsiz, saatsiz, labsız; kapanınca prim ve ücret geri gelir', () => {
-    const kanal = t(KANAL, '16', { birimUcret: 250 });
-    const arsivli = { ...kanal, ...arsivYamasi(kanal, true, TARIFE) };
-    expect(islemKaydi(arsivli, { ...ortak, arsiv: true })).toMatchObject({ primsiz: true, saat: '', labAction: '', birimUcret: 0 });
-    expect(arsivYamasi(arsivli, false, TARIFE)).toMatchObject({ primsiz: false, labAction: 'done' });
+  it('arşiv: primsiz, saatsiz, labsız; kapanınca prim ve lab geri gelir', () => {
+    const kanal = t(KANAL, '16');
+    const arsivli = { ...kanal, ...arsivYamasi(true) };
+    expect(islemKaydi(arsivli, { ...ortak, arsiv: true })).toMatchObject({ primsiz: true, saat: '', labAction: '' });
+    expect(arsivYamasi(false)).toMatchObject({ primsiz: false, labAction: 'done' });
     // Anamnez, arşiv seçimini ezer
     expect(islemKaydi(kanal, { ...ortak, arsiv: true, anamnez: true })).toMatchObject({ arsiv: false, anamnez: true });
   });

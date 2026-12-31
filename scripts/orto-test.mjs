@@ -46,13 +46,10 @@ const takildi = d({ kart: on, records: [rec('2026-12-01', ORTO_ISLEM.estetik)] }
 assert.deepEqual([takildi.asama, takildi.tedaviTuru, takildi.sonrakiKontrol], ['aktif', 'estetik', '2027-01-01']);
 assert.equal(d({ kart: kart({ asama: 'bitti' }) }).takip, '');
 
-// Ücret ve hekim payı (kullanıcının örneği: 100.000 anlaşma, %60)
+// Ücret: sistemden önce ödenen 30.000 (orto_devir) borçtan düşer
 const odeme = (tutar, toplamTutar = 0, ortoTur = 'orto', tarih = today) => ({ hasta: 'Ayşe Işık', tutar, toplamTutar, ortoTur, tarih });
 const p = d({ kart: kart(), payments: [odeme(0, 100000), odeme(30000, 0, 'orto_devir'), odeme(10000), odeme(5000, 0, '')] });
 assert.deepEqual([p.anlasilan, p.odenen, p.kalan, p.bugunOdenen], [100000, 40000, 60000, 10000]);
-// Sistemden önce ödenen 30.000 (orto_devir) borçtan düşer ama hekim payı yazmaz
-assert.deepEqual([p.hekimToplam, p.hekimOdenen, p.hekimBugun], [42000, 6000, 6000]);
-assert.equal(d({ kart: kart({ primYuzde: null }), payments: [odeme(10000)] }).hekimBugun, null);
 // Eksi tutarlı satır ödeneni düşürmez (ödeme kartıyla aynı)
 assert.equal(d({ kart: kart(), payments: [odeme(0, 1000), odeme(-500)] }).odenen, 0);
 

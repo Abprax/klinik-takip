@@ -1,11 +1,10 @@
 import { useState } from 'react';
-import { AlertCircle } from 'lucide-react';
 import { teklifiKartaIsle } from '../lib/api';
 import { fiyatBekliyorMu, planAltBasligi } from '../lib/paymentCard';
 import { isoToTr, secenekEtiketi, sonHaberMetni, teklifFiyatOzeti, teklifGunFarki } from '../lib/teklifTakip';
 import { formatTL, toIsoDateLocal } from '../lib/utils';
 import { SECENEK_RENK, SecenekRozeti } from './PlanSecenek';
-import TeklifFiyatModal, { IndirimMetni, listeMetni } from './TeklifFiyatModal';
+import TeklifFiyatModal from './TeklifFiyatModal';
 import { TeklifKararButonlari } from './TeklifHaberVerModal';
 
 const SERIT_RENK = {
@@ -19,20 +18,10 @@ const FIYAT_VER_CLASS =
   'self-start sm:self-auto shrink-0 min-h-10 sm:min-h-0 px-3.5 py-2 sm:py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold';
 const BAGLANTI_CLASS = 'self-start sm:self-auto shrink-0 min-h-10 sm:min-h-0 text-xs font-semibold text-indigo-700 hover:underline';
 
-function EksikUcret({ sayi }) {
-  if (!sayi) return null;
-  return (
-    <p className="flex items-center gap-1.5 text-xs font-semibold text-amber-900">
-      <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-      {sayi} işlemin tarife ücreti eksik — indirim hesaplanmadı.
-    </p>
-  );
-}
-
 const ekSecti = { A: "A'yı", B: "B'yi" };
 
 /**
- * Tedavi planının fiyat şeridi: normal liste, hastaya verilen fiyat (ya da iki seçeneğin fiyatı) ve hastanın kararı.
+ * Tedavi planının fiyat şeridi: hastaya verilen fiyat (ya da iki seçeneğin fiyatı) ve hastanın kararı.
  * Verilen fiyat hasta kabul edene kadar borç değildir; kabulde ödeme kartına veritabanı işler.
  */
 export default function TeklifFiyatSeridi({
@@ -40,7 +29,6 @@ export default function TeklifFiyatSeridi({
   teklif,
   teklifFiyat,
   plans,
-  tarife,
   guncel,
   kartSatirlari,
   readOnly,
@@ -54,7 +42,7 @@ export default function TeklifFiyatSeridi({
   const [pencere, setPencere] = useState(false);
   const [secim, setSecim] = useState({ kod: '', n: 0 }); // "Hasta A'yı seçti" → karar formu o seçenekle açılır
   const ozet = teklifFiyatOzeti({ teklif, teklifFiyat, guncel, kartSatirlari });
-  const { durum, fiyat, liste, secenekler } = ozet;
+  const { durum, fiyat, secenekler } = ozet;
   const iki = secenekler.length > 0;
   const fiyatVar = fiyat > 0 || secenekler.some((s) => s.fiyat > 0);
   const kartlar = iki && fiyatVar && durum === 'bekliyor';
@@ -138,11 +126,6 @@ export default function TeklifFiyatSeridi({
             ) : (
               <div className="text-sm font-semibold text-amber-900">Fiyat girilmedi</div>
             )}
-            <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-slate-700">
-              {s.liste > 0 && <span>Liste: {listeMetni(s.liste, s.eksik)}</span>}
-              <IndirimMetni indirim={s.indirim} />
-            </div>
-            <EksikUcret sayi={s.eksik} />
             {!readOnly && onKarar && (
               <button
                 type="button"
@@ -183,8 +166,6 @@ export default function TeklifFiyatSeridi({
               <strong className="text-slate-900">{formatTL(fiyat)}</strong>
             </span>
           )}
-          {!iki && liste > 0 && <span>Liste: {listeMetni(liste, ozet.eksik)}</span>}
-          {!iki && <IndirimMetni indirim={ozet.indirim} />}
           {!fiyatVar && !iki && guncel.kartToplam > 0 && guncel.adet === 0 && (
             <span>Plan ödeme kartındaki anlaşmaya dahil.</span>
           )}
@@ -192,7 +173,6 @@ export default function TeklifFiyatSeridi({
         </div>
         {fiyatDugmesi}
       </div>
-      {!iki && fiyatVar && durum !== 'kabul' && <EksikUcret sayi={ozet.eksik} />}
 
       {durum && (
         <div className="border-t border-slate-900/10 pt-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
@@ -256,7 +236,6 @@ export default function TeklifFiyatSeridi({
           teklif={teklif}
           teklifFiyat={teklifFiyat}
           plans={plans}
-          tarife={tarife}
           kartSatirlari={kartSatirlari}
           onClose={() => setPencere(false)}
           onSaved={onChanged}

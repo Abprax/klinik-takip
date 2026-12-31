@@ -14,7 +14,6 @@ import {
   topluCerrahiKartiAc,
 } from '../lib/api';
 import {
-  ameliyatOzeti,
   AMELIYAT_ONCESI,
   CERRAHI_ASAMALAR,
   CERRAHI_EK_ISLEMLER,
@@ -22,9 +21,10 @@ import {
   ekIslemAdedi,
   gunEkle,
   implantOlcuMetni,
-  malzemeBedeli,
+  isSayimi,
   ondalikSayi,
   PANSUMAN_GUN,
+  sinusTarafi,
 } from '../lib/cerrahi';
 import { cerrahiBilgiMetni, printCerrahiBilgi } from '../lib/cerrahiTalimat';
 import { FDI_LOWER, FDI_UPPER, IMPLANT_BRANDS } from '../lib/constants';
@@ -38,14 +38,9 @@ import {
   satirEslestir,
 } from '../lib/implantKatalog';
 import { aralikEkle } from '../lib/orto';
-import { hekimPrimsizDonemde } from '../lib/primsizDonem';
 import {
   formatDisNoFdi,
   formatDateTR,
-  formatTL,
-  getProcedureDefaultFee,
-  getProcedureUnitPrim,
-  hasPrimsizTag,
   isImplantPlacementProcedure,
   parseNoteMetadata,
   parseRecordTeeth,
@@ -560,13 +555,11 @@ function implantOzeti(i) {
 
 const PROTEZ_DURUMU = { takildi: 'protez takılı', cikti: 'protez çıktı', devam: 'üst yapı devam ediyor' };
 
-/** Açık sinüs: kaç implantlık · Kemik tozu: cc + hasta bedeli · Membran: adet + hasta bedeli */
-function EkIslemMiktari({ ek, implantSayisi, birimUcret, onChange }) {
+/** Kemik tozu: cc · Membran: adet · Açık sinüs: dişi yazılmadıysa kaç sinüs olduğu */
+function EkIslemMiktari({ ek, onChange }) {
   const greft = ek.islem === CERRAHI_ISLEM.greft;
   const membran = ek.islem === CERRAHI_ISLEM.tekMembran;
-  if (!greft && !membran && ek.islem !== CERRAHI_ISLEM.acikSinus) return null;
-  // Miktar değişince bedel tarifeden yeniden hesaplanır; elle yazılan tutar ondan sonra girilir
-  const miktarYaz = (patch) => onChange({ ...patch, ucret: undefined });
+  if (!greft && !membran && (ek.islem !== CERRAHI_ISLEM.acikSinus || sinusTarafi(ek.disNo) > 0)) return null;
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
       {greft ? (
@@ -580,7 +573,7 @@ function EkIslemMiktari({ ek, implantSayisi, birimUcret, onChange }) {
                   key={cc}
                   type="button"
                   aria-pressed={secili}
-                  onClick={() => miktarYaz({ cc })}
+                  onClick={() => onChange({ cc })}
                   className={`px-2 py-1.5 rounded-lg border text-sm font-semibold tabular-nums transition ${
                     secili ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-300 bg-white text-slate-700 hover:border-indigo-400'
                   }`}
@@ -594,34 +587,19 @@ function EkIslemMiktari({ ek, implantSayisi, birimUcret, onChange }) {
               inputMode="decimal"
               aria-label="Kemik tozu miktarı, cc"
               value={ek.cc}
-              onChange={(e) => miktarYaz({ cc: e.target.value })}
+              onChange={(e) => onChange({ cc: e.target.value })}
               className={`${INPUT} !w-20`}
             />
           </div>
         </div>
       ) : (
-        <Field label={membran ? 'Kaç membran?' : 'Kaç implantlık?'}>
+        <Field label={membran ? 'Kaç membran?' : 'Kaç sinüs?'}>
           <input
             type="number"
             min={1}
-            max={32}
-            value={ek.adet ?? ekIslemAdedi(ek, implantSayisi)}
-            onChange={(e) => miktarYaz({ adet: e.target.value })}
-            className={INPUT}
-          />
-        </Field>
-      )}
-      {(greft || membran) && (
-        <Field
-          label="Tahmini Hasta Bedeli (₺)"
-          hint={`Tarife: ${greft ? '1 cc' : '1 membran'} ${formatTL(birimUcret(ek.islem))}. Tutarı değiştirebilirsiniz.`}
-        >
-          <input
-            type="number"
-            min={0}
-            step="any"
-            value={ek.ucret ?? malzemeBedeli(ek, birimUcret)}
-            onChange={(e) => onChange({ ucret: e.target.value })}
+            max={membran ? 32 : 2}
+            value={ek.adet ?? ekIslemAdedi(ek)}
+            onChange={(e) => onChange({ adet: e.target.value })}
             className={INPUT}
           />
         </Field>
@@ -630,16 +608,15 @@ function EkIslemMiktari({ ek, implantSayisi, birimUcret, onChange }) {
   );
 }
 
-function AmeliyatModal({ item, randevu, items, katalog, tarife = [], doctors, cerrahId, onClose, onSaved, onAmeliyatSaved, showToast }) {
+function AmeliyatModal({ item, randevu, items, katalog, doctors, cerrahId, onClose, onSaved, onAmeliyatSaved, showToast }) {
   const [f, setF] = useState(() => ameliyatForm(item, randevu, cerrahId));
   const kullanilan = useMemo(() => kullanilanOlculer(items), [items]);
   const { saving, error, kaydet } = useKaydet({ showToast, onSaved, onClose });
   const set = (patch) => setF((s) => ({ ...s, ...patch }));
-  const birimPrim = (islem) => getProcedureUnitPrim(islem, tarife) || 0;
-  const birimUcret = (islem) => getProcedureDefaultFee(islem, tarife);
-  const primsizRandevu = hasPrimsizTag(randevu?.not);
-  const donemPrimsiz = hekimPrimsizDonemde(doctors, f.doktorId, f.tarih);
-  const ozet = ameliyatOzeti({ implantlar: f.implantlar, ekIslemler: f.ekIslemler, primsiz: primsizRandevu || donemPrimsiz, birimPrim, birimUcret });
+  const sayim = isSayimi([
+    ...f.implantlar.map(() => ({ islem: CERRAHI_ISLEM.implant, adet: 1 })),
+    ...f.ekIslemler.map((e) => ({ ...e, adet: ekIslemAdedi(e) })),
+  ]);
   const ayniGun = !f.gecmis && item.ameliyatlar.find((a) => a.tarih === f.tarih);
   const implantDisleri = f.implantlar.map((i) => i.dis);
   // Hastada duran implantlar (ölçüleriyle): yeniden girilmez, söküm buradan seçilir
@@ -677,10 +654,7 @@ function AmeliyatModal({ item, randevu, items, katalog, tarife = [], doctors, ce
     // Geçmiş kayıtta takip olmadığı için başlık sorulmaz
     implantlar: f.gecmis ? f.implantlar.map((i) => ({ ...i, baslik: false })) : f.implantlar,
     ekIslemler: f.ekIslemler.map((e) => {
-      // Ekranda görünen adet ve bedel kaydedilir
-      if (e.islem !== CERRAHI_ISLEM.sokum) {
-        return { ...e, adet: ekIslemAdedi(e, f.implantlar.length), ucret: malzemeBedeli(e, birimUcret) ?? undefined };
-      }
+      if (e.islem !== CERRAHI_ISLEM.sokum) return e;
       const bilgi = parseRecordTeeth(e.disNo)
         .map(String)
         .map((d) => mevcut.find((m) => m.dis === d))
@@ -916,7 +890,7 @@ function AmeliyatModal({ item, randevu, items, katalog, tarife = [], doctors, ce
                 className={INPUT}
               />
               {!f.gecmis && (
-                <EkIslemMiktari ek={e} implantSayisi={f.implantlar.length} birimUcret={birimUcret} onChange={ekYaz} />
+                <EkIslemMiktari ek={e} onChange={ekYaz} />
               )}
             </div>
           );
@@ -944,19 +918,9 @@ function AmeliyatModal({ item, randevu, items, katalog, tarife = [], doctors, ce
           compact
         />
       )}
-      {!f.gecmis && f.implantlar.length + f.ekIslemler.length > 0 && (
-        <div aria-live="polite" className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 space-y-1 text-sm text-emerald-950">
-          <div>
-            <b>Cerrah Primi:</b>{' '}
-            {primsizRandevu ? 'Randevu primsiz işaretli, ' : donemPrimsiz ? 'Hekim primsiz dönemde, ' : ozet.prim.length > 0 && `${ozet.prim.map((p) => p.etiket).join(' + ')} = `}
-            <b className="tabular-nums">{formatTL(ozet.toplamPrim)}</b>
-          </div>
-          {ozet.malzeme.length > 0 && (
-            <div>
-              <b>Malzeme Hasta Bedeli:</b> {ozet.malzeme.map((m) => `${m.etiket}: ${formatTL(m.tutar)}`).join(' · ')}
-              {ozet.malzeme.length > 1 && <b className="tabular-nums"> = {formatTL(ozet.toplamMalzeme)}</b>}
-            </div>
-          )}
+      {sayim.length > 0 && (
+        <div aria-live="polite" className="rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2.5 text-sm text-indigo-950 tabular-nums">
+          <b>Kaydedilecekler:</b> {sayim.map((s) => `${s.adet} ${s.ad.toLocaleLowerCase('tr-TR')}`).join(' · ')}
         </div>
       )}
     </Modal>

@@ -388,11 +388,6 @@ export function RecordItemCard({ rec, doctors = [], onEdit, onDelete, onOpenPati
           >
             {formatTL(rec.toplamPrim)}
           </div>
-          {(Number(rec.toplamUcret) || 0) > 0 && (
-            <div className={`text-[11px] font-semibold ${isRevised ? 'line-through text-slate-400' : 'text-sky-700'}`}>
-              Tahmini: {formatTL(rec.toplamUcret)}
-            </div>
-          )}
         </div>
         {(onEdit || onDelete) && (
           <div className="flex items-center gap-1">

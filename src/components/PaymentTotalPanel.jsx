@@ -3,7 +3,7 @@ import { Minus, Plus, X } from 'lucide-react';
 import { addPayment, updatePayment } from '../lib/api';
 import { computePaymentCardLedger, formatPlanItems, roundCurrency } from '../lib/paymentCard';
 import { isHiddenFromPicker } from '../lib/procedureCatalog';
-import { formatTL, getProcedureDefaultFee, toIsoDateLocal } from '../lib/utils';
+import { formatTL, toIsoDateLocal } from '../lib/utils';
 import AutocompleteInput from './AutocompleteInput';
 import TutarInput from './TutarInput';
 
@@ -22,9 +22,7 @@ export default function PaymentTotalPanel({
   isShared,
   ortoKartiVar,
   payments,
-  recordsTotalUcret,
   ledger,
-  recommendedTotal,
   planGroups,
   kararBekliyor = false,
   tarife,
@@ -44,8 +42,8 @@ export default function PaymentTotalPanel({
   const [adet, setAdet] = useState(1);
   // Vazgeçilen plan kalemleri: { grupAnahtarı: adet }
   const [dropped, setDropped] = useState({});
+  const [amountText, setAmountText] = useState('');
   // null = öneri kullanılıyor; kullanıcı yazınca kendi değeri geçerli olur
-  const [amountInput, setAmountInput] = useState(initial.amount ? String(initial.amount) : null);
   const [aciklamaInput, setAciklamaInput] = useState(initial.aciklama ?? null);
 
   const ortoVar = ortoKartiVar(isShared ? rowHasta : hastaAdi);
@@ -61,41 +59,27 @@ export default function PaymentTotalPanel({
 
   const islemAdet = Math.max(1, Number(adet) || 1);
   const droppedGroups = planGroups.filter((g) => dropped[g.key]).map((g) => ({ ...g, adet: dropped[g.key] }));
-  const suggestedAmount =
-    mode === 'add'
-      ? roundCurrency(getProcedureDefaultFee(islem, tarife) * islemAdet)
-      : mode === 'reduce'
-      ? roundCurrency(droppedGroups.reduce((sum, g) => sum + g.birimFiyat * g.adet, 0))
-      : 0;
   let suggestedAciklama = '';
   if (mode === 'add' && islem.trim()) suggestedAciklama = `Ek tedavi: ${islemAdet} ${islem.trim()}`;
   if (mode === 'reduce' && droppedGroups.length) suggestedAciklama = `Vazgeçilen: ${formatPlanItems(droppedGroups)}`;
-  const amountText = amountInput ?? (suggestedAmount > 0 ? String(suggestedAmount) : '');
   const aciklama = aciklamaInput ?? suggestedAciklama;
   const amount = roundCurrency(Math.max(0, Number(amountText) || 0));
 
   const changeTab = (next) => {
     setTab(next);
-    setAmountInput(null);
+    setAmountText('');
     setAciklamaInput(null);
   };
   const changeScope = (next) => {
     setScopeSecim(next);
     changeTab('add');
   };
-  // Seçim değişince tarifede fiyat varsa öneri yeniden devreye girer; yoksa elle yazılan tutar kalır.
   const changeIslem = (name) => {
     setIslem(name);
-    if (getProcedureDefaultFee(name, tarife) > 0) setAmountInput(null);
     setAciklamaInput(null);
-  };
-  const changeAdet = (val) => {
-    setAdet(val);
-    if (getProcedureDefaultFee(islem, tarife) > 0) setAmountInput(null);
   };
   const changeDropped = (group, next) => {
     setDropped((prev) => ({ ...prev, [group.key]: Math.min(group.adet, Math.max(0, next)) }));
-    setAmountInput(null);
     setAciklamaInput(null);
   };
 
@@ -121,12 +105,8 @@ export default function PaymentTotalPanel({
           payments: firstRow
             ? payments.map((p) => (p.id === firstRow.id ? { ...p, toplamTutar: amount } : p))
             : [...payments, { ...newRow, id: '__preview__', createdAt: '9999-12-31T23:59:59Z' }],
-          recordsTotalUcret,
         })
       : ledger;
-  const discount =
-    mode === 'set' && !scope && amount > 0 && recommendedTotal > 0 ? roundCurrency(recommendedTotal - amount) : 0;
-
   const handleSave = async (e) => {
     e.preventDefault();
     if (scope === null) {
@@ -250,29 +230,6 @@ export default function PaymentTotalPanel({
             </div>
           )}
 
-          {mode === 'set' && !scope && (recommendedTotal > 0 || recordsTotalUcret > 0) && (
-            <div className="flex flex-wrap gap-2">
-              {recommendedTotal > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setAmountInput(String(recommendedTotal))}
-                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-sm font-semibold text-slate-700 transition"
-                >
-                  Liste / plan önerisini kullan: {formatTL(recommendedTotal)}
-                </button>
-              )}
-              {recordsTotalUcret > 0 && recordsTotalUcret !== recommendedTotal && (
-                <button
-                  type="button"
-                  onClick={() => setAmountInput(String(recordsTotalUcret))}
-                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-sm font-semibold text-slate-700 transition"
-                >
-                  Yapılan işlemlerin tavsiye edilen tutarını kullan: {formatTL(recordsTotalUcret)}
-                </button>
-              )}
-            </div>
-          )}
-
           {mode === 'add' && (
             <div className="grid grid-cols-[1fr_5.5rem] gap-3">
               <div>
@@ -295,7 +252,7 @@ export default function PaymentTotalPanel({
                   min={1}
                   step={1}
                   value={adet}
-                  onChange={(e) => changeAdet(e.target.value)}
+                  onChange={(e) => setAdet(e.target.value)}
                   className={INPUT_CLASS}
                 />
               </label>
@@ -351,7 +308,6 @@ export default function PaymentTotalPanel({
                   type="button"
                   onClick={() => {
                     setDropped({});
-                    setAmountInput(null);
                     setAciklamaInput('İndirim');
                   }}
                   className="px-3 py-1.5 rounded-lg border border-dashed border-slate-300 bg-white hover:border-slate-500 text-sm font-semibold text-slate-600 transition"
@@ -361,7 +317,7 @@ export default function PaymentTotalPanel({
               </div>
               {droppedGroups.length > 0 && (
                 <p className="text-xs text-slate-500">
-                  Tutar liste fiyatından önerilir; değiştirebilirsiniz. Tedavi planındaki kalemi ayrıca plandan iptal edin.
+                  Tedavi planındaki kalemi ayrıca plandan iptal edin.
                 </p>
               )}
             </div>
@@ -376,7 +332,7 @@ export default function PaymentTotalPanel({
                 required
                 autoFocus={mode === 'set'}
                 value={amountText}
-                onChange={setAmountInput}
+                onChange={setAmountText}
                 className={INPUT_CLASS}
               />
             </label>
@@ -411,7 +367,6 @@ export default function PaymentTotalPanel({
               <div>
                 Toplam: {formatTL(ledger.effectiveTotal)} →{' '}
                 <b className="text-slate-900">{formatTL(preview.effectiveTotal)}</b>
-                {discount >= 1 && <span> · listeye göre {formatTL(discount)} indirim</span>}
               </div>
               <div>
                 Yeni kalan:{' '}

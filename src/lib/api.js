@@ -6,31 +6,17 @@ import {
 import {
   buildCurrentTariffList,
   buildLegacyProtezNameMap,
-  cerrahiTarifeEksikleri,
-  DEFAULT_IMPLANT_BRAND_PRICES,
-  DEFAULT_ORTO_PRIM_ORANI,
   detectProcedureMeta,
-  getOrtoPrimOrani,
-  hesaplaOrtoPrim,
-  IMPLANT_BRAND_CATEGORY,
-  IMPLANT_BRAND_SUBCATEGORY,
   IMPLANT_RESIMANTASYON_ISLEM,
   SABIT_PROTEZ_RESIMANTASYON_ISLEM,
   isHiddenMetaTariffRow,
-  isImplantBrandTariffRow,
-  isOrtoPrimOraniTariffRow,
-  isPrimsizCerrahi,
   normalizeCategoryName,
-  ORTO_PRIM_ORANI_CATEGORY,
-  ORTO_PRIM_ORANI_ISLEM,
 } from './procedureCatalog';
 import { matchPatientName } from './patientNameMatcher';
 import {
   buildNoteWithTeklifTakip,
   aktifSecenekler,
-  bekleyenPlanToplami,
   fiyatlariOku,
-  kesinPlanlar,
   normalizeTeklif,
   parseTeklifTakip,
   secenekEtiketi,
@@ -123,7 +109,6 @@ import {
   ORTO_KATEGORI,
   ORTO_PEKISTIRME_ISLEMDEN,
   ORTO_PEKISTIRME_TURLERI,
-  ORTO_VARSAYILAN_PRIM,
   ortoCevapDonemleri,
   ortoEksikYama,
   ortoTedaviCeneleri,
@@ -147,14 +132,12 @@ import {
   getKanalUstuDolguValidationError,
   getNearest15MinSlot,
   getPlanKapanisDisleri,
-  getProcedureDefaultFee,
   getProcedureUnitPrim,
   getProtezDeliveryUnitPrim,
   getToothBasedUnitPrim,
   groupContiguousBridgeTeeth,
   getSelectedProtezMeta,
   getSelectedToothCount,
-  formatTL,
   hasPrimsizTag,
   isImplantPlacementProcedure,
   isKanalUstuDolguProcedure,
@@ -309,7 +292,6 @@ function mapTarifeRow(row) {
     kategori: normalizeCategoryName(row.kategori || 'Dış Hasta & Diğer'),
     altKategori: row.alt_kategori || '',
     birimPrim: Number(row.birim_prim) || 0,
-    hastaUcreti: Number(row.hasta_ucreti) || 0,
     seansBazli: Boolean(row.seans_bazli),
   };
 }
@@ -324,13 +306,9 @@ function mapTeklifFiyat(row) {
   const secenekler = fiyatlar.filter((s) => s.kod);
   if (fiyat <= 0 && secenekler.length === 0) return null;
   const secilen = row.teklif_secilen || '';
-  const kayit = fiyat > 0 ? fiyatlar.find((s) => s.kod === secilen) : null;
   return {
     fiyat,
-    listeToplami: Number(row.teklif_liste_toplami) || 0,
-    listeEksik: kayit ? kayit.eksik : null,
-    adet: kayit?.adet || 0,
-    tutar: kayit?.tutar || 0,
+    adet: (fiyat > 0 && fiyatlar.find((s) => s.kod === secilen)?.adet) || 0,
     kartToplami: Number(row.teklif_kart_toplami) || 0,
     odemeId: row.teklif_odeme_id || '',
     secilen,
@@ -375,8 +353,6 @@ function mapRecordRow(row) {
     adet: Number(row.adet) || 0,
     birimPrim: Number(row.birim_prim) || 0,
     toplamPrim: Number(row.toplam_prim) || 0,
-    birimUcret: Number(row.birim_ucret) || 0,
-    toplamUcret: Number(row.toplam_ucret) || 0,
     not: row.not_text || '',
     teslimDurumu: row.teslim_durumu || '',
     simantasyonDurumu: row.simantasyon_durumu || '',
@@ -412,8 +388,6 @@ function mapTreatmentPlanRow(row) {
     disNo: row.dis_no || '',
     islem: row.islem || '',
     adet: Number(row.adet) || 1,
-    birimUcret: Number(row.birim_ucret) || 0,
-    toplamUcret: Number(row.toplam_ucret) || 0,
     durum: row.durum || 'Planlandı',
     // Hastaya sunulan seçenek ('' = ortak); secilmedi: hasta diğer seçeneği kabul etti (durum İptal)
     secenek: row.secenek || '',
@@ -696,7 +670,6 @@ export async function getDoctorTrackingData(startDate, endDate) {
         toplamAdet: 0,
         muayeneSayisi: 0,
         toplamPrim: 0,
-        toplamUcret: 0,
         tahsilat: 0,
         atanmisHastaSayisi: 0,
         benzersizHastaSet: new Set(),
@@ -727,7 +700,6 @@ export async function getDoctorTrackingData(startDate, endDate) {
     st.islemSatiri += 1;
     st.toplamAdet += rec.adet;
     st.toplamPrim += rec.toplamPrim;
-    st.toplamUcret += rec.toplamUcret;
 
     if (isMuayeneProcedure(rec.islem, tarife)) {
       st.muayeneSayisi += rec.adet || 1;
@@ -735,18 +707,16 @@ export async function getDoctorTrackingData(startDate, endDate) {
 
     const cat = rec.kategori || detectProcedureMeta(rec.islem, tarife).kategori || 'Dış Hasta & Diğer';
     if (!st.byCategory[cat]) {
-      st.byCategory[cat] = { kategori: cat, adet: 0, toplamPrim: 0, toplamUcret: 0 };
+      st.byCategory[cat] = { kategori: cat, adet: 0, toplamPrim: 0 };
     }
     st.byCategory[cat].adet += rec.adet;
     st.byCategory[cat].toplamPrim += rec.toplamPrim;
-    st.byCategory[cat].toplamUcret += rec.toplamUcret;
 
     if (!st.byProcedure[rec.islem]) {
-      st.byProcedure[rec.islem] = { islem: rec.islem, kategori: cat, adet: 0, toplamPrim: 0, toplamUcret: 0 };
+      st.byProcedure[rec.islem] = { islem: rec.islem, kategori: cat, adet: 0, toplamPrim: 0 };
     }
     st.byProcedure[rec.islem].adet += rec.adet;
     st.byProcedure[rec.islem].toplamPrim += rec.toplamPrim;
-    st.byProcedure[rec.islem].toplamUcret += rec.toplamUcret;
   });
 
   // Ödemeler hekime bağlı değildir; tahsilat yalnızca klinik toplamı olarak verilir.
@@ -773,147 +743,6 @@ export async function getDoctorTrackingData(startDate, endDate) {
 // TARİFE
 // ---------------------------------------------------------------------------
 
-let cerrahiTarifeYazimi = null; // aynı anda gelen çağrılar "Membran" satırını iki kez eklemesin
-
-async function cerrahiTarifeYaz({ duzeltmeler, eklenecekler }) {
-  const sutun = { birimPrim: 'birim_prim', hastaUcreti: 'hasta_ucreti' };
-  for (const d of duzeltmeler) {
-    // Bu sırada başka cihazdan elle değiştirilen tutarın üstüne yazılmaz
-    const { error } = await supabase.from('tarife').update({ [sutun[d.alan]]: d.yeni }).eq('id', d.id).eq(sutun[d.alan], d.eski);
-    if (error) throw error;
-  }
-  if (eklenecekler.length === 0) return [];
-  const { data: varOlan, error: okuErr } = await supabase.from('tarife').select('*').eq('islem_adi', eklenecekler[0].islem_adi).limit(1);
-  if (okuErr) throw okuErr;
-  if (varOlan.length > 0) return varOlan;
-  const { data, error } = await supabase.from('tarife').insert(eklenecekler).select('*');
-  if (error) throw error;
-  return data || [];
-}
-
-let implantMarkaTarifeYazimi = null;
-
-/**
- * Varsayılan implant marka fiyatlarını (OMNIcon 10.000 ₺, Medigma 25.000 ₺) tarifeye ekler.
- * Doktor hesabında yalnızca bellekte eklenir; yazılamazsa da bellekteki satırlarla döner.
- */
-async function implantMarkaTarifeTamamla(rows) {
-  const key = (s) => String(s || '').trim().toLocaleLowerCase('tr-TR');
-  const mevcut = new Set(rows.filter(isImplantBrandTariffRow).map((r) => key(r.islemAdi)));
-  const eksik = DEFAULT_IMPLANT_BRAND_PRICES.filter((d) => !mevcut.has(key(d.marka)));
-  if (eksik.length === 0) return rows;
-  const toRow = (d) => ({
-    islem_adi: d.marka,
-    kategori: IMPLANT_BRAND_CATEGORY,
-    alt_kategori: IMPLANT_BRAND_SUBCATEGORY,
-    birim_prim: 0,
-    hasta_ucreti: d.hastaUcreti,
-    seans_bazli: false,
-  });
-  const bellekte = () => [...rows, ...eksik.map((d) => ({ ...mapTarifeRow(toRow(d)), id: null }))];
-  if (isDoctorRole()) return bellekte();
-  // Aynı adlı (marka olmayan) satır varsa çakışmasın diye eklenmez
-  const adlar = new Set(rows.map((r) => key(r.islemAdi)));
-  const yazilacak = eksik.filter((d) => !adlar.has(key(d.marka)));
-  if (yazilacak.length === 0) return bellekte();
-  implantMarkaTarifeYazimi ||= (async () => {
-    const { data: varOlan, error: okuErr } = await supabase
-      .from('tarife')
-      .select('*')
-      .eq('kategori', IMPLANT_BRAND_CATEGORY);
-    if (okuErr) throw okuErr;
-    const varKeys = new Set((varOlan || []).map((r) => key(r.islem_adi)));
-    const ekle = yazilacak.filter((d) => !varKeys.has(key(d.marka))).map(toRow);
-    if (ekle.length === 0) return varOlan || [];
-    const { data, error } = await supabase.from('tarife').insert(ekle).select('*');
-    if (error) throw error;
-    return [...(varOlan || []), ...(data || [])];
-  })().finally(() => {
-    implantMarkaTarifeYazimi = null;
-  });
-  try {
-    const yazilan = (await implantMarkaTarifeYazimi).map(mapTarifeRow);
-    const ids = new Set(rows.map((r) => r.id));
-    const sonuc = [...rows, ...yazilan.filter((r) => !ids.has(r.id))];
-    const sonKeys = new Set(sonuc.filter(isImplantBrandTariffRow).map((r) => key(r.islemAdi)));
-    const halaEksik = eksik.filter((d) => !sonKeys.has(key(d.marka)));
-    return halaEksik.length
-      ? [...sonuc, ...halaEksik.map((d) => ({ ...mapTarifeRow(toRow(d)), id: null }))]
-      : sonuc;
-  } catch (err) {
-    console.warn('İmplant marka fiyatları tarifeye yazılamadı:', err?.message || err);
-    return bellekte();
-  }
-}
-
-let ortoOraniTarifeYazimi = null;
-
-/**
- * Ortodonti prim oranı (%) sistem satırını (varsayılan %55) tarifeye ekler.
- * Doktor hesabında yalnızca bellekte eklenir; yazılamazsa da bellekteki satırla döner.
- */
-async function ortoPrimOraniTarifeTamamla(rows) {
-  if (rows.some(isOrtoPrimOraniTariffRow)) return rows;
-  const toRow = () => ({
-    islem_adi: ORTO_PRIM_ORANI_ISLEM,
-    kategori: ORTO_PRIM_ORANI_CATEGORY,
-    alt_kategori: 'Sistem Ayarı',
-    birim_prim: DEFAULT_ORTO_PRIM_ORANI,
-    hasta_ucreti: 0,
-    seans_bazli: true,
-  });
-  const bellekte = (liste) => [...liste, { ...mapTarifeRow(toRow()), id: null }];
-  if (isDoctorRole()) return bellekte(rows);
-  ortoOraniTarifeYazimi ||= (async () => {
-    const { data: varOlan, error: okuErr } = await supabase
-      .from('tarife')
-      .select('*')
-      .eq('kategori', ORTO_PRIM_ORANI_CATEGORY);
-    if (okuErr) throw okuErr;
-    if ((varOlan || []).length > 0) return varOlan;
-    const { data, error } = await supabase.from('tarife').insert([toRow()]).select('*');
-    if (error) throw error;
-    return data || [];
-  })().finally(() => {
-    ortoOraniTarifeYazimi = null;
-  });
-  try {
-    const yazilan = (await ortoOraniTarifeYazimi).map(mapTarifeRow);
-    const ids = new Set(rows.map((r) => r.id));
-    const sonuc = [...rows, ...yazilan.filter((r) => !ids.has(r.id))];
-    return sonuc.some(isOrtoPrimOraniTariffRow) ? sonuc : bellekte(sonuc);
-  } catch (err) {
-    console.warn('Ortodonti prim oranı tarifeye yazılamadı:', err?.message || err);
-    return bellekte(rows);
-  }
-}
-
-/** Cerrahi + implant marka + ortodonti prim oranı varsayılanlarını tarifeye işler. */
-async function cerrahiTarifeTamamla(rows) {
-  return ortoPrimOraniTarifeTamamla(await implantMarkaTarifeTamamla(await cerrahiTarifeVarsayilanlari(rows)));
-}
-
-/** Cerrahi prim / ücret varsayılanlarını tarifeye işler. Yazılamazsa tarife yine doğru tutarlarla döner. */
-async function cerrahiTarifeVarsayilanlari(rows) {
-  const eksik = cerrahiTarifeEksikleri(rows);
-  if (eksik.duzeltmeler.length + eksik.eklenecekler.length === 0) return rows;
-  const sonuc = rows.map((r) =>
-    eksik.duzeltmeler.filter((d) => d.id === r.id).reduce((s, d) => ({ ...s, [d.alan]: d.yeni }), r)
-  );
-  // Doktor hesabı tarifeyi yalnızca okur
-  if (isDoctorRole()) return sonuc;
-  cerrahiTarifeYazimi ||= cerrahiTarifeYaz(eksik).finally(() => {
-    cerrahiTarifeYazimi = null;
-  });
-  try {
-    const eklenen = await cerrahiTarifeYazimi;
-    return eksik.eklenecekler.length ? [...sonuc, ...eklenen.map(mapTarifeRow)] : sonuc;
-  } catch (err) {
-    console.warn('Cerrahi tarife varsayılanları yazılamadı:', err?.message || err);
-    return sonuc;
-  }
-}
-
 export async function ensureDefaultTarife() {
   const { data: existing, error } = await fetchAllRows(() =>
     supabase.from('tarife').select('*').order('created_at', { ascending: true }).order('id')
@@ -921,7 +750,7 @@ export async function ensureDefaultTarife() {
   if (error) throw error;
 
   if (existing && existing.length > 0) {
-    return cerrahiTarifeTamamla(existing.map(mapTarifeRow));
+    return existing.map(mapTarifeRow);
   }
 
   const { data: inserted, error: insErr } = await supabase
@@ -934,18 +763,17 @@ export async function ensureDefaultTarife() {
         alt_kategori: row.alt_kategori,
         seans_bazli: row.seans_bazli,
         birim_prim: 0,
-        hasta_ucreti: 0,
       }))
     )
     .select('*');
   if (insErr) throw insErr;
-  return cerrahiTarifeTamamla((inserted || []).map(mapTarifeRow));
+  return (inserted || []).map(mapTarifeRow);
 }
 
 /**
  * Tarifeyi güncel işlem listesiyle (buildCurrentTariffList) birebir eşitler.
  * apply=false: yalnızca plan döner (önizleme). apply=true: ekler, kategori/alt başlık düzeltir, fazlaları siler.
- * Yeni eklenen satırın prim/ücreti, yerini aldığı eski satırdan kopyalanır (ör. "Zirkon" → "Zirkon Kron / Köprü").
+ * Yeni eklenen satırın primi, yerini aldığı eski satırdan kopyalanır (ör. "Zirkon" → "Zirkon Kron / Köprü").
  */
 export async function syncTarifeWithProcedureList({ apply = false } = {}) {
   const existing = await ensureDefaultTarife();
@@ -955,7 +783,7 @@ export async function syncTarifeWithProcedureList({ apply = false } = {}) {
 
   const byKey = new Map();
   const duplicates = [];
-  // İmplant marka fiyatı / ortodonti prim oranı satırları işlem listesinde yer almaz; eşitlemede asla silinmez
+  // İmplant markası / eski ortodonti oranı satırları işlem listesinde yer almaz; eşitlemede asla silinmez
   const islemSatirlari = existing.filter((row) => !isHiddenMetaTariffRow(row) && row.id);
   islemSatirlari.forEach((row) => {
     const k = key(row.islemAdi);
@@ -987,7 +815,6 @@ export async function syncTarifeWithProcedureList({ apply = false } = {}) {
       alt_kategori: item.alt_kategori,
       seans_bazli: item.seans_bazli,
       birim_prim: src ? Number(src.birimPrim) || 0 : 0,
-      hasta_ucreti: src ? Number(src.hastaUcreti) || 0 : 0,
       copiedFrom: src ? src.islemAdi : '',
     });
   });
@@ -1002,7 +829,6 @@ export async function syncTarifeWithProcedureList({ apply = false } = {}) {
     islemAdi: row.islemAdi,
     kategori: row.kategori,
     birimPrim: Number(row.birimPrim) || 0,
-    hastaUcreti: Number(row.hastaUcreti) || 0,
     duplicate: listKeys.has(key(row.islemAdi)),
   }));
 
@@ -1031,13 +857,11 @@ export async function syncTarifeWithProcedureList({ apply = false } = {}) {
   return { ...plan, applied: true, tarife };
 }
 
-export async function updateTariffItem({ id, islemAdi, birimPrim, hastaUcreti, seansBazli }) {
+export async function updateTariffItem({ id, islemAdi, birimPrim, seansBazli }) {
   const prim = Number(birimPrim);
-  const ucret = Number(hastaUcreti);
   if (Number.isNaN(prim) || prim < 0) throw new Error('Geçerli bir birim prim tutarı giriniz.');
-  if (Number.isNaN(ucret) || ucret < 0) throw new Error('Geçerli bir hasta ücreti giriniz.');
 
-  const patch = { birim_prim: prim, hasta_ucreti: ucret };
+  const patch = { birim_prim: prim };
   if (seansBazli !== undefined) patch.seans_bazli = Boolean(seansBazli);
 
   let q = supabase.from('tarife').update(patch);
@@ -1046,27 +870,16 @@ export async function updateTariffItem({ id, islemAdi, birimPrim, hastaUcreti, s
   if (error) throw error;
 
   const tarife = await ensureDefaultTarife();
-  // Cerrahi varsayılanları girilen tutarı değiştirdiyse (ör. 0 girilen implant primi) geçerli tutar söylenir
-  const satir = tarife.find((t) => (id ? t.id === id : t.islemAdi === islemAdi));
-  const degisti = satir && (satir.birimPrim !== prim || satir.hastaUcreti !== ucret);
-  return {
-    success: true,
-    message: degisti
-      ? `"${islemAdi}" için cerrahi varsayılanı uygulandı: prim ${formatTL(satir.birimPrim)}, hasta ücreti ${formatTL(satir.hastaUcreti)}.`
-      : `"${islemAdi}" tarife kalemi güncellendi.`,
-    tarife,
-  };
+  return { success: true, message: `"${islemAdi}" primi güncellendi.`, tarife };
 }
 
-export async function addTariffItem({ islemAdi, kategori, altKategori = '', birimPrim, hastaUcreti = 0, seansBazli = false }) {
+export async function addTariffItem({ islemAdi, kategori, altKategori = '', birimPrim, seansBazli = false }) {
   const name = String(islemAdi || '').trim();
   const cat = normalizeCategoryName(kategori || 'Dış Hasta & Diğer');
   const prim = Number(birimPrim);
-  const ucret = Number(hastaUcreti || 0);
 
   if (!name) throw new Error('İşlem adı boş bırakılamaz.');
   if (Number.isNaN(prim) || prim < 0) throw new Error('Geçerli bir birim prim tutarı giriniz.');
-  if (Number.isNaN(ucret) || ucret < 0) throw new Error('Geçerli bir hasta ücreti giriniz.');
 
   const existing = await ensureDefaultTarife();
   const lowerNew = name.toLocaleLowerCase('tr-TR');
@@ -1078,7 +891,6 @@ export async function addTariffItem({ islemAdi, kategori, altKategori = '', biri
     kategori: cat,
     alt_kategori: String(altKategori || '').trim(),
     birim_prim: prim,
-    hasta_ucreti: ucret,
     seans_bazli: Boolean(seansBazli),
   });
   if (error) throw error;
@@ -1095,103 +907,18 @@ export async function deleteTariffItem(id, islemAdi) {
   if (!id) throw new Error('Silinecek tarife ID eksik.');
   await deleteByIdChecked('tarife', id);
   const tarife = await ensureDefaultTarife();
-  const geriEklenen = tarife.find((t) => t.islemAdi === islemAdi);
-  return {
-    success: true,
-    message: geriEklenen
-      ? isImplantBrandTariffRow(geriEklenen)
-        ? `"${islemAdi}" varsayılan implant markasıdır; varsayılan fiyatıyla yeniden eklendi.`
-        : `"${islemAdi}" zorunlu cerrahi kalemidir; varsayılan ücretiyle yeniden eklendi.`
-      : `"${islemAdi}" tarifeden kaldırıldı.`,
-    tarife,
-  };
-}
-
-/**
- * Ortodonti prim oranını (%) günceller; tüm Ortodonti kategorisi tarife primlerini
- * hasta ücreti × oran / 100 olarak yeniden hesaplar.
- */
-export async function updateOrtoPrimOrani(oran) {
-  const v = Number(oran);
-  if (oran === '' || oran === null || oran === undefined || !Number.isFinite(v) || v < 0 || v > 100) {
-    throw new Error('Ortodonti prim oranı 0 ile 100 arasında geçerli bir sayı olmalıdır.');
-  }
-
-  const mevcut = await ensureDefaultTarife();
-  const oranSatiri = mevcut.find(isOrtoPrimOraniTariffRow);
-  if (oranSatiri?.id) {
-    const { error } = await supabase.from('tarife').update({ birim_prim: v }).eq('id', oranSatiri.id);
-    if (error) throw error;
-  } else {
-    const { error } = await supabase.from('tarife').insert({
-      islem_adi: ORTO_PRIM_ORANI_ISLEM,
-      kategori: ORTO_PRIM_ORANI_CATEGORY,
-      alt_kategori: 'Sistem Ayarı',
-      birim_prim: v,
-      hasta_ucreti: 0,
-      seans_bazli: true,
-    });
-    if (error) throw error;
-  }
-
-  const ortoSatirlari = mevcut.filter((r) => r.kategori === 'Ortodonti' && r.id);
-  let updatedCount = 0;
-  for (const r of ortoSatirlari) {
-    const { error } = await supabase
-      .from('tarife')
-      .update({ birim_prim: hesaplaOrtoPrim(r.hastaUcreti, v) })
-      .eq('id', r.id);
-    if (error) throw error;
-    updatedCount += 1;
-  }
-
-  const tarife = await ensureDefaultTarife();
-  return {
-    success: true,
-    oran: v,
-    updatedCount,
-    message: `Ortodonti prim oranı %${v} olarak kaydedildi; ${updatedCount} ortodonti işleminin primi güncellendi.`,
-    tarife,
-  };
+  return { success: true, message: `"${islemAdi}" listeden kaldırıldı.`, tarife };
 }
 
 export async function resetAllTariffPrices() {
   const user = await getCurrentUser();
-  // Ortodonti prim oranı (%) sıfırlanmaz; korunur (satır yoksa varsayılan %55 yeniden eklenir)
-  const { data: oranSatirlari } = await supabase
-    .from('tarife')
-    .select('birim_prim')
-    .eq('user_id', user.id)
-    .eq('kategori', ORTO_PRIM_ORANI_CATEGORY)
-    .limit(1);
-  const korunanOran = Number(oranSatirlari?.[0]?.birim_prim);
-  const { error } = await supabase
-    .from('tarife')
-    .update({ birim_prim: 0, hasta_ucreti: 0 })
-    .eq('user_id', user.id);
+  const { error } = await supabase.from('tarife').update({ birim_prim: 0 }).eq('user_id', user.id);
   if (error) throw error;
-  // Varsayılan implant marka fiyatları (OMNIcon 10.000 ₺, Medigma 25.000 ₺) geri yüklenir
-  for (const d of DEFAULT_IMPLANT_BRAND_PRICES) {
-    const { error: markaErr } = await supabase
-      .from('tarife')
-      .update({ hasta_ucreti: d.hastaUcreti })
-      .eq('user_id', user.id)
-      .eq('kategori', IMPLANT_BRAND_CATEGORY)
-      .eq('islem_adi', d.marka);
-    if (markaErr) console.warn('İmplant marka fiyatı geri yüklenemedi:', markaErr?.message || markaErr);
-  }
-  const oranGecerli = Number.isFinite(korunanOran) && korunanOran >= 0 && korunanOran <= 100;
-  const { error: oranErr } = await supabase
-    .from('tarife')
-    .update({ birim_prim: oranGecerli ? korunanOran : DEFAULT_ORTO_PRIM_ORANI })
-    .eq('user_id', user.id)
-    .eq('kategori', ORTO_PRIM_ORANI_CATEGORY);
-  if (oranErr) console.warn('Ortodonti prim oranı geri yüklenemedi:', oranErr?.message || oranErr);
   const tarife = await ensureDefaultTarife();
   return {
     success: true,
     count: tarife.length,
-    message: `${tarife.length} işlemin ücret ve prim tutarları 0 ₺ olarak sıfırlandı; implant, açık sinüs, kemik grefti, membran ve implant marka (OMNIcon 10.000 ₺, Medigma 25.000 ₺) varsayılanlarına döndü; ortodonti prim oranı (%) korundu.`,
+    message: 'Bütün primler 0 ₺ yapıldı.',
     tarife,
   };
 }
@@ -1328,14 +1055,14 @@ export async function getPatientsOverview() {
     fetchAllRows(() =>
       supabase
         .from(kayitOkumaTablosu())
-        .select('id, hasta, doktor_id, tarih, saat, created_at, kategori, toplam_prim, toplam_ucret, not_text')
+        .select('id, hasta, doktor_id, tarih, saat, created_at, kategori, toplam_prim, not_text')
         .order('id')
     ),
     fetchAllRows(() => supabase.from('filmler').select('hasta, film_tarihi, film_saati, created_at').order('id')),
     fetchAllRows(() => supabase.from('odemeler').select('*').order('id')),
-    // Karar bekleyen teklif tutarı için aktif plan toplamları (hata listeyi bozmaz)
+    // Fiyat bekleyen hastalar için aktif planlar (hata listeyi bozmaz)
     fetchAllRows(() =>
-      supabase.from('tedavi_planlari').select('hasta, toplam_ucret, durum, secenek').in('durum', ['Planlandı', 'Onaylandı']).order('id')
+      supabase.from('tedavi_planlari').select('hasta').in('durum', ['Planlandı', 'Onaylandı']).order('id')
     ).catch(() => ({ data: [] })),
     fetchAllRows(() => supabase.from('odeme_sozleri').select('id, hasta_id, verilis_tarihi, soz_tarihi, not_text').order('id')),
   ]);
@@ -1353,13 +1080,7 @@ export async function getPatientsOverview() {
     sozlerByHasta.get(r.hasta_id).push({ id: r.id, verilis: r.verilis_tarihi, tarih: r.soz_tarihi, not: r.not_text || '' });
   });
 
-  const planlarByName = new Map();
-  (tpRows || []).forEach((r) => {
-    const key = String(r.hasta || '').trim().toLocaleLowerCase('tr-TR');
-    if (!key) return;
-    if (!planlarByName.has(key)) planlarByName.set(key, []);
-    planlarByName.get(key).push(mapTreatmentPlanRow(r));
-  });
+  const planliHastalar = new Set((tpRows || []).map((r) => String(r.hasta || '').trim().toLocaleLowerCase('tr-TR')));
 
   const map = new Map();
   const getOrCreate = (name) => {
@@ -1376,7 +1097,6 @@ export async function getPatientsOverview() {
         not: '',
         islemSayisi: 0,
         toplamPrim: 0,
-        islemToplam: 0,
         kartToplam: 0,
         ortoToplam: 0,
         sonOdeme: '',
@@ -1453,7 +1173,6 @@ export async function getPatientsOverview() {
     };
     entry.islemSayisi += 1;
     entry.toplamPrim += Number(r.toplam_prim) || 0;
-    entry.islemToplam += Number(r.toplam_ucret) || 0;
     considerActivityDate(entry, candidate, isBel);
   });
 
@@ -1509,8 +1228,7 @@ export async function getPatientsOverview() {
     accounts.get(item.ortakHesap).push(item);
   });
   const todayIso = toIsoDateLocal(new Date());
-  // Borç yalnızca karta yazılan anlaşılan / orto toplamlarından doğar; işlem kayıtlarının
-  // tarifeden gelen ücreti tahmini tutardır ve borç sayılmaz.
+  // Borç yalnızca karta yazılan anlaşılan / orto toplamlarından doğar
   const odemeDurumu = (members) =>
     hesaplaOdemeDurumu({
       todayIso,
@@ -1538,21 +1256,18 @@ export async function getPatientsOverview() {
         ? shared.total
         : roundCurrency(item.kartToplam + item.ortoToplam);
       const totalOdenen = shared ? shared.odenen : roundCurrency(item.toplamOdenen);
-      const planlar = planlarByName.get(item.hastaAdi.toLocaleLowerCase('tr-TR')) || [];
-      const planToplam = bekleyenPlanToplami(planlar);
       const verilenler = teklifTutarlari(item.teklifFiyat);
       return {
         ...item,
         teklifTakip: item.teklifTakip || null,
-        // Karar bekleyen hastada hastaya verilen fiyat esastır; yoksa planın liste toplamı
-        bekleyenTutarlar: verilenler.length ? verilenler : [planToplam > 0 ? planToplam : Math.max(0, effectiveTotal)],
+        // Karar bekleyen hastada hastaya verilen fiyat esastır; yoksa kart toplamı
+        bekleyenTutarlar: verilenler.length ? verilenler : [Math.max(0, effectiveTotal)],
         // Planı hazır, muhasebe henüz fiyat vermemiş: takip, kart toplamı ve ödeme yok
         fiyatBekliyor:
-          planlar.length > 0 && !item.teklifTakip && !item.teklifFiyat && effectiveTotal === 0 && totalOdenen === 0,
+          planliHastalar.has(item.hastaAdi.toLocaleLowerCase('tr-TR')) && !item.teklifTakip && !item.teklifFiyat && effectiveTotal === 0 && totalOdenen === 0,
         ortakHesap: shared ? item.ortakHesap : '',
         ortakUyeler: shared ? shared.names.filter((n) => n !== item.hastaAdi) : [],
         kartToplam: roundCurrency(item.kartToplam),
-        islemToplam: roundCurrency(item.islemToplam),
         toplamTutar: effectiveTotal,
         toplamUcret: effectiveTotal,
         toplamOdenen: totalOdenen,
@@ -1684,15 +1399,13 @@ export async function getPatientDetail(hastaAdi) {
     .map(mapAppointmentRow);
 
   const totalPrim = records.reduce((sum, r) => sum + r.toplamPrim, 0);
-  const ownRecordsTotalUcret = sumIslemBorcu(records, ownPayments);
 
-  // Ortak hesap: diğer üyelerin kart satırları, işlem ücretleri ve plan toplamları da karta katılır.
+  // Ortak hesap: diğer üyelerin kart satırları da karta katılır.
   const account = await loadSharedAccountExtras(profile, targetLower);
   const payments = sortPaymentsChronologicalAsc(
     account ? [...ownPayments, ...account.payments] : ownPayments
   );
-  const recordsTotalUcret = ownRecordsTotalUcret + (account ? account.recordsTotalUcret : 0);
-  const ledger = computePaymentCardLedger({ payments, recordsTotalUcret });
+  const ledger = computePaymentCardLedger({ payments });
 
   const films = (fRows || [])
     .filter((r) => String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') === targetLower)
@@ -1708,7 +1421,6 @@ export async function getPatientDetail(hastaAdi) {
     profile,
     totalPrim,
     totalUcret: ledger.effectiveTotal,
-    recordsTotalUcret: ledger.recordsTotalUcret,
     cardTotal: ledger.cardTotal,
     totalOdenen: ledger.totalOdenen,
     bakiye: ledger.bakiye,
@@ -1718,24 +1430,12 @@ export async function getPatientDetail(hastaAdi) {
     appointments,
     films,
     account: account
-      ? { key: account.key, members: account.members, otherPlanTotal: account.planTotal }
+      ? { key: account.key, members: account.members }
       : null,
   };
 }
 
-// Kart toplamına esas işlem ücretleri. Anlaşılan orto ücreti karta yazıldıysa orto işlemleri sayılmaz.
-function ortoAnlasmasi(payments) {
-  return roundCurrency(payments.filter((p) => p.ortoTur).reduce((s, p) => s + p.toplamTutar, 0));
-}
-
 const isOrtoIslem = (islem) => isOrtoKategori(detectProcedureMeta(islem).kategori);
-
-function sumIslemBorcu(records, payments) {
-  const ortoAnlasma = ortoAnlasmasi(payments);
-  return records
-    .filter((r) => ortoAnlasma === 0 || !isOrtoKategori(r.kategori))
-    .reduce((s, r) => s + r.toplamUcret, 0);
-}
 
 async function loadSharedAccountExtras(profile, targetLower) {
   const key = String(profile?.ortakHesap || '').trim();
@@ -1756,36 +1456,18 @@ async function loadSharedAccountExtras(profile, targetLower) {
       const lower = name.toLocaleLowerCase('tr-TR');
       const pattern = escapeLikePattern(name);
       const same = (r) => String(r.hasta || '').trim().toLocaleLowerCase('tr-TR') === lower;
-      const [{ data: o, error: oE }, { data: k, error: kE }, { data: tp, error: tpE }] = await Promise.all([
-        fetchAllRows(() => supabase.from('odemeler').select('*').ilike('hasta', pattern).order('id')),
-        fetchAllRows(() =>
-          supabase.from(kayitOkumaTablosu()).select('hasta, kategori, toplam_ucret').ilike('hasta', pattern).order('id')
-        ),
-        fetchAllRows(() => supabase.from('tedavi_planlari').select('*').ilike('hasta', pattern).order('id')),
-      ]);
+      const { data, error: oE } = await fetchAllRows(() =>
+        supabase.from('odemeler').select('*').ilike('hasta', pattern).order('id')
+      );
       if (oE) throw oE;
-      if (kE) throw kE;
-      if (tpE) throw tpE;
-      const payments = (o || []).filter(same).map(mapPaymentRow);
-      return {
-        payments,
-        recordsTotalUcret: sumIslemBorcu((k || []).filter(same).map(mapRecordRow), payments),
-        planTotal: (tp || [])
-          .filter(same)
-          .map(mapTreatmentPlanRow)
-          .filter((p, _i, hepsi) => kesinPlanlar(hepsi).includes(p))
-          .filter((p) => p.durum !== 'İptal' && !(ortoAnlasmasi(payments) !== 0 && isOrtoIslem(p.islem)))
-          .reduce((s, p) => s + (Number(p.toplamUcret) || 0), 0),
-      };
+      return (data || []).filter(same).map(mapPaymentRow);
     })
   );
 
   return {
     key,
     members,
-    payments: perMember.flatMap((m) => m.payments),
-    recordsTotalUcret: perMember.reduce((s, m) => s + m.recordsTotalUcret, 0),
-    planTotal: perMember.reduce((s, m) => s + m.planTotal, 0),
+    payments: perMember.flat(),
   };
 }
 
@@ -2036,7 +1718,7 @@ function bekleyenTeklif(base, acikTarih, todayIso) {
 /**
  * Hastaya verilen fiyatı yazar ve hastayı "Karar Bekliyor" yapar. Tutar borç değildir; kabulde veritabanı
  * onu ödeme kartına işler. Kabul edilmiş teklifte yeni fiyat YENİ tekliftir: önceki kart satırı yerinde kalır.
- * fiyatlar: [{ kod, fiyat, liste, eksik, adet, tutar }] — tek planda kod boştur; iki seçenekte A ve B birlikte verilir.
+ * fiyatlar: [{ kod, fiyat, adet }] — tek planda kod boştur; iki seçenekte A ve B birlikte verilir.
  */
 export async function setTeklifFiyati({ hasta, fiyatlar = [] }) {
   const satirlar = fiyatlariOku(fiyatlar);
@@ -2049,7 +1731,7 @@ export async function setTeklifFiyati({ hasta, fiyatlar = [] }) {
     (cur) => bekleyenTeklif(cur || { haberSayisi: 0 }, '', toIsoDateLocal(new Date())),
     {
       teklif_fiyati: tek ? tek.fiyat : null,
-      teklif_liste_toplami: tek ? tek.liste : null,
+      teklif_liste_toplami: null,
       teklif_secenekler: satirlar,
       teklif_secilen: null,
       teklif_odeme_id: null,
@@ -2062,20 +1744,6 @@ export async function setTeklifFiyati({ hasta, fiyatlar = [] }) {
       .join(', ')}. Hasta kabul edene kadar borç sayılmaz.`,
     teklifTakip: res.teklifTakip,
   };
-}
-
-/** Plan kalemlerinin liste ücretini günceller (fiyat penceresi). */
-export async function setPlanListeUcretleri(kalemler = []) {
-  await Promise.all(
-    kalemler.map(async ({ id, adet, birimUcret }) => {
-      const birim = Math.max(0, Number(birimUcret) || 0);
-      const { error } = await supabase
-        .from('tedavi_planlari')
-        .update({ birim_ucret: birim, toplam_ucret: roundCurrency(Math.max(1, Number(adet) || 1) * birim) })
-        .eq('id', id);
-      if (error) throw error;
-    })
-  );
 }
 
 const SECIM_GEREKLI_MESAJI = 'Hastaya iki seçenek sunuldu; hangisini kabul ettiğini tedavi planından işaretleyin.';
@@ -2113,7 +1781,7 @@ async function kabulAlanlari(hasta, secenek) {
   if (fiyatlar.length === 0) throw new Error('Planda iki seçenek var. Önce ikisine de fiyat verin.');
   const secilen = fiyatlar.find((s) => s.kod === secenek);
   if (!secilen) throw new Error('Hastanın kabul ettiği seçeneği belirtin.');
-  return { teklif_secilen: secilen.kod, teklif_fiyati: secilen.fiyat, teklif_liste_toplami: secilen.liste };
+  return { teklif_secilen: secilen.kod, teklif_fiyati: secilen.fiyat };
 }
 
 /** Kabul edilmiş ama kartta satırı olmayan teklif tutarını ödeme kartına işler. */
@@ -2298,12 +1966,8 @@ async function getKararBekleyenHastalar(todayIso) {
   if (bekleyen.length === 0) return [];
 
   const names = bekleyen.map((x) => String(x.row.hasta_adi || '').trim()).filter(Boolean);
-  const [{ data: plans }, { data: pays }] = await Promise.all([
-    supabase.from('tedavi_planlari').select('hasta, toplam_ucret, secenek, durum').in('hasta', names).in('durum', ACTIVE_PLAN_STATUSES),
-    supabase.from('odemeler').select('*').in('hasta', names),
-  ]).catch(() => [{ data: [] }, { data: [] }]);
+  const { data: pays } = await supabase.from('odemeler').select('*').in('hasta', names);
   const keyOf = (n) => String(n || '').trim().toLocaleLowerCase('tr-TR');
-  const planlar = (plans || []).map(mapTreatmentPlanRow);
   const kartTotals = new Map();
   (pays || []).forEach((p) => {
     if (p.orto_tur) return;
@@ -2314,7 +1978,6 @@ async function getKararBekleyenHastalar(todayIso) {
   return bekleyen
     .map(({ row, teklif }) => {
       const key = keyOf(row.hasta_adi);
-      const plan = bekleyenPlanToplami(planlar.filter((p) => keyOf(p.hasta) === key));
       const teklifFiyat = mapTeklifFiyat(row);
       const verilenler = teklifTutarlari(teklifFiyat);
       return {
@@ -2324,7 +1987,7 @@ async function getKararBekleyenHastalar(todayIso) {
         hatirlatmaIletisim: row.hatirlatma_iletisim === true,
         teklifTakip: teklif,
         teklifFiyat,
-        bekleyenTutarlar: verilenler.length ? verilenler : [plan > 0 ? plan : Math.max(0, roundCurrency(kartTotals.get(key) || 0))],
+        bekleyenTutarlar: verilenler.length ? verilenler : [Math.max(0, roundCurrency(kartTotals.get(key) || 0))],
         gecenGun: teklifGunFarki(teklif.teklifTarihi, todayIso),
       };
     })
@@ -2445,26 +2108,21 @@ export async function getAppData(year, month) {
   const payments = (payRows || []).map(mapPaymentRow);
 
   let totalPrim = 0;
-  let totalUcret = 0;
   let totalCount = 0;
   const byProcedureMap = {};
 
   records.forEach((rec) => {
     totalPrim += rec.toplamPrim;
-    totalUcret += rec.toplamUcret;
     totalCount += rec.adet;
     if (!byProcedureMap[rec.islem]) {
-      byProcedureMap[rec.islem] = { islem: rec.islem, adet: 0, toplamPrim: 0, toplamUcret: 0 };
+      byProcedureMap[rec.islem] = { islem: rec.islem, adet: 0, toplamPrim: 0 };
     }
     byProcedureMap[rec.islem].adet += rec.adet;
     byProcedureMap[rec.islem].toplamPrim += rec.toplamPrim;
-    byProcedureMap[rec.islem].toplamUcret += rec.toplamUcret;
   });
 
   const totalCollected = tahsilatToplami(payments);
-  const byProcedure = Object.values(byProcedureMap).sort(
-    (a, b) => b.toplamPrim - a.toplamPrim || b.toplamUcret - a.toplamUcret
-  );
+  const byProcedure = Object.values(byProcedureMap).sort((a, b) => b.toplamPrim - a.toplamPrim || b.adet - a.adet);
 
   return {
     year: y,
@@ -2475,7 +2133,6 @@ export async function getAppData(year, month) {
     payments,
     summary: {
       totalPrim,
-      totalUcret,
       totalCollected,
       totalCount,
       recordRows: records.length,
@@ -2753,7 +2410,6 @@ async function klinikKaydaEkle(satir) {
       (r.doktorId || null) === satir.doktor_id &&
       trKucuk(r.islem) === trKucuk(satir.islem) &&
       r.birimPrim === satir.birim_prim &&
-      r.birimUcret === satir.birim_ucret &&
       r.teslimDurumu === satir.teslim_durumu &&
       r.simantasyonDurumu === satir.simantasyon_durumu &&
       r.not === satir.not_text &&
@@ -2766,7 +2422,6 @@ async function klinikKaydaEkle(satir) {
       dis_no: disler.join(', '),
       adet: disler.length,
       toplam_prim: roundCurrency(disler.length * satir.birim_prim),
-      toplam_ucret: roundCurrency(disler.length * satir.birim_ucret),
     });
     if (guncel) return guncel;
   }
@@ -2817,8 +2472,6 @@ async function suturKaydiEkle({ dikis, tarih, saat, hasta, disNo }) {
     adet: 1,
     birim_prim: 0,
     toplam_prim: 0,
-    birim_ucret: 0,
-    toplam_ucret: 0,
     not_text: '',
     teslim_durumu: '',
     simantasyon_durumu: '',
@@ -2848,7 +2501,6 @@ async function cekimKaydiEkle({ cekimDoktorId, tarih, saat, hasta, disNo, adet }
       disNo: kalan.join(', '),
       islem: CEKIM_ISLEM,
       adet: kalan.length || adet || 1,
-      birimUcret: 0,
       birlestir: false,
       randevusuz: true,
     });
@@ -3093,20 +2745,7 @@ export async function addRecord(payload) {
     birimPrim = unit !== null ? unit : 0;
   }
 
-  // Hasta ücreti (tarifeden veya kullanıcının girdiği değerden)
-  let birimUcret = 0;
-  const hasPayloadFee =
-    payload?.birimUcret !== undefined && payload?.birimUcret !== '' && !Number.isNaN(Number(payload.birimUcret));
-  if (!anamnez && !followUpIslem) {
-    if (hasPayloadFee) {
-      birimUcret = Math.max(0, Number(payload.birimUcret));
-    } else {
-      birimUcret = getProcedureDefaultFee(islem, tarifeList);
-    }
-  }
-
   const toplamPrim = roundCurrency(adet * birimPrim);
-  const toplamUcret = roundCurrency(adet * birimUcret);
 
   const satir = {
     tarih,
@@ -3119,8 +2758,6 @@ export async function addRecord(payload) {
     adet,
     birim_prim: birimPrim,
     toplam_prim: toplamPrim,
-    birim_ucret: birimUcret,
-    toplam_ucret: toplamUcret,
     not_text: not,
     teslim_durumu: teslimDurumu,
     simantasyon_durumu: meta.deliveryFollowUp ? '' : simantasyonDurumu,
@@ -3172,7 +2809,6 @@ export async function addRecord(payload) {
       adet,
       // Hekimsiz teslimde prim insertDeliveryFollowUpRecord içinde engellenir
       withPrim: !primsiz && !kanalUstuEval?.primBlocked,
-      birimUcret: hasPayloadFee ? Math.max(0, Number(payload.birimUcret)) : arsiv ? 0 : null,
       simantasyonDurumu: followUpSiman,
       teslimFormu,
       arsiv,
@@ -3326,7 +2962,6 @@ async function syncTreatmentPlansOnRecordAdded({ hasta, islem, disNo, recordId, 
       if (upErr) throw upErr;
       return true;
     }
-    const unit = Number(plan.birimUcret) || 0;
     // Önce yapılan dişler "Tamamlandı" kalemi olarak eklenir, sonra açık kalem küçültülür. Küçültme
     // başarısız olursa eklenen kalem geri silinir: hiçbir adımda dişler plandan kaybolmaz.
     const { data: tamamlanan, error: insErr } = await supabase
@@ -3338,8 +2973,6 @@ async function syncTreatmentPlansOnRecordAdded({ hasta, islem, disNo, recordId, 
         dis_no: matched.join(', '),
         islem: plan.islem,
         adet: matched.length,
-        birim_ucret: unit,
-        toplam_ucret: matched.length * unit,
         durum: 'Tamamlandı',
         secenek: plan.secenek || '',
         not_text: plan.not || '',
@@ -3353,7 +2986,6 @@ async function syncTreatmentPlansOnRecordAdded({ hasta, islem, disNo, recordId, 
       .update({
         dis_no: remaining.join(', '),
         adet: remaining.length,
-        toplam_ucret: remaining.length * unit,
       })
       .eq('id', plan.id);
     if (upErr) {
@@ -3445,8 +3077,6 @@ export async function ensureKanalOnAdimlari({ hasta, disNo, islem }) {
         adet: 1,
         birim_prim: 0,
         toplam_prim: 0,
-        birim_ucret: 0,
-        toplam_ucret: 0,
         not_text: buildNoteWithTags({ not: 'Kanal dolumuyla otomatik eklendi', isTarihBelirsiz: true }),
         teslim_durumu: '',
         simantasyon_durumu: '',
@@ -3542,8 +3172,6 @@ function protezOnAdimSatiri(hasta, it) {
     adet: 1,
     birim_prim: 0,
     toplam_prim: 0,
-    birim_ucret: 0,
-    toplam_ucret: 0,
     not_text: buildNoteWithTags({ not: 'Protez adımıyla otomatik eklendi', isTarihBelirsiz: true }),
     teslim_durumu: '',
     simantasyon_durumu: '',
@@ -3566,7 +3194,7 @@ export async function ensureProtezOnAdimlari({ hasta, islem }) {
 
 /**
  * Dentin provasında "Teslim Edildi" yanıtıyla teslim aşamasını ayrı kayıt olarak ekler.
- * Teslim primi ve hasta ücreti bu kayıtta görünür; aynı saatte, dentin kaydından sonra oluşturulur.
+ * Teslim primi bu kayıtta görünür; aynı saatte, dentin kaydından sonra oluşturulur.
  */
 async function insertDeliveryFollowUpRecord({
   islem,
@@ -3577,7 +3205,6 @@ async function insertDeliveryFollowUpRecord({
   disNo,
   adet,
   withPrim,
-  birimUcret = null,
   simantasyonDurumu = '',
   teslimFormu = '',
   arsiv = false,
@@ -3588,10 +3215,6 @@ async function insertDeliveryFollowUpRecord({
   const effectiveWithPrim = Boolean(withPrim && doktorId && !arsiv) && !(await primsizDonemdeMi(doktorId, tarih));
   const rawUnit = effectiveWithPrim ? getProcedureUnitPrim(islem, tarifeList) : 0;
   const unitPrim = Math.max(0, Number(rawUnit) || 0);
-  const unitFee =
-    birimUcret !== null && birimUcret !== undefined
-      ? Math.max(0, Number(birimUcret) || 0)
-      : getProcedureDefaultFee(islem, tarifeList);
   const { data, error } = await supabase
     .from('kayitlar')
     .insert({
@@ -3605,8 +3228,6 @@ async function insertDeliveryFollowUpRecord({
       adet: qty,
       birim_prim: unitPrim,
       toplam_prim: roundCurrency(qty * unitPrim),
-      birim_ucret: unitFee,
-      toplam_ucret: qty * unitFee,
       not_text: buildNoteWithTags({
         not: 'Dentin provası sonrası teslim edildi',
         // Yalnızca hekimsiz olduğu için primsiz kalan kayıt etiketlenmez (hekim atanınca prim alabilsin)
@@ -3645,8 +3266,6 @@ export async function addAnamnezRecords(hastaAdi, items = [], doktorId = '') {
     adet: Math.max(1, Number(it.adet) || 1),
     birim_prim: 0,
     toplam_prim: 0,
-    birim_ucret: 0,
-    toplam_ucret: 0,
     not_text: buildNoteWithTags({
       not: it.not || '',
       isAnamnez: true,
@@ -3737,8 +3356,6 @@ export async function saveGecmisProtezAdimlari({ hasta, doktorId = '', convert =
         adet: 1,
         birim_prim: 0,
         toplam_prim: 0,
-        birim_ucret: 0,
-        toplam_ucret: 0,
         not_text: buildNoteWithTags({ not: 'Geçmişe dönük eklendi', isPrimsiz: true }),
         teslim_durumu: it.teslim ? 'Teslim Edildi' : '',
         simantasyon_durumu: '',
@@ -3823,8 +3440,6 @@ export async function splitAnamnezToClinic({ recordId, hasta, groups = [] } = {}
     adet: disler.length ? g.teeth.length : row.adet || 1,
     birim_prim: 0,
     toplam_prim: 0,
-    birim_ucret: 0,
-    toplam_ucret: 0,
     not_text: buildNoteWithTags({
       not: meta.cleanNote,
       isPrimsiz: true,
@@ -3990,7 +3605,6 @@ export async function updateRecord(payload) {
   const islem = String(payload?.islem || '').trim();
   const adet = Number(payload?.adet);
   const birimPrim = Number(payload?.birimPrim);
-  const birimUcret = Math.max(0, Number(payload?.birimUcret || 0));
   const teslimDurumu = String(payload?.teslimDurumu || '').trim();
   const simantasyonDurumu = String(payload?.simantasyonDurumu || '').trim();
   const saat = tarih === 'Belirsiz' ? '' : String(payload?.saat || '').trim();
@@ -4062,7 +3676,6 @@ export async function updateRecord(payload) {
     storedNot = setTeslimFormuTag(not, '');
   }
   const toplamPrim = roundCurrency(adet * effectiveBirimPrim);
-  const toplamUcret = roundCurrency(adet * birimUcret);
   const kategori = detectProcedureMeta(islem).kategori;
 
   const { data: updated, error } = await supabase
@@ -4078,8 +3691,6 @@ export async function updateRecord(payload) {
       adet,
       birim_prim: effectiveBirimPrim,
       toplam_prim: toplamPrim,
-      birim_ucret: birimUcret,
-      toplam_ucret: toplamUcret,
       not_text: storedNot,
       teslim_durumu: storedTeslim,
       simantasyon_durumu: deliveryFollowUp && createFollowUp ? '' : simantasyonDurumu,
@@ -4110,7 +3721,6 @@ export async function updateRecord(payload) {
       simantasyonDurumu,
       teslimFormu: notMeta.isArsiv ? '' : String(payload?.teslimFormu || '').trim(),
       arsiv: notMeta.isArsiv,
-      ...(notMeta.isArsiv ? { birimUcret: 0 } : {}),
       tarifeList,
     });
   } else if (existingFollowUp && teslimDurumu === 'Teslim Edildi' && String(payload?.teslimFormu || '').trim()) {
@@ -4212,7 +3822,6 @@ export async function bulkUpdateRecords(records = [], changes = {}) {
 
       let islem = rec.islem;
       let birimPrim = Number(rec.birimPrim) || 0;
-      let birimUcret = Number(rec.birimUcret) || 0;
       let teslimDurumu = rec.teslimDurumu || '';
       let simantasyonDurumu = rec.simantasyonDurumu || '';
       const yeniIslem = has('islem') ? String(changes.islem).trim() : '';
@@ -4228,7 +3837,6 @@ export async function bulkUpdateRecords(records = [], changes = {}) {
           const unit = getToothBasedUnitPrim(islem, rec.disNo, getSelectedToothCount(rec.disNo) || 1, tarifeList);
           birimPrim = unit !== null ? unit : 0;
         }
-        birimUcret = meta.isAnamnez || meta.revisedTo ? 0 : getProcedureDefaultFee(islem, tarifeList);
       }
 
       const res = await updateRecord({
@@ -4241,7 +3849,6 @@ export async function bulkUpdateRecords(records = [], changes = {}) {
         islem,
         adet: Math.max(1, Number(rec.adet) || 1),
         birimPrim,
-        birimUcret,
         not,
         skipNoteFormat: true,
         teslimDurumu,
@@ -4287,7 +3894,6 @@ export async function reviseRecord(payload) {
   const newTarih = String(payload?.newTarih || '').trim();
   const newSaat = String(payload?.newSaat || '').trim();
   const newBirimPrim = Number(payload?.newBirimPrim);
-  const newBirimUcret = Math.max(0, Number(payload?.newBirimUcret ?? oldRecord.birimUcret ?? 0));
   const newDoktorId = String(payload?.doktorId ?? oldRecord.doktorId ?? '').trim() || null;
   const adet = Math.max(1, Number(oldRecord.adet) || 1);
 
@@ -4329,7 +3935,7 @@ export async function reviseRecord(payload) {
   // Sıfırlanan satır geri yüklenebilsin diye önce veritabanındaki hâli okunur
   const { data: eskiSatir, error: eskiErr } = await supabase
     .from('kayitlar')
-    .select('birim_prim, toplam_prim, birim_ucret, toplam_ucret, not_text')
+    .select('birim_prim, toplam_prim, not_text')
     .eq('id', oldRecord.id)
     .single();
   if (eskiErr) throw eskiErr;
@@ -4339,8 +3945,6 @@ export async function reviseRecord(payload) {
     .update({
       birim_prim: 0,
       toplam_prim: 0,
-      birim_ucret: 0,
-      toplam_ucret: 0,
       not_text: oldUpdatedNot,
     })
     .eq('id', oldRecord.id)
@@ -4366,8 +3970,6 @@ export async function reviseRecord(payload) {
       adet,
       birim_prim: effectiveNewBirimPrim,
       toplam_prim: adet * effectiveNewBirimPrim,
-      birim_ucret: newBirimUcret,
-      toplam_ucret: adet * newBirimUcret,
       not_text: newNot,
       teslim_durumu: newTeslim,
       simantasyon_durumu: '',
@@ -4378,7 +3980,7 @@ export async function reviseRecord(payload) {
     const { error: geriErr } = await supabase.from('kayitlar').update(eskiSatir).eq('id', oldRecord.id);
     if (geriErr) {
       throw new Error(
-        `Yeni işlem kaydedilemedi ve eski kaydın tutarları geri yüklenemedi. "${oldRecord.islem}" kaydının prim ve ücretini kontrol edin. (${insErr.message})`
+        `Yeni işlem kaydedilemedi ve eski kaydın primi geri yüklenemedi. "${oldRecord.islem}" kaydının primini kontrol edin. (${insErr.message})`
       );
     }
     throw insErr;
@@ -4445,8 +4047,6 @@ const TALEP_ALAN_ETIKETLERI = {
   adet: 'Adet',
   birim_prim: 'Birim Prim',
   toplam_prim: 'Toplam Prim',
-  birim_ucret: 'Birim Ücret',
-  toplam_ucret: 'Toplam Ücret',
   not_text: 'Not',
   teslim_durumu: 'Teslim Durumu',
   simantasyon_durumu: 'Simantasyon',
@@ -4461,7 +4061,6 @@ function buildRecordChangePatch(record, payload) {
   const tarih = String(payload?.tarih || '').trim();
   const adet = Number(payload?.adet) || 0;
   const birimPrim = Number(payload?.birimPrim) || 0;
-  const birimUcret = Math.max(0, Number(payload?.birimUcret || 0));
   const islem = String(payload?.islem || '').trim();
   const next = {
     tarih,
@@ -4473,8 +4072,6 @@ function buildRecordChangePatch(record, payload) {
     adet,
     birim_prim: birimPrim,
     toplam_prim: roundCurrency(adet * birimPrim),
-    birim_ucret: birimUcret,
-    toplam_ucret: adet * birimUcret,
     not_text: String(payload?.not || '').trim(),
     teslim_durumu: String(payload?.teslimDurumu || '').trim(),
     simantasyon_durumu: String(payload?.simantasyonDurumu || '').trim(),
@@ -4489,8 +4086,6 @@ function buildRecordChangePatch(record, payload) {
     adet: Number(record.adet) || 0,
     birim_prim: Number(record.birimPrim) || 0,
     toplam_prim: Number(record.toplamPrim) || 0,
-    birim_ucret: Number(record.birimUcret) || 0,
-    toplam_ucret: Number(record.toplamUcret) || 0,
     not_text: record.not || '',
     teslim_durumu: record.teslimDurumu || '',
     simantasyon_durumu: record.simantasyonDurumu || '',
@@ -4889,7 +4484,6 @@ function planDraftFromRow(row) {
     disNo: row.dis_no || '',
     islem: row.islem,
     adet: Number(row.adet) || 1,
-    birimUcret: Number(row.birim_ucret) || 0,
     durum: row.durum || 'Planlandı',
     secenek: row.secenek || '',
     not: row.not_text || '',
@@ -4906,15 +4500,12 @@ function mergePlanDrafts(existing, incoming, tarife) {
     teethCount: merged.teethCount,
     adetler: [existing.adet, incoming.adet],
   });
-  const birimUcret = Number(existing.birimUcret) || 0;
   return {
     ...existing,
     disNo: merged.disNo,
     adet,
     doktorId: existing.doktorId || incoming.doktorId || '',
     not: mergePlanNotes(existing.not, incoming.not),
-    birimUcret,
-    toplamUcret: adet * birimUcret,
   };
 }
 
@@ -4922,8 +4513,6 @@ const planDraftToDbPatch = (d) => ({
   doktor_id: d.doktorId || null,
   dis_no: d.disNo,
   adet: d.adet,
-  birim_ucret: d.birimUcret,
-  toplam_ucret: d.adet * d.birimUcret,
   not_text: d.not,
 });
 
@@ -4968,8 +4557,6 @@ async function resolvePlanMerges(rows) {
         dis_no: draft.disNo,
         islem: draft.islem,
         adet: draft.adet,
-        birim_ucret: draft.birimUcret,
-        toplam_ucret: draft.adet * draft.birimUcret,
         durum: draft.durum,
         secenek: draft.secenek,
         not_text: draft.not,
@@ -5018,7 +4605,6 @@ export async function addTreatmentPlanItem(payload) {
   const disNo = String(payload?.disNo || '').trim();
   const islem = String(payload?.islem || '').trim();
   const adet = Math.max(1, Number(payload?.adet) || 1);
-  const birimUcret = Math.max(0, Number(payload?.birimUcret) || 0);
   const durum = String(payload?.durum || 'Planlandı').trim();
   const secenek = String(payload?.secenek || '');
   const not = formatClinicalNote(payload?.not);
@@ -5043,7 +4629,6 @@ export async function addTreatmentPlanItem(payload) {
       dis_no: disNo,
       islem,
       adet,
-      birim_ucret: birimUcret,
       durum,
       secenek,
       not_text: not,
@@ -5077,7 +4662,6 @@ export async function addTreatmentPlanItemsBatch(items) {
     const disNo = String(payload?.disNo || '').trim();
     const islem = String(payload?.islem || '').trim();
     const adet = Math.max(1, Number(payload?.adet) || 1);
-    const birimUcret = Math.max(0, Number(payload?.birimUcret) || 0);
     const durum = String(payload?.durum || 'Planlandı').trim() || 'Planlandı';
     const not = formatClinicalNote(payload?.not);
 
@@ -5091,8 +4675,6 @@ export async function addTreatmentPlanItemsBatch(items) {
       dis_no: disNo,
       islem,
       adet,
-      birim_ucret: birimUcret,
-      toplam_ucret: adet * birimUcret,
       durum,
       secenek: String(payload?.secenek || ''),
       not_text: not,
@@ -5133,7 +4715,6 @@ export async function updateTreatmentPlanItem(id, payload) {
   const disNo = String(payload?.disNo || '').trim();
   const islem = String(payload?.islem || '').trim();
   const adet = Math.max(1, Number(payload?.adet) || 1);
-  const birimUcret = Math.max(0, Number(payload?.birimUcret) || 0);
   const durum = String(payload?.durum || 'Planlandı').trim() || 'Planlandı';
   const not = formatClinicalNote(payload?.not);
 
@@ -5157,8 +4738,6 @@ export async function updateTreatmentPlanItem(id, payload) {
       dis_no: disNo,
       islem,
       adet,
-      birim_ucret: birimUcret,
-      toplam_ucret: adet * birimUcret,
       durum,
       ...(payload?.secenek === undefined ? {} : { secenek: payload.secenek || '' }),
       ...(durum === 'İptal' ? {} : { secilmedi: false }),
@@ -5241,10 +4820,6 @@ export async function completeTreatmentPlanItem(
     disNo: planItem.disNo || '',
     islem: planItem.islem,
     adet: planItem.adet || 1,
-    birimUcret:
-      followUpPlanItem && Number(followUpPlanItem.birimUcret) > 0
-        ? followUpPlanItem.birimUcret
-        : planItem.birimUcret,
     not: birlikteDisler.length ? setBirlikteTag(planNotu, birlikteDisler) : planNotu,
     teslimDurumu,
     teslimFormu,
@@ -6293,11 +5868,9 @@ export async function saveAppointment(payload) {
       const saatRange = bitis ? `${baslangic} - ${bitis}` : baslangic;
       const hastaLower = hasta.toLocaleLowerCase('tr-TR');
       const islemLower = islem.toLocaleLowerCase('tr-TR');
-      const unitFee = getProcedureDefaultFee(islem, tarifeList);
       const teethCount = parseNoteMetadata(not).adet || getSelectedToothCount(disNo);
       const adet =
         teethCount > 0 && !isSessionOnlyProcedure(islem, tarifeList) ? teethCount : 1;
-      const toplamUcret = adet * unitFee;
 
       const { data: existingRecs } = await supabase
         .from('kayitlar')
@@ -6323,8 +5896,6 @@ export async function saveAppointment(payload) {
           adet,
           birim_prim: 0,
           toplam_prim: 0,
-          birim_ucret: unitFee,
-          toplam_ucret: toplamUcret,
           not_text: setAdetTag(stripPrimsizTag(not)),
           teslim_durumu: '',
           simantasyon_durumu: '',
@@ -6436,7 +6007,6 @@ export async function completeAppointmentWithPrim(
   // Dentin provası "Teslim Edildi" yanıtıyla tamamlandıysa teslim aşaması ayrı kayıt olarak eklenir
   const deliveryFollowUp = detectProcedureMeta(appt.islem, tarifeList).deliveryFollowUp;
   const followUpIslem = deliveryFollowUp && labAction === 'done' ? deliveryFollowUp : '';
-  const unitFee = deliveryFollowUp ? 0 : getProcedureDefaultFee(appt.islem, tarifeList);
 
   // Diş seçilmeden planlanan implantta sayı nottaki [Adet: N] etiketinden gelir
   const teethCount = parseNoteMetadata(appt.not).adet || getSelectedToothCount(appt.disNo);
@@ -6445,7 +6015,6 @@ export async function completeAppointmentWithPrim(
   const rawUnit = getToothBasedUnitPrim(appt.islem, appt.disNo, adet, tarifeList);
   const unitPrim = effectiveWithPrim && !donemPrimsiz && !deliveryFollowUp ? Math.max(0, Number(rawUnit) || 0) : 0;
   const toplamPrim = roundCurrency(adet * unitPrim);
-  const toplamUcret = adet * unitFee;
 
   let teslimDurumu = '';
   if (appt.islem.toLocaleLowerCase('tr-TR').includes('kanal dolumu')) {
@@ -6491,8 +6060,6 @@ export async function completeAppointmentWithPrim(
       adet,
       birim_prim: unitPrim,
       toplam_prim: toplamPrim,
-      birim_ucret: unitFee,
-      toplam_ucret: toplamUcret,
       not_text:
         teslimDurumu === 'Teslim Edildi' && teslimFormu
           ? setTeslimFormuTag(setAdetTag(stripPrimsizTag(appt.not)), teslimFormu)
@@ -8747,7 +8314,7 @@ export async function getTodayDashboardData({ labWarnDays = 5 } = {}) {
     fetchAllRows(() =>
       supabase
         .from(kayitOkumaTablosu())
-        .select('id, tarih, hasta, doktor_id, dis_no, islem, adet, toplam_prim, toplam_ucret, not_text, teslim_durumu')
+        .select('id, tarih, hasta, doktor_id, dis_no, islem, adet, toplam_prim, not_text, teslim_durumu')
         .order('id')
     ),
     // Klinik tahsilatı doktor hesabında gösterilmez, bu yüzden hiç sorgulanmaz
@@ -8801,7 +8368,6 @@ export async function getTodayDashboardData({ labWarnDays = 5 } = {}) {
     islem: row.islem || '',
     adet: Number(row.adet) || 0,
     toplamPrim: Number(row.toplam_prim) || 0,
-    toplamUcret: Number(row.toplam_ucret) || 0,
     not: row.not_text || '',
     teslimDurumu: row.teslim_durumu || '',
   }));
@@ -8884,8 +8450,6 @@ function mapOrtoRow(row) {
     sonrakiKontrol: row.sonraki_kontrol || '',
     sonrakiKontrolBaz: row.sonraki_kontrol_baz || '',
     kontrolAraligi: row.kontrol_araligi || '1a',
-    // Başka hekimin yüzdesi doktor hesabına NULL gelir
-    primYuzde: row.prim_yuzde === null || row.prim_yuzde === undefined ? null : Number(row.prim_yuzde),
     not: row.not_text || '',
   };
 }
@@ -8920,7 +8484,7 @@ function mapOrtoDonemRow(row) {
 // Kartı açılmamış ama orto işlemi / randevusu olan hastalar otomatik kartla gelir (buildOrtoListe).
 export async function getOrtoData() {
   const todayIso = toIsoDateLocal(new Date());
-  const [doctors, kartRes, kayitRes, randevuRes, odemeRes, hastaRes, oranRes, donemRes, waAyar] = await Promise.all([
+  const [doctors, kartRes, kayitRes, randevuRes, odemeRes, hastaRes, donemRes, waAyar] = await Promise.all([
     getDoctors(),
     fetchAllRows(() => supabase.from('orto_gorunum').select('*').order('id')),
     fetchAllRows(() =>
@@ -8933,11 +8497,10 @@ export async function getOrtoData() {
     fetchAllRows(() => supabase.from('randevular').select('*').order('id')),
     fetchAllRows(() => supabase.from('odemeler').select('*').neq('orto_tur', '').order('id')),
     fetchAllRows(() => supabase.from('hastalar').select('id, hasta_adi, telefon').order('id')),
-    isDoctorRole() ? { data: [] } : supabase.from('tarife').select('*').eq('kategori', ORTO_PRIM_ORANI_CATEGORY),
     fetchAllRows(() => supabase.from('orto_donemler').select('*').order('id')),
     isDoctorRole() ? null : getWaReminderSettings().catch(() => null),
   ]);
-  const err = [kartRes, kayitRes, randevuRes, odemeRes, hastaRes, oranRes].find((r) => r.error)?.error;
+  const err = [kartRes, kayitRes, randevuRes, odemeRes, hastaRes].find((r) => r.error)?.error;
   if (err) throw err;
   // Tablo kurulmamışsa dönemler yalnızca kayıtlardan ve karttan türetilir, elle düzenlenemez
   const donemHazir = !(donemRes.error && isMissingColumnOrTableError(donemRes.error));
@@ -8972,7 +8535,6 @@ export async function getOrtoData() {
     payments,
     hastalar: (hastaRes.data || []).map((h) => ({ id: h.id, hasta: h.hasta_adi || '', telefon: h.telefon || '' })),
     doktorId: doctors.find((d) => d.aktif !== false && ortoHekimleri.has(d.id))?.id || '',
-    primYuzde: isDoctorRole() ? null : getOrtoPrimOrani(oranRes.data || []),
     haric: isKayitsizDisHasta,
   });
   return {
@@ -8998,10 +8560,6 @@ function buildOrtoRow(p) {
     if (t && !ISO_DATE_RE.test(t)) throw new Error(`Geçerli bir ${ad} giriniz.`);
     return t;
   };
-  const yuzde = Number(p.primYuzde);
-  if (p.primYuzde === '' || !Number.isFinite(yuzde) || yuzde < 0 || yuzde > 100) {
-    throw new Error('Hekim payı 0 ile 100 arasında olmalıdır.');
-  }
   const bugun = toIsoDateLocal(new Date());
   const baslangic = tarihAlani(p.baslangicTarihi, 'başlangıç tarihi');
   const sonKontrol = tarihAlani(p.sonKontrol, 'son kontrol tarihi');
@@ -9026,7 +8584,6 @@ function buildOrtoRow(p) {
       ? [baslangic, sonKontrol, p.sonrakiKontrolBaz || ''].sort().pop()
       : '',
     kontrol_araligi: p.kontrolAraligi || varsayilanAralik(p.tedaviTuru, p.asama),
-    prim_yuzde: yuzde,
     not_text: String(p.not || '').trim(),
     updated_at: new Date().toISOString(),
   };
@@ -9349,7 +8906,6 @@ async function ortoKartiYaz(item, cevap, seans) {
           ...row,
           hasta_id: hastaId,
           doktor_id: item.doktorId || null,
-          prim_yuzde: item.primYuzde ?? ORTO_VARSAYILAN_PRIM,
         })
         .select('id');
       if (isDuplicateKeyError(error)) throw new Error('Bu hastanın orto kartı az önce açıldı. Sayfayı yenileyip tekrar deneyin.');
@@ -9437,9 +8993,7 @@ export async function saveOrtoSeans({
     islem,
     randevuId: randevu?.id,
     adet: 1,
-    // Baştan fiyat anlaşıldıysa seans borca eklenmez; anlaşma yoksa tarife ücreti yazılır.
-    ...(item.anlasilan > 0 ? { birimUcret: 0 } : {}),
-    // Ortodontistin payı tarifeden değil, hastanın ödemelerinden yüzdeyle hesaplanır.
+    // Ortodontiste prim hesaplanmaz; haftalık işi Finans › Uzmanlar sekmesinde görünür
     primsiz: true,
     not,
   });
@@ -10046,8 +9600,8 @@ export async function setEskiImplantTarihi({ kayitId, disler = [], tarih }) {
 }
 
 // Ameliyat: her işlem türü + marka için ayrı kayıt, her implant için ayrı ölçü satırı
-// implantlar: [{ dis, marka, cap, boy, ref, lot, immediat }] · ekIslemler: [{ islem, disNo, not, adet, cc, ucret }]
-//   adet: açık sinüs (kaç implantlık) ve membran · cc: kemik tozu miktarı · ucret: kemik tozu / membranın toplam hasta bedeli
+// implantlar: [{ dis, marka, cap, boy, ref, lot, immediat }] · ekIslemler: [{ islem, disNo, not, adet, cc }]
+//   adet: açık sinüs ve membran sayısı · cc: kemik tozu miktarı
 // gecmis: tarihi bilinmeyen eski işlem → anamnez + "Tarih Belirsiz" (takip, hatırlatma ve prim oluşmaz)
 export async function saveAmeliyat({
   item,
@@ -10076,7 +9630,6 @@ export async function saveAmeliyat({
   if (!gecmis) {
     ekIslemler.forEach((e) => {
       if (e.islem === CERRAHI_ISLEM.greft && !ondalikSayi(e.cc)) throw new Error('Kemik tozu miktarını (cc) giriniz.');
-      if (e.ucret !== undefined && !(Number(e.ucret) >= 0)) throw new Error(`${e.islem}: geçerli bir hasta bedeli giriniz.`);
     });
   }
   implantlar.forEach(implantOlcuRow);
@@ -10093,14 +9646,12 @@ export async function saveAmeliyat({
   const saat = randevu ? [randevu.baslangicSaati, randevu.bitisSaati].filter(Boolean).join(' - ') : '';
   const isler = [
     ...ekIslemler.map((e) => {
-      const adet = ekIslemAdedi(e, implantlar.length);
       // Geçmiş kayıtta miktar sorulmaz, bilinmeyen miktar nota yazılmaz
       const kemikTozu = e.islem === CERRAHI_ISLEM.greft && !gecmis ? `Kemik tozu: ${String(ondalikSayi(e.cc)).replace('.', ',')} cc` : '';
       return {
         islem: e.islem,
         disNo: String(e.disNo || '').trim(),
-        adet,
-        birimUcret: e.ucret === undefined ? undefined : Number(e.ucret) / adet,
+        adet: ekIslemAdedi(e),
         ekNot: [kemikTozu, String(e.not || '').trim()].filter(Boolean).join(' · '),
       };
     }),
@@ -10126,11 +9677,10 @@ export async function saveAmeliyat({
         disNo: is.disNo,
         islem: is.islem,
         adet: is.adet,
-        birimUcret: is.birimUcret,
         // Markası farklı implantlar ayrı kayıttır; randevuda toplam sayı görünür
         randevuId: randevu?.id,
         randevuAdet: is.liste ? implantlar.filter((i) => Boolean(i.immediat) === (is.islem === CERRAHI_ISLEM.immediat)).length : 0,
-        primsiz: hasPrimsizTag(randevu?.not) || isPrimsizCerrahi(is.islem),
+        primsiz: hasPrimsizTag(randevu?.not),
         anamnez: gecmis,
         not: buildNoteWithTags({
           not: dikisNotu([yazilan === 0 ? not : '', is.ekNot].filter(Boolean).join(' · '), gecmis ? null : dikis),
@@ -11240,6 +10790,17 @@ export async function getPrimKayitlari() {
   return data.map((row) => ({ ...mapRecordRow(row), kontrol: primKontrolu(row) }));
 }
 
+/** Finans > Uzmanlar: uzman hekimlerin bütün kayıtları ve orto ödemeleri */
+export async function getUzmanDokumu(uzmanIdleri) {
+  const [kayitRes, odemeRes] = await Promise.all([
+    fetchAllRows(() => supabase.from('kayitlar').select('*').in('doktor_id', uzmanIdleri).order('id')),
+    fetchAllRows(() => supabase.from('odemeler').select('*').neq('orto_tur', '').order('id')),
+  ]);
+  const err = kayitRes.error || odemeRes.error;
+  if (err) throw err;
+  return { kayitlar: kayitRes.data.map(mapRecordRow), odemeler: odemeRes.data.map(mapPaymentRow) };
+}
+
 // Kayıt başına tek işaret; ilişki dizi olarak da dönebilir
 const primKontrolu = (row) => gecerliKontrol([row.prim_kontrolleri || []].flat()[0], Number(row.toplam_prim) || 0);
 
@@ -11253,7 +10814,7 @@ export async function setPrimKontrol(kayit, durum) {
 }
 
 /**
- * Yanlış işaretli kayıtların primini 0 yapar ve [Primsiz] etiketi koyar; hasta ücreti değişmez.
+ * Yanlış işaretli kayıtların primini 0 yapar ve [Primsiz] etiketi koyar.
  * İşaret ve tutar yeniden okunur: bu sırada başka cihazda değişen kayıt atlanır.
  */
 export async function primsizYap(kayitlar) {

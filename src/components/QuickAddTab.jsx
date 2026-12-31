@@ -14,7 +14,6 @@ import { isOrtoKategori } from '../lib/orto';
 import {
   detectProcedureMeta,
   getDefaultImplantBrand,
-  getImplantBrandFee,
   getImplantBrandList,
   GOMULU_CEKIM_ISLEM,
   isPlainCekimProcedure,
@@ -25,7 +24,6 @@ import {
   formatTL,
   getDefaultEndForStart,
   getNearest15MinSlot,
-  getProcedureDefaultFee,
   getSelectedToothCount,
   getValidEndSlots,
   isImplantBridgeStage,
@@ -70,7 +68,6 @@ import {
   islemKaydi,
   islemSorulari,
   kayitMesaji,
-  varsayilanUcret,
   yeniTaslak,
 } from './hizliIslemTaslak';
 
@@ -131,7 +128,6 @@ export default function QuickAddTab({
   const [customSiman, setCustomSiman] = useState('');
 
   const [adet, setAdet] = useState(1);
-  const [birimUcret, setBirimUcret] = useState(0);
   const [not, setNot] = useState('');
   const [anamnez, setAnamnez] = useState(false);
   const [tarihBelirsiz, setTarihBelirsiz] = useState(false);
@@ -208,14 +204,10 @@ export default function QuickAddTab({
       const planBrand = parseNoteMetadata(prefill.not).implantBrand;
       if (planBrand && detectProcedureMeta(prefill.islem, tarife).isImplantPlacement) setImplantBrand(planBrand);
     }
-    // Plan ücreti varsayılan tarife ücretini ezer (plandaki fiyat korunur)
-    if (prefill.birimUcret !== undefined && prefill.birimUcret !== null && prefill.birimUcret !== '') {
-      setBirimUcret(prefill.birimUcret);
-    }
     if (prefill.not) setNot(String(prefill.not));
     setPlanItemId(prefill.planItemId ?? null);
-    // En sonda: arşiv modu açılırsa saat / lab / ücret sıfırlanır (işlem ücreti yukarıda zaten ayarlandı)
-    if (prefill.tarih) syncArsivForDate({ nextTarih: prefill.tarih, restoreFee: false });
+    // En sonda: arşiv modu açılırsa saat / lab sıfırlanır
+    if (prefill.tarih) syncArsivForDate({ nextTarih: prefill.tarih });
     onClearPrefill?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefill]);
@@ -405,7 +397,6 @@ export default function QuickAddTab({
     if (!isIlkOlcuIslem(islemAdi)) setAbutmentDisler([]);
     setLabAction(arsiv ? 'none' : 'done');
     if (!islemAdi) {
-      setBirimUcret(0);
       setTeslimAnswer('');
       setSimantasyonAnswer('');
       if (not.trim() === TOMOGRAFI_REFERRAL_NOTE) setNot('');
@@ -442,37 +433,23 @@ export default function QuickAddTab({
       if (cnt > 0) setAdet(cnt);
     }
 
-    if (meta.isImplantPlacement) {
-      // Marka seçili değilse varsayılan (OMNIcon) seçilir; ücret markanın tarife fiyatından gelir
-      const brand = implantBrand || getDefaultImplantBrand(tarife);
-      setImplantBrand(brand);
-      setBirimUcret(arsiv ? 0 : getImplantBrandFee(brand, tarife));
-      return;
-    }
-    // Arşiv kaydında ücret 0 başlar (kullanıcı elle girebilir)
-    setBirimUcret(arsiv ? 0 : getProcedureDefaultFee(islemAdi, tarife));
+    // Marka seçili değilse varsayılan (OMNIcon) seçilir
+    if (meta.isImplantPlacement) setImplantBrand(implantBrand || getDefaultImplantBrand(tarife));
   };
 
-  const handleImplantBrandSelect = (brand) => {
-    setImplantBrand(brand);
-    if (!arsiv) setBirimUcret(getImplantBrandFee(brand, tarife));
-  };
-
-  const applyArsiv = (on, { restoreFee = true } = {}) => {
+  const applyArsiv = (on) => {
     setArsiv(on);
-    setTaslaklar((prev) => prev.map((t) => ({ ...t, ...arsivYamasi(t, on, tarife) })));
+    setTaslaklar((prev) => prev.map((t) => ({ ...t, ...arsivYamasi(on) })));
     if (on) {
       setPrimsiz(true);
       setLabAction('none');
       setStartTime('');
       setEndTime('');
-      setBirimUcret(0);
       setTeslimFormu('');
     } else {
-      // Unutulmuş primli işlem: normal kayıt gibi prim, lab ve ücret geri gelir
+      // Unutulmuş primli işlem: normal kayıt gibi prim ve lab geri gelir
       setPrimsiz(false);
       setLabAction('done');
-      if (restoreFee) setBirimUcret(varsayilanUcret(aktifTaslak, tarife));
     }
   };
 
@@ -481,13 +458,12 @@ export default function QuickAddTab({
     nextTarih = tarih,
     belirsiz = tarihBelirsiz,
     anamnezVal = anamnez,
-    restoreFee = true,
   } = {}) => {
     const wasOld = !tarihBelirsiz && !anamnez && isPreviousMonthOrEarlier(tarih);
     const isOld = !belirsiz && !anamnezVal && isPreviousMonthOrEarlier(nextTarih);
     if (wasOld === isOld) return;
     if (isOld) applyArsiv(true);
-    else if (arsiv) applyArsiv(false, { restoreFee });
+    else if (arsiv) applyArsiv(false);
   };
 
   const handleTarihChange = (val) => {
@@ -516,7 +492,6 @@ export default function QuickAddTab({
     islem: selectedIslem,
     disNo,
     adet,
-    birimUcret,
     implantBrand,
     primsiz,
     teslimAnswer,
@@ -585,7 +560,6 @@ export default function QuickAddTab({
     parseManualDisNo(t.disNo); // seçili dişler; adet aşağıda taslaktan gelir
     if (parseExplicitTeeth(t.disNo).some((n) => n >= 51)) setShowPrimaryTeeth(true);
     setAdet(t.adet);
-    setBirimUcret(t.birimUcret);
     setImplantBrand(t.implantBrand);
     setPrimsiz(t.primsiz);
     setTeslimAnswer(t.teslimAnswer);
@@ -631,12 +605,10 @@ export default function QuickAddTab({
     }
   };
 
-  // Bütün işlemlerin prim ve ücret toplamı
+  // Bütün işlemlerin prim toplamı
   const cokIslem = taslaklar.length > 1;
   const previewTotalPrim = tumTaslaklar().reduce((top, t, i, liste) => top + islemSorulari(t, ortak, liste.slice(0, i)).toplamPrim, 0);
-  const previewTotalFee = tumTaslaklar().reduce((top, t) => top + islemSorulari(t, ortak).toplamUcret, 0);
 
-  // Dentin provasında teslim yanıtı, ücreti otomatik eklenecek teslim kaydının ücretine çevirir
   const applyTeslimAnswer = (ans) => {
     setTeslimAnswer(ans);
     if (ans !== 'Teslim Edildi') setTeslimFormu('');
@@ -645,13 +617,6 @@ export default function QuickAddTab({
       setSimScope('');
       setSimMaterial('');
       setCustomSiman('');
-    }
-    if (procMeta.deliveryFollowUp && !arsiv) {
-      setBirimUcret(
-        ans === 'Teslim Edildi'
-          ? getProcedureDefaultFee(procMeta.deliveryFollowUp, tarife)
-          : getProcedureDefaultFee(selectedIslem, tarife)
-      );
     }
   };
 
@@ -1062,7 +1027,7 @@ export default function QuickAddTab({
           cikarEtiketi="listeden çıkar"
         />
 
-        {/* ÇALIŞMA ALANI — xl+: SOL detaylı işlem listesi (5/12) | SAĞ büyük odontogram + ücret/kayıt (7/12) */}
+        {/* ÇALIŞMA ALANI — xl+: SOL detaylı işlem listesi (5/12) | SAĞ büyük odontogram + kayıt (7/12) */}
         <div
           className={
             compactHeader
@@ -1089,7 +1054,7 @@ export default function QuickAddTab({
             />
           </div>
 
-          {/* SAĞ — Odontogram + diş/ücret, koşullu sorular, tahsilat/not, kaydet */}
+          {/* SAĞ — Odontogram + diş/adet, koşullu sorular, tahsilat/not, kaydet */}
           <div
             className={
               compactHeader
@@ -1132,7 +1097,7 @@ export default function QuickAddTab({
             />
 
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 pt-3.5 border-t border-slate-200/80">
-              <div className="sm:col-span-6">
+              <div className="sm:col-span-9">
                 <label htmlFor="disNoInput" className="block text-sm font-semibold text-slate-700 mb-1.5">
                   Seçilen Diş No / Bölge
                 </label>
@@ -1150,7 +1115,7 @@ export default function QuickAddTab({
                 />
               </div>
 
-              <div className="sm:col-span-2">
+              <div className="sm:col-span-3">
                 <label htmlFor="adetInput" className="block text-sm font-semibold text-slate-700 mb-1.5">
                   Adet *
                 </label>
@@ -1162,22 +1127,6 @@ export default function QuickAddTab({
                   value={adet}
                   onChange={(e) => setAdet(Math.max(1, parseInt(e.target.value, 10) || 1))}
                   className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base font-bold text-slate-900 focus:border-teal-500 outline-none"
-                />
-              </div>
-
-              <div className="sm:col-span-4">
-                <label htmlFor="birimUcretInput" className="block text-sm font-semibold text-slate-700 mb-1.5">
-                  Hasta Birim Ücreti (₺)
-                </label>
-                <input
-                  type="number"
-                  id="birimUcretInput"
-                  min={0}
-                  step="any"
-                  disabled={anamnez}
-                  value={anamnez ? 0 : birimUcret}
-                  onChange={(e) => setBirimUcret(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base font-bold text-sky-800 focus:border-teal-500 outline-none disabled:opacity-50"
                 />
               </div>
             </div>
@@ -1198,12 +1147,11 @@ export default function QuickAddTab({
               <div className="flex flex-wrap gap-2">
                 {implantBrandList.map((brand) => {
                   const active = implantBrand === brand;
-                  const fee = brand === 'Diğer' ? 0 : getImplantBrandFee(brand, tarife);
                   return (
                     <button
                       key={brand}
                       type="button"
-                      onClick={() => handleImplantBrandSelect(brand)}
+                      onClick={() => setImplantBrand(brand)}
                       className={`py-2.5 px-3.5 rounded-xl border text-sm font-semibold transition ${
                         active
                           ? 'border-indigo-600 bg-indigo-600 text-white'
@@ -1211,11 +1159,6 @@ export default function QuickAddTab({
                       }`}
                     >
                       {brand}
-                      {fee > 0 && (
-                        <span className={`ml-1 text-xs font-medium ${active ? 'text-indigo-100' : 'text-slate-400'}`}>
-                          · {formatTL(fee)}
-                        </span>
-                      )}
                     </button>
                   );
                 })}
@@ -1398,13 +1341,7 @@ export default function QuickAddTab({
                 <input
                   type="checkbox"
                   checked={takePayment}
-                  onChange={(e) => {
-                    const chk = e.target.checked;
-                    setTakePayment(chk);
-                    if (chk && !paymentAmount && previewTotalFee > 0) {
-                      setPaymentAmount(String(previewTotalFee));
-                    }
-                  }}
+                  onChange={(e) => setTakePayment(e.target.checked)}
                   className="w-5 h-5 rounded text-teal-600 focus:ring-teal-500 border-slate-300"
                 />
                 <Banknote className="w-5 h-5 text-teal-600" />
@@ -1482,12 +1419,12 @@ export default function QuickAddTab({
           </div>
           </div>
 
-          {/* 4) Özet Kutusu (Prim + Hasta Ücreti) + Kaydet — sağ panelin altına sabit */}
+          {/* 4) Özet Kutusu (Prim) + Kaydet — sağ panelin altına sabit */}
           <div
             className={
               compactHeader
-                ? 'grid grid-cols-1 sm:grid-cols-3 gap-3 items-stretch xl:mt-auto xl:sticky xl:bottom-0 xl:z-10 xl:bg-white xl:pt-2'
-                : 'grid grid-cols-1 sm:grid-cols-3 gap-3 items-stretch'
+                ? 'grid grid-cols-1 sm:grid-cols-2 gap-3 items-stretch xl:mt-auto xl:sticky xl:bottom-0 xl:z-10 xl:bg-white xl:pt-2'
+                : 'grid grid-cols-1 sm:grid-cols-2 gap-3 items-stretch'
             }
           >
             <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 flex items-center justify-between gap-3">
@@ -1518,21 +1455,6 @@ export default function QuickAddTab({
               </div>
               <div className="text-xl 2xl:text-2xl font-extrabold text-emerald-700 whitespace-nowrap">
                 {formatTL(previewTotalPrim)}
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-sky-200 bg-sky-50/70 px-4 py-3 flex items-center justify-between gap-3">
-              <div>
-                <div className="text-sm font-bold text-sky-800">
-                  Toplam Hasta Ücreti{cokIslem && ` (${taslaklar.length} işlem)`}
-                </div>
-                <div className="text-sm text-sky-700">
-                  {cokIslem && 'Bu işlem: '}
-                  {adet} × {formatTL(anamnez ? 0 : birimUcret)}
-                </div>
-              </div>
-              <div className="text-xl 2xl:text-2xl font-extrabold text-sky-800 whitespace-nowrap">
-                {formatTL(previewTotalFee)}
               </div>
             </div>
 

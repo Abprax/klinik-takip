@@ -373,7 +373,6 @@ export default function DoctorsTab({
         toplamAdet: 0,
         muayeneSayisi: 0,
         toplamPrim: 0,
-        toplamUcret: 0,
         tahsilat: 0,
         atanmisHastaSayisi: 0,
         benzersizHastaSayisi: 0,
@@ -417,11 +416,10 @@ export default function DoctorsTab({
         acc.muayene += r.muayeneSayisi;
         acc.adet += r.toplamAdet;
         acc.prim += r.toplamPrim;
-        acc.ucret += r.toplamUcret;
         return acc;
       },
       // Ödemeler hekime bağlı değil: tahsilat klinik toplamıdır (hekim hesabında gösterilmez).
-      { activeDocs: 0, muayene: 0, adet: 0, prim: 0, ucret: 0, tahsilat: trackingData?.toplamTahsilat || 0 }
+      { activeDocs: 0, muayene: 0, adet: 0, prim: 0, tahsilat: trackingData?.toplamTahsilat || 0 }
     );
   }, [enrichedRows, trackingData]);
 
@@ -481,7 +479,6 @@ export default function DoctorsTab({
       'Muayene Sayısı': r.muayeneSayisi,
       'Toplam İşlem Adedi': r.toplamAdet,
       'Toplam Prim (₺)': r.toplamPrim,
-      'Tahmini Liste Tutarı (₺)': r.toplamUcret,
     }));
 
     const sheets = [{ name: 'Doktor Özeti', rows: summaryRows }];
@@ -498,7 +495,6 @@ export default function DoctorsTab({
         İşlem: rec.islem,
         Adet: rec.adet,
         'Toplam Prim (₺)': rec.toplamPrim,
-        'Tahmini Liste Tutarı (₺)': rec.toplamUcret,
       };
     });
     if (allRecRows.length > 0) {
@@ -529,8 +525,8 @@ export default function DoctorsTab({
 
   // Başlık ve satırlar ayrı ızgaralar: düğme sütunu sabit genişlikte olmazsa sütunlar kayar
   const izgara = role.isAdmin
-    ? 'xl:grid-cols-[minmax(0,2.2fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,1.15fr)_minmax(0,1.15fr)_23rem]'
-    : 'xl:grid-cols-[minmax(0,2.2fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,1.15fr)_minmax(0,1.15fr)_7rem]';
+    ? 'xl:grid-cols-[minmax(0,2.2fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,1.15fr)_23rem]'
+    : 'xl:grid-cols-[minmax(0,2.2fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,1.15fr)_7rem]';
   const uzmanVar = enrichedRows.some((r) => isUzmanHekim(r.doctor));
 
   // Detay görünümü
@@ -584,7 +580,7 @@ export default function DoctorsTab({
           </div>
 
           {/* Doktor KPI'ları */}
-          <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
             <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5">
               <div className="text-xs font-semibold text-slate-500">Sorumlu Hasta</div>
               <div className="text-2xl sm:text-3xl font-extrabold text-slate-900 tabular-nums mt-0.5">
@@ -607,12 +603,6 @@ export default function DoctorsTab({
               <div className="text-xs font-semibold text-emerald-700">Hakediş Primi</div>
               <div className="text-2xl sm:text-3xl font-extrabold text-emerald-800 tabular-nums mt-0.5">
                 {formatTL(selectedDetail.toplamPrim)}
-              </div>
-            </div>
-            <div className="rounded-xl bg-indigo-50 border border-indigo-200 px-3.5 py-2.5 col-span-2 lg:col-span-1">
-              <div className="text-xs font-semibold text-indigo-700">Tahmini Liste Tutarı</div>
-              <div className="text-2xl sm:text-3xl font-extrabold text-indigo-900 tabular-nums mt-0.5">
-                {formatTL(selectedDetail.toplamUcret)}
               </div>
             </div>
           </div>
@@ -687,8 +677,7 @@ export default function DoctorsTab({
                     <th className="py-1.5 px-4 sm:px-5">İşlem</th>
                     <th className="py-1.5 px-3">Kategori</th>
                     <th className="py-1.5 px-3 text-right">Adet</th>
-                    <th className="py-1.5 px-3 text-right">Toplam Prim</th>
-                    <th className="py-1.5 px-4 sm:px-5 text-right">Tahmini Liste Tutarı</th>
+                    <th className="py-1.5 px-4 sm:px-5 text-right">Toplam Prim</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -701,11 +690,8 @@ export default function DoctorsTab({
                       <td className="py-2 px-3 text-right text-sm font-semibold text-slate-800 tabular-nums">
                         {pr.adet}
                       </td>
-                      <td className="py-2 px-3 text-right text-sm font-bold text-emerald-700 tabular-nums">
+                      <td className="py-2 px-4 sm:px-5 text-right text-sm font-bold text-emerald-700 tabular-nums">
                         {formatTL(pr.toplamPrim)}
-                      </td>
-                      <td className="py-2 px-4 sm:px-5 text-right text-sm font-semibold text-sky-700 tabular-nums">
-                        {formatTL(pr.toplamUcret)}
                       </td>
                     </tr>
                   ))}
@@ -913,15 +899,6 @@ export default function DoctorsTab({
                         >
                           {formatTL(rec.toplamPrim)}
                         </div>
-                        {(Number(rec.toplamUcret) || 0) > 0 && (
-                          <div
-                            className={`text-xs font-semibold ${
-                              isRevised ? 'line-through text-slate-400' : 'text-sky-700'
-                            }`}
-                          >
-                            Tahmini: {formatTL(rec.toplamUcret)}
-                          </div>
-                        )}
                       </div>
 
                       <div className="flex items-center justify-end gap-1 shrink-0">
@@ -1070,7 +1047,7 @@ export default function DoctorsTab({
         </div>
 
         {/* Klinik Özet KPI */}
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
+        <div className={`grid grid-cols-2 gap-2.5 ${role.isDoctor ? 'lg:grid-cols-4' : 'lg:grid-cols-5'}`}>
           <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5">
             <div className="text-xs font-semibold text-slate-500 flex items-center gap-1">
               <UserCheck className="w-4 h-4 text-teal-600" />
@@ -1101,19 +1078,14 @@ export default function DoctorsTab({
               {formatTL(kpiTotals.prim)}
             </div>
           </div>
-          <div className="rounded-xl bg-indigo-50 border border-indigo-200 px-3.5 py-2.5 col-span-2 lg:col-span-1">
-            <div className="text-xs font-semibold text-indigo-700">
-              {role.isDoctor ? 'Tahmini Liste Tutarı' : 'Tahmini Liste Tutarı / Tahsilat'}
-            </div>
-            <div className="text-2xl sm:text-3xl font-extrabold text-indigo-900 tabular-nums mt-0.5">
-              {formatTL(kpiTotals.ucret)}
-            </div>
-            {!role.isDoctor && (
-              <div className="text-xs font-semibold text-indigo-700 tabular-nums mt-0.5">
-                Klinik tahsilatı: {formatTL(kpiTotals.tahsilat)}
+          {!role.isDoctor && (
+            <div className="rounded-xl bg-indigo-50 border border-indigo-200 px-3.5 py-2.5 col-span-2 lg:col-span-1">
+              <div className="text-xs font-semibold text-indigo-700">Klinik Tahsilatı</div>
+              <div className="text-2xl sm:text-3xl font-extrabold text-indigo-900 tabular-nums mt-0.5">
+                {formatTL(kpiTotals.tahsilat)}
               </div>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -1153,7 +1125,6 @@ export default function DoctorsTab({
             <span className="text-right">Muayene</span>
             <span className="text-right">İşlem</span>
             <span className="text-right">Hakediş Primi</span>
-            <span className="text-right">Tahmini Liste Tutarı</span>
             <span className="text-right">İşlemler</span>
           </div>
 
@@ -1220,10 +1191,6 @@ export default function DoctorsTab({
                         Prim:{' '}
                         <strong className="text-emerald-700">{formatTL(row.toplamPrim)}</strong>
                       </span>
-                      <span>
-                        Tahmini:{' '}
-                        <strong className="text-indigo-900">{formatTL(row.toplamUcret)}</strong>
-                      </span>
                     </div>
                   </div>
 
@@ -1238,9 +1205,6 @@ export default function DoctorsTab({
                   </div>
                   <div className="hidden xl:block text-right text-sm sm:text-[0.9375rem] font-extrabold text-emerald-700 tabular-nums">
                     {formatTL(row.toplamPrim)}
-                  </div>
-                  <div className="hidden xl:block text-right text-sm font-bold text-indigo-900 tabular-nums">
-                    {formatTL(row.toplamUcret)}
                   </div>
 
                   <div

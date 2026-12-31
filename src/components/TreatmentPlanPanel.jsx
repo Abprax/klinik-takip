@@ -5,7 +5,6 @@ import {
   detectProcedureMeta,
   getDefaultImplantBrand,
   getDeliveryFollowUpIslem,
-  getImplantBrandFee,
   getImplantBrandList,
   GOMULU_CEKIM_ISLEM,
   isPlainCekimProcedure,
@@ -25,7 +24,6 @@ import {
   evaluateKanalUstuDolgu,
   formatDateTR,
   getKanalUstuDolguValidationError,
-  getProcedureDefaultFee,
   getSelectedToothCount,
   isImplantPlacementProcedure,
   isKanalUstuDolguProcedure,
@@ -64,7 +62,7 @@ const withBrandTag = (note, brand) => {
 };
 
 /**
- * Aynı gün + aynı işlem + aynı durum + aynı birim ücretli kalemleri tek satırda toplar.
+ * Aynı gün + aynı işlem + aynı durumdaki kalemleri tek satırda toplar.
  * Tamamlanan kalemler (her biri ayrı kayda bağlı) birleştirilmez.
  */
 function buildMergedPlans(plans, tarife) {
@@ -87,13 +85,10 @@ function buildMergedPlans(plans, tarife) {
       teethCount: merged.teethCount,
       adetler: items.map((it) => it.adet),
     });
-    const birimUcret = Number(first.birimUcret) || 0;
     return {
       ...first,
       disNo: merged.disNo,
       adet,
-      birimUcret,
-      toplamUcret: adet * birimUcret,
       doktorId: items.find((it) => it.doktorId)?.doktorId || '',
       not: mergePlanNotes(...items.map((it) => it.not)),
       _mergedIds: items.map((it) => it.id),
@@ -136,7 +131,6 @@ export default function TreatmentPlanPanel({
   const [islem, setIslem] = useState('');
   const [disNo, setDisNo] = useState('');
   const [adet, setAdet] = useState(1);
-  const [birimUcret, setBirimUcret] = useState(0);
   const [doktorId, setDoktorId] = useState(defaultDoktorId || '');
   const [tarih, setTarih] = useState('');
   const [durum, setDurum] = useState('Planlandı');
@@ -145,7 +139,7 @@ export default function TreatmentPlanPanel({
   const [secilmeyenAcik, setSecilmeyenAcik] = useState(false);
   // Dentin provası kalemi tamamlanırken teslim / lab soruları
   const [dentinPrompt, setDentinPrompt] = useState(null);
-  // Plan kalemi düzenleme penceresi: { id, islem, tarih, doktorId, disNo, adet, birimUcret, durum, secenek, ilkSecenek, not, implantBrand, mergedIds }
+  // Plan kalemi düzenleme penceresi: { id, islem, tarih, doktorId, disNo, adet, durum, secenek, ilkSecenek, not, implantBrand, mergedIds }
   const [editDraft, setEditDraft] = useState(null);
   const [implantBrand, setImplantBrand] = useState('');
 
@@ -195,7 +189,6 @@ export default function TreatmentPlanPanel({
     setIslem(val);
     if (!val) {
       setImplantBrand('');
-      setBirimUcret(0);
       if (not.trim() === TOMOGRAFI_REFERRAL_NOTE) setNot('');
       return;
     }
@@ -210,19 +203,12 @@ export default function TreatmentPlanPanel({
     if (isImplantPlacementProcedure(val)) {
       const brand = implantBrand || getDefaultImplantBrand(tarife);
       setImplantBrand(brand);
-      setBirimUcret(getImplantBrandFee(brand, tarife));
     } else {
       setImplantBrand('');
-      setBirimUcret(getProcedureDefaultFee(val, tarife));
     }
     const cnt = getSelectedToothCount(disNoVal);
     if (isSessionOnlyProcedure(val, tarife)) setAdet(1);
     else if (cnt > 0) setAdet(cnt);
-  };
-
-  const handleImplantBrandChange = (brand) => {
-    setImplantBrand(brand);
-    setBirimUcret(getImplantBrandFee(brand, tarife));
   };
 
   const handleDisNoChange = (val) => {
@@ -256,7 +242,6 @@ export default function TreatmentPlanPanel({
         disNo,
         islem,
         adet,
-        birimUcret,
         durum,
         secenek,
         not: isImplantPlace ? withBrandTag(not, implantBrand) : not,
@@ -266,7 +251,6 @@ export default function TreatmentPlanPanel({
       setIslem('');
       setDisNo('');
       setAdet(1);
-      setBirimUcret(0);
       setNot('');
       setTarih('');
       setSecenek('');
@@ -335,7 +319,7 @@ export default function TreatmentPlanPanel({
 
   /**
    * Görünümde birleşik gösterilen kalemi veritabanında tek kaleme indirger:
-   * ana kalem birleşik diş / adet / ücret / notla güncellenir, fazladan kopyalar silinir.
+   * ana kalem birleşik diş / adet / notla güncellenir, fazladan kopyalar silinir.
    */
   const consolidateMergedItem = async (item, overrides = null) => {
     const ids = getItemIds(item);
@@ -347,7 +331,6 @@ export default function TreatmentPlanPanel({
       disNo: item.disNo,
       islem: item.islem,
       adet: item.adet,
-      birimUcret: item.birimUcret,
       durum: item.durum,
       not: item.not,
     };
@@ -407,7 +390,6 @@ export default function TreatmentPlanPanel({
       doktorId: item.doktorId || '',
       disNo: item.disNo || '',
       adet: item.adet || 1,
-      birimUcret: item.birimUcret ?? 0,
       durum: item.durum || 'Planlandı',
       secenek: item.secenek || '',
       ilkSecenek: item.secenek || '',
@@ -436,7 +418,6 @@ export default function TreatmentPlanPanel({
         ...s,
         islem: val,
         implantBrand: brand,
-        birimUcret: isImpl ? getImplantBrandFee(brand, tarife) : getProcedureDefaultFee(val, tarife),
         adet: isSessionOnlyProcedure(val, tarife) ? 1 : cnt > 0 ? cnt : s.adet,
       };
     });
@@ -451,10 +432,7 @@ export default function TreatmentPlanPanel({
       if (!s) return s;
       const patch = { disNo: v };
       if (cnt > 0 && !isSessionOnlyProcedure(s.islem, tarife)) patch.adet = cnt;
-      if (gomulu) {
-        patch.islem = GOMULU_CEKIM_ISLEM;
-        patch.birimUcret = getProcedureDefaultFee(GOMULU_CEKIM_ISLEM, tarife);
-      }
+      if (gomulu) patch.islem = GOMULU_CEKIM_ISLEM;
       return { ...s, ...patch };
     });
   };
@@ -481,7 +459,6 @@ export default function TreatmentPlanPanel({
         disNo: editDraft.disNo,
         islem: editDraft.islem,
         adet: editDraft.adet,
-        birimUcret: editDraft.birimUcret,
         durum: editDraft.durum,
         // Yalnızca değişince gönderilir: yeni seçenek etiketi önceki kabulün etiketlerini kapatır
         ...(editDraft.secenek === editDraft.ilkSecenek ? {} : { secenek: editDraft.secenek }),
@@ -528,11 +505,10 @@ export default function TreatmentPlanPanel({
     () =>
       computeOfferList({
         treatmentPlans: plans,
-        tarife,
         kartSatirlari,
         bekleyenFiyat: teklif?.durum === 'bekliyor' ? teklifFiyat : null,
       }),
-    [plans, tarife, kartSatirlari, teklif, teklifFiyat]
+    [plans, kartSatirlari, teklif, teklifFiyat]
   );
 
   const promptShowsTeslimFormu = Boolean(
@@ -769,9 +745,7 @@ export default function TreatmentPlanPanel({
               <ImplantBrandButtons
                 brands={implantBrands}
                 value={editDraft.implantBrand}
-                onChange={(brand) =>
-                  patchEdit({ implantBrand: brand, birimUcret: getImplantBrandFee(brand, tarife) })
-                }
+                onChange={(brand) => patchEdit({ implantBrand: brand })}
               />
             )}
 
@@ -932,7 +906,6 @@ export default function TreatmentPlanPanel({
           teklif={teklif}
           teklifFiyat={teklifFiyat}
           plans={plans}
-          tarife={tarife}
           guncel={teklifListesi}
           kartSatirlari={kartSatirlari}
           readOnly={isDoctor}
@@ -971,7 +944,7 @@ export default function TreatmentPlanPanel({
             <ImplantBrandButtons
               brands={implantBrands}
               value={implantBrand}
-              onChange={handleImplantBrandChange}
+              onChange={setImplantBrand}
             />
           )}
 
@@ -1137,7 +1110,6 @@ export default function TreatmentPlanPanel({
         hastaAdi={hastaAdi}
         defaultDoktorId={defaultDoktorId}
         doctors={doctors}
-        tarife={tarife}
         patientRecords={patientRecords}
         plans={plans}
         onClose={() => setShowBrushModal(false)}

@@ -7,9 +7,7 @@ import {
 } from '../lib/constants';
 import {
   detectProcedureMeta,
-  getImplantBrandFee,
   getImplantBrandList,
-  hasImplantBrandFee,
   TOMOGRAFI_REFERRAL_NOTE,
 } from '../lib/procedureCatalog';
 import { getPatientDetail } from '../lib/api';
@@ -20,7 +18,6 @@ import {
   formatTL,
   getDefaultEndForStart,
   getKanalUstuDolguValidationError,
-  getProcedureDefaultFee,
   getProcedureUnitPrim,
   getToothBasedUnitPrim,
   isToothBasedPrimProcedure,
@@ -90,7 +87,6 @@ export default function EditRecordModal({
   const [patientRecordsLoaded, setPatientRecordsLoaded] = useState(false);
   const [adet, setAdet] = useState(1);
   const [birimPrim, setBirimPrim] = useState(0);
-  const [birimUcret, setBirimUcret] = useState(0);
   const [teslimDurumu, setTeslimDurumu] = useState('');
   // Dentin provası: lab yanıtı ve kullanıcının teslim/lab seçimini değiştirip değiştirmediği
   const [dentinLab, setDentinLab] = useState('');
@@ -122,7 +118,6 @@ export default function EditRecordModal({
   const [revStartTime, setRevStartTime] = useState('');
   const [revEndTime, setRevEndTime] = useState('');
   const [revBirimPrim, setRevBirimPrim] = useState(0);
-  const [revBirimUcret, setRevBirimUcret] = useState(0);
 
   const syncSelectionFromDisNo = (val) => {
     const trimmed = String(val || '').trim();
@@ -155,7 +150,6 @@ export default function EditRecordModal({
     setShowPrimaryTeeth(parsedTeeth.some((n) => n >= 51));
     setAdet(record.adet || 1);
     setBirimPrim(record.birimPrim || 0);
-    setBirimUcret(record.birimUcret || 0);
     setTeslimDurumu(record.teslimDurumu || '');
     setDentinLab('');
     setDentinTouched(false);
@@ -183,7 +177,6 @@ export default function EditRecordModal({
     setRevStartTime('');
     setRevEndTime('');
     setRevBirimPrim(0);
-    setRevBirimUcret(0);
     setPatientRecordsLoaded(false);
   }, [record]);
 
@@ -348,7 +341,6 @@ export default function EditRecordModal({
   const donemPrimsiz = donemdeMi(doktorId, tarih, tarihBelirsiz);
   const revDonemPrimsiz = donemdeMi(doktorId, revTarih, false);
   const previewTotalPrim = donemPrimsiz ? 0 : Math.max(1, Number(adet) || 1) * Math.max(0, Number(birimPrim) || 0);
-  const previewTotalUcret = Math.max(1, Number(adet) || 1) * Math.max(0, Number(birimUcret) || 0);
   const revPreviewTotal =
     revDonemPrimsiz ? 0 : Math.max(1, Number(record.adet || adet) || 1) * Math.max(0, Number(revBirimPrim) || 0);
 
@@ -429,9 +421,6 @@ export default function EditRecordModal({
 
     const nextUnitPrim = computeUnitFor(val, nextTeslim);
     setBirimPrim(nextUnitPrim);
-    if (!noteMeta.isAnamnez) {
-      setBirimUcret(getProcedureDefaultFee(val, tarife));
-    }
 
     if (m.isSessionOnly) {
       setAdet(1);
@@ -450,13 +439,11 @@ export default function EditRecordModal({
       });
       if (ev.primBlocked) {
         setRevBirimPrim(0);
-        setRevBirimUcret(getProcedureDefaultFee(val, tarife));
         return;
       }
     }
     const unit = getProcedureUnitPrim(val, tarife);
     setRevBirimPrim(unit !== null ? unit : 0);
-    setRevBirimUcret(getProcedureDefaultFee(val, tarife));
   };
 
   const handleToggleTooth = (num) => {
@@ -593,7 +580,6 @@ export default function EditRecordModal({
         donemPrimsiz || (isKanalUstu && patientRecordsLoaded && kanalUstuEval?.primBlocked)
           ? 0
           : Math.max(0, Number(birimPrim) || 0),
-      birimUcret: Math.max(0, Number(birimUcret) || 0),
       teslimDurumu: isDentinFlow ? dentinValue.teslim : teslimDurumu,
       simantasyonDurumu: finalSim,
       not: finalNot,
@@ -633,7 +619,6 @@ export default function EditRecordModal({
         revDonemPrimsiz || (isRevKanalUstu && patientRecordsLoaded && revKanalUstuEval?.primBlocked)
           ? 0
           : Math.max(0, Number(revBirimPrim) || 0),
-      newBirimUcret: Math.max(0, Number(revBirimUcret) || 0),
     });
   };
 
@@ -796,19 +781,6 @@ export default function EditRecordModal({
                   </div>
                 )}
               </div>
-              <div>
-                <label className="block text-sm font-semibold text-slate-600 mb-1">
-                  Yeni Hasta Birim Ücreti (₺)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  step="any"
-                  value={revBirimUcret}
-                  onChange={(e) => setRevBirimUcret(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm font-bold outline-none"
-                />
-              </div>
             </div>
             </div>
             </div>
@@ -922,10 +894,7 @@ export default function EditRecordModal({
                     onChange={(e) => {
                       const chk = e.target.checked;
                       setNoteMeta((p) => ({ ...p, isAnamnez: chk }));
-                      if (chk) {
-                        setBirimPrim(0);
-                        setBirimUcret(0);
-                      }
+                      if (chk) setBirimPrim(0);
                     }}
                     className="w-4 h-4 rounded text-teal-600"
                   />
@@ -969,13 +938,7 @@ export default function EditRecordModal({
                       <button
                         key={brand}
                         type="button"
-                        onClick={() => {
-                          setNoteMeta((p) => ({ ...p, implantBrand: active ? '' : brand }));
-                          // Markanın tarifede fiyatı varsa birim ücret o fiyata güncellenir
-                          if (!active && hasImplantBrandFee(brand, tarife)) {
-                            setBirimUcret(getImplantBrandFee(brand, tarife));
-                          }
-                        }}
+                        onClick={() => setNoteMeta((p) => ({ ...p, implantBrand: active ? '' : brand }))}
                         className={`py-1 px-2.5 rounded-lg border text-sm font-semibold transition ${
                           active
                             ? 'border-indigo-600 bg-indigo-600 text-white'
@@ -1190,7 +1153,7 @@ export default function EditRecordModal({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-sm font-semibold text-slate-600 mb-1">Adet *</label>
                 <input
@@ -1225,22 +1188,6 @@ export default function EditRecordModal({
                     Toplam Prim: {formatTL(previewTotalPrim)}
                   </div>
                 )}
-              </div>
-              <div>
-                <label className="block text-sm font-semibold text-slate-600 mb-1">
-                  Hasta Birim Ücreti (₺)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  step="any"
-                  value={birimUcret}
-                  onChange={(e) => setBirimUcret(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm font-bold text-sky-800 outline-none"
-                />
-                <div className="text-xs text-sky-700 font-semibold mt-0.5">
-                  Toplam Ücret: {formatTL(previewTotalUcret)}
-                </div>
               </div>
             </div>
 

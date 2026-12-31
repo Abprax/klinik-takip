@@ -171,7 +171,7 @@ export default function OrtoSeansModal({ item, randevu = null, donemHazir = fals
     const odeme = Number(f.odeme) || 0;
     if (odeme > 0 && !(item.anlasilan > 0)) {
       const ok = window.confirm(
-        'Bu hasta için anlaşılan orto ücreti girilmemiş. Ödeme borçtan düşülemez ve hekim payı toplamı 0 görünür.\n\nYine de kaydedilsin mi?'
+        'Bu hasta için anlaşılan orto ücreti girilmemiş. Ödeme borçtan düşülemez.\n\nYine de kaydedilsin mi?'
       );
       if (!ok) return;
     } else if (odeme > 0 && odeme > item.kalan) {

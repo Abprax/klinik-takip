@@ -74,7 +74,7 @@ export function sonPrimAyi(kayitlar) {
   return primliler(kayitlar).map(ayi).sort().pop() || '';
 }
 
-const haftaGunu = (gun) => (gun ? GUNLER[new Date(`${gun}T00:00:00Z`).getUTCDay()] : '');
+export const haftaGunu = (gun) => (gun ? GUNLER[new Date(`${gun}T00:00:00Z`).getUTCDay()] : '');
 
 /** "30 Aralık Çarşamba" (yıl sayfa başlığında yazar) */
 export function gunAdi(gun) {

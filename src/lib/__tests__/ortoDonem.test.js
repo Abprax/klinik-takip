@@ -10,7 +10,7 @@ const donem = (x) => ({ id: 'm1', cene: 'ust', tur: 'metal', baslangic: '', biti
 const hesapla = ({ kart = {}, records = [], manuel = [], appointments = [], gelinmeyen = [], payments = [] } = {}) => {
   const k = {
     hasta: 'A', asama: 'aktif', tedaviTuru: '', cene: '', baslangicTarihi: '', sonKontrol: '',
-    sonrakiKontrol: '', kontrolAraligi: '1a', primYuzde: 50, ...kart,
+    sonrakiKontrol: '', kontrolAraligi: '1a', ...kart,
   };
   const item = hesaplaOrtoDurum({ kart: k, records, appointments, payments, todayIso });
   return ortoGecmisiEkle({ item, manuel, records, gelinmeyen, payments, todayIso });

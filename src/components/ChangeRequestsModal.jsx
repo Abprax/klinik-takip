@@ -17,7 +17,9 @@ const DURUM_STIL = {
   iptal: 'bg-slate-200 text-slate-700',
 };
 const DURUM_ETIKET = { bekliyor: 'Onay Bekliyor', onaylandi: 'Onaylandı', reddedildi: 'Reddedildi', iptal: 'İptal Edildi' };
-const PARA_ALANLARI = new Set(['birim_prim', 'toplam_prim', 'birim_ucret', 'toplam_ucret']);
+const PARA_ALANLARI = new Set(['birim_prim', 'toplam_prim']);
+// İşlem ücreti kaldırıldı; eski sürüm (EXE / APK) taleplerinde hâlâ gelebilir, gösterilmez
+const ESKI_ALANLAR = new Set(['birim_ucret', 'toplam_ucret']);
 
 function formatValue(key, value) {
   if (value === null || value === undefined || value === '') return '—';
@@ -26,9 +28,11 @@ function formatValue(key, value) {
   return String(value);
 }
 
+const degisenAlanlar = (t) => Object.keys(t.yeniDeger || {}).filter((k) => !ESKI_ALANLAR.has(k));
+
 // Yalnızca prim içeren talep: doktorun geçmiş güne eklediği kaydın primi onay bekliyor
 const primTalebiMi = (t) => {
-  const alanlar = Object.keys(t.yeniDeger || {});
+  const alanlar = degisenAlanlar(t);
   return t.islem === 'guncelle' && alanlar.length > 0 && alanlar.every((k) => k === 'birim_prim' || k === 'toplam_prim');
 };
 
@@ -134,7 +138,7 @@ export default function ChangeRequestsModal({ open, doctors = [], onClose, onCha
           )}
           {items.map((t) => {
             const eski = t.eskiDeger || {};
-            const degisen = Object.keys(t.yeniDeger || {});
+            const degisen = degisenAlanlar(t);
             return (
               <div key={t.id} className="rounded-xl border border-slate-200 p-3.5 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">

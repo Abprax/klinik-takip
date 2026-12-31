@@ -7,6 +7,7 @@ import {
   computePaymentCardLedger,
   computeSettlement,
   printSettlementDocument,
+  settlementEksik,
   SETTLEMENT_LABELS,
 } from '../lib/paymentCard';
 import { formatTL, toIsoDateLocal } from '../lib/utils';
@@ -23,9 +24,7 @@ export default function SettlementModal({
   otherMembers = [],
   patientRecords,
   payments,
-  recordsTotalUcret,
   ledger,
-  tarife,
   readOnly,
   onClose,
   onSaved,
@@ -33,7 +32,7 @@ export default function SettlementModal({
   hideLoading,
   showToast,
 }) {
-  const [items, setItems] = useState(() => buildSettlementItems(patientRecords, tarife, hastaAdi));
+  const [items, setItems] = useState(() => buildSettlementItems(patientRecords, hastaAdi));
   const [loadState, setLoadState] = useState(otherMembers.length ? 'loading' : 'ready');
   const isShared = otherMembers.length > 0;
 
@@ -44,7 +43,7 @@ export default function SettlementModal({
     Promise.all(otherMembers.map((name) => getPatientDetail(name)))
       .then((details) => {
         if (cancelled) return;
-        const extra = details.flatMap((d, i) => buildSettlementItems(d.records, tarife, otherMembers[i]));
+        const extra = details.flatMap((d, i) => buildSettlementItems(d.records, otherMembers[i]));
         setItems((prev) => [...prev, ...extra]);
         setLoadState('ready');
       })
@@ -67,7 +66,9 @@ export default function SettlementModal({
 
   const ready = loadState === 'ready';
   const { yapilanToplam, odenen, net, durum } = computeSettlement(items, ledger.totalOdenen);
-  const canTrimCard = ready && !readOnly && ledger.effectiveTotal > yapilanToplam;
+  // Tutarı yazılmamış kalem 0 sayılıp kartı yanlışlıkla düşürmesin
+  const eksik = settlementEksik(items);
+  const canTrimCard = ready && !readOnly && eksik === 0 && ledger.effectiveTotal > yapilanToplam;
 
   const updateItem = (id, patch) => setItems((prev) => prev.map((i) => (i.id === id ? { ...i, ...patch } : i)));
 
@@ -93,7 +94,6 @@ export default function SettlementModal({
         ...payments,
         ...rows.map((row, i) => ({ ...row, id: `__kesim_${i}`, createdAt: '9999-12-31T23:59:59Z' })),
       ],
-      recordsTotalUcret,
     });
     if (rows.length === 0 || Math.abs(after.effectiveTotal - yapilanToplam) >= 0.01) {
       showToast('Kart toplamı yapılan tedavilere çekilemedi. Önce anlaşılan tutarı belirleyin.', 'error');
@@ -153,8 +153,8 @@ export default function SettlementModal({
 
         <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-3">
           <p className="text-sm text-slate-600">
-            Yapılan tedavileri kontrol edin. İşaretini kaldırdığınız kalem hesaba katılmaz; tutarlar yalnızca bu hesap için
-            değişir, işlem kayıtları etkilenmez.
+            Yapılan tedavilerin tutarını girin. İşaretini kaldırdığınız kalem hesaba katılmaz; tutarlar yalnızca bu hesap için
+            geçerlidir, işlem kayıtları etkilenmez.
           </p>
           {loadState === 'loading' && (
             <p className="mt-3 text-sm text-slate-600">Ortak hesaptaki diğer kişilerin tedavileri yükleniyor...</p>
@@ -186,7 +186,6 @@ export default function SettlementModal({
                         isShared && i.hasta,
                         i.disNo && `Diş ${i.disNo}`,
                         `${i.adet} adet`,
-                        i.tarifeden && 'kayıtta ücret yok, tarifeden önerildi',
                       ]
                         .filter(Boolean)
                         .join(' · ')}
@@ -199,7 +198,10 @@ export default function SettlementModal({
                     value={i.tutar}
                     onChange={(v) => updateItem(i.id, { tutar: v })}
                     aria-label={`${i.islem} tutarı`}
-                    className="w-28 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-right text-sm font-semibold text-slate-900 tabular-nums outline-none focus:border-emerald-500"
+                    placeholder="Tutar"
+                    className={`w-28 rounded-lg border px-2 py-1.5 text-right text-sm font-semibold text-slate-900 tabular-nums outline-none focus:border-emerald-500 ${
+                      settlementEksik([i]) ? 'border-amber-400 bg-amber-50/70 placeholder:text-amber-900' : 'border-slate-300 bg-white'
+                    }`}
                   />
                   ₺
                 </span>
@@ -213,21 +215,28 @@ export default function SettlementModal({
             <dl className="space-y-1 text-sm text-slate-600 tabular-nums">
               <div className="flex justify-between gap-3">
                 <dt>Yapılan tedaviler toplamı</dt>
-                <dd className="font-semibold text-slate-900">{formatTL(yapilanToplam)}</dd>
+                <dd className={`font-semibold ${eksik ? 'text-slate-500' : 'text-slate-900'}`}>{eksik ? '—' : formatTL(yapilanToplam)}</dd>
               </div>
               <div className="flex justify-between gap-3">
                 <dt>Hastanın toplam ödemesi</dt>
                 <dd className="font-semibold text-slate-900">{formatTL(odenen)}</dd>
               </div>
-              <div
-                className={`flex justify-between gap-3 pt-1 text-lg font-bold ${
-                  durum === 'alacak' ? 'text-rose-700' : 'text-slate-900'
-                }`}
-              >
-                <dt>{SETTLEMENT_LABELS[durum]}</dt>
-                <dd>{durum === 'denk' ? '' : formatTL(Math.abs(net))}</dd>
-              </div>
+              {!eksik && (
+                <div
+                  className={`flex justify-between gap-3 pt-1 text-lg font-bold ${
+                    durum === 'alacak' ? 'text-rose-700' : 'text-slate-900'
+                  }`}
+                >
+                  <dt>{SETTLEMENT_LABELS[durum]}</dt>
+                  <dd>{durum === 'denk' ? '' : formatTL(Math.abs(net))}</dd>
+                </div>
+              )}
             </dl>
+            {eksik > 0 && (
+              <p className="text-sm font-semibold text-amber-900 tabular-nums">
+                {eksik} işlemin tutarı girilmedi — sonuç hesaplanmadı.
+              </p>
+            )}
             <div className="flex flex-col sm:flex-row sm:justify-end gap-2">
               {canTrimCard && (
                 <button
@@ -242,7 +251,8 @@ export default function SettlementModal({
               <button
                 type="button"
                 onClick={handlePrint}
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-sm font-semibold transition"
+                disabled={eksik > 0}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-sm font-semibold transition disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <Printer className="w-4 h-4" />
                 Dökümü Yazdır

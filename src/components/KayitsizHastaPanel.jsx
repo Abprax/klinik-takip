@@ -118,7 +118,6 @@ export default function KayitsizHastaPanel({
       </div>
       <div className="divide-y divide-amber-200/70 rounded-xl border border-amber-200 bg-white">
         {groups.map((g) => {
-          const total = g.records.reduce((s, r) => s + (Number(r.toplamUcret) || 0), 0);
           const paid = g.payments.reduce((s, p) => s + (Number(p.tutar) || 0), 0);
           const isimsiz = g.key === '__isimsiz__';
           return (
@@ -130,7 +129,6 @@ export default function KayitsizHastaPanel({
                 </div>
                 <div className="text-xs text-slate-500">
                   {g.records.length} işlem · {g.payments.length} ödeme
-                  {total > 0 && ` · Ücret ${formatTL(total)}`}
                   {paid > 0 && ` · Ödenen ${formatTL(paid)}`}
                 </div>
               </div>
@@ -213,7 +211,6 @@ export default function KayitsizHastaPanel({
                     {r.disNo && <span className="text-slate-500"> · Diş {formatDisNoFdi(r.disNo)}</span>}
                     <span className="block text-xs text-slate-500">
                       {r.tarih === 'Belirsiz' ? 'Tarih belirsiz' : formatDateTR(r.tarih)}
-                      {r.toplamUcret > 0 && ` · ${formatTL(r.toplamUcret)}`}
                       {r.not && ` · ${r.not}`}
                     </span>
                   </span>

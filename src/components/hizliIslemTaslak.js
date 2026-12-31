@@ -3,14 +3,13 @@
 import { baslikSorulur, cekimiKayitsizDisler, cekimSorulur, dikisSorulur, isCekim } from '../lib/cerrahi';
 import { getRptStageError, isIlkOlcuIslem } from '../lib/labFlows';
 import { hekimPrimsizDonemde } from '../lib/primsizDonem';
-import { detectProcedureMeta, getDefaultImplantBrand, getImplantBrandFee } from '../lib/procedureCatalog';
+import { detectProcedureMeta } from '../lib/procedureCatalog';
 import { birlikteAdaylari, hareketliCeneGerekli } from '../lib/protezVakalari';
 import { ayniIslem } from '../lib/randevuIslemleri';
 import {
   buildNoteWithTags,
   evaluateKanalUstuDolgu,
   getKanalUstuDolguValidationError,
-  getProcedureDefaultFee,
   getSelectedToothCount,
   getToothBasedUnitPrim,
   isKanalUstuDolguProcedure,
@@ -32,7 +31,6 @@ export const yeniTaslak = (arsiv = false) => ({
   islem: '',
   disNo: '',
   adet: 1,
-  birimUcret: 0,
   implantBrand: '',
   primsiz: arsiv,
   teslimAnswer: '',
@@ -53,25 +51,14 @@ export const yeniTaslak = (arsiv = false) => ({
 
 export const bosTaslak = (t) => !t.islem && !String(t.disNo || '').trim() && !String(t.not || '').trim();
 
-/** İşlemin varsayılan hasta ücreti */
-export function varsayilanUcret(t, tarife) {
-  if (!t.islem) return 0;
-  const meta = detectProcedureMeta(t.islem, tarife);
-  if (meta.isImplantPlacement) return getImplantBrandFee(t.implantBrand || getDefaultImplantBrand(tarife), tarife);
-  if (meta.deliveryFollowUp && t.teslimAnswer === 'Teslim Edildi') return getProcedureDefaultFee(meta.deliveryFollowUp, tarife);
-  return getProcedureDefaultFee(t.islem, tarife);
-}
-
 /** Arşiv modu açılınca / kapanınca işlemin değişen alanları */
-export const arsivYamasi = (t, on, tarife) =>
-  on
-    ? { primsiz: true, labAction: 'none', birimUcret: 0, teslimFormu: '' }
-    : { primsiz: false, labAction: 'done', birimUcret: varsayilanUcret(t, tarife) };
+export const arsivYamasi = (on) =>
+  on ? { primsiz: true, labAction: 'none', teslimFormu: '' } : { primsiz: false, labAction: 'done' };
 
 const birlikteAnahtari = (t, ortak) => `${String(ortak.hasta || '').trim()}|${t.islem}`;
 
 /**
- * İşlemde hangi soruların sorulacağı, prim ve ücret önizlemesi.
+ * İşlemde hangi soruların sorulacağı ve prim önizlemesi.
  * ortak: { hasta, kayitsiz, doktorId, tarih, saat, tarihBelirsiz, anamnez, arsiv, isAdmin, tarife, doctors, records, recordsLoading }
  * oncekiler: aynı kayıtta bu işlemden önce kaydedilecek işlemler (kanal dolumu + kanal üstü dolgu birlikte girilebilir)
  */
@@ -153,7 +140,6 @@ export function islemSorulari(t, ortak, oncekiler = []) {
     donemPrimsiz,
     birimPrim,
     toplamPrim: Math.round(adet * birimPrim * 100) / 100,
-    toplamUcret: anamnez ? 0 : adet * Math.max(0, Number(t.birimUcret) || 0),
   };
 }
 
@@ -244,7 +230,6 @@ export function islemKaydi(t, ortak, kisiBilgisi = '') {
     disNo: t.disNo.trim(),
     islem: t.islem,
     adet: Number(t.adet) || 1,
-    birimUcret: anamnez ? 0 : Math.max(0, Number(t.birimUcret) || 0),
     not: abutmentli.length ? setAbutmentTag(not, abutmentli) : s.showBirlikte ? setBirlikteTag(not, s.birlikteDisler) : not,
     primsiz,
     anamnez,

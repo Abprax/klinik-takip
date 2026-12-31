@@ -18,16 +18,13 @@ import {
   sortRecordsByDateDesc,
   findTariffItem,
   findTariffPrice,
-  findTariffFee,
   getProtezTariffKey,
   getProtezDeliveryUnitPrim,
-  getProtezDeliveryUnitFee,
   getDisSimantasyonUnitPrim,
   getProcedureUnitPrim,
   isAnteriorTooth,
   isToothBasedPrimProcedure,
   getToothBasedUnitPrim,
-  getProcedureDefaultFee,
   hasPrimsizTag,
   stripPrimsizTag,
   addPrimsizTag,
@@ -165,25 +162,23 @@ describe('tarih ve saat fonksiyonları', () => {
   });
 });
 
-describe('tarife, prim ve hasta ücreti fonksiyonları', () => {
+describe('tarife ve prim fonksiyonları', () => {
   const tarife = [
-    { islemAdi: 'Dolgu', birimPrim: 350, hastaUcreti: 1500 },
-    { islemAdi: 'Kanal Dolumu', birimPrim: 800, hastaUcreti: 3000 },
-    { islemAdi: 'Kanal Tedavisi Yenileme (Retreatment)', birimPrim: 1200, hastaUcreti: 4500 },
-    { islemAdi: 'Dış Hasta Simantasyonu', birimPrim: 200, hastaUcreti: 600 },
-    { islemAdi: 'Çekim', birimPrim: 400, hastaUcreti: 1200 },
-    { islemAdi: 'Çekim — Ön Diş (Anterior)', birimPrim: 250, hastaUcreti: 1000 },
-    { islemAdi: 'Zirkon Kron / Köprü', birimPrim: 1000, hastaUcreti: 5000 },
-    { islemAdi: 'Total Protez', birimPrim: 2500, hastaUcreti: 12000 },
+    { islemAdi: 'Dolgu', birimPrim: 350 },
+    { islemAdi: 'Kanal Dolumu', birimPrim: 800 },
+    { islemAdi: 'Kanal Tedavisi Yenileme (Retreatment)', birimPrim: 1200 },
+    { islemAdi: 'Dış Hasta Simantasyonu', birimPrim: 200 },
+    { islemAdi: 'Çekim', birimPrim: 400 },
+    { islemAdi: 'Çekim — Ön Diş (Anterior)', birimPrim: 250 },
+    { islemAdi: 'Zirkon Kron / Köprü', birimPrim: 1000 },
+    { islemAdi: 'Total Protez', birimPrim: 2500 },
   ];
 
-  it('findTariffItem, findTariffPrice ve findTariffFee Türkçe harf duyarsız eşleşir', () => {
+  it('findTariffItem ve findTariffPrice Türkçe harf duyarsız eşleşir', () => {
     expect(findTariffItem(tarife, 'dolgu')?.birimPrim).toBe(350);
     expect(findTariffPrice(tarife, 'DOLGU')).toBe(350);
-    expect(findTariffFee(tarife, 'DOLGU')).toBe(1500);
     expect(findTariffItem(tarife, '')).toBeNull();
     expect(findTariffPrice([], 'Olmayan İşlem X')).toBeNull();
-    expect(findTariffFee([], 'Olmayan İşlem X')).toBeNull();
   });
 
   it('getProtezTariffKey protez malzemelerini anahtarlara eşler', () => {
@@ -198,22 +193,18 @@ describe('tarife, prim ve hasta ücreti fonksiyonları', () => {
     expect(getProtezTariffKey('')).toBe('');
   });
 
-  it('getProcedureUnitPrim ve getProcedureDefaultFee ara seanslara 0, teslim aşamasına tarife verir', () => {
-    // Kanal ara seansları ve pansuman: 0 prim, 0 ücret
+  it('getProcedureUnitPrim ara seanslara 0, teslim aşamasına tarife primini verir', () => {
+    // Kanal ara seansları ve pansuman: 0 prim
     for (const s of ['Kanal Başlangıcı', 'Kanal Ara Seansı', 'Pansuman', 'Kanal İçi Pansuman']) {
       expect(getProcedureUnitPrim(s, tarife)).toBe(0);
-      expect(getProcedureDefaultFee(s, tarife)).toBe(0);
     }
 
     // Kanal dolumu ve RT
     expect(getProcedureUnitPrim('Kanal Dolumu', tarife)).toBe(800);
-    expect(getProcedureDefaultFee('Kanal Dolumu', tarife)).toBe(3000);
     expect(getProcedureUnitPrim('Kanal Dolumu (RT)', tarife)).toBe(1200);
-    expect(getProcedureDefaultFee('Kanal Dolumu (RT)', tarife)).toBe(4500);
 
     // Kanal üstü dolgu tarifede yoksa Dolgu satırına düşer
     expect(getProcedureUnitPrim('Kanal Üstü Dolgu', tarife)).toBe(350);
-    expect(getProcedureDefaultFee('Kanal Üstü Dolgu', tarife)).toBe(1500);
 
     // Dış hasta simantasyonu
     expect(getDisSimantasyonUnitPrim(tarife)).toBe(200);
@@ -221,17 +212,17 @@ describe('tarife, prim ve hasta ücreti fonksiyonları', () => {
 
     // Protez: prova/ölçü 0, teslim tarifeden
     expect(getProcedureUnitPrim('Zirkon Kron / Köprü — Dentin Prova', tarife)).toBe(0);
-    expect(getProcedureDefaultFee('Zirkon Kron / Köprü — Dentin Prova', tarife)).toBe(0);
     expect(getProcedureUnitPrim('Zirkon Kron / Köprü — Teslim (Simantasyon)', tarife)).toBe(1000);
-    expect(getProcedureDefaultFee('Zirkon Kron / Köprü — Teslim (Simantasyon)', tarife)).toBe(5000);
     expect(getProtezDeliveryUnitPrim('Total Protez — Teslim', tarife, 'hareketli')).toBe(2500);
-    expect(getProtezDeliveryUnitFee('Total Protez — Teslim', tarife, 'hareketli')).toBe(12000);
+
+    // Cerrahi işlem: tarifede (eski sürümden) prim kalmış olsa da 0
+    for (const s of ['İmplant Yerleştirme', 'İmmediat İmplant Yerleştirme', 'Açık Sinüs Lifting']) {
+      expect(getProcedureUnitPrim(s, [{ islemAdi: s, birimPrim: 1000 }])).toBe(0);
+    }
 
     // Boş / bilinmeyen işlem
     expect(getProcedureUnitPrim('', tarife)).toBeNull();
     expect(getProcedureUnitPrim(null, tarife)).toBeNull();
-    expect(getProcedureDefaultFee('', tarife)).toBe(0);
-    expect(getProcedureDefaultFee('Bilinmeyen İşlem Zzz', tarife)).toBe(0);
   });
 
   it('isAnteriorTooth ve getToothBasedUnitPrim ön/arka diş çekim primini doğru ortalar', () => {

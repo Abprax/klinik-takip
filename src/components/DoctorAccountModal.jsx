@@ -97,7 +97,7 @@ export default function DoctorAccountModal({ doctor, account, onClose, onChanged
             <form onSubmit={handleCreate} className="space-y-3">
               <p className="text-sm text-slate-600">
                 Hekim bu e-posta ve şifreyle giriş yaptığında <strong>doktor yetkileriyle</strong> çalışır: tüm
-                hastaları görür, yalnızca kendi kayıtlarını düzenler, kendi hakedişini görür; ödeme ve tarife salt
+                hastaları görür, yalnızca kendi kayıtlarını düzenler, kendi hakedişini görür; ödeme ve prim ayarları salt
                 okunurdur. Geçmiş kayıt değişiklikleri onayınıza gelir.
               </p>
               <div>

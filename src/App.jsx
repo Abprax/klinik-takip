@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Banknote, CheckCircle2, ClipboardPen, HandCoins, Layers, Percent, Plus, Scissors, Settings, Smile, Users } from 'lucide-react';
+import { Banknote, CheckCircle2, ClipboardList, ClipboardPen, HandCoins, Layers, Percent, Plus, Scissors, Settings, Smile, Users } from 'lucide-react';
 import { MONTHS_TR } from './lib/constants';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { APP_VERSION, checkForAppUpdate, isNativeUpdatable } from './lib/updater';
@@ -7,7 +7,7 @@ import { DEFAULT_UI_ZOOM, applyUiZoom, readUiZoom, saveUiZoom, stepUiZoom } from
 import { baslikSorulur, cekimSorulur, cerrahiRandevuTaslagi, dikisSorulur, findCerrahiItem, hesaplaCerrahiDurum, isAmeliyatRandevusu } from './lib/cerrahi';
 import { isHamMacrodentalRandevu, macrodentalIslemOner } from './lib/macrodentalIslem';
 import { findOrtoItem, isOrtoKategori, ORTO_CENELER, ortoVarsayilanIslem } from './lib/orto';
-import { detectProcedureMeta, getDeliveryFollowUpIslem, getOrtoPrimOrani } from './lib/procedureCatalog';
+import { detectProcedureMeta, getDeliveryFollowUpIslem } from './lib/procedureCatalog';
 import { hekimPrimsizDonemde } from './lib/primsizDonem';
 import { buildProtezListe, protezRandevuTaslagi } from './lib/protezTakip';
 import {
@@ -131,6 +131,7 @@ const ReceteTab = lazy(() => import('./components/ReceteTab'));
 const ReportTab = lazy(() => import('./components/ReportTab'));
 const ScheduleTab = lazy(() => import('./components/ScheduleTab'));
 const PrimlerTab = lazy(() => import('./components/PrimlerTab'));
+const UzmanlarTab = lazy(() => import('./components/UzmanlarTab'));
 const TahsilatlarTab = lazy(() => import('./components/TahsilatlarTab'));
 const TariffTab = lazy(() => import('./components/TariffTab'));
 
@@ -172,6 +173,7 @@ const TAB_TO_PATH = {
   finans: '/finans',
   borclar: '/borclar',
   primler: '/primler',
+  uzmanlar: '/uzmanlar',
   eksik: '/eksik-bilgiler',
   randevu: '/randevu-vardiya',
   rapor: '/aylik-kayitlar',
@@ -197,7 +199,8 @@ const FINANS_ALT_SEKMELERI = [
   { id: 'finans', label: 'Tahsilatlar', Icon: Banknote },
   { id: 'borclar', label: 'Borçlar', Icon: HandCoins },
   { id: 'primler', label: 'Primler', Icon: Percent },
-  { id: 'tarife', label: 'Tarife', Icon: Settings },
+  { id: 'uzmanlar', label: 'Uzmanlar', Icon: ClipboardList },
+  { id: 'tarife', label: 'Prim Ayarları', Icon: Settings },
 ];
 const FINANS_SEKMELERI = FINANS_ALT_SEKMELERI.map((s) => s.id);
 
@@ -214,6 +217,7 @@ const PATH_TO_TAB = {
   '/finans': 'finans',
   '/borclar': 'borclar',
   '/primler': 'primler',
+  '/uzmanlar': 'uzmanlar',
   '/eksik-bilgiler': 'eksik',
   '/randevu-vardiya': 'randevu',
   '/aylik-kayitlar': 'rapor',
@@ -337,6 +341,7 @@ export default function App() {
   const [scheduleAppointments, setScheduleAppointments] = useState([]);
   const [waRemindersOpen, setWaRemindersOpen] = useState(false);
   const [tahsilatAyi, setTahsilatAyi] = useState(''); // '' = içinde bulunulan ay
+  const [uzmanHaftasi, setUzmanHaftasi] = useState(''); // '' = içinde bulunulan hafta
   const [primGorunumu, setPrimGorunumu] = useState({ ay: '', hekim: '', alan: 'tarih', yon: 'azalan' });
   const [odemeAlAcik, setOdemeAlAcik] = useState(false);
   const [odemeIstegi, setOdemeIstegi] = useState(''); // kartı ödeme formu açık olarak açılacak hasta
@@ -1794,7 +1799,7 @@ export default function App() {
       setTarife(tarifeNow);
     } catch {
       if (!tarife.length) {
-        showToast('Tarife okunamadı; prim hesaplanamadığı için randevu tamamlanmadı. Tekrar deneyin.', 'error');
+        showToast('Prim listesi okunamadı; prim hesaplanamadığı için randevu tamamlanmadı. Tekrar deneyin.', 'error');
         return;
       }
     }
@@ -2261,6 +2266,20 @@ export default function App() {
           />
         )}
 
+        {visibleTab === 'uzmanlar' && isAdmin && (
+          <UzmanlarTab
+            hafta={uzmanHaftasi}
+            onHafta={setUzmanHaftasi}
+            doctors={doctors}
+            refreshKey={doctorsRefreshKey}
+            onOpenPatient={(hastaAdi) => {
+              handleSwitchTab('hastalar');
+              acilanListeRef.current = 'uzmanlar';
+              handleOpenPatientDetail(hastaAdi);
+            }}
+          />
+        )}
+
         {visibleTab === 'eksik' && (
           <EksikBilgilerTab
             doctors={doctors}
@@ -2605,7 +2624,6 @@ export default function App() {
         ortoItems={(ortoData?.items || []).filter((i) => !i.otomatik)}
         patients={patients}
         doctors={doctors}
-        defaultPrimYuzde={getOrtoPrimOrani(tarife)}
         onClose={() => {
           setOrtoKart({ open: false, item: null, hasta: '' });
           if (ortoDirtyRef.current) refreshAfterOrto();
@@ -2802,7 +2820,7 @@ export default function App() {
                 </p>
                 {arrivalPrompt.unitPrim > 0 && (
                   <p className="text-xs text-teal-700 font-semibold mt-1">
-                    {arrivalPrompt.followUpIslem ? 'Teslim Birim Primi' : 'Tarife Birim Primi'}:{' '}
+                    {arrivalPrompt.followUpIslem ? 'Teslim Birim Primi' : 'Birim Prim'}:{' '}
                     {formatTL(arrivalPrompt.unitPrim)}
                   </p>
                 )}

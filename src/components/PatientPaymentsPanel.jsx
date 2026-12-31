@@ -25,11 +25,11 @@ import {
 } from '../lib/api';
 import {
   computePaymentCardLedger,
-  computeRecommendedTotal,
   findPlanItemsAddedAfterTotal,
   formatPaymentDateLabel,
   formatPlanItems,
   groupPlanItems,
+  isOrtoPlan,
   monthEndIso,
   monthStartIso,
   printPaymentCardDocument,
@@ -61,8 +61,6 @@ const SECONDARY_BUTTON_CLASS =
 const sameName = (a, b) =>
   String(a || '').trim().toLocaleLowerCase('tr-TR') === String(b || '').trim().toLocaleLowerCase('tr-TR');
 
-const formatPercent = (n) => `%${n.toLocaleString('tr-TR', { maximumFractionDigits: 1 })}`;
-
 // Satırın türü düzenleme formunda hangi alanların görüneceğini belirler.
 const rowKind = (row) => (!row || row.toplamTutar === 0 ? 'payment' : row.tutar > 0 ? 'mixed' : 'total');
 
@@ -75,7 +73,6 @@ export default function PatientPaymentsPanel({
   patientNames = [],
   ortoHastalar = [],
   onOpenPatient,
-  recordsTotalUcret = 0,
   treatmentPlans: tumPlanlar = [],
   patientRecords = [],
   tarife = [],
@@ -97,7 +94,7 @@ export default function PatientPaymentsPanel({
   const { isDoctor: readOnly } = useRole();
   const [showForm, setShowForm] = useState(false);
   const [editingRow, setEditingRow] = useState(null);
-  // Toplam panelinin açılış değerleri ({ scope, amount, aciklama }); kapalıyken null
+  // Toplam panelinin açılış değerleri ({ scope, aciklama }); kapalıyken null
   const [totalPanel, setTotalPanel] = useState(null);
   const [showSettlement, setShowSettlement] = useState(false);
   const [newPlanNoticeHidden, setNewPlanNoticeHidden] = useState(false);
@@ -158,11 +155,11 @@ export default function PatientPaymentsPanel({
   }, [hastaAdi]);
 
   const ledger = useMemo(
-    () => computePaymentCardLedger({ payments, recordsTotalUcret }),
-    [payments, recordsTotalUcret]
+    () => computePaymentCardLedger({ payments }),
+    [payments]
   );
 
-  // Orto ücreti karta yazıldıysa plandaki orto işlemleri genel toplamla karşılaştırmaya ikinci kez girmez
+  // Orto ücreti karta yazıldıysa plandaki orto işlemleri için genel toplam beklenmez
   const excludeOrto = useMemo(
     () =>
       roundCurrency(
@@ -174,24 +171,14 @@ export default function PatientPaymentsPanel({
   );
   // Hasta iki seçenekten birini seçmediyse kart yalnızca kesin olan ortak kalemlerle hesap yapar
   const treatmentPlans = useMemo(() => kesinPlanlar(tumPlanlar), [tumPlanlar]);
-  const planGroups = useMemo(() => groupPlanItems(treatmentPlans, tarife), [treatmentPlans, tarife]);
+  const planGroups = useMemo(() => groupPlanItems(treatmentPlans), [treatmentPlans]);
   const planAdet = planGroups.reduce((sum, g) => sum + g.adet, 0);
   const planTamamlanan = planGroups.reduce((sum, g) => sum + g.tamamlanan, 0);
-  const recommendedTotal = useMemo(
-    () =>
-      roundCurrency(
-        computeRecommendedTotal(treatmentPlans, tarife, { excludeOrto }) + (Number(account?.otherPlanTotal) || 0)
-      ),
-    [treatmentPlans, tarife, excludeOrto, account]
-  );
-  // Orto ayrı toplandığından anlaşılan / liste karşılaştırması genel toplam üzerinden yapılır
-  const agreedDiff =
-    ledger.hasCardTotal && recommendedTotal > 0 ? roundCurrency(ledger.cardTotal - recommendedTotal) : 0;
+  const fiyatlanacakPlan = planGroups.some((g) => !(excludeOrto && isOrtoPlan(g)));
   const newPlanGroups = useMemo(
-    () => groupPlanItems(findPlanItemsAddedAfterTotal({ treatmentPlans, tarife, ledger, excludeOrto }), tarife),
-    [treatmentPlans, tarife, ledger, excludeOrto]
+    () => groupPlanItems(findPlanItemsAddedAfterTotal({ treatmentPlans, ledger, excludeOrto })),
+    [treatmentPlans, ledger, excludeOrto]
   );
-  const newPlanTotal = roundCurrency(newPlanGroups.reduce((sum, g) => sum + g.toplam, 0));
 
   const isEditing = Boolean(editingRow);
   const isFormOpen = showForm || isEditing;
@@ -222,13 +209,12 @@ export default function PatientPaymentsPanel({
     const simulatedPayments = editingRow
       ? payments.map((p) => (p.id === editingRow.id ? { ...p, ...draft } : p))
       : [...payments, { id: '__preview__', createdAt: '9999-12-31T23:59:59Z', ...draft }];
-    return computePaymentCardLedger({ payments: simulatedPayments, recordsTotalUcret }).bakiye;
+    return computePaymentCardLedger({ payments: simulatedPayments }).bakiye;
   }, [
     showForm,
     editingRow,
     formKind,
     payments,
-    recordsTotalUcret,
     tarih,
     tarihBelirsiz,
     toplamTutar,
@@ -487,9 +473,9 @@ export default function PatientPaymentsPanel({
     // Fiyat verilmişse anlaşılan tutarı plan panelindeki şerit yönetir
     if (!ledger.hasCardTotal && (teklifFiyat || aktifSecenekler(tumPlanlar).length > 1)) {
       notice = null;
-    } else if (!ledger.hasCardTotal && recommendedTotal > 0) {
+    } else if (!ledger.hasCardTotal && fiyatlanacakPlan) {
       notice = {
-        text: `Tedavi planı hazır (tahmini ${formatTL(recommendedTotal)}); anlaşılan tutar henüz karta yazılmadı.`,
+        text: 'Tedavi planı hazır; anlaşılan tutar henüz karta yazılmadı.',
         action: 'Anlaşılan Tutarı Belirle',
         onAction: () => openTotalPanel({ scope: '' }),
       };
@@ -499,18 +485,12 @@ export default function PatientPaymentsPanel({
         action: 'Anlaşılan Tutarı Belirle',
         onAction: () => openTotalPanel({ scope: '' }),
       };
-    } else if (!ledger.hasCardTotal && ledger.recordsTotalUcret > 0) {
-      notice = {
-        text: `Yapılan işlemlerin tavsiye edilen toplamı ${formatTL(ledger.recordsTotalUcret)}; anlaşılan tutar henüz karta yazılmadı.`,
-        action: 'Anlaşılan Tutarı Belirle',
-        onAction: () => openTotalPanel({ scope: '' }),
-      };
-    } else if (newPlanTotal > 0 && !newPlanNoticeHidden && !(teklifFiyat && teklif?.durum === 'bekliyor')) {
+    } else if (newPlanGroups.length > 0 && !newPlanNoticeHidden && !(teklifFiyat && teklif?.durum === 'bekliyor')) {
       const items = formatPlanItems(newPlanGroups);
       notice = {
-        text: `Plana sonradan eklenen işlem karta yansımadı: ${items} (${formatTL(newPlanTotal)}).`,
+        text: `Plana sonradan eklenen işlem karta yansımadı: ${items}.`,
         action: 'Karta Ekle',
-        onAction: () => openTotalPanel({ scope: '', amount: newPlanTotal, aciklama: `Ek tedavi: ${items}` }),
+        onAction: () => openTotalPanel({ scope: '', aciklama: `Ek tedavi: ${items}` }),
         onDismiss: () => setNewPlanNoticeHidden(true),
       };
     }
@@ -683,13 +663,6 @@ export default function PatientPaymentsPanel({
             <div className="text-sm text-slate-600">{hasAnyTotal ? 'Anlaşılan Toplam' : 'Toplam'}</div>
             <div className="mt-0.5 text-2xl font-bold text-slate-900 tabular-nums">{formatTL(ledger.effectiveTotal)}</div>
             <div className="mt-1 space-y-0.5 text-xs text-slate-500 tabular-nums">
-              {Math.abs(agreedDiff) >= 1 && (
-                <div>
-                  {ledger.ortoToplam !== 0 ? 'Genel Liste/Plan' : 'Liste/Plan'}: {formatTL(recommendedTotal)}
-                  {agreedDiff < 0 &&
-                    ` · −${formatTL(-agreedDiff)} (${formatPercent((-agreedDiff / recommendedTotal) * 100)} indirim)`}
-                </div>
-              )}
               {ledger.ortoToplam !== 0 && (
                 <div>
                   Orto: {formatTL(ledger.ortoToplam)} · Genel: {formatTL(ledger.effectiveTotal - ledger.ortoToplam)}
@@ -883,9 +856,7 @@ export default function PatientPaymentsPanel({
           isShared={isShared}
           ortoKartiVar={ortoKartiVar}
           payments={payments}
-          recordsTotalUcret={recordsTotalUcret}
           ledger={ledger}
-          recommendedTotal={recommendedTotal}
           planGroups={planGroups}
           kararBekliyor={teklif?.durum === 'bekliyor'}
           tarife={tarife}
@@ -1288,9 +1259,7 @@ export default function PatientPaymentsPanel({
           otherMembers={accountMembers.filter((n) => !sameName(n, hastaAdi))}
           patientRecords={patientRecords}
           payments={payments}
-          recordsTotalUcret={recordsTotalUcret}
           ledger={ledger}
-          tarife={tarife}
           readOnly={readOnly}
           onClose={() => setShowSettlement(false)}
           onSaved={onChanged}

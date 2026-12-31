@@ -5,7 +5,7 @@
 // Cerrahi kartı yalnızca kayıtlardan bilinemeyenleri tutar (ameliyat öncesi aşama, plan, elle verilen tarih).
 import { aralikEkle, gunEkle, gunFarki, randevuluSirala, randevuSirala } from './orto.js';
 import { kontrolZinciri } from './implantKontrol.js';
-import { detectProcedureMeta, isIyilesmeBasligi, isPrimsizCerrahi, IYILESME_BASLIGI_ISLEM } from './procedureCatalog.js';
+import { detectProcedureMeta, isIyilesmeBasligi, IYILESME_BASLIGI_ISLEM } from './procedureCatalog.js';
 import { formatDateTR, isImplantPlacementProcedure, parseNoteMetadata, parseRecordTeeth } from './utils.js';
 
 export { gunEkle };
@@ -817,7 +817,7 @@ export function cerrahiMesaji(item, gorev, klinik = 'Kliniğimiz') {
 }
 
 // ---------------------------------------------------------------------------
-// Ameliyat penceresi: adet, malzeme bedeli ve prim özeti
+// Yapılan işin sayımı: ameliyat penceresi ve Finans > Uzmanlar aynı kuralla sayar
 // ---------------------------------------------------------------------------
 
 /** "0,5" / "0.5" → 0.5; geçersizse 0 */
@@ -826,56 +826,51 @@ export function ondalikSayi(v) {
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
-export const kemikTozuBedeli = (cc, birimFiyat) => Math.round(ondalikSayi(cc) * (Number(birimFiyat) || 0));
+const SINUS = kume([CERRAHI_ISLEM.acikSinus, CERRAHI_ISLEM.kapaliSinus]);
+
+/** Sinüs diş başına değil taraf başına sayılır: 16-17 tek sinüs, 16 ve 26 iki sinüstür. Diş yazılmadıysa 0. */
+export const sinusTarafi = (disNo) => new Set(disler(disNo).map((d) => ['1', '4', '5', '8'].includes(String(d)[0]))).size;
+
+/** Ek işlemin kayda girecek adedi. Kemik tozu miktarı cc ile yazıldığı için adedi hep 1'dir. */
+export function ekIslemAdedi(e) {
+  if (e.islem === CERRAHI_ISLEM.greft) return 1;
+  const elle = Math.max(1, Math.trunc(Number(e.adet) || 0));
+  if (e.islem === CERRAHI_ISLEM.tekMembran) return elle;
+  if (SINUS.has(trLower(e.islem))) return sinusTarafi(e.disNo) || elle;
+  return Math.max(1, disler(e.disNo).length);
+}
+
+const TUR_ADI = new Map(
+  [
+    [CERRAHI_ISLEM.implant, ['İmplant']],
+    [CERRAHI_ISLEM.immediat, ['İmplant']],
+    [CERRAHI_ISLEM.acikSinus, ['Sinüs']],
+    [CERRAHI_ISLEM.kapaliSinus, ['Sinüs']],
+    [CERRAHI_ISLEM.greft, ['Greft']],
+    [CERRAHI_ISLEM.tekMembran, ['Membran']],
+    [CERRAHI_ISLEM.membran, ['Greft', 'Membran']],
+    [CEKIM_ISLEM, ['Çekim']],
+    [SUTUR_ISLEM, ['Dikiş']],
+  ].map(([islem, turler]) => [trLower(islem), turler])
+);
+const TUR_SIRASI = ['İmplant', 'Sinüs', 'Greft', 'Membran', 'İyileşme Başlığı', 'Çekim'];
+const turSirasi = (ad) => (ad === 'Dikiş' ? 99 : TUR_SIRASI.includes(ad) ? TUR_SIRASI.indexOf(ad) : 50);
 
 /**
- * Ek işlemin kayda girecek adedi. Kemik tozu cc ile ücretlendiği için hep 1'dir.
- * Açık sinüs lifting implant başınadır: elle girilen adet > seçilen diş sayısı > o seanstaki implant sayısı.
+ * "10 İmplant, 5 Sinüs, 2 Greft": işlemleri kısa adıyla toplar. isler: [{ islem, adet, disNo }]
+ * Sıra: implant, sinüs, greft, membran, iyileşme başlığı, çekim, diğerleri (çoktan aza), en sonda dikiş.
  */
-export function ekIslemAdedi(e, implantSayisi = 0) {
-  if (e.islem === CERRAHI_ISLEM.greft) return 1;
-  const elle = [CERRAHI_ISLEM.acikSinus, CERRAHI_ISLEM.tekMembran].includes(e.islem) ? Math.trunc(Number(e.adet) || 0) : 0;
-  if (elle >= 1) return elle;
-  if (e.islem === CERRAHI_ISLEM.tekMembran) return 1;
-  return Math.max(1, disler(e.disNo).length || (e.islem === CERRAHI_ISLEM.acikSinus ? implantSayisi : 0));
-}
-
-/** Kemik tozu / membranın hasta bedeli: elle yazıldıysa o tutar, yoksa tarifeden. Diğer işlemlerde null. */
-export function malzemeBedeli(e, birimUcret) {
-  if (e.islem !== CERRAHI_ISLEM.greft && e.islem !== CERRAHI_ISLEM.tekMembran) return null;
-  if (String(e.ucret ?? '').trim() !== '') return Math.max(0, Number(e.ucret) || 0);
-  const birim = Number(birimUcret(e.islem)) || 0;
-  return e.islem === CERRAHI_ISLEM.greft ? kemikTozuBedeli(e.cc, birim) : ekIslemAdedi(e) * birim;
-}
-
-const OZET_ADI = {
-  [CERRAHI_ISLEM.implant]: 'İmplant',
-  [CERRAHI_ISLEM.immediat]: 'İmmediat İmplant',
-  [CERRAHI_ISLEM.acikSinus]: 'Açık Sinüs',
-};
-
-/** Kaydetmeden önce gösterilen tahmin. birimPrim / birimUcret: (islem) => tarifedeki tutar */
-export function ameliyatOzeti({ implantlar = [], ekIslemler = [], primsiz = false, birimPrim, birimUcret }) {
-  const immediat = implantlar.filter((i) => i.immediat).length;
-  const prim = [
-    { islem: CERRAHI_ISLEM.implant, adet: implantlar.length - immediat },
-    { islem: CERRAHI_ISLEM.immediat, adet: immediat },
-    ...ekIslemler.map((e) => ({ islem: e.islem, adet: ekIslemAdedi(e, implantlar.length) })),
-  ]
-    .filter((p) => p.adet > 0 && !primsiz && !isPrimsizCerrahi(p.islem))
-    .map((p) => ({ etiket: `${OZET_ADI[p.islem] || p.islem} (${p.adet})`, tutar: p.adet * (Number(birimPrim(p.islem)) || 0) }))
-    .filter((p) => p.tutar > 0);
-  const malzeme = ekIslemler
-    .map((e) => ({
-      etiket:
-        e.islem === CERRAHI_ISLEM.greft
-          ? `Kemik tozu ${String(ondalikSayi(e.cc)).replace('.', ',')} cc`
-          : `Membran (${ekIslemAdedi(e)})`,
-      tutar: malzemeBedeli(e, birimUcret),
-    }))
-    .filter((m) => m.tutar !== null);
-  const topla = (list) => list.reduce((s, x) => s + x.tutar, 0);
-  return { prim, toplamPrim: topla(prim), malzeme, toplamMalzeme: topla(malzeme) };
+export function isSayimi(isler = []) {
+  const toplam = new Map();
+  isler.forEach(({ islem, adet, disNo }) => {
+    const key = trLower(islem);
+    const turler = isIyilesmeBasligi(islem) ? ['İyileşme Başlığı'] : TUR_ADI.get(key) || [String(islem || '').trim()];
+    const sayi = (SINUS.has(key) && sinusTarafi(disNo)) || Math.max(1, Number(adet) || 1);
+    turler.forEach((ad) => toplam.set(ad, (toplam.get(ad) || 0) + sayi));
+  });
+  return [...toplam]
+    .map(([ad, adet]) => ({ ad, adet }))
+    .sort((a, b) => turSirasi(a.ad) - turSirasi(b.ad) || b.adet - a.adet || a.ad.localeCompare(b.ad, 'tr-TR'));
 }
 
 // ---------------------------------------------------------------------------

@@ -165,25 +165,14 @@ export function semadakiPlanlar(plans = [], kod = 'A') {
   return aktifSecenekler(plans).length < 2 ? plans : plans.filter((p) => !p.secenek || p.secenek === kod);
 }
 
-/** Bekleyen planın yazılı toplamı; iki seçenek varsa ortak + ucuz olan (ikisi toplanmaz). */
-export function bekleyenPlanToplami(plans = []) {
-  const topla = (kod) =>
-    plans.filter((p) => (p.secenek || '') === kod).reduce((t, p) => t + (Number(p.toplamUcret) || 0), 0);
-  const kodlar = PLAN_SECENEKLERI.filter((kod) => plans.some((p) => p.secenek === kod));
-  return kurus(topla('') + (kodlar.length ? Math.min(...kodlar.map(topla)) : 0));
-}
-
-/** Veritabanındaki teklif_secenekler → [{ kod, fiyat, liste, eksik, adet, tutar }] */
+/** Veritabanındaki teklif_secenekler → [{ kod, fiyat, adet }] */
 export function fiyatlariOku(ham) {
   if (!Array.isArray(ham)) return [];
   return ham
     .map((s) => ({
       kod: PLAN_SECENEKLERI.includes(s?.kod) ? s.kod : '',
       fiyat: kurus(s?.fiyat),
-      liste: kurus(s?.liste),
-      eksik: Number(s?.eksik) || 0,
       adet: Number(s?.adet) || 0,
-      tutar: kurus(s?.tutar),
     }))
     .filter((s) => s.fiyat > 0);
 }
@@ -207,36 +196,24 @@ export function teklifSeridiGorunur(teklifFiyat, plans = []) {
   return Boolean(teklifFiyat) || plans.some((p) => p.durum === 'Planlandı' || p.durum === 'Onaylandı');
 }
 
-/** Listeye göre indirim { tutar, yuzde }; liste yoksa ya da fiyat listeden düşük değilse null. */
-export function indirimHesapla(liste, fiyat) {
-  const tutar = kurus(kurus(liste) - kurus(fiyat));
-  if (!(kurus(liste) > 0) || !(kurus(fiyat) > 0) || tutar < 1) return null;
-  return { tutar, yuzde: (tutar / kurus(liste)) * 100 };
-}
+const BOS_LISTE = { adet: 0, secenekler: [] };
 
-const BOS_LISTE = { liste: 0, eksik: 0, adet: 0, tutar: 0, secenekler: [] };
-
-/** Fiyat verildiği andaki plan ile bugünkü plan aynı mı? Yapılan kalemler de sayılır: işlem yapmak planı değiştirmez. */
-function planAyni(verilen, guncel) {
-  if (!guncel) return false;
-  // Eski kayıt: yalnızca liste toplamı saklandı
-  if (!verilen.adet) return Math.abs(guncel.liste - verilen.liste) < 1;
-  return verilen.adet === guncel.adet && Math.abs(verilen.tutar - guncel.tutar) < 1;
-}
-
+/**
+ * Fiyat verildiği andaki plan bugün değişmiş mi? Yapılan kalemler de sayılır: işlem yapmak planı değiştirmez.
+ * Adedi saklanmamış eski fiyat karşılaştırılamaz, değişmemiş sayılır.
+ */
 function fiyatSatiri(kod, verilen, guncel, sabit) {
-  const degisti = Boolean(verilen) && !sabit && !planAyni(verilen, guncel);
-  // Plan değişmediyse karşılaştırma fiyatın verildiği andaki listeyledir: yapılan kalem indirimi değiştirmez
-  const esas = verilen && !degisti ? verilen : guncel || verilen;
-  const fiyat = verilen?.fiyat || 0;
-  const eksik = esas?.eksik || 0;
-  return { kod, fiyat, liste: esas?.liste || 0, eksik, indirim: eksik ? null : indirimHesapla(esas?.liste, fiyat), degisti };
+  return {
+    kod,
+    fiyat: verilen?.fiyat || 0,
+    degisti: Boolean(verilen?.adet) && !sabit && verilen.adet !== (guncel?.adet || 0),
+  };
 }
 
 /**
  * Hastaya verilen fiyatın plan ve ödeme kartı karşısındaki durumu.
- *  teklifFiyat: hasta kartından { fiyat, listeToplami, listeEksik, kartToplami, odemeId, secilen, adet, tutar, secenekler } | null
- *  guncel: computeOfferList sonucu (planın bugünkü listesi; iki seçenek varsa secenekler dolu)
+ *  teklifFiyat: hasta kartından { fiyat, kartToplami, odemeId, secilen, adet, secenekler } | null
+ *  guncel: computeOfferList sonucu (planın bugünkü kalemleri; iki seçenek varsa secenekler dolu)
  *  kartSatirlari: hastanın kendi ödeme kartı satırları
  * secenekler doluysa hasta henüz seçmemiştir; seçince tek fiyat kalır.
  */
@@ -253,20 +230,7 @@ export function teklifFiyatOzeti({ teklif = null, teklifFiyat = null, guncel = B
   const kartArtisi = kurus(genel.reduce((x, p) => x + (Number(p.toplamTutar) || 0), 0) - kurus(teklifFiyat?.kartToplami));
   const satirVar = Boolean(teklifFiyat?.odemeId) && genel.some((p) => p.id === teklifFiyat.odemeId);
 
-  const tek = fiyatSatiri(
-    '',
-    fiyat > 0
-      ? {
-          fiyat,
-          liste: kurus(teklifFiyat.listeToplami),
-          eksik: teklifFiyat.listeEksik ?? (sabit ? 0 : guncel.eksik),
-          adet: teklifFiyat.adet || 0,
-          tutar: teklifFiyat.tutar || 0,
-        }
-      : null,
-    guncel,
-    sabit
-  );
+  const tek = fiyatSatiri('', fiyat > 0 ? teklifFiyat : null, guncel, sabit);
   const secenekler = secenekli
     ? PLAN_SECENEKLERI.map((kod) => {
         const v = sunulan.find((s) => s.kod === kod);
@@ -278,9 +242,6 @@ export function teklifFiyatOzeti({ teklif = null, teklifFiyat = null, guncel = B
   return {
     durum,
     fiyat: secenekli ? 0 : fiyat,
-    liste: tek.liste,
-    eksik: tek.eksik,
-    indirim: tek.indirim,
     secilen: teklifFiyat?.secilen || '',
     secenekler,
     planDegisti:

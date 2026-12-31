@@ -9,7 +9,7 @@ import {
 } from '../lib/orto';
 import { evreMetni, ORTO_EKSIK_LABEL } from '../lib/ortoDonem';
 import { useRole } from '../lib/role';
-import { formatDateTR, formatDoctorName, formatTL, toIsoDateLocal } from '../lib/utils';
+import { formatDateTR, formatTL, toIsoDateLocal } from '../lib/utils';
 import ExcelSheetModal from './ExcelSheetModal';
 import { BorcFiltreleri, GenelBorcBilgisi, hastaBul, hastaHaritasi, odemeDurumuMetni } from './OdemeTakipKarti';
 import { hekimAdi, IslemFiltresi, RandevuSatirlari } from './RandevuSatirlari';
@@ -164,17 +164,7 @@ export default function OrtoTab({
     }
   };
 
-  // Gün sonunda hekime verilecek tutar: bugün alınan orto ödemelerindeki payı
-  const bugun = useMemo(() => {
-    const paylar = new Map();
-    let alinan = 0;
-    items.forEach((i) => {
-      if (!i.bugunOdenen) return;
-      alinan += i.bugunOdenen;
-      paylar.set(i.doktorId, (paylar.get(i.doktorId) || 0) + (i.hekimBugun || 0));
-    });
-    return { alinan, paylar: Array.from(paylar) };
-  }, [items]);
+  const bugunAlinan = useMemo(() => items.reduce((top, i) => top + (i.bugunOdenen || 0), 0), [items]);
   const filtreSec = (id) => {
     setArama('');
     setIslemGrubu('tumu');
@@ -224,19 +214,9 @@ export default function OrtoTab({
           </div>
         </div>
 
-        {!isDoctor && bugun.alinan > 0 && (
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 flex flex-wrap gap-x-6 gap-y-1 text-sm text-emerald-900">
-            <span>
-              Bugün alınan orto ödemesi: <b className="tabular-nums">{formatTL(bugun.alinan)}</b>
-            </span>
-            {bugun.paylar.map(([id, pay]) => {
-              const doc = doctors.find((d) => d.id === id);
-              return (
-                <span key={id}>
-                  {doc ? formatDoctorName(doc) : 'Hekim seçilmemiş'} payı: <b className="tabular-nums">{formatTL(pay)}</b>
-                </span>
-              );
-            })}
+        {!isDoctor && bugunAlinan > 0 && (
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-900">
+            Bugün alınan orto ödemesi: <b className="tabular-nums">{formatTL(bugunAlinan)}</b>
           </div>
         )}
 

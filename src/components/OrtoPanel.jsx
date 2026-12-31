@@ -300,11 +300,6 @@ function Odemeler({ item }) {
           {hepsi ? 'Daha az göster' : `Tümünü göster (${item.odemeler.length})`}
         </button>
       )}
-      {item.primYuzde !== null && (
-        <p className="mt-2 pt-2 border-t border-slate-100 text-xs text-slate-600 tabular-nums">
-          Hekim payı (%{item.primYuzde}): {formatTL(item.hekimOdenen)} / {formatTL(item.hekimToplam)}
-        </p>
-      )}
     </div>
   );
 }

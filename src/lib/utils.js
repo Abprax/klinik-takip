@@ -17,6 +17,7 @@ import {
   isImplantSokumu,
   isKanalUstuDolguProcedure,
   isKronKopruSokumu,
+  isPrimsizCerrahi,
   KANAL_DOLUMU_RT_ISLEM,
   LEGACY_TARIFF_REPLACEMENTS,
   RENAMED_PROCEDURE_ALIASES,
@@ -272,17 +273,6 @@ export const PROTEZ_TARIFF_FALLBACK = {
   'Gece Plağı': 0,
 };
 
-export const PROTEZ_FEE_FALLBACK = {
-  Porselen: 0,
-  Zirkon: 0,
-  'Monolitik Zirkon': 0,
-  'E-max / Tam Seramik': 0,
-  Total: 0,
-  'Vakumlu Total': 0,
-  Parsiyel: 0,
-  'Gece Plağı': 0,
-};
-
 export const DIS_SIMANTASYON_ISLEM = 'Dış Hasta Simantasyonu';
 // Kliniğe kayıt açılmadan işlem yapılan dış hastaların ortak kartı (kişinin adı nota yazılır)
 export const KAYITSIZ_DIS_HASTA = 'Dış Hasta (Kayıtsız)';
@@ -370,15 +360,6 @@ export function findTariffPrice(tarife, islemAdi) {
   return def ? Number(def.birim_prim) || 0 : null;
 }
 
-export function findTariffFee(tarife, islemAdi) {
-  const item = findTariffItemWithAlias(tarife, islemAdi);
-  if (item) return Number(item.hastaUcreti) || 0;
-  const def = DEFAULT_TARIFE.find(
-    (d) => d.islem_adi.toLocaleLowerCase('tr-TR') === String(islemAdi || '').trim().toLocaleLowerCase('tr-TR')
-  );
-  return def ? Number(def.hasta_ucreti) || 0 : null;
-}
-
 export function getProtezTariffKey(islemOrType) {
   const material = String(islemOrType || '')
     .split(' — ')[0]
@@ -440,17 +421,6 @@ export function getProtezDeliveryUnitPrim(islemOrType, tarife = [], protezKatego
   return protezKategori === 'hareketli' ? PROTEZ_TARIFF_FALLBACK.Total : PROTEZ_TARIFF_FALLBACK.Porselen;
 }
 
-export function getProtezDeliveryUnitFee(islemOrType, tarife = [], protezKategori = '') {
-  const row = findProtezMaterialRow(islemOrType, tarife);
-  if (row) return Number(row.hastaUcreti) || 0;
-  const key = getProtezTariffKey(islemOrType);
-  if (key) {
-    const fee = findTariffFee(tarife, key);
-    return fee !== null ? fee : (PROTEZ_FEE_FALLBACK[key] ?? 0);
-  }
-  return protezKategori === 'hareketli' ? PROTEZ_FEE_FALLBACK.Total : PROTEZ_FEE_FALLBACK.Porselen;
-}
-
 export function getDisSimantasyonUnitPrim(tarife = []) {
   const price = findTariffPrice(tarife, DIS_SIMANTASYON_ISLEM);
   return price !== null ? price : DIS_SIMANTASYON_FALLBACK;
@@ -459,6 +429,7 @@ export function getDisSimantasyonUnitPrim(tarife = []) {
 export function getProcedureUnitPrim(islemName, tarife = []) {
   const clean = String(islemName || '').trim();
   if (!clean) return null;
+  if (isPrimsizCerrahi(clean)) return 0;
   const lower = clean.toLocaleLowerCase('tr-TR');
 
   if (
@@ -537,51 +508,6 @@ export function getToothBasedUnitPrim(islemName, disNo, adet, tarife = []) {
   const antPrim = Number(antRow.birimPrim) || 0;
   const total = teeth.reduce((sum, n) => sum + (isAnteriorTooth(n) ? antPrim : base), 0);
   return Math.round((total / qty) * 10000) / 10000;
-}
-
-export function getProcedureDefaultFee(islemName, tarife = []) {
-  const clean = String(islemName || '').trim();
-  if (!clean) return 0;
-  const lower = clean.toLocaleLowerCase('tr-TR');
-
-  if (
-    lower.startsWith('kanal başlangıcı') ||
-    lower.startsWith('kanal ara seansı') ||
-    lower === 'pansuman' ||
-    lower.startsWith('kanal içi pansuman')
-  ) {
-    return 0;
-  }
-  if (lower === 'kanal dolumu' || lower === 'kanal dolumu (obturasyon)') {
-    const own = findTariffItem(tarife, 'Kanal Dolumu') || findTariffItem(tarife, 'Kanal Dolumu (Obturasyon)');
-    if (own) return Number(own.hastaUcreti) || 0;
-    const kanalFee = findTariffFee(tarife, 'Kanal');
-    return kanalFee !== null ? kanalFee : 0;
-  }
-  if (lower === KANAL_DOLUMU_RT_ISLEM.toLocaleLowerCase('tr-TR')) {
-    const own = findTariffItem(tarife, clean) || findTariffItem(tarife, RETREATMENT_TARIFF_ISLEM);
-    if (own) return Number(own.hastaUcreti) || 0;
-    const kanalFee = findTariffFee(tarife, 'Kanal');
-    return kanalFee !== null ? kanalFee : 0;
-  }
-  if (isKanalUstuDolguProcedure(clean)) {
-    const explicit = findTariffItem(tarife, clean);
-    if (explicit) return Number(explicit.hastaUcreti) || 0;
-    const dolguFee = findTariffFee(tarife, 'Dolgu');
-    return dolguFee !== null ? dolguFee : 0;
-  }
-  const pMeta = getSelectedProtezMeta(clean);
-  if (pMeta) {
-    if (!pMeta.isDeliveryStage) return 0;
-    return getProtezDeliveryUnitFee(clean, tarife, pMeta.protezKategori);
-  }
-  const fee = findTariffFee(tarife, clean);
-  if (fee !== null) return fee;
-
-  const pKey = getProtezTariffKey(clean);
-  if (pKey) return getProtezDeliveryUnitFee(clean, tarife, '');
-
-  return 0;
 }
 
 export function isImplantPlacementProcedure(islemName) {
@@ -953,7 +879,7 @@ export function setTeslimFormuTag(notText, teslimFormu) {
 
 export function isNonClinicalRecord(rec) {
   if (!rec) return false;
-  if ((Number(rec.toplamPrim) || 0) > 0 || (Number(rec.toplamUcret) || 0) > 0) return false;
+  if ((Number(rec.toplamPrim) || 0) > 0) return false;
   const meta = parseNoteMetadata(rec.not);
   return meta.isAnamnez || meta.isTarihBelirsiz;
 }
@@ -1136,13 +1062,12 @@ export function getPlanDayKey(plan) {
   return `c:${toIsoDateLocal(Number.isNaN(d.getTime()) ? new Date() : d)}`;
 }
 
-/** Aynı gün + aynı işlem + aynı durum + aynı birim ücret (+ uyumlu hekim) ise birleştirilebilir. */
+/** Aynı gün + aynı işlem + aynı durum (+ uyumlu hekim) ise birleştirilebilir. */
 export function canMergePlanItems(a, b) {
   if (!a || !b) return false;
   const lower = (s) => String(s || '').trim().toLocaleLowerCase('tr-TR');
   if (lower(a.islem) !== lower(b.islem) || !lower(a.islem)) return false;
   if (String(a.durum || 'Planlandı') !== String(b.durum || 'Planlandı')) return false;
-  if (Math.abs((Number(a.birimUcret) || 0) - (Number(b.birimUcret) || 0)) > 0.001) return false;
   if ((a.secenek || '') !== (b.secenek || '')) return false;
   const da = String(a.doktorId || '').trim();
   const db = String(b.doktorId || '').trim();
@@ -2015,7 +1940,6 @@ export function computePlannedOdontogram(plans, odontogramMap = {}) {
       islem: plan.islem,
       disNo: plan.disNo,
       adet: plan.adet,
-      birimUcret: plan.birimUcret,
       durum: plan.durum,
       tarih: plan.tarih,
       not: plan.not || '',

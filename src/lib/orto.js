@@ -6,7 +6,6 @@ export const ORTO_KATEGORI = 'Ortodonti';
 export const ORTO_YAKLASAN_GUN = 3;
 /** Randevu, kontrol gününden (gecikmişte bugünden) en çok bu kadar gün sonraysa kontrol randevusu sayılır */
 export const ORTO_RANDEVU_TOLERANS_GUN = 14;
-export const ORTO_VARSAYILAN_PRIM = 55;
 
 export const ORTO_ASAMALAR = [
   { id: 'ilk_muayene', label: 'İlk Muayene', cls: 'bg-sky-50 text-sky-800 border-sky-200' },
@@ -289,7 +288,7 @@ export function ortoKayittanAsama(records = [], appointments = []) {
  * Orto işlemi ya da randevusu olup kartı açılmamış hastalar için kendiliğinden kart. Veritabanına yazılmaz,
  * her yüklemede yeniden türetilir; ilk seansta ya da bilgileri tamamlanınca gerçek karta dönüşür.
  */
-function otomatikOrtoKartlari({ kartli, records, izRandevulari, hastalar, doktorId, primYuzde, haric, todayIso }) {
+function otomatikOrtoKartlari({ kartli, records, izRandevulari, hastalar, doktorId, haric, todayIso }) {
   const izler = new Map();
   const ekle = (rows, alan) =>
     rows.forEach((r) => {
@@ -326,7 +325,6 @@ function otomatikOrtoKartlari({ kartli, records, izRandevulari, hastalar, doktor
       sonrakiKontrol: '',
       sonrakiKontrolBaz: '',
       kontrolAraligi: varsayilanAralik('', asama),
-      primYuzde,
       not: '',
     };
   });
@@ -462,12 +460,6 @@ export function hesaplaOrtoDurum({ kart, records = [], appointments = [], paymen
   const ortoOdemeler = payments.filter((p) => p.ortoTur);
   const anlasilan = round2(ortoOdemeler.reduce((s, p) => s + (Number(p.toplamTutar) || 0), 0));
   const odenen = round2(ortoOdemeler.reduce((s, p) => s + tutarOf(p), 0));
-  // Sistemden önce ödenen (orto_devir) borçtan düşer ama hekim payı yazmaz.
-  const odenenPayli = round2(
-    ortoOdemeler.filter((p) => p.ortoTur === 'orto').reduce((s, p) => s + tutarOf(p), 0)
-  );
-  const yuzde = kart.primYuzde;
-  const pay = (tutar) => (yuzde === null || yuzde === undefined ? null : round2((tutar * yuzde) / 100));
   const bugunOdenen = round2(
     ortoOdemeler
       .filter((p) => p.ortoTur === 'orto' && p.tarih === todayIso)
@@ -522,9 +514,6 @@ export function hesaplaOrtoDurum({ kart, records = [], appointments = [], paymen
     plakBekliyor: ortoPlakBekliyor(etkinKart),
     plakOlcuTarihi: olcuTarihleri[0] || '',
     plakBeklemeGun: olcuTarihleri[0] ? gunFarki(olcuTarihleri[0], todayIso) : null,
-    hekimToplam: pay(Math.max(0, round2(anlasilan - (odenen - odenenPayli)))),
-    hekimOdenen: pay(odenenPayli),
-    hekimBugun: pay(bugunOdenen),
   };
 }
 
@@ -539,7 +528,6 @@ export function buildOrtoListe({
   izRandevulari = appointments, // geçmiş, iptal ve gelinmeyenler dahil bütün orto randevuları
   hastalar = [],
   doktorId = '',
-  primYuzde = null,
   haric = () => false,
   todayIso,
 }) {
@@ -564,7 +552,6 @@ export function buildOrtoListe({
       izRandevulari,
       hastalar,
       doktorId,
-      primYuzde,
       haric,
       todayIso,
     }),

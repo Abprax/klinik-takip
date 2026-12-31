@@ -9,22 +9,15 @@ import {
   packAciklamaWithFallbackToplam,
   sortPaymentsChronologicalAsc,
   computePaymentCardLedger,
-  planItemTotal,
-  computeRecommendedTotal,
   groupPlanItems,
   formatPlanItems,
   findPlanItemsAddedAfterTotal,
   buildSettlementItems,
+  settlementEksik,
   computeSettlement,
   buildSettlementRows,
   SETTLEMENT_LABELS,
 } from '../paymentCard.js';
-
-const TARIFE = [
-  { islemAdi: 'Test Dolgu X', birimPrim: 300, hastaUcreti: 1000 },
-  { islemAdi: 'Test İmplant X', birimPrim: 2000, hastaUcreti: 12500.5 },
-  { islemAdi: 'Ortodontik Aylık Kontrol / Aktivasyon', birimPrim: 0, hastaUcreti: 1500 },
-];
 
 describe('monthStartIso / monthEndIso', () => {
   it('geçerli ay için ilk ve son günü döndürür', () => {
@@ -330,14 +323,6 @@ describe('computePaymentCardLedger', () => {
     expect(l.unassignedPaidCount).toBe(1);
   });
 
-  it('recordsTotalUcret borca eklenmez, negatifse 0 sayılır', () => {
-    const payments = [{ id: '1', tarih: '2026-01-01', toplamTutar: 1000, tutar: 100 }];
-    const l = computePaymentCardLedger({ payments, recordsTotalUcret: 99999.999 });
-    expect(l.recordsTotalUcret).toBe(100000);
-    expect(l.bakiye).toBe(900);
-    expect(computePaymentCardLedger({ payments, recordsTotalUcret: -50 }).recordsTotalUcret).toBe(0);
-  });
-
   it('orto satırlarını ayrı izler', () => {
     const l = computePaymentCardLedger({
       payments: [
@@ -387,80 +372,20 @@ describe('computePaymentCardLedger', () => {
   });
 });
 
-describe('planItemTotal / computeRecommendedTotal', () => {
-  it('kalemde ücret varsa onu kullanır', () => {
-    expect(planItemTotal({ islem: 'Test Dolgu X', toplamUcret: 750.555, adet: 3 }, TARIFE)).toBe(750.56);
-  });
-
-  it('ücret yoksa tarife × adet hesaplar', () => {
-    expect(planItemTotal({ islem: 'Test Dolgu X', adet: 3 }, TARIFE)).toBe(3000);
-    expect(planItemTotal({ islem: 'Test İmplant X', adet: 2 }, TARIFE)).toBe(25001);
-  });
-
-  it('adet 0 / negatif / null ise 1 sayılır', () => {
-    expect(planItemTotal({ islem: 'Test Dolgu X', adet: 0 }, TARIFE)).toBe(1000);
-    expect(planItemTotal({ islem: 'Test Dolgu X', adet: -2 }, TARIFE)).toBe(1000);
-    expect(planItemTotal({ islem: 'Test Dolgu X', adet: null }, TARIFE)).toBe(1000);
-  });
-
-  it('0 veya negatif kalem ücretinde tarifeye döner', () => {
-    expect(planItemTotal({ islem: 'Test Dolgu X', toplamUcret: 0 }, TARIFE)).toBe(1000);
-    expect(planItemTotal({ islem: 'Test Dolgu X', toplamUcret: -100 }, TARIFE)).toBe(1000);
-  });
-
-  it('tarifede olmayan işlem ve null kalemde 0 döner', () => {
-    expect(planItemTotal({ islem: 'Tarifede Olmayan Zzz' }, TARIFE)).toBe(0);
-    expect(planItemTotal(null, TARIFE)).toBe(0);
-    expect(planItemTotal({}, [])).toBe(0);
-  });
-
-  it('iptal edilen kalemleri toplam dışında bırakır', () => {
-    const plans = [
-      { islem: 'Test Dolgu X', adet: 2 },
-      { islem: 'Test İmplant X', durum: 'İptal' },
-      { islem: 'Test Dolgu X', toplamUcret: 0.1 },
-      { islem: 'Test Dolgu X', toplamUcret: 0.2 },
-    ];
-    expect(computeRecommendedTotal(plans, TARIFE)).toBe(2000.3);
-  });
-
-  it('excludeOrto ile orto kalemlerini çıkarır', () => {
-    const plans = [
-      { islem: 'Test Dolgu X' },
-      { islem: 'Ortodontik Aylık Kontrol / Aktivasyon' },
-    ];
-    expect(computeRecommendedTotal(plans, TARIFE)).toBe(2500);
-    expect(computeRecommendedTotal(plans, TARIFE, { excludeOrto: true })).toBe(1000);
-  });
-
-  it('boş listede 0 döner', () => {
-    expect(computeRecommendedTotal()).toBe(0);
-    expect(computeRecommendedTotal([], TARIFE)).toBe(0);
-  });
-});
-
 describe('groupPlanItems / formatPlanItems', () => {
-  it('işlem adına göre (büyük/küçük harf duyarsız) gruplar ve birim fiyatı hesaplar', () => {
-    const groups = groupPlanItems(
-      [
-        { islem: 'Test Dolgu X', adet: 2, durum: 'Tamamlandı' },
-        { islem: 'test dolgu x ', adet: 1 },
-        { islem: 'Test İmplant X', toplamUcret: 10000 },
-        { islem: 'Test İmplant X', durum: 'İptal' },
-        { islem: '' },
-      ],
-      TARIFE
-    );
+  it('işlem adına göre (büyük/küçük harf duyarsız) gruplar', () => {
+    const groups = groupPlanItems([
+      { islem: 'Test Dolgu X', adet: 2, durum: 'Tamamlandı' },
+      { islem: 'test dolgu x ', adet: 1 },
+      { islem: 'Test İmplant X' },
+      { islem: 'Test İmplant X', durum: 'İptal' },
+      { islem: '' },
+    ]);
     expect(groups).toEqual([
-      { key: 'test dolgu x', islem: 'Test Dolgu X', adet: 3, tamamlanan: 2, toplam: 3000, birimFiyat: 1000 },
-      { key: 'test i̇mplant x', islem: 'Test İmplant X', adet: 1, tamamlanan: 0, toplam: 10000, birimFiyat: 10000 },
+      { key: 'test dolgu x', islem: 'Test Dolgu X', adet: 3, tamamlanan: 2 },
+      { key: 'test i̇mplant x', islem: 'Test İmplant X', adet: 1, tamamlanan: 0 },
     ].map((g) => ({ ...g, key: g.islem.trim().toLocaleLowerCase('tr-TR') })));
     expect(formatPlanItems(groups)).toBe('3 Test Dolgu X, 1 Test İmplant X');
-  });
-
-  it('birim fiyatı kuruşa yuvarlar', () => {
-    const [g] = groupPlanItems([{ islem: 'Test Dolgu X', toplamUcret: 1000, adet: 3 }], TARIFE);
-    expect(g.birimFiyat).toBe(333.33);
   });
 
   it('boş listede boş sonuç döner', () => {
@@ -479,24 +404,15 @@ describe('findPlanItemsAddedAfterTotal', () => {
     ).toEqual([]);
   });
 
-  it('toplamdan sonra eklenen ve karta yansımayan kalemleri döndürür', () => {
+  it('toplamdan sonra eklenen kalemleri döndürür', () => {
     const ledger = ledgerOf([{ id: '1', tarih: '2026-01-01', toplamTutar: 1000, createdAt: '2026-01-01T10:00' }]);
     const yeni = { islem: 'Test Dolgu X', createdAt: '2026-01-05T10:00' };
     const plans = [{ islem: 'Test Dolgu X', createdAt: '2025-12-30T10:00' }, yeni];
-    expect(findPlanItemsAddedAfterTotal({ treatmentPlans: plans, tarife: TARIFE, ledger })).toEqual([yeni]);
+    expect(findPlanItemsAddedAfterTotal({ treatmentPlans: plans, ledger })).toEqual([yeni]);
   });
 
-  it('kart toplamı plan toplamını karşılıyorsa uyarmaz', () => {
-    const ledger = ledgerOf([{ id: '1', tarih: '2026-01-01', toplamTutar: 2000, createdAt: '2026-01-01T10:00' }]);
-    const plans = [
-      { islem: 'Test Dolgu X', createdAt: '2025-12-30T10:00' },
-      { islem: 'Test Dolgu X', createdAt: '2026-01-05T10:00' },
-    ];
-    expect(findPlanItemsAddedAfterTotal({ treatmentPlans: plans, tarife: TARIFE, ledger })).toEqual([]);
-  });
-
-  it('toplam ödeme satırına yazıldıysa indirimli anlaşmada uyarmaz', () => {
-    // Kart 800 (indirimli), eski plan 1000: yeni kalem öncesi plan karta eşit değil → uyarı yok
+  it('toplam ödeme satırına yazıldıysa uyarmaz', () => {
+    // Toplam ödeme satırına sonradan işlenmiş olabilir; satırın oluşturulma zamanı toplamın yazıldığı an değildir
     const ledger = ledgerOf([
       { id: '1', tarih: '2026-01-01', toplamTutar: 800, tutar: 200, createdAt: '2026-01-01T10:00' },
     ]);
@@ -504,41 +420,39 @@ describe('findPlanItemsAddedAfterTotal', () => {
       { islem: 'Test Dolgu X', createdAt: '2025-12-30T10:00' },
       { islem: 'Test Dolgu X', createdAt: '2026-01-05T10:00' },
     ];
-    expect(findPlanItemsAddedAfterTotal({ treatmentPlans: plans, tarife: TARIFE, ledger })).toEqual([]);
+    expect(findPlanItemsAddedAfterTotal({ treatmentPlans: plans, ledger })).toEqual([]);
   });
 });
 
 describe('buildSettlementItems', () => {
-  it('kayıt ücreti varsa onu, yoksa tarife × adet önerir; tarihe göre sıralar', () => {
+  it('tutarlar boş gelir, tarihe göre sıralanır', () => {
     const items = buildSettlementItems(
       [
-        { id: 'b', tarih: '2026-02-01', islem: 'Test Dolgu X', adet: 2, toplamUcret: 0 },
-        { id: 'a', tarih: '2026-01-01', islem: 'Test Dolgu X', toplamUcret: 850.505 },
+        { id: 'b', tarih: '2026-02-01', islem: 'Test Dolgu X', adet: 2 },
+        { id: 'a', tarih: '2026-01-01', islem: 'Test Dolgu X' },
       ],
-      TARIFE,
       'Ali'
     );
-    expect(items.map((i) => [i.id, i.tutar, i.tarifeden, i.hasta])).toEqual([
-      ['a', 850.51, false, 'Ali'],
-      ['b', 2000, true, 'Ali'],
-    ]);
+    expect(items.map((i) => [i.id, i.adet, i.tutar, i.hasta])).toEqual([['a', 1, '', 'Ali'], ['b', 2, '', 'Ali']]);
     expect(items[0].tarihMetni).toBe('01.01.2026');
   });
 
-  it('ücretsiz anamnez ve revize kayıtlarını çıkarır, ücretli anamnezi tutar', () => {
-    const items = buildSettlementItems(
-      [
-        { id: '1', tarih: '2026-01-01', islem: 'Test Dolgu X', not: '[Anamnez]' },
-        { id: '2', tarih: '2026-01-01', islem: 'Test Dolgu X', not: '[Revize Edildi → Kron]' },
-        { id: '3', tarih: '2026-01-01', islem: 'Test Dolgu X', not: '[Anamnez]', toplamUcret: 500 },
-      ],
-      TARIFE
-    );
+  it('anamnez ve revize kayıtlarını çıkarır', () => {
+    const items = buildSettlementItems([
+      { id: '1', tarih: '2026-01-01', islem: 'Test Dolgu X', not: '[Anamnez]' },
+      { id: '2', tarih: '2026-01-01', islem: 'Test Dolgu X', not: '[Revize Edildi → Kron]' },
+      { id: '3', tarih: '2026-01-01', islem: 'Test Dolgu X' },
+    ]);
     expect(items.map((i) => i.id)).toEqual(['3']);
   });
 
-  it('ücretsiz tarihi belirsiz kayıt dahil edilmez (dahil=false)', () => {
-    const [i] = buildSettlementItems([{ id: '1', tarih: '', islem: 'Test Dolgu X', not: '[Tarih Belirsiz]' }], TARIFE);
+  it('tutarı yazılmamış kalemleri sayar; 0 yazılan ve hesaba katılmayan eksik değildir', () => {
+    expect(settlementEksik([{ dahil: true, tutar: '' }, { dahil: true, tutar: '0' }, { dahil: false, tutar: '' }, { dahil: true, tutar: 500 }])).toBe(1);
+    expect(settlementEksik()).toBe(0);
+  });
+
+  it('tarihi belirsiz kayıt dahil edilmez (dahil=false)', () => {
+    const [i] = buildSettlementItems([{ id: '1', tarih: '', islem: 'Test Dolgu X', not: '[Tarih Belirsiz]' }]);
     expect(i.dahil).toBe(false);
     expect(i.tarihMetni).toBe('Tarih Belirsiz');
   });

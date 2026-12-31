@@ -85,11 +85,10 @@ export default function ReportTab({
     return filteredRecords.reduce(
       (acc, r) => {
         acc.prim += r.toplamPrim;
-        acc.ucret += r.toplamUcret;
         acc.adet += r.adet;
         return acc;
       },
-      { prim: 0, ucret: 0, adet: 0 }
+      { prim: 0, adet: 0 }
     );
   }, [filteredRecords]);
 
@@ -118,7 +117,6 @@ export default function ReportTab({
       Adet: r.adet,
       'Birim Prim (₺)': r.birimPrim,
       'Toplam Prim (₺)': r.toplamPrim,
-      'Tahmini Liste Tutarı (₺)': r.toplamUcret,
       Not: r.not || '',
     }));
 
@@ -231,7 +229,7 @@ export default function ReportTab({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5">
           <div className="rounded-xl bg-teal-50 border border-teal-200 px-3.5 py-2.5">
             <div className="text-xs font-semibold text-teal-700">İşlem Adedi</div>
             <div className="text-2xl sm:text-3xl font-extrabold text-teal-900 tabular-nums mt-0.5">
@@ -245,12 +243,6 @@ export default function ReportTab({
             <div className="text-xs font-semibold text-emerald-700">Toplam Prim</div>
             <div className="text-2xl sm:text-3xl font-extrabold text-emerald-800 tabular-nums mt-0.5">
               {formatTL(filteredTotals.prim)}
-            </div>
-          </div>
-          <div className="rounded-xl bg-sky-50 border border-sky-200 px-3.5 py-2.5">
-            <div className="text-xs font-semibold text-sky-700">Tahmini Liste Tutarı</div>
-            <div className="text-2xl sm:text-3xl font-extrabold text-sky-900 tabular-nums mt-0.5">
-              {formatTL(filteredTotals.ucret)}
             </div>
           </div>
           <div className="rounded-xl bg-indigo-50 border border-indigo-200 px-3.5 py-2.5">
@@ -497,15 +489,6 @@ export default function ReportTab({
                     >
                       {formatTL(rec.toplamPrim)}
                     </div>
-                    {(Number(rec.toplamUcret) || 0) > 0 && (
-                      <div
-                        className={`text-xs font-semibold ${
-                          isRevised ? 'line-through text-slate-400' : 'text-sky-700'
-                        }`}
-                      >
-                        Tahmini: {formatTL(rec.toplamUcret)}
-                      </div>
-                    )}
                   </div>
 
                   {/* Sütun 6: İşlem Butonları */}

@@ -127,8 +127,8 @@ try {
   assert.equal(removedCount, tarihli);
 
   // Tedavi planından tamamlama: birleştirilmiş vakada kesilmiş diş kendiliğinden eklenir
-  db.tedavi_planlari = [{ id: 'p1', hasta: HASTA, doktor_id: 'dt', dis_no: DISLER, islem: IMP_TESLIM, adet: 4, birim_ucret: 9000, durum: 'Planlandı', not_text: '', tamamlanan_kayit_id: null }];
-  s = await yeni(() => A.completeTreatmentPlanItem({ id: 'p1', hasta: HASTA, doktorId: 'dt', disNo: DISLER, islem: IMP_TESLIM, adet: 4, birimUcret: 9000, not: '' }, { doktorId: 'dt', tarih: '2027-01-21' }));
+  db.tedavi_planlari = [{ id: 'p1', hasta: HASTA, doktor_id: 'dt', dis_no: DISLER, islem: IMP_TESLIM, adet: 4, durum: 'Planlandı', not_text: '', tamamlanan_kayit_id: null }];
+  s = await yeni(() => A.completeTreatmentPlanItem({ id: 'p1', hasta: HASTA, doktorId: 'dt', disNo: DISLER, islem: IMP_TESLIM, adet: 4, not: '' }, { doktorId: 'dt', tarih: '2027-01-21' }));
   assert.deepEqual(ozet(s.rows.filter((r) => r.tarih === '2027-01-21')), [[IMP_TESLIM, DISLER, 4, 1200, 'Teslim Edildi'], [SBT_TESLIM, '44', 1, 200, 'Teslim Edildi']]);
 
   // Etiketsiz kayıtta ek kayıt açılmaz

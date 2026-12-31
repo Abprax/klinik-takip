@@ -271,7 +271,7 @@ export default function BulkEditRecordsModal({
               checked={useIslem}
               onChange={setUseIslem}
               title="İşlem"
-              hint="İşlem değişince prim tarifeden yeniden hesaplanır, hasta ücreti işlemin tarife ücretine döner (primsiz / anamnez kayıtlar 0 ₺ kalır)."
+              hint="İşlem değişince prim yeniden hesaplanır (primsiz / anamnez kayıtlar 0 ₺ kalır)."
             >
               <UnifiedProcedurePicker
                 variant="workspace"

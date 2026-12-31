@@ -19,7 +19,6 @@ import {
   formatDisNoFdi,
   computePatientOdontogram,
   computePlannedOdontogram,
-  getProcedureDefaultFee,
   groupContiguousBridgeTeeth,
   setDestekTag,
   sortTeethFdi,
@@ -120,8 +119,8 @@ function getAdjacentTooth(toothNum, delta) {
   return null;
 }
 
-/** Bir grubun (ortak / A / B) işaretlemelerini plan kalemlerine çevirir. Liste ücreti tarifeden gelir. */
-function grupKalemleri({ draftMap, hareketli, digerProtez, detpol }, secenek, tarife) {
+/** Bir grubun (ortak / A / B) işaretlemelerini plan kalemlerine çevirir. */
+function grupKalemleri({ draftMap, hareketli, digerProtez, detpol }, secenek) {
   const byBrush = {};
   Object.entries(draftMap).forEach(([toothStr, brushes]) => {
     const num = Number(toothStr);
@@ -139,7 +138,6 @@ function grupKalemleri({ draftMap, hareketli, digerProtez, detpol }, secenek, ta
     if (brush.isProsthesis) {
       groupContiguousBridgeTeeth(teeth).forEach((grp) => {
         const itemKey = `${brush.id}-${grp.join('_')}`;
-        const defaultFee = getProcedureDefaultFee(brush.islem, tarife);
         items.push({
           itemKey,
           brushId: brush.id,
@@ -149,12 +147,10 @@ function grupKalemleri({ draftMap, hareketli, digerProtez, detpol }, secenek, ta
           disNo: grp.join(', '),
           teeth: grp,
           adet: grp.length,
-          defaultFee,
         });
       });
     } else {
       const itemKey = brush.id;
-      const defaultFee = getProcedureDefaultFee(brush.islem, tarife);
       items.push({
         itemKey,
         brushId: brush.id,
@@ -164,7 +160,6 @@ function grupKalemleri({ draftMap, hareketli, digerProtez, detpol }, secenek, ta
         disNo: teeth.join(', '),
         teeth,
         adet: teeth.length,
-        defaultFee,
       });
     }
   });
@@ -185,7 +180,6 @@ function grupKalemleri({ draftMap, hareketli, digerProtez, detpol }, secenek, ta
       teeth,
       adet: 1,
       destek: sortTeethFdi(h.destek),
-      defaultFee: getProcedureDefaultFee(tur.islem, tarife),
       removal: { type: 'hareketli', ceneId: cene.id },
     });
   });
@@ -205,7 +199,6 @@ function grupKalemleri({ draftMap, hareketli, digerProtez, detpol }, secenek, ta
         teeth: [],
         adet: 1,
         destek: [],
-        defaultFee: getProcedureDefaultFee(tur.islem, tarife),
         removal: { type: 'diger', key },
       });
     });
@@ -221,7 +214,6 @@ function grupKalemleri({ draftMap, hareketli, digerProtez, detpol }, secenek, ta
       disNo: DETPOL.disNo,
       teeth: [],
       adet: 1,
-      defaultFee: getProcedureDefaultFee(DETPOL.islem, tarife),
       removal: { type: 'detpol' },
     });
   }
@@ -229,7 +221,6 @@ function grupKalemleri({ draftMap, hareketli, digerProtez, detpol }, secenek, ta
     ...it,
     itemKey: `${secenek}|${it.itemKey}`,
     secenek,
-    birimUcret: it.defaultFee,
   }));
 }
 
@@ -238,7 +229,6 @@ export default function TreatmentPlanBrushModal({
   hastaAdi,
   defaultDoktorId = '',
   doctors = [],
-  tarife = [],
   patientRecords = [],
   plans = [],
   onClose,
@@ -291,8 +281,8 @@ export default function TreatmentPlanBrushModal({
   }, [open, defaultDoktorId, ikiSecenekKayitli]);
 
   const resolvedPlanItems = useMemo(
-    () => (secenekli ? PLAN_GRUPLARI : ['']).flatMap((kod) => grupKalemleri(gruplar[kod], kod, tarife)),
-    [gruplar, secenekli, tarife]
+    () => (secenekli ? PLAN_GRUPLARI : ['']).flatMap((kod) => grupKalemleri(gruplar[kod], kod)),
+    [gruplar, secenekli]
   );
 
   const { previewOdontogramMap, hareketliCizim } = useMemo(() => {
@@ -615,7 +605,6 @@ export default function TreatmentPlanBrushModal({
         disNo: it.disNo,
         islem: it.islem,
         adet: it.adet,
-        birimUcret: it.birimUcret,
         durum: secenekli ? 'Planlandı' : durum,
         secenek: it.secenek,
         not: it.destek?.length ? setDestekTag(cleanNote, it.destek) : cleanNote,
