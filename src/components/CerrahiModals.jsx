@@ -180,6 +180,7 @@ function KartModal({ item, hasta, items, patients, doctors, cerrahId, onClose, o
     if (!f.hasta.trim()) return setError('Hasta adını yazınız.');
     if (kartli) return setError('Bu hastanın zaten cerrahi kartı var.');
     const asamaDegisti = f.asama !== ilk.asama;
+    const elleBaz = [item?.sonAmeliyat, item?.sonKontrol].filter(Boolean).sort().pop() || '';
     const patch = {
       hasta: f.hasta.trim(),
       telefon: f.telefon,
@@ -195,9 +196,9 @@ function KartModal({ item, hasta, items, patients, doctors, cerrahId, onClose, o
       ...(f.sonrakiKontrol !== ilk.sonrakiKontrol
         ? {
             sonrakiKontrol: f.sonrakiKontrol,
-            sonrakiKontrolBaz: [item.sonAmeliyat, item.sonKontrol].sort().pop() || '',
+            sonrakiKontrolBaz: elleBaz,
             // Yeni gün geçmiş kontrolleri değiştirmesin
-            sabitlenecek: item.kontrolFilmleri?.kararHazir ? sabitlenecekKararlar(item.kontrolFilmleri.filmler) : [],
+            sabitlenecek: item.kontrolFilmleri?.kararHazir ? sabitlenecekKararlar(item.kontrolFilmleri.girdi, { elleTarih: f.sonrakiKontrol, elleBaz }) : [],
           }
         : {}),
       ...(f.ustYapiTarihi !== ilk.ustYapiTarihi

@@ -247,6 +247,7 @@ function asamaCoz({ asama: key, aile = '' }, metin, b) {
     !b.vakalar.some((v) => v.aile === 'implant') &&
     b.vakalar.some((v) => v.aile === 'hareketli');
   const istenenAile = hareketliOlcu ? 'hareketli' : aile || (/\bimp|abu?t?ment/.test(metin) || key === 'iyilesme' ? 'implant' : '');
+  const malzemeli = new Set(b.vakalar.filter((v) => v.material).map((v) => v.id));
   let adaylar = b.vakalar
     // Yalnız başlığı takılmış implantın malzemesi belli değildir: yazılan malzeme, yoksa varsayılan
     .map((v) => (v.material ? v : { ...v, material: ipucu?.[2] || VARSAYILAN_IMPLANT_MALZEME }))
@@ -259,11 +260,12 @@ function asamaCoz({ asama: key, aile = '' }, metin, b) {
         key === 'siradaki' || (key === 'prova' && PROVA_ASAMALARI.has(siradaki)) ? siradaki : key;
       const ad = hedef === 'prova' ? '' : asamaIslemi(v.material, hedef);
       const sirada = Boolean(siradaki) && ad === asamaIslemi(v.material, siradaki);
-      return { islem: ad, sirada, disler: sirada ? preset.siradakiDisler : [] };
+      const tahmin = v.aile === 'implant' && istenenAile !== 'implant' && !(malzemeli.has(v.id) && sirada);
+      return { islem: ad, sirada, disler: sirada ? preset.siradakiDisler : [], tahmin };
     })
     .filter((x) => x.islem);
   if (adaylar.some((x) => x.sirada)) adaylar = adaylar.filter((x) => x.sirada);
-  if (adaylar.length === 1) return { islem: adaylar[0].islem, disler: adaylar[0].disler };
+  if (adaylar.length === 1) return { islem: adaylar[0].islem, disler: adaylar[0].disler, tahmin: adaylar[0].tahmin };
   if (adaylar.length > 1 && key === 'iyilesme') return { islem: IYILESME_BASLIGI_ISLEM, disler: [] };
   if (adaylar.length > 1) return { neden: 'Hastanın birden fazla devam eden protezi var; hangisi olduğunu seçin.' };
 
@@ -281,6 +283,7 @@ function asamaCoz({ asama: key, aile = '' }, metin, b) {
     islem: ad,
     disler: implant && DISLERI_BELLI_ASAMALAR.has(key) ? b.ustYapisizImplantlar : [],
     varsayilanMalzeme: ipucu || key === 'iyilesme' ? '' : material,
+    tahmin: implant && istenenAile !== 'implant',
   };
 }
 
@@ -332,8 +335,9 @@ function parcaCoz(ham, b, tarife) {
  * @param metin    randevudaki ham metin
  * @param records  hastanın kayıtları (protez malzemesi, açık kanal ve implant dişleri buradan bulunur)
  * @param tarih    randevu tarihi; bu tarihten önce teslim edilmiş protez "simantasyon"da resimantasyon sayılır
- * @returns { islem, disler, adet, digerleri, varsayilanMalzeme, neden }
+ * @returns { islem, disler, adet, digerleri, varsayilanMalzeme, neden, tahmin }
  *   islem boşsa eşleşme yoktur · digerleri: metinde geçen öteki işlemler · neden: seçilememe açıklaması
+ *   tahmin: metin implant demiyor ve süren implant protezinin sıradaki işi de değil; implant olduğu varsayıldı
  */
 export function macrodentalIslemOner(metin, { records = [], tarife = [], tarih = '' } = {}) {
   const ham = String(metin || '').trim();
@@ -365,5 +369,6 @@ export function macrodentalIslemOner(metin, { records = [], tarife = [], tarih =
       ...new Set(sonuclar.filter((s) => s !== asil && s.islem !== asil.islem).map((s) => s.islem || s.ham)),
     ],
     varsayilanMalzeme: asil.varsayilanMalzeme || '',
+    ...(asil.tahmin ? { tahmin: true } : {}),
   };
 }

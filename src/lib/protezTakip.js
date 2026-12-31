@@ -58,6 +58,8 @@ export function randevuTuru(randevu, records = []) {
 export function takipRandevusu(a, records) {
   if (takibiBirakan(a) || !records.some((r) => isImplantPlacementProcedure(r.islem))) return a;
   const oneri = macrodentalIslemOner(a.islem, { records, tarih: a.tarih });
+  // Numarasız "ölçü" ya da "teslim" başka protezin olabilir: geciken kontrolü gizlemesin
+  if (oneri.tahmin) return a;
   const takip = { islem: oneri.islem, disNo: a.disNo || (oneri.disler || []).join(', ') };
   return takibiBirakan(takip) ? { ...a, takip } : a;
 }

@@ -509,7 +509,7 @@ export function hesaplaCerrahiDurum({
     const elleTarih = ISO.test(kart?.sonrakiKontrol || '') ? kart.sonrakiKontrol : '';
     const elleBaz = kart?.sonrakiKontrolBaz || '';
     const bitis = esas.map((g) => iyilesmeBitisi(g).hedef).sort().pop();
-    const zincir = kontrolZinciri({
+    const girdi = {
       ameliyatlar: ameliyatGunleri,
       bitis,
       disler: izlenenDisler,
@@ -518,11 +518,13 @@ export function hesaplaCerrahiDurum({
       elleTarih,
       elleBaz,
       todayIso,
-    });
+    };
+    const zincir = kontrolZinciri(girdi);
     const baz = [ameliyatGunleri.at(-1), zincir.sonKontrol].sort().pop();
     const elle = Boolean(elleTarih) && baz <= elleBaz;
     kontrolFilmleri = {
       ...zincir,
+      girdi, // kontrol günü elle değişirken geçmişi sabitlemek için (sabitlenecekKararlar)
       siradaki: surenler.length ? zincir.siradaki : '',
       elle,
       filmEksik: surenler.length > 0 && zincir.filmEksik,

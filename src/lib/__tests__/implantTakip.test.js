@@ -174,6 +174,20 @@ describe('takibin bırakılması', () => {
     expect(takipRandevusu(olcu, [])).toBe(olcu);
   });
 
+  it.each(['ölçü', 'total ölçü', 'teslim', 'simantasyon'])('implant yazmayan "%s" randevusu geciken kontrolü gizlemez', (ad) => {
+    for (const kayitlar of [[implant(), dikisAlindi], [implant(), dikisAlindi, kayit('b', '2027-01-15', BASLIK)]]) {
+      const a = randevu('2027-02-10', ad, '');
+      expect(takipRandevusu(a, kayitlar)).toBe(a);
+    }
+    const d = durum('2027-01-30', undefined, { appointments: [takipRandevusu(randevu('2027-02-10', ad, ''), [implant(), dikisAlindi])] });
+    expect(gorev(d, 'kontrol').durum).toBe('gecmis');
+  });
+
+  it.each(['2.ölçü', 'imp teslim', 'iyileşme başlığı', 'abutment ölçü'])('implantı açıkça yazan "%s" randevusu takibi bırakır', (ad) => {
+    const a = takipRandevusu(randevu('2027-02-10', ad, ''), [implant(), dikisAlindi]);
+    expect(durum('2027-01-30', undefined, { appointments: [a] }).kontrolFilmleri.birakildi).toBe(true);
+  });
+
   it('süren protezin serbest yazılmış provası öteki implantın takibini bırakmaz', () => {
     const kayitlar = [
       kayit('e', '2026-08-01', CERRAHI_ISLEM.implant, '46'),

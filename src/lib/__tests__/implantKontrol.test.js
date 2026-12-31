@@ -159,12 +159,73 @@ describe('ilkVeSonFilm', () => {
   });
 });
 
-describe('sabitlenecekKararlar', () => {
-  it('yalnızca kararı olmayan ara ve kontrol filmlerini sabitler', () => {
+describe('kontrol gününün elle değişmesi geçmişi değiştirmez', () => {
+  // Kaydetme akışı: filmler o anki durumlarıyla sabitlenir, sonra yeni gün (ve varsa kontrol kaydı) işlenir
+  const kaydet = (girdi, { elleTarih, elleBaz, kayit = '' }) => {
+    const kararlar = new Map(sabitlenecekKararlar(girdi, { elleTarih, elleBaz, kayit }).map((k) => [k.filmId, k.karar]));
+    return {
+      ...girdi,
+      filmler: girdi.filmler.map((f) => ({ ...f, karar: kararlar.get(f.id) || f.karar })),
+      kayitlar: kayit ? [...girdi.kayitlar, kayit] : girdi.kayitlar,
+      elleTarih,
+      elleBaz,
+    };
+  };
+  const girdi = (filmler, ek = {}) => ({
+    ameliyatlar: ['2026-12-26'], bitis: '2027-06-26', disler: [36], filmler, kayitlar: [], elleTarih: '', elleBaz: '', todayIso: '2027-03-01', ...ek,
+  });
+  const gunler = (g) => kontrolZinciri(g).kontroller.map((k) => k.tarih);
+
+  it('aynı kontrolün iki filmi, iki ziyaret sonra da tek kontroldür', () => {
+    const ocak = [film('2027-01-20'), film('2027-01-26')];
+    const ilk = kaydet(girdi(ocak, { todayIso: '2027-01-26' }), { elleTarih: '2027-03-01', elleBaz: '2027-01-26', kayit: '2027-01-26' });
+    const ikinci = { ...ilk, filmler: [...ilk.filmler, film('2027-03-01')], todayIso: '2027-03-01' };
+    const son = kaydet(ikinci, { elleTarih: '2027-03-20', elleBaz: '2027-03-01', kayit: '2027-03-01' });
+    expect(gunler(son)).toHaveLength(2);
+    expect(kontrolZinciri(son)).toMatchObject({ siradaki: '2027-03-20', filmEksik: false });
+  });
+
+  it('sonradan girilen eski kontrol kaydı, sonraki filmi kontrol olmaktan çıkarmaz', () => {
+    const subat = film('2027-02-26');
+    const son = kaydet(girdi([film('2027-01-26'), subat]), { elleTarih: '2027-04-05', elleBaz: '2027-02-26', kayit: '2027-01-20' });
+    expect(kontrolZinciri(son)).toMatchObject({ sonKontrol: '2027-02-26', filmEksik: false, siradaki: '2027-04-05' });
+  });
+
+  it('karar tablosu olmasa da önceki kontroller durur', () => {
+    const z = kontrolZinciri(girdi([film('2027-01-26'), film('2027-02-26')], { elleTarih: '2027-04-10', elleBaz: '2027-02-26' }));
+    expect(z.kontroller.map((k) => k.tarih)).toEqual(['2027-01-26', '2027-02-26']);
+    expect(z.siradaki).toBe('2027-04-10');
+  });
+
+  it('otomatik kuralın zaten aynı sonucu verdiği filme karar yazılmaz', () => {
+    const g = girdi([film('2026-12-26'), film('2027-01-10'), film('2027-01-26')]);
+    expect(sabitlenecekKararlar(g, { elleTarih: '2027-03-10', elleBaz: '2027-01-26' })).toEqual([]);
+  });
+
+  it('yeni günle durumu değişecek ara film ve önceki elle güne göre sayılmış film sabitlenir', () => {
     const ara = film('2027-01-10');
-    const kontrol = film('2027-01-26');
-    const { filmler } = zincir([film('2026-12-26'), ara, kontrol, film('2027-01-12', { karar: 'sayma' })]);
-    expect(sabitlenecekKararlar(filmler)).toEqual([{ filmId: ara.id, karar: 'sayma' }, { filmId: kontrol.id, karar: 'say' }]);
-    expect(sabitlenecekKararlar(filmler, '2027-01-19')).toEqual([{ filmId: ara.id, karar: 'sayma' }]);
+    expect(sabitlenecekKararlar(girdi([ara], { todayIso: '2027-01-11' }), { elleTarih: '2027-01-12', elleBaz: '2026-12-26' }))
+      .toEqual([{ filmId: ara.id, karar: 'sayma' }]);
+    const erken = film('2027-01-10');
+    const g = girdi([erken], { elleTarih: '2027-01-12', elleBaz: '2026-12-26' });
+    expect(gunler(g)).toEqual(['2027-01-10']);
+    expect(sabitlenecekKararlar(g, { elleTarih: '2027-03-05', elleBaz: '2027-01-10' })).toEqual([{ filmId: erken.id, karar: 'say' }]);
+  });
+
+  it('aynı kayda bağlı erken filmlerden yalnızca biri sabitlenir, kontrol bölünmez', () => {
+    // İlk kontrol elle 20 Ocak'a alınmış; 5 ve 8 Ocak filmleri 10 Ocak kaydına bağlı
+    const g = girdi([film('2027-01-05'), film('2027-01-08')], { elleTarih: '2027-01-20', elleBaz: '2026-12-26', kayitlar: ['2027-01-10'] });
+    const son = kaydet(g, { elleTarih: '2027-03-05', elleBaz: '2027-01-10' });
+    expect(gunler(son)).toHaveLength(1);
+    const ayniGun = [film('2027-01-10'), film('2027-01-10')];
+    const h = girdi(ayniGun, { elleTarih: '2027-01-12', elleBaz: '2026-12-26' });
+    const yeni = { elleTarih: '2027-03-05', elleBaz: '2027-01-10' };
+    expect(sabitlenecekKararlar(h, yeni)).toHaveLength(1);
+    expect(kontrolZinciri(kaydet(h, yeni)).filmler.map((f) => f.kontrolNo)).toEqual([1, 1]);
+  });
+
+  it('elle kararı olan filme dokunulmaz', () => {
+    const g = girdi([film('2027-01-10', { karar: 'sayma' })], { todayIso: '2027-01-11' });
+    expect(sabitlenecekKararlar(g, { elleTarih: '2027-01-12', elleBaz: '2026-12-26' })).toEqual([]);
   });
 });

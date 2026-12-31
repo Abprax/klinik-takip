@@ -57,7 +57,9 @@ export function kontrolZinciri({
   const kontroller = [];
   const son = () => kontroller.at(-1);
   const yakin = (a, b) => gunFarki(a, b) <= KONTROL_ERKEN_GUN;
-  const beklenen = () => (elleTarih && baz <= elleBaz ? elleTarih : aralikEkle(baz, ARALIK));
+  // Elle verilen gün, verildiği günden önceki filmlere uygulanmaz: geçmiş kontroller değişmez
+  const beklenen = (filmGunu = '') =>
+    elleTarih && baz <= elleBaz && (!filmGunu || filmGunu > elleBaz) ? elleTarih : aralikEkle(baz, ARALIK);
   const bagla = (film, kontrol) => {
     film.durum = 'kontrol';
     film.kontrolNo = kontrol.no;
@@ -84,7 +86,7 @@ export function kontrolZinciri({
       bagla(film, son());
     } else if (tarih >= bitis && film.karar !== 'say') {
       film.durum = 'sureSonu';
-    } else if (sayilir && (film.karar === 'say' || tarih >= gunEkle(beklenen(), -KONTROL_ERKEN_GUN))) {
+    } else if (sayilir && (film.karar === 'say' || tarih >= gunEkle(beklenen(tarih), -KONTROL_ERKEN_GUN))) {
       bagla(film, kontrolAc(tarih));
       araFilmler = [];
     } else if (sayilir) {
@@ -112,10 +114,28 @@ export function ilkVeSonFilm(filmler) {
 }
 
 /**
- * Kontrol günü elle değişmeden önce filmlerin o anki durumu karar olarak saklanır; yeni tarih geçmişi değiştirmez.
- * once verilirse yalnızca o günden önceki filmler sabitlenir.
+ * Kontrol günü elle değişince (ya da kayıtla birlikte yeni gün verilince) durumu değişecek geçmiş filmler için
+ * saklanacak kararlar; yeni gün geçmiş kontrolleri değiştirmez. Aynı kontrolün filmlerinden yalnızca biri "say" olur.
+ * girdi: kontrolZinciri girdisi · kayit: aynı anda girilen "Kontrol Muayenesi" günü
  */
-export const sabitlenecekKararlar = (filmler, once = '') =>
-  (filmler || [])
-    .filter((f) => !f.karar && ['kontrol', 'ara'].includes(f.durum) && (!once || f.filmTarihi < once))
-    .map((f) => ({ filmId: f.id, karar: f.durum === 'kontrol' ? 'say' : 'sayma' }));
+export function sabitlenecekKararlar(girdi, { elleTarih = '', elleBaz = '', kayit = '' }) {
+  const temel = kayit ? { ...girdi, kayitlar: [...girdi.kayitlar, kayit] } : girdi;
+  const onceki = kontrolZinciri(temel).filmler;
+  const kararlar = new Map();
+  for (;;) {
+    const filmler = temel.filmler.map((f) => ({ ...f, karar: kararlar.get(f.id) || f.karar }));
+    const sayilan = new Set(
+      kontrolZinciri({ ...temel, filmler, elleTarih, elleBaz })
+        .filmler.filter((f) => f.durum === 'kontrol')
+        .map((f) => f.id)
+    );
+    const duran = new Set(onceki.filter((f) => sayilan.has(f.id)).map((f) => f.kontrolNo));
+    const bekleyen = onceki.filter((f) => !f.karar && !kararlar.has(f.id));
+    const sayma = bekleyen.find((f) => f.durum === 'ara' && sayilan.has(f.id));
+    const dusen = bekleyen.filter((f) => f.durum === 'kontrol' && !duran.has(f.kontrolNo));
+    // Son günün ilk filmi: aynı günün sonraki filmleri kendiliğinden aynı kontrole bağlanır
+    const say = dusen.find((f) => f.filmTarihi === dusen.at(-1).filmTarihi);
+    if (!sayma && !say) return [...kararlar].map(([filmId, karar]) => ({ filmId, karar }));
+    kararlar.set((sayma || say).id, sayma ? 'sayma' : 'say');
+  }
+}

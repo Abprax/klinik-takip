@@ -90,7 +90,7 @@ import {
   ondalikSayi,
 } from './cerrahi';
 import { katalogBirlestir, ogrenilecekler, refDuzelt } from './implantKatalog';
-import { KONTROL_ERKEN_GUN, sabitlenecekKararlar } from './implantKontrol';
+import { sabitlenecekKararlar } from './implantKontrol';
 import { hesaplaOdemeDurumu, tahsilatToplami } from './odemeTakip';
 import { gecerliKontrol, primsizNot } from './primListesi';
 import { primsizDonemde } from './primsizDonem';
@@ -10251,18 +10251,19 @@ export async function saveCerrahiKontrol({ item, islem, tarih, doktorId, disNo =
     not,
   });
   if (sonrakiKontrol) {
+    const elleBaz = [tarih, item.sonKontrol || ''].sort().pop();
     try {
       await saveCerrahiKart({
         hasta: item.hasta,
         ...(item.kartId ? {} : { asama: 'takip' }),
         sonrakiKontrol,
-        sonrakiKontrolBaz: [tarih, item.sonKontrol || ''].sort().pop(),
-        // Bu kontrolün filmi olabilecek son günlerin filmleri sabitlenmez, kayda bağlanabilsin
+        sonrakiKontrolBaz: elleBaz,
         sabitlenecek: item.kontrolFilmleri?.kararHazir
-          ? sabitlenecekKararlar(
-              item.kontrolFilmleri.filmler,
-              islem === CERRAHI_ISLEM.kontrol ? gunEkle(tarih, -KONTROL_ERKEN_GUN) : ''
-            )
+          ? sabitlenecekKararlar(item.kontrolFilmleri.girdi, {
+              elleTarih: sonrakiKontrol,
+              elleBaz,
+              kayit: islem === CERRAHI_ISLEM.kontrol ? tarih : '',
+            })
           : [],
       });
     } catch (err) {
