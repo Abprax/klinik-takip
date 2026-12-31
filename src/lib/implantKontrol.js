@@ -7,7 +7,6 @@ import { parseRecordTeeth } from './utils.js';
 /** Film, kontrol gününden en çok bu kadar gün önce çekildiyse o kontrolü kapatır; kayıtla film arasındaki pay da budur */
 export const KONTROL_ERKEN_GUN = 7;
 const ARALIK = '1a';
-const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const SIRA = { ameliyat: 0, film: 1, kayit: 2 };
 
 /** Panoramik, tomografi ve (başka dişe ait değilse) periapikal kendiliğinden sayılır */
@@ -30,7 +29,8 @@ export function kontrolZinciri({
   todayIso,
 }) {
   const ilk = [...ameliyatlar].sort()[0] || '';
-  const gecerli = (tarih) => Boolean(ilk) && ISO.test(tarih || '') && tarih >= ilk && tarih <= todayIso;
+  // Takvimde olmayan gün (31 Şubat) gunEkle'de başka güne kayar, yazıldığı gibi dönmez
+  const gecerli = (tarih) => Boolean(ilk && tarih) && gunEkle(tarih, 0) === tarih && tarih >= ilk && tarih <= todayIso;
   const olaylar = [
     ...ameliyatlar.map((tarih) => ({ tip: 'ameliyat', tarih })),
     ...filmler

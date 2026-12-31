@@ -74,6 +74,10 @@ describe('film kontrolü kapatır', () => {
 
   it('tarihi boş, bozuk ya da ileri olan film yok sayılır', () => {
     expect(zincir([film(''), film('Belirsiz'), film(null), film('2027-05-05')]).filmler).toEqual([]);
+    const sonra = { todayIso: '2027-03-10' };
+    expect(zincir([film('2027-02-31'), film('2027-02-29'), film('2027-13-01'), film('2027-01-00')], sonra).filmler).toEqual([]);
+    expect(zincir([], { ...sonra, kayitlar: ['2027-02-31'] }).kontroller).toEqual([]);
+    expect(zincir([film('2027-02-28')], sonra).filmler).toHaveLength(1);
   });
 });
 
