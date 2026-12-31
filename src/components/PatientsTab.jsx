@@ -1203,6 +1203,7 @@ export default function PatientsTab({
           hastaAdi={d.hastaAdi}
           doktorId={profile.doktorId || ''}
           records={d.records}
+          odontogramMap={odoMap}
           doctors={doctors}
           onEditRecord={onEditRecord}
           onAddForVaka={(v) => {
@@ -1371,6 +1372,8 @@ export default function PatientsTab({
           <AnamnezKlinikSecimModal
             open
             record={klinikSecKaydi}
+            odontogramMap={odoMap}
+            hareketliCizim={hareketliCizim}
             hastaAdi={d.hastaAdi}
             defaultDoktorId={profile.doktorId || ''}
             doctors={doctors}

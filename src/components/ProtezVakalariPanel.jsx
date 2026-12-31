@@ -1213,6 +1213,7 @@ export default function ProtezVakalariPanel({
   doktorId = '',
   implantlar = [],
   records = [],
+  odontogramMap = {},
   doctors = [],
   onEditRecord = null,
   onAddForVaka = null,
@@ -1321,6 +1322,8 @@ export default function ProtezVakalariPanel({
         <AnamnezKlinikSecimModal
           open
           record={secKaydi}
+          odontogramMap={odontogramMap}
+          hareketliCizim={hareketliProtezCizimi(data, odontogramMap)}
           hastaAdi={hastaAdi}
           defaultDoktorId={doktorId}
           doctors={doctors}

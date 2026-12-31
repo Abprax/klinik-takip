@@ -3,7 +3,7 @@ import { X } from 'lucide-react';
 import { splitAnamnezToClinic } from '../lib/api';
 import { FDI_PRIMARY_LOWER, FDI_PRIMARY_UPPER } from '../lib/constants';
 import { tekTekDisler } from '../lib/protezVakalari';
-import { computePatientOdontogram, formatDateTR, formatDoctorName, sortTeethFdi, toIsoDateLocal } from '../lib/utils';
+import { formatDateTR, formatDoctorName, sortTeethFdi, toIsoDateLocal } from '../lib/utils';
 import DoctorSelect from './DoctorSelect';
 import Odontogram from './Odontogram';
 
@@ -12,11 +12,13 @@ const IKINCIL_BTN =
 
 /**
  * Anamnez kaydındaki dişlerden klinikte yapılanları tarih grupları halinde seçtirir.
- * Şema yalnız bu kayıttan çizilir: hastanın diğer işlemleri görünmez.
+ * Şema hastanın dentagramıyla aynı çizilir (köprü gövdesi, eksik diş, protez); yalnız bu kaydın dişleri seçilir.
  */
 export default function AnamnezKlinikSecimModal({
   open,
   record,
+  odontogramMap = {},
+  hareketliCizim = null,
   hastaAdi,
   defaultDoktorId = '',
   doctors = [],
@@ -27,7 +29,6 @@ export default function AnamnezKlinikSecimModal({
   showToast,
 }) {
   const disler = useMemo(() => sortTeethFdi(tekTekDisler(record?.islem, record?.disNo)), [record]);
-  const harita = useMemo(() => computePatientOdontogram(record ? [record] : []), [record]);
   const [gruplar, setGruplar] = useState([]);
   const [secili, setSecili] = useState(() => (disler.length === 1 ? disler : []));
   const [tarih, setTarih] = useState('');
@@ -135,7 +136,9 @@ export default function AnamnezKlinikSecimModal({
               </div>
               <Odontogram
                 bare
-                odontogramMap={harita}
+                odontogramMap={odontogramMap}
+                protezBantlari={hareketliCizim?.bantlar || null}
+                destekIsaretleri={hareketliCizim?.destek || {}}
                 selectedTeeth={secili}
                 allowedTeeth={disler}
                 assignedTeeth={atanan}
