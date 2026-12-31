@@ -103,6 +103,14 @@ export function kontrolZinciri({
   };
 }
 
+/** En sık karşılaştırma: ameliyat filmi ile son kontrol (ya da süre sonu) filmi; yoksa ilk ve son film */
+export function ilkVeSonFilm(filmler) {
+  const sonuncu = (...durumlar) => filmler.filter((f) => durumlar.includes(f.durum)).at(-1);
+  const ilk = sonuncu('ameliyat') || filmler[0];
+  const son = sonuncu('kontrol', 'sureSonu') || filmler.at(-1);
+  return filmler.indexOf(ilk) < filmler.indexOf(son) ? [ilk, son] : [filmler[0], filmler.at(-1)];
+}
+
 /**
  * Kontrol günü elle değişmeden önce filmlerin o anki durumu karar olarak saklanır; yeni tarih geçmişi değiştirmez.
  * once verilirse yalnızca o günden önceki filmler sabitlenir.

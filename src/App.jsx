@@ -73,6 +73,7 @@ import {
   getBirlikteAdaylari,
   getPlanliKardesRandevular,
   saveCerrahiKart,
+  setImplantFilmKarari,
   saveShift,
   updateRecord,
 } from './lib/api';
@@ -1657,7 +1658,7 @@ export default function App() {
   };
 
   // Cerrahi ekranlarındaki bütün düğmeler: pencere açanlar, randevu ve onay isteyenler
-  const handleCerrahiAction = (tur, item = null, ek = {}) => {
+  const handleCerrahiAction = async (tur, item = null, ek = {}) => {
     // Cerrahi listesinden: gün ve cerrah hazır, hasta ve işlem pencerede seçilir
     if (tur === 'listeRandevu') {
       setApptModalState({
@@ -1681,6 +1682,19 @@ export default function App() {
         defaultIslem: t.islem,
         defaultDisNo: t.disNo,
       });
+      return;
+    }
+    if (tur === 'filmKarar') {
+      showLoading('Kaydediliyor...');
+      try {
+        const res = await setImplantFilmKarari(ek.filmId, ek.karar);
+        await loadCerrahi();
+        showToast(res.message, 'success');
+      } catch (err) {
+        showToast(err.message || 'Film kararı kaydedilemedi.', 'error');
+      } finally {
+        hideLoading();
+      }
       return;
     }
     if (tur !== 'kapat' && tur !== 'sil') {

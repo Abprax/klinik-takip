@@ -3,6 +3,7 @@ import DisSemasi from './DisSemasi';
 import { implantOlcuMetni } from '../lib/cerrahi';
 import { useRole } from '../lib/role';
 import { formatDisNoFdi, formatDateTR, isImplantPlacementProcedure } from '../lib/utils';
+import KontrolFilmleri from './KontrolFilmleri';
 import { BilgiBadge, BTN_ANA, BTN_SADE, CerrahiActions, CerrahiAsamaBadge, GorevBadge } from './CerrahiShared';
 
 const TOMO = { istendi: 'Tomo istendi', var: 'Tomo var' };
@@ -50,7 +51,16 @@ function ImplantTablosu({ implantlar, eski = false }) {
 }
 
 /** Hasta kartındaki cerrahi bölümü */
-export default function CerrahiPanel({ item, klinikAdi, tabloHazir = true, onAction }) {
+export default function CerrahiPanel({
+  item,
+  klinikAdi,
+  tabloHazir = true,
+  todayIso,
+  filmUrlCache = {},
+  onEnsureFilmUrl,
+  onOpenLightbox,
+  onAction,
+}) {
   const { isDoctor } = useRole();
   const yazabilir = !isDoctor && tabloHazir;
   const eskiler = item.implantlar.filter((i) => i.eski);
@@ -155,6 +165,19 @@ export default function CerrahiPanel({ item, klinikAdi, tabloHazir = true, onAct
             </div>
           ))}
         </div>
+      )}
+
+      {item.kontrolFilmleri && (
+        <KontrolFilmleri
+          key={item.hasta}
+          item={item}
+          todayIso={todayIso}
+          yazabilir={yazabilir}
+          filmUrlCache={filmUrlCache}
+          onEnsureFilmUrl={onEnsureFilmUrl}
+          onOpenLightbox={onOpenLightbox}
+          onAction={onAction}
+        />
       )}
 
       {item.ameliyatlar.map((a) => (

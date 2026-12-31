@@ -183,6 +183,8 @@ Kurallar:
 - [ ] **Step 4:** `npx vitest run`, `npm run build` → hatasız. Sahte veriyle masaüstü ve telefon genişliğinde ekran görüntüsü al, Neon'a gönder, düzeltmelerini uygula.
 - [ ] **Step 5:** Commit: `feat(cerrahi): kontrol filmi şeridi ve yan yana karşılaştırma`
 
+**Tasarım sonucu (Gemini Neon, 2 tur + ekran görüntüsü kontrolü):** yatay kaydırılan film şeridi, en yeni film sağda ve ilk açılışta oraya kayar; film kartında durum rozeti, "+31 gün", küçük resim (`object-contain`) ve tek elle müdahale düğmesi; film eksik amber, geciken kontrol gül, bırakılmış takip gri `PauseCircle`; sıradaki kontrol kesik çizgili kart. "Başlangıç ↔ Son" tek dokunuşla, "Film Seç" iki film seçerek karşılaştırır. Karşılaştırma penceresi geniş ekranda yan yana, dar ekranda alt alta; görüntüleyicinin dar araç çubuğunda tam ekran düğmesi hep görünür. Hiç film yokken sıradaki kontrol kartı telefonda tam genişlik.
+
 ### Task 7: Canlıya alma
 
 - [ ] **Step 1:** Tam yedek al (`backups/pre-implant-film-<tarih>`), satır sayılarını canlıyla karşılaştır.

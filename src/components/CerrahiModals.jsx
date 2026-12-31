@@ -150,7 +150,7 @@ function kartForm(item, hasta, cerrahId) {
     implantSayisi: item?.implantSayisi ? String(item.implantSayisi) : '',
     marka: item?.marka || '',
     tomo: item?.tomo || '',
-    sonrakiKontrol: elle(['kontrol'])?.tarih || '',
+    sonrakiKontrol: item?.kontrolFilmleri?.elle ? item.kontrolFilmleri.siradaki : '',
     ustYapiTarihi: elle(['ust_yapi', 'implant'])?.tarih || '',
     not: item?.not || '',
   };

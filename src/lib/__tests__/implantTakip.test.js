@@ -69,6 +69,8 @@ describe('film aylık kontrolü kapatır', () => {
   it('elle verilen kontrol günü zincire işlenir', () => {
     const kart = { id: 'c', asama: 'takip', sonrakiKontrol: '2027-02-10', sonrakiKontrolBaz: AMELIYAT };
     expect(gorev(durum('2027-01-10', undefined, { kart }), 'kontrol')).toMatchObject({ tarih: '2027-02-10', elle: true });
+    expect(durum('2027-01-06', [implant()], { kart }).kontrolFilmleri).toMatchObject({ siradaki: '2027-02-10', elle: true });
+    expect(durum('2027-01-10').kontrolFilmleri.elle).toBe(false);
     const sonra = durum('2027-02-12', undefined, { kart, filmler: [film('2027-02-10')] });
     expect(gorev(sonra, 'kontrol')).toMatchObject({ tarih: '2027-03-10', elle: false });
   });

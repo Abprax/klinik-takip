@@ -9535,7 +9535,7 @@ export async function getCerrahiData() {
     fetchAllRows(() =>
       supabase
         .from('filmler')
-        .select('id, hasta, film_tarihi, film_saati, film_turu, dis_no, storage_provider, storage_path, thumb_path')
+        .select('*')
         .order('id')
     ),
     fetchAllRows(() => supabase.from('implant_film_kararlari').select('film_id, karar').order('id')),

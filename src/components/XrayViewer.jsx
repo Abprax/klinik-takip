@@ -72,6 +72,7 @@ export default function XrayViewer({
   filmType = '',
   film = null,
   onEnsureFilmUrl,
+  compact = false, // dar alanda (karşılaştırma): tek satır araç çubuğu, kopyala / kaydet yok
   className = '',
   emptyText = 'Görsel yükleniyor...',
 }) {
@@ -402,6 +403,8 @@ export default function XrayViewer({
       active ? 'bg-teal-500 text-slate-950' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
     }`;
 
+  const dar = compact && !fullscreen;
+  const yaziCls = dar ? 'hidden 2xl:inline' : 'hidden sm:inline';
   const cursorCls = mode === 'pan' ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair';
 
   return (
@@ -412,10 +415,16 @@ export default function XrayViewer({
           : `always-dark flex flex-col bg-slate-950 overflow-hidden ${className}`
       }
     >
-      <div className="flex flex-wrap items-center gap-1.5 px-2 py-1.5 bg-slate-900 border-b border-slate-800">
+      <div
+        className={`flex items-center gap-1.5 px-2 py-1.5 bg-slate-900 border-b border-slate-800 ${
+          dar ? 'flex-nowrap shrink-0' : 'flex-wrap'
+        }`}
+      >
+        {/* Dar görünümde araçlar kayar, tam ekran düğmesi hep görünür */}
+        <div className={dar ? 'flex flex-1 min-w-0 items-center gap-1.5 py-px overflow-x-auto [scrollbar-width:none] [&>*]:shrink-0' : 'contents'}>
         <button type="button" onClick={() => setMode('pan')} className={toolBtn(mode === 'pan')} title="Kaydır / yakınlaştır">
           <Hand className="w-4 h-4" />
-          <span className="hidden sm:inline">Kaydır</span>
+          <span className={yaziCls}>Kaydır</span>
         </button>
         <button
           type="button"
@@ -435,7 +444,7 @@ export default function XrayViewer({
           className={`${toolBtn(mode === 'calibrate')} ${!mmPerPx && mode !== 'calibrate' ? 'ring-1 ring-amber-400/70' : ''}`}
           title="Uzunluğu bilinen bir nesne (ör. mevcut implant) üzerine çizip mm değerini girin"
         >
-          Kalibre{calibSource === 'film' ? ' ✓' : calibSource === 'device' ? ' ✓ (cihaz)' : ''}
+          Kalibre{calibSource === 'film' ? ' ✓' : calibSource === 'device' ? (dar ? ' ✓' : ' ✓ (cihaz)') : ''}
         </button>
         {measures.length > 0 && (
           <>
@@ -453,7 +462,7 @@ export default function XrayViewer({
         <button type="button" onClick={() => zoomCenter(1 / 1.3)} className={toolBtn(false)} title="Uzaklaştır">
           <ZoomOut className="w-4 h-4" />
         </button>
-        <span className="text-xs font-semibold text-slate-300 tabular-nums w-11 text-center">{zoomPct}%</span>
+        <span className={`text-xs font-semibold text-slate-300 tabular-nums w-11 text-center${dar ? ' hidden sm:inline' : ''}`}>{zoomPct}%</span>
         <button type="button" onClick={() => zoomCenter(1.3)} className={toolBtn(false)} title="Yakınlaştır">
           <ZoomIn className="w-4 h-4" />
         </button>
@@ -465,15 +474,15 @@ export default function XrayViewer({
 
         <button type="button" onClick={() => setShowAdjust((v) => !v)} className={`${toolBtn(showAdjust)} ${adjusted && !showAdjust ? 'ring-1 ring-teal-400/70' : ''}`} title="Parlaklık / kontrast">
           <SlidersHorizontal className="w-4 h-4" />
-          <span className="hidden sm:inline">Ayar</span>
+          <span className={yaziCls}>Ayar</span>
         </button>
         <button type="button" onClick={() => setInvert((v) => !v)} className={toolBtn(invert)} title="Negatif (ters çevir)">
           <Contrast className="w-4 h-4" />
-          <span className="hidden sm:inline">Negatif</span>
+          <span className={yaziCls}>Negatif</span>
         </button>
 
         {/* Android uygulamasının WebView'i dosya indirmeyi desteklemiyor */}
-        {src && !isAndroidNative() && (
+        {src && !compact && !isAndroidNative() && (
           <>
             <span className="w-px h-5 bg-slate-700 mx-0.5" />
             <button
@@ -503,15 +512,18 @@ export default function XrayViewer({
             {dosyaMesaji.text}
           </span>
         )}
+        </div>
 
-        <button
-          type="button"
-          onClick={() => setFullscreen((v) => !v)}
-          className={`${toolBtn(false)} ml-auto`}
-          title={fullscreen ? 'Tam ekrandan çık (Esc)' : 'Tam ekran'}
-        >
-          {fullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-        </button>
+        <div className={dar ? 'shrink-0 pl-1.5 border-l border-slate-800' : 'ml-auto'}>
+          <button
+            type="button"
+            onClick={() => setFullscreen((v) => !v)}
+            className={toolBtn(false)}
+            title={fullscreen ? 'Tam ekrandan çık (Esc)' : 'Tam ekran'}
+          >
+            {fullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+          </button>
+        </div>
       </div>
 
       {showAdjust && (

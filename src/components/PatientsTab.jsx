@@ -883,6 +883,10 @@ export default function PatientsTab({
             item={cerrahiItem}
             klinikAdi={cerrahiData.klinikAdi}
             tabloHazir={cerrahiData.tabloHazir}
+            todayIso={cerrahiData.todayIso}
+            filmUrlCache={filmUrlCache}
+            onEnsureFilmUrl={onEnsureFilmUrl}
+            onOpenLightbox={onOpenLightbox}
             onAction={onCerrahiAction}
           />
         )}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { kontrolZinciri, sabitlenecekKararlar } from '../implantKontrol';
+import { ilkVeSonFilm, kontrolZinciri, sabitlenecekKararlar } from '../implantKontrol';
 
 let sira = 0;
 const film = (filmTarihi, ek = {}) => ({
@@ -142,6 +142,20 @@ describe('kontrol günü', () => {
     const z = zincir([film('2027-01-26')], { ameliyatlar: ['2027-02-01', '2026-12-26'], bitis: '2027-05-01', todayIso: '2027-02-10' });
     expect(z.kontroller.map((k) => [k.no, k.tarih])).toEqual([[1, '2027-01-26']]);
     expect(z.siradaki).toBe('2027-03-01');
+  });
+});
+
+describe('ilkVeSonFilm', () => {
+  const sec = (...filmler) => ilkVeSonFilm(zincir(filmler, { todayIso: '2027-04-10' }).filmler).map((f) => f.filmTarihi);
+
+  it('ameliyat filmini son kontrol filmiyle eşler, sonraki ara filmi atlar', () => {
+    expect(sec(film('2026-12-26'), film('2027-01-26'), film('2027-02-26'), film('2027-03-01'))).toEqual(['2026-12-26', '2027-02-26']);
+    expect(sec(film('2026-12-26'), film('2027-01-26'), film('2027-04-01'))).toEqual(['2026-12-26', '2027-04-01']);
+  });
+
+  it('ameliyat ya da kontrol filmi yoksa ilk ve son filmi alır', () => {
+    expect(sec(film('2027-01-05'), film('2027-01-10'))).toEqual(['2027-01-05', '2027-01-10']);
+    expect(sec(film('2027-01-26'), film('2027-01-28'))).toEqual(['2027-01-26', '2027-01-28']);
   });
 });
 

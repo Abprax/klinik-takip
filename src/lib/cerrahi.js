@@ -519,9 +519,12 @@ export function hesaplaCerrahiDurum({
       elleBaz,
       todayIso,
     });
+    const baz = [ameliyatGunleri.at(-1), zincir.sonKontrol].sort().pop();
+    const elle = Boolean(elleTarih) && baz <= elleBaz;
     kontrolFilmleri = {
       ...zincir,
       siradaki: surenler.length ? zincir.siradaki : '',
+      elle,
       filmEksik: surenler.length > 0 && zincir.filmEksik,
       ameliyatTarihi: ameliyatGunleri[0],
       disler: izlenenDisler,
@@ -531,13 +534,12 @@ export function hesaplaCerrahiDurum({
       kararHazir,
     };
     if (kontrolFilmleri.siradaki && !gorevler.some((g) => g.tur === 'dikis')) {
-      const baz = [ameliyatGunleri.at(-1), zincir.sonKontrol].sort().pop();
       ekle({
         tur: 'kontrol',
         kaynak: baz,
         dis: '',
         bekleyenDis: surenler.some((g) => g.dis.length === 0) ? '' : surenler.flatMap((g) => g.dis).join(', '),
-        elle: Boolean(elleTarih) && baz <= elleBaz,
+        elle,
         tarih: zincir.siradaki,
         son: zincir.siradaki,
         haber: 3,
