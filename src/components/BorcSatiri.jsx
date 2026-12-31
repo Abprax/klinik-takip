@@ -199,10 +199,12 @@ function Hucre({ alt = '', children }) {
   );
 }
 
-function Soz({ hesap, todayIso, acik, onToggle }) {
+/** Ödeme sözü rozeti / "+ Söz ekle" düğmesi. Borçlar satırı ve ödeme kartı kullanır; readOnly = yalnızca görüntüler */
+export function Soz({ hesap, todayIso, acik, onToggle, readOnly = false }) {
   const { soz } = hesap;
   const ortak = { type: 'button', onClick: onToggle, 'aria-expanded': acik };
   if (!soz) {
+    if (readOnly) return null;
     return (
       <div>
         <button
@@ -216,14 +218,21 @@ function Soz({ hesap, todayIso, acik, onToggle }) {
     );
   }
   const tarih = kisaTarih(soz.tarih, todayIso);
-  return (
-    <button {...ortak} title="Sözü düzenle" className="max-w-full min-w-0 text-left flex flex-wrap items-center gap-x-1.5 xl:block hover:opacity-80 transition">
+  const duzen = 'max-w-full min-w-0 text-left flex flex-wrap items-center gap-x-1.5 xl:block';
+  const icerik = (
+    <>
       {soz.gecti ? (
         <Rozet Icon={AlertTriangle} renk="kirmizi">Söz geçti · {tarih}</Rozet>
       ) : (
         <Rozet Icon={CalendarClock} renk="sari">Söz: {soz.gun === 0 ? 'Bugün' : tarih}</Rozet>
       )}
       {soz.not && <span className="block text-xs text-slate-500 truncate xl:mt-0.5" title={soz.not}>{soz.not}</span>}
+    </>
+  );
+  if (readOnly) return <div className={duzen}>{icerik}</div>;
+  return (
+    <button {...ortak} title="Sözü düzenle" className={`${duzen} hover:opacity-80 transition`}>
+      {icerik}
     </button>
   );
 }
@@ -257,7 +266,7 @@ function aySonu(iso) {
   return `${iso.slice(0, 7)}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`;
 }
 
-function SozFormu({ hesap, todayIso, onKaydet, onKaldir, onVazgec }) {
+export function SozFormu({ hesap, todayIso, onKaydet, onKaldir, onVazgec, className = 'border-t px-4 sm:px-5' }) {
   const { soz } = hesap;
   const [tarih, setTarih] = useState(soz?.tarih || '');
   const [not, setNot] = useState(soz?.not || '');
@@ -277,7 +286,7 @@ function SozFormu({ hesap, todayIso, onKaydet, onKaldir, onVazgec }) {
         if (gecerli) calistir(() => onKaydet(hesap, { tarih, not }));
       }}
       onKeyDown={(e) => e.key === 'Escape' && onVazgec()}
-      className="bg-amber-50/70 border-t border-amber-200 px-4 sm:px-5 py-2.5 flex flex-wrap items-center gap-2"
+      className={`bg-amber-50/70 border-amber-200 py-2.5 flex flex-wrap items-center gap-2 ${className}`}
     >
       {[
         ['Yarın', addDaysIso(todayIso, 1)],

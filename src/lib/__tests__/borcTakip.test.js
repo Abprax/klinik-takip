@@ -3,6 +3,7 @@ import {
   BORC_SUZGECLERI,
   DEFAULT_ODEME_MESAJI,
   buildBorcHesaplari,
+  hastaninBorcHesabi,
   iletisimDurumu,
   renderOdemeMesaji,
   siralaHesaplar,
@@ -63,6 +64,31 @@ describe('buildBorcHesaplari', () => {
     );
     expect(list[0].iletisim.sonMesaj).toMatchObject({ tarih: '2026-12-10', gun: 15 });
     expect(suz('mesajsiz', list)).toEqual(['Can']);
+  });
+});
+
+describe('hastaninBorcHesabi (ödeme kartındaki söz)', () => {
+  const soz = { id: 's1', verilis: '2026-12-20', tarih: '2027-01-05', not: 'Maaş günü' };
+
+  it('sözü Borçlar listesiyle aynı hesaptan okur', () => {
+    const list = [hasta('Can', { sozler: [soz] }), hasta('Zeynep')];
+    expect(hastaninBorcHesabi(list, 'can', BUGUN)).toEqual(kur(list).find((h) => h.ad === 'Can'));
+    expect(hastaninBorcHesabi(list, 'Can', BUGUN).soz).toMatchObject({ id: 's1', gecti: false });
+    expect(hastaninBorcHesabi(list, 'Zeynep', BUGUN).soz).toBeNull();
+  });
+
+  it('ortak hesapta hangi üyenin kartı açılırsa açılsın söz aynı üyeye yazılır', () => {
+    const list = [hasta('Zeynep', { ortakHesap: 'aile' }), hasta('Can'), hasta('Ahmet', { ortakHesap: 'aile' })];
+    const ilkUye = (ad) => hastaninBorcHesabi(list, ad, BUGUN).uyeler[0].id;
+    expect(ilkUye('Zeynep')).toBe('id-Ahmet');
+    expect(ilkUye('Ahmet')).toBe('id-Ahmet');
+  });
+
+  it('borcu olmayan ya da listede bulunmayan hastada boştur', () => {
+    const list = [hasta('Ödedi', { odemeler: [{ tarih: '2026-11-01', tutar: 10000 }] })];
+    expect(hastaninBorcHesabi(list, 'Ödedi', BUGUN)).toBeNull();
+    expect(hastaninBorcHesabi(list, 'Yok', BUGUN)).toBeNull();
+    expect(hastaninBorcHesabi([], 'Yok', BUGUN)).toBeNull();
   });
 });
 

@@ -168,6 +168,17 @@ export function siralaHesaplar(hesaplar, siralama = 'borc') {
   );
 }
 
+/**
+ * Hastanın Borçlar listesindeki hesabı (ortak hesapta bütün üyelerle); borcu yoksa null.
+ * Ödeme kartı sözü buradan okur ve aynı üyeye kaydeder; böylece iki ekran hep aynı sözü gösterir.
+ */
+export function hastaninBorcHesabi(patients, hastaAdi, todayIso) {
+  const hasta = patients.find((p) => key(p.hastaAdi) === key(hastaAdi));
+  if (!hasta) return null;
+  const uyeler = hasta.ortakHesap ? patients.filter((p) => p.ortakHesap === hasta.ortakHesap) : [hasta];
+  return buildBorcHesaplari({ patients: uyeler, todayIso })[0] || null;
+}
+
 /** Ödeme, mesaj, arama ve sözler tek listede; en yeni üstte. */
 export function zamanCizgisi(hesap) {
   const acikSozId = hesap.soz?.id;

@@ -70,6 +70,7 @@ import OrtoPanel from './OrtoPanel';
 import { OrtoTag } from './OrtoShared';
 import { HastaMesajlari } from './GelenMesajlar';
 import PatientPaymentsPanel from './PatientPaymentsPanel';
+import { hastaninBorcHesabi } from '../lib/borcTakip';
 import {
   aktifSecenekler,
   bekleyenToplamMetni,
@@ -385,6 +386,12 @@ export default function PatientsTab({
         .map((p) => p.hastaAdi)
         .sort((a, b) => a.localeCompare(b, 'tr-TR')),
     [patientsOverview]
+  );
+
+  // Açık hastanın Borçlar sayfasındaki hesabı: ödeme kartındaki ödeme sözü buradan gelir
+  const borcHesabi = useMemo(
+    () => (detailHastaAdi ? hastaninBorcHesabi(patientsOverview || [], detailHastaAdi, toIsoDateLocal(new Date())) : null),
+    [patientsOverview, detailHastaAdi]
   );
 
   const ortoByName = useMemo(
@@ -913,6 +920,8 @@ export default function PatientsTab({
           onTeklifKarar={onTeklifKarar}
           odemeFormuIstendi={Boolean(odemeIstegi) && d.hastaAdi === odemeIstegi}
           onOdemeFormuAcildi={onOdemeIstegiBitti}
+          borcHesabi={borcHesabi}
+          onSozDegisti={() => onRefreshOverview?.({ silent: true })}
           onChanged={async () => {
             if (onPatientPaymentsChanged) {
               await onPatientPaymentsChanged();

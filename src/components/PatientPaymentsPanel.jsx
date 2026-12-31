@@ -16,8 +16,10 @@ import {
 import { PAYMENT_METHODS } from '../lib/constants';
 import {
   addPayment,
+  deleteOdemeSozu,
   deletePayment,
   linkSharedAccount,
+  saveOdemeSozu,
   unlinkSharedAccount,
   updatePayment,
 } from '../lib/api';
@@ -35,6 +37,7 @@ import {
 } from '../lib/paymentCard';
 import { formatTL, toIsoDateLocal } from '../lib/utils';
 import { useRole } from '../lib/role';
+import { Soz, SozFormu } from './BorcSatiri';
 import PaymentTotalPanel from './PaymentTotalPanel';
 import { TeklifKararButonlari } from './TeklifHaberVerModal';
 import {
@@ -82,6 +85,9 @@ export default function PatientPaymentsPanel({
   onTeklifKarar,
   odemeFormuIstendi = false,
   onOdemeFormuAcildi,
+  // Borçlar sayfasındaki hesap (ödeme sözüyle); borcu yoksa ya da hasta listesi yüklenmediyse null
+  borcHesabi = null,
+  onSozDegisti,
   onChanged,
   showLoading,
   hideLoading,
@@ -95,6 +101,7 @@ export default function PatientPaymentsPanel({
   const [totalPanel, setTotalPanel] = useState(null);
   const [showSettlement, setShowSettlement] = useState(false);
   const [newPlanNoticeHidden, setNewPlanNoticeHidden] = useState(false);
+  const [sozAcik, setSozAcik] = useState(false);
 
   const [tarih, setTarih] = useState(() => toIsoDateLocal(new Date()));
   const [toplamTutar, setToplamTutar] = useState('');
@@ -138,6 +145,7 @@ export default function PatientPaymentsPanel({
     setTotalPanel(null);
     setShowSettlement(false);
     setNewPlanNoticeHidden(false);
+    setSozAcik(false);
     resetDateFields();
     setToplamTutar('');
     setTutar('');
@@ -429,6 +437,26 @@ export default function PatientPaymentsPanel({
     }
   };
 
+  const sozGorunur = Boolean(borcHesabi) && ledger.bakiye > 0;
+  const sozFormuAcik = sozGorunur && sozAcik && !readOnly;
+  const sozRef = useRef(null);
+  // Söz formu kapanınca odak kaybolmasın
+  const oncekiSozAcik = useRef(sozAcik);
+  useEffect(() => {
+    if (oncekiSozAcik.current && !sozAcik) sozRef.current?.querySelector('button')?.focus({ preventScroll: true });
+    oncekiSozAcik.current = sozAcik;
+  }, [sozAcik]);
+  const sozUygula = async (fn) => {
+    try {
+      const res = await fn();
+      showToast(res.message, 'success');
+      await onSozDegisti?.();
+      setSozAcik(false);
+    } catch (err) {
+      showToast(err?.message || 'İşlem başarısız oldu.', 'error');
+    }
+  };
+
   const linkCandidates = useMemo(() => {
     const exclude = new Set(accountMembers.map((n) => n.toLocaleLowerCase('tr-TR')));
     return patientNames.filter((n) => !exclude.has(n.toLocaleLowerCase('tr-TR')));
@@ -704,8 +732,34 @@ export default function PatientPaymentsPanel({
                 </div>
               )}
             </div>
+            {sozGorunur && (
+              <div ref={sozRef} className="mt-2">
+                <Soz
+                  hesap={borcHesabi}
+                  todayIso={teklifTodayIso}
+                  acik={sozFormuAcik}
+                  onToggle={() => setSozAcik((a) => !a)}
+                  readOnly={readOnly}
+                />
+              </div>
+            )}
           </div>
         </div>
+
+        {sozFormuAcik && (
+          <SozFormu
+            hesap={borcHesabi}
+            todayIso={teklifTodayIso}
+            onKaydet={(hesap, { tarih: sozTarihi, not }) =>
+              sozUygula(() =>
+                saveOdemeSozu({ hastaId: hesap.uyeler[0].id, tarih: sozTarihi, not, mevcut: hesap.soz })
+              )
+            }
+            onKaldir={(soz) => sozUygula(() => deleteOdemeSozu(soz.id))}
+            onVazgec={() => setSozAcik(false)}
+            className="rounded-xl border px-3"
+          />
+        )}
 
         {ledger.effectiveTotal > 0 && (
           <div className="flex items-center gap-3">
