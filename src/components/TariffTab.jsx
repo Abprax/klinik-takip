@@ -56,7 +56,7 @@ function ImplantMarkalari({ tarife, onEkle, onSil }) {
                 type="button"
                 onClick={() => onSil(eklenenler.get(marka))}
                 aria-label={`${marka} markasını sil`}
-                className="-mr-1 p-1 rounded-md text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition"
+                className="inline-flex items-center justify-center min-w-11 min-h-11 -my-2 -mr-2.5 sm:min-w-0 sm:min-h-0 sm:my-0 sm:-mr-1 p-1 rounded-md text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -329,8 +329,8 @@ export default function TariffTab({
           <Info className="w-4 h-4 text-teal-600 shrink-0" />
           <p className="text-xs sm:text-sm text-teal-900">
             Buradan eklenen veya güncellenen tüm işlemler <strong>tüm işlem listelerinde</strong>{' '}
-            (Hızlı İşlem, Düzenleme, Randevu, Tedavi Planı) anında görünür. Prim tutarları tüm
-            hekimler için sabittir.
+            (Hızlı İşlem, Düzenleme, Randevu, Tedavi Planı) anında görünür. Prim tutarları genel
+            hekimler için sabittir; uzman hekimlere prim hesaplanmaz.
           </p>
         </div>
       </div>

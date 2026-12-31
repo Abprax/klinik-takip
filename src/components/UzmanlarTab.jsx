@@ -41,7 +41,7 @@ function Katlanan({ baslik, children }) {
 }
 
 const GunBasligi = ({ gun, sag }) => (
-  <div className="px-4 sm:px-5 py-1.5 bg-slate-50 border-y border-slate-200 flex items-center justify-between gap-2 text-xs sm:text-sm font-bold text-slate-700">
+  <div className="px-4 sm:px-5 py-1.5 bg-slate-50 border-y group-first/gun:border-t-0 border-slate-200 flex items-center justify-between gap-2 text-xs sm:text-sm font-bold text-slate-700">
     <h4>{gunAdi(gun)}</h4>
     {sag && <span className="text-slate-900 tabular-nums whitespace-nowrap">{sag}</span>}
   </div>
@@ -102,7 +102,7 @@ function UzmanKarti({ uzman, buHaftaMi, tutar, onOpenPatient }) {
       {!bos && (
         <Katlanan baslik={`Hasta ayrıntıları · ${hastaSayisi} hasta (${islemSayisi} işlem)`}>
           {gunler.map((g) => (
-            <section key={g.gun}>
+            <section key={g.gun} className="group/gun">
               {gunler.length > 1 && <GunBasligi gun={g.gun} />}
               <ul className="divide-y divide-slate-100">
                 {g.hastalar.map((h) => (
@@ -128,7 +128,7 @@ function UzmanKarti({ uzman, buHaftaMi, tutar, onOpenPatient }) {
       {odemeSayisi > 0 && (
         <Katlanan baslik={`Orto ödemeleri · ${odemeSayisi} tahsilat`}>
           {odemeGunleri.map((g) => (
-            <section key={g.gun}>
+            <section key={g.gun} className="group/gun">
               {odemeGunleri.length > 1 && <GunBasligi gun={g.gun} sag={tutar(g.toplam)} />}
               <ul className="divide-y divide-slate-100">
                 {g.odemeler.map((o) => (
@@ -193,9 +193,9 @@ export default function UzmanlarTab({ hafta: secilen, onHafta, doctors, refreshK
   return (
     <div className="space-y-3">
       <Kart>
-        <div className="px-2 sm:px-5 py-2.5 flex items-center justify-between gap-2">
+        <div className="px-2 sm:px-5 py-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
           <HaftaGezgini hafta={hafta} buHafta={buHafta} sonHafta={sonHafta} onHafta={haftayaGit} />
-          <div className="shrink-0 flex items-center gap-1">
+          <div className="shrink-0 ml-auto sm:ml-0 flex items-center gap-1">
             <TutarGozu gizli={gizli} onToggle={gizliDegistir} className="w-11 h-11 sm:w-8 sm:h-8" />
             <button type="button" onClick={yukle} disabled={yukleniyor} aria-label="Uzman dökümünü yenile" title="Yenile" className={IKON_DUGME}>
               <RefreshCw className={`w-4 h-4 ${yukleniyor ? 'animate-spin' : ''}`} aria-hidden="true" />
