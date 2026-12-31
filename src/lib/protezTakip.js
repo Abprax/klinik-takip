@@ -6,13 +6,15 @@
 // (başlığı takılmış, ölçüsü alınmamış dişler) her seferinde hesaplanır.
 import { ILK_OLCU_ISLEM } from './cerrahi';
 import { macrodentalIslemOner } from './macrodentalIslem';
-import { gunFarki, randevuSirala } from './orto';
+import { gunEkle, gunFarki, randevuSirala } from './orto';
 import { IMPLANT_RESIMANTASYON_ISLEM, SABIT_PROTEZ_RESIMANTASYON_ISLEM } from './procedureCatalog';
 import { asamaAnahtari, buildProtezVakalari, classifyProtezIslem, VAKA_AILE_LABEL, vakaSiradakiAsama } from './protezVakalari';
 import { isKayitsizDisHasta, parseRecordTeeth } from './utils';
 
 export const HAREKETSIZ_GUN = 60;
 export const TESLIM_GUN = 30;
+/** İyileşme başlığı takıldıktan sonra 1. ölçü için beklenen gün */
+export const BASLIK_SURESI_GUN = 10;
 
 export const PROTEZ_LISTELERI = [
   { id: 'verilecek', label: 'Randevu Verilecek', test: (i) => i.randevuVerilecek },
@@ -128,10 +130,12 @@ function vakaIsi(v, todayIso) {
 }
 
 /** Cerrahiden geçen iş: başlığı takılmış ama ölçüsü alınmamış dişler */
-function cerrahidenGelen(p, vakalar) {
+function cerrahidenGelen(p, vakalar, todayIso) {
   const vaka = vakalar.find((v) => !v.teslim && v.aile === 'implant' && v.material && kesisir(v.teeth, p.dis));
   const sonraki = vaka ? vakaSiradakiAsama(vaka) : null;
   const olcu = sonraki?.key === 'olcu1' ? sonraki : { asama: 'Ölçü Postu ile Ölçü (1. Ölçü)', islem: ILK_OLCU_ISLEM };
+  // Protezi çıkıp yeniden açılan başlıkta ve tarihi belirsiz başlıkta bekleme yoktur
+  const bitis = p.tur === 'baslik' && !p.yeniden ? gunEkle(p.tarih, BASLIK_SURESI_GUN) : '';
   return {
     id: `${p.tur}:${p.dis.join('-')}:${p.tarih}`,
     aile: 'implant',
@@ -149,6 +153,7 @@ function cerrahidenGelen(p, vakalar) {
     doktorId: '',
     olcuBekliyor: !p.yeniden,
     cikti: Boolean(p.yeniden),
+    baslikBitis: bitis > todayIso ? bitis : '',
   };
 }
 
@@ -158,7 +163,7 @@ export function hastaProtezIsleri({ records = [], labItems = [], appointments = 
   const isler = vakalar.map((v) => vakaIsi(v, todayIso)).filter(Boolean);
   cerrahiIsleri.forEach((p) => {
     const acikIsVar = isler.some((i) => i.aile === 'implant' && i.durum !== 'teslim' && kesisir(i.disler, p.dis));
-    if (!acikIsVar) isler.push(cerrahidenGelen(p, vakalar));
+    if (!acikIsVar) isler.push(cerrahidenGelen(p, vakalar, todayIso));
   });
   if (isler.length === 0) return [];
 
@@ -177,7 +182,8 @@ export function hastaProtezIsleri({ records = [], labItems = [], appointments = 
       ...i,
       randevu,
       digerRandevu: randevu ? null : planli[0] || null,
-      randevuVerilecek: i.durum === 'klinik' && !randevu,
+      baslikBitis: i.baslikBitis || '',
+      randevuVerilecek: i.durum === 'klinik' && !randevu && !i.baslikBitis,
       beklemeGun,
       hareketsiz: !randevu && beklemeGun !== null && beklemeGun >= HAREKETSIZ_GUN,
     };
@@ -235,7 +241,7 @@ export const protezRandevuTaslagi = (is, todayIso) => {
   const disler = is.kalanDisler.length ? is.kalanDisler : is.disler;
   const implantlar = disler.filter((t) => !is.birlikteDisler.includes(t));
   return {
-    tarih: todayIso,
+    tarih: is.baslikBitis > todayIso ? is.baslikBitis : todayIso,
     doktorId: is.doktorId,
     islem: is.siradakiIslem,
     disNo: is.bolge || (implantlar.length ? implantlar : disler).join(', '),

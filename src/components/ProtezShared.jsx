@@ -29,7 +29,8 @@ export function isDurumMetni(is) {
   if (is.durum === 'labda') return [`Labda: ${is.lab.isAdi}`, is.lab.lab, is.lab.gun !== null && `${is.lab.gun} gün`].filter(Boolean).join(' · ');
   if (is.durum === 'gidecek') return `Laba gidecek: ${is.lab.isAdi}`;
   if (is.durum === 'teslim') return 'Teslim edildi';
-  return is.randevu ? 'Randevulu' : 'Randevu yok';
+  if (is.randevu) return 'Randevulu';
+  return is.baslikBitis ? `Başlık iyileşiyor · ${formatDateTR(is.baslikBitis)}` : 'Randevu yok';
 }
 
 export function IsRozetleri({ is }) {
@@ -42,6 +43,7 @@ export function IsRozetleri({ is }) {
           {is.randevu.tur === 'belirsiz' && ` (${is.randevu.islem || 'işlem yazılmamış'})`}
         </Rozet>
       )}
+      {is.baslikBitis && <Rozet renk="gidecek">Başlık iyileşiyor · {formatDateTR(is.baslikBitis)}</Rozet>}
       {is.randevuVerilecek && <Rozet renk="yok">Randevu yok</Rozet>}
       {is.hareketsiz && <Rozet renk="hareketsiz">Hareketsiz: {is.beklemeGun} gün</Rozet>}
       {is.digerRandevu && (
@@ -83,9 +85,9 @@ export function IsAsamasi({ is }) {
   );
 }
 
-/** Randevu Ver · WhatsApp (yalnızca randevu bekleyen işte) */
+/** Randevu Ver · WhatsApp (randevu bekleyen işte; başlık iyileşirken de randevu önceden verilebilir) */
 export function ProtezActions({ hasta, telefon, is, klinikAdi, onRandevu }) {
-  if (!is.randevuVerilecek) return null;
+  if (!is.randevuVerilecek && !(is.baslikBitis && !is.randevu)) return null;
   const tel = normalizeTurkishPhoneToE164(telefon);
   return (
     <div className="flex flex-wrap items-center gap-1.5">

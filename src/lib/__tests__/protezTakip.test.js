@@ -45,6 +45,36 @@ describe('cerrahiden geçiş', () => {
     expect(is).toMatchObject({ aile: 'implant', disler: [36], olcuBekliyor: true, randevuVerilecek: true, siradakiIslem: OLCU1, beklemeGun: 16 });
   });
 
+  it('başlıktan sonra 10 gün beklenir, sonra ölçü randevusu istenir', () => {
+    const k = [kayit('2026-08-01', 'İmplant Yerleştirme'), kayit('2026-12-10', BASLIK)];
+    const [bekleyen] = isler(k, { todayIso: '2026-12-19' });
+    expect(bekleyen).toMatchObject({ olcuBekliyor: true, randevuVerilecek: false, baslikBitis: '2026-12-20' });
+    expect(protezRandevuTaslagi(bekleyen, '2026-12-19').tarih).toBe('2026-12-20');
+    const [dolan] = isler(k, { todayIso: '2026-12-20' });
+    expect(dolan).toMatchObject({ randevuVerilecek: true, baslikBitis: '' });
+    expect(protezRandevuTaslagi(dolan, '2026-12-22').tarih).toBe('2026-12-22');
+  });
+
+  it('başlık süresi içinde verilen ölçü randevusu görünür', () => {
+    const [is] = isler([kayit('2026-08-01', 'İmplant Yerleştirme'), kayit('2026-12-20', BASLIK)], {
+      appointments: [randevu('2027-01-02', OLCU1, { disNo: '36' })],
+    });
+    expect(is).toMatchObject({ randevu: { tarih: '2027-01-02' }, randevuVerilecek: false, baslikBitis: '2026-12-30' });
+  });
+
+  it('yeniden açılan ve tarihi belirsiz başlıkta bekleme yoktur', () => {
+    const [yeniden] = isler([kayit('2026-01-01', 'İmplant Yerleştirme'), kayit('2026-05-01', TESLIM), kayit('2026-12-24', BASLIK)]);
+    expect(yeniden).toMatchObject({ cikti: true, baslikBitis: '', randevuVerilecek: true });
+    const [belirsiz] = isler([kayit('2026-12-24', BASLIK, '36', { not: '[Anamnez]' })]);
+    expect(belirsiz).toMatchObject({ baslikBitis: '', randevuVerilecek: true });
+  });
+
+  it('dikişli başlıkta dikiş alımı hatırlatması 7. günde çıkar', () => {
+    const k = [kayit('2026-08-01', 'İmplant Yerleştirme'), kayit('2026-12-10', BASLIK), kayit('2026-12-10', 'Sütür Atma')];
+    const [d] = cerrahiDurumlari({ records: k, todayIso: '2026-12-17' });
+    expect(d.acilGorevler.map((g) => [g.tur, g.tarih])).toEqual([['dikis', '2026-12-17']]);
+  });
+
   it('başlığı açılmamış implant protez listesine girmez', () => {
     expect(isler([kayit('2026-08-01', 'İmplant Yerleştirme')])).toEqual([]);
   });
