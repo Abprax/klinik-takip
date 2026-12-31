@@ -2586,9 +2586,11 @@ async function syncRecordToAppointment(rec, durationMinutes = 30) {
   }
 }
 
-/** Kaydın tarihi değiştiyse eski gündeki "Tamamlandı" randevusu silinir; yenisi yeni güne zaten yazılmıştır. */
-async function eskiGunRandevusunuSil(rec, eskiTarih) {
-  if (eskiTarih === rec.tarih || !/^\d{4}-\d{2}-\d{2}$/.test(eskiTarih || '')) return;
+/** Kaydın tarihi veya hastası değiştiyse eski "Tamamlandı" randevusu silinir; yenisi zaten yazılmıştır. */
+async function eskiRandevuyuSil(rec, eskiTarih) {
+  const kucuk = (v) => String(v || '').trim().toLocaleLowerCase('tr-TR');
+  if (eskiTarih === rec.tarih && kucuk(rec.oldHasta) === kucuk(rec.hasta)) return;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(eskiTarih || '')) return;
   const [{ data: satirlar }, { data: kayitlar, error }] = await Promise.all([
     supabase.from('randevular').select('*').eq('tarih', eskiTarih),
     supabase.from('kayitlar').select('id, hasta, islem, saat').eq('tarih', eskiTarih),
@@ -2596,6 +2598,20 @@ async function eskiGunRandevusunuSil(rec, eskiTarih) {
   if (error) return;
   const kalan = eskiGundeKalanRandevu(rec, satirlar || [], kayitlar || []);
   if (kalan) await supabase.from('randevular').delete().eq('id', kalan.id);
+}
+
+/** Düzenlenen kaydı randevu listesine işler. yeni / eski: kaydın düzenleme sonrası ve öncesi veritabanı satırı. */
+async function duzenlenenKaydiRandevuyaIsle(yeni, eski) {
+  const rec = {
+    ...mapRecordRow(yeni),
+    oldSaat: eski?.saat || '',
+    oldIslem: eski?.islem || '',
+    oldHasta: eski?.hasta || yeni.hasta,
+    isUpdate: true,
+  };
+  await syncRecordToAppointment(rec);
+  await eskiRandevuyuSil(rec, eski?.tarih);
+  return rec;
 }
 
 async function fetchPatientRecordsByName(hastaAdi) {
@@ -4010,10 +4026,9 @@ export async function updateRecord(payload) {
 
   const { data: oldRow } = await supabase
     .from('kayitlar')
-    .select('tarih, saat, islem, dis_no, teslim_durumu')
+    .select('tarih, saat, hasta, islem, dis_no, teslim_durumu')
     .eq('id', id)
     .single();
-  const existingSaat = oldRow?.saat || '';
 
   // Dentin provası düzenlenirken "Teslim Edildi" seçildiyse teslim kaydı (yoksa) hemen ardından eklenir
   const labAction = notMeta.isAnamnez ? '' : String(payload?.labAction || '').trim();
@@ -4075,14 +4090,7 @@ export async function updateRecord(payload) {
   if (error) throw error;
 
   await ensurePatientExists(hasta, { doktorId: doktorId || '' });
-  const updatedRecord = {
-    ...mapRecordRow(updated),
-    oldSaat: existingSaat,
-    oldIslem: oldRow?.islem || '',
-    isUpdate: true,
-  };
-  await syncRecordToAppointment(updatedRecord);
-  await eskiGunRandevusunuSil(updatedRecord, oldRow?.tarih);
+  const updatedRecord = await duzenlenenKaydiRandevuyaIsle(updated, oldRow);
   const baslikHata = baslikSorulur(islem) ? await baslikGuncelle({ baslik: payload?.baslik, kayitId: id, disNo }) : '';
 
   let followUpRecord = null;
@@ -4569,13 +4577,38 @@ export async function cancelChangeRequest(id) {
   return { success: true, message: 'Talep iptal edildi.' };
 }
 
+// Randevu satırında da duran kayıt alanları: talep bunlardan birini değiştirdiyse randevu da güncellenir
+const RANDEVU_ALANLARI = ['tarih', 'saat', 'hasta', 'islem', 'dis_no'];
+
 export async function decideChangeRequest(id, onay, not = '') {
+  let eski = null;
+  if (onay) {
+    const { data: talep, error: talepErr } = await supabase
+      .from('degisiklik_talepleri')
+      .select('kayit_id, islem, yeni_deger')
+      .eq('id', id)
+      .single();
+    if (talepErr) throw talepErr;
+    if (talep.islem === 'guncelle' && RANDEVU_ALANLARI.some((k) => k in (talep.yeni_deger || {}))) {
+      const { data, error: kayitErr } = await supabase
+        .from('kayitlar')
+        .select('*')
+        .eq('id', talep.kayit_id)
+        .maybeSingle();
+      if (kayitErr) throw kayitErr;
+      eski = data;
+    }
+  }
   const { error } = await supabase.rpc('degisiklik_talebi_karar', {
     p_talep_id: id,
     p_onay: Boolean(onay),
     p_not: String(not || ''),
   });
   if (error) throw error;
+  if (eski) {
+    const { data: yeni } = await supabase.from('kayitlar').select('*').eq('id', eski.id).maybeSingle();
+    if (yeni) await duzenlenenKaydiRandevuyaIsle(yeni, eski);
+  }
   return { success: true, message: onay ? 'Talep onaylandı ve kayda işlendi.' : 'Talep reddedildi.' };
 }
 

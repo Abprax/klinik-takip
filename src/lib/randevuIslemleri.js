@@ -77,25 +77,26 @@ export function kaydinRandevusu(rec, satirlar = []) {
 }
 
 /**
- * Tarihi değişen kaydın eski günde kalan "Tamamlandı" satırı; yoksa undefined.
+ * Tarihi veya hastası değişen kaydın eski günde kalan "Tamamlandı" satırı; yoksa undefined.
  * satirlar / kayitlar: eski günün randevu satırları ve işlem kayıtları (veritabanı biçimi).
  * MacroDental'den gelen satır klinikteki randevunun kendisidir, ona dokunulmaz.
  */
 export function eskiGundeKalanRandevu(rec, satirlar = [], kayitlar = []) {
   const bas = parseTimeRange(rec.oldSaat || '').start;
   const islem = rec.oldIslem || rec.islem;
+  const hasta = kucuk(rec.oldHasta || rec.hasta);
   if (!bas) return undefined;
   const baskaKayitVar = kayitlar.some(
     (k) =>
       String(k.id) !== String(rec.id) &&
-      kucuk(k.hasta) === kucuk(rec.hasta) &&
+      kucuk(k.hasta) === hasta &&
       ayniIslem(k.islem, islem) &&
       parseTimeRange(k.saat || '').start === bas
   );
   if (baskaKayitVar) return undefined;
   return satirlar.find(
     (a) =>
-      kucuk(a.hasta) === kucuk(rec.hasta) &&
+      kucuk(a.hasta) === hasta &&
       ayniIslem(a.islem, islem) &&
       String(a.baslangic_saati || '').trim() === bas &&
       String(a.durum || '').trim() === 'Tamamlandı' &&
