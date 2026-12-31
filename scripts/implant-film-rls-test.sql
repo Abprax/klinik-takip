@@ -81,6 +81,26 @@ begin
 exception when others then insert into _sonuc (test, beklenen, gercek) values ('A: anonim', 'engel', 'engel'); end $$;
 reset role;
 
+-- Film taşınınca karar silinir (doktor hesabında da), hasta adı düzeltilince durur
+insert into _ctx select 'h1', min(id::text) from public.hastalar where user_id = (select v::uuid from _ctx where k = 'klinik');
+insert into _ctx select 'h2', max(id::text) from public.hastalar where user_id = (select v::uuid from _ctx where k = 'klinik');
+update public.hastalar set hasta_adi = 'Deneme Bir' where id = (select v::uuid from _ctx where k = 'h1');
+update public.hastalar set hasta_adi = 'Deneme İki' where id = (select v::uuid from _ctx where k = 'h2');
+update public.filmler set hasta = 'Deneme Bir', doktor_id = (select v::uuid from _ctx where k = 'D') where id = (select v::uuid from _ctx where k = 'f1');
+delete from public.implant_film_kararlari;
+insert into public.implant_film_kararlari (user_id, film_id, karar) values ((select v::uuid from _ctx where k = 'klinik'), (select v::uuid from _ctx where k = 'f1'), 'say');
+update public.filmler set hasta = 'DENEME BIR' where id = (select v::uuid from _ctx where k = 'f1');
+insert into _sonuc (test, beklenen, gercek) values ('Yalnız harf büyüklüğü değişince karar durur', '1', (select count(*)::text from public.implant_film_kararlari));
+update public.hastalar set hasta_adi = 'Deneme Üç' where id = (select v::uuid from _ctx where k = 'h1');
+update public.filmler set hasta = 'Deneme Üç' where id = (select v::uuid from _ctx where k = 'f1');
+insert into _sonuc (test, beklenen, gercek) values ('Hasta adı düzeltilince karar durur', '1', (select count(*)::text from public.implant_film_kararlari));
+select set_config('request.jwt.claims', json_build_object('sub', (select v from _ctx where k = 'uid'), 'role', 'authenticated')::text, true);
+set local role authenticated;
+update public.filmler set hasta = 'Deneme İki' where id = (select v::uuid from _ctx where k = 'f1');
+reset role;
+insert into _sonuc (test, beklenen, gercek) values ('D: film başka hastaya taşınınca karar silinir', '0', (select count(*)::text from public.implant_film_kararlari));
+insert into public.implant_film_kararlari (user_id, film_id, karar) values ((select v::uuid from _ctx where k = 'klinik'), (select v::uuid from _ctx where k = 'f1'), 'say');
+
 -- Film silinince kararı da silinir
 delete from public.filmler where id = (select v::uuid from _ctx where k = 'f1');
 insert into _sonuc (test, beklenen, gercek) values ('Film silinince karar silinir', '0',

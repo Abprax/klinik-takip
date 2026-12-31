@@ -269,6 +269,11 @@ export function hesaplaCerrahiDurum({
         if ((son.meta.isAnamnez || son.meta.isTarihBelirsiz) && !son.ad.includes(' — ')) return 'takildi';
         return 'devam';
       };
+      // Dişin iyileşme takibi hangi gün bitti (üst yapıya geçildi ya da söküldü); sürüyorsa ''
+      const takipSonu = (d) =>
+        [...ustYapilari(d), ...tumSokumler.filter((s) => s.tarih > r.tarih && kesisir(s.dis, d ? [d] : []))]
+          .map((u) => u.tarih)
+          .sort()[0] || '';
       const satir = (d) => {
         const o = olcuByKey.get(`${r.id}|${d || r.disNo}`);
         const baslikKaydi = !eski && sonra.some((u) => u.tarih === r.tarih && ameliyattaTakilan(u, d));
@@ -288,6 +293,7 @@ export function hesaplaCerrahiDurum({
           baslik: Boolean(o?.baslik) || baslikKaydi, // iyileşme başlığı ameliyatta takıldı
           baslikKaydi,
           ustYapida: ustYapilari(d).length > 0,
+          takipSonu: takipSonu(d),
           protez: protezDurumu(d),
           sokuldu: sokuldu(d),
         };
@@ -502,17 +508,29 @@ export function hesaplaCerrahiDurum({
   let kontrolFilmleri = null;
   if (izlenen.length > 0) {
     const esas = surenler.length ? surenler : izlenen;
-    const ameliyatGunleri = [...new Set(izlenen.map((g) => g.tarih))].sort();
+    // Beklenenlerle aynı anda iyileşmiş, takibi biten implantlar: o dönemin filmleri ve kontrolleri şeritte kalır
+    const birlikte = [];
+    const gunler = izlenen.map((g) => g.tarih);
+    for (let yeni = null; !yeni || yeni.length; ) {
+      yeni = implantlar.filter(
+        (i) => !i.eski && acik(i.tarih) && !birlikte.includes(i) && gunler.some((t) => i.tarih <= t && i.takipSonu > t)
+      );
+      birlikte.push(...yeni);
+      gunler.push(...yeni.map((i) => i.tarih));
+    }
+    const ameliyatGunleri = [...new Set(gunler)].sort();
     // Dişi bilinmeyen implant varsa hiçbir periapikal "başka dişin" sayılmaz
     const disListeleri = izlenen.map((g) => disler(g.dis.join(', ')));
     const izlenenDisler = disListeleri.some((d) => d.length === 0) ? [] : [...new Set(disListeleri.flat())];
     const elleTarih = ISO.test(kart?.sonrakiKontrol || '') ? kart.sonrakiKontrol : '';
     const elleBaz = kart?.sonrakiKontrolBaz || '';
-    const bitis = esas.map((g) => iyilesmeBitisi(g).hedef).sort().pop();
+    const sureler = esas.map(iyilesmeBitisi);
+    const bitis = sureler.map((s) => s.hedef).sort().pop();
     const girdi = {
       ameliyatlar: ameliyatGunleri,
       bitis,
       disler: izlenenDisler,
+      gecmisDisler: birlikte.map((i) => ({ dis: disKumesi(i), son: i.takipSonu })),
       filmler,
       kayitlar: kontroller,
       elleTarih,
@@ -532,6 +550,7 @@ export function hesaplaCerrahiDurum({
       disler: izlenenDisler,
       greftli: esas.some((g) => g.greftli),
       bitis,
+      olaganSure: sureler.some((s) => !s.elle && s.hedef === bitis), // süre sonu elle verilmedi
       birakildi: iyilesenler.length > 0 && surenler.length === 0,
       kararHazir,
     };

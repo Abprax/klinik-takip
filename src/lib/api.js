@@ -9538,7 +9538,7 @@ export async function getCerrahiData() {
         .select('*')
         .order('id')
     ),
-    fetchAllRows(() => supabase.from('implant_film_kararlari').select('film_id, karar').order('id')),
+    fetchAllRows(() => supabase.from('implant_film_kararlari').select('film_id, karar, otomatik').order('id')),
   ]);
   // Filmler okunamadıysa hesap yapılmaz: filmi gelmiş hastayı kontrole çağırırdı
   const err = [hastaRes, cerrahiRes, implantRes, digerRes, randevuRes, filmRes].find((r) => r.error)?.error;
@@ -9568,7 +9568,7 @@ export async function getCerrahiData() {
   });
 
   // Karar tablosu okunamazsa otomatik kural çalışır, elle karar düğmeleri gizlenir
-  const kararByFilm = new Map((kararRes.error ? [] : kararRes.data || []).map((k) => [k.film_id, k.karar]));
+  const kararByFilm = new Map((kararRes.error ? [] : kararRes.data || []).map((k) => [k.film_id, k]));
 
   const cerrahlar = new Set(doctors.filter((d) => isCerrahUzmanlik(d.uzmanlik)).map((d) => d.id));
   const hastaKey = (s) => String(s || '').trim().toLocaleLowerCase('tr-TR');
@@ -9612,7 +9612,11 @@ export async function getCerrahiData() {
     records: [...records.values()],
     appointments,
     filmler: (filmRes.data || [])
-      .map((f) => ({ ...mapFilmRow(f), karar: kararByFilm.get(f.id) || '' }))
+      .map((f) => ({
+        ...mapFilmRow(f),
+        karar: kararByFilm.get(f.id)?.karar || '',
+        otomatik: Boolean(kararByFilm.get(f.id)?.otomatik),
+      }))
       .filter((f) => f.filmTuru !== KONSULTASYON_KAGIDI),
     kararHazir: !kararRes.error,
     bilgiTakibi,
@@ -9696,7 +9700,7 @@ export async function setImplantFilmKarari(filmId, karar) {
   const { error } = karar
     ? await supabase
         .from('implant_film_kararlari')
-        .upsert({ film_id: filmId, karar, updated_at: new Date().toISOString() }, { onConflict: 'film_id' })
+        .upsert({ film_id: filmId, karar, otomatik: false, updated_at: new Date().toISOString() }, { onConflict: 'film_id' })
     : await supabase.from('implant_film_kararlari').delete().eq('film_id', filmId);
   if (error) throw error;
   const mesaj = { say: 'Film kontrol sayıldı.', sayma: 'Film kontrol sayılmayacak.' }[karar] || 'Film otomatik kurala döndü.';
@@ -9727,7 +9731,7 @@ export async function saveCerrahiKart({ hasta, telefon, sabitlenecek = [], ...pa
   // Önce kararlar yazılır: yazılamazsa tarih de değişmez, geçmiş kontroller açılmaz
   if (sabitlenecek.length > 0) {
     const { error } = await supabase.from('implant_film_kararlari').upsert(
-      sabitlenecek.map((s) => ({ film_id: s.filmId, karar: s.karar })),
+      sabitlenecek.map((s) => ({ film_id: s.filmId, karar: s.karar, otomatik: true })),
       { onConflict: 'film_id', ignoreDuplicates: true }
     );
     if (error) throw error;

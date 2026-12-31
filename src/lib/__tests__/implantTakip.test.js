@@ -54,6 +54,32 @@ describe('film aylık kontrolü kapatır', () => {
     expect(d.gorevler.filter((g) => g.tur === 'ust_yapi').map((g) => [g.dis, g.tarih])).toEqual([['36', '2027-03-26'], ['46', '2027-06-26']]);
   });
 
+  it('farklı günlerde iki ameliyat: ilk implantın ölçüsü alınınca önceki filmler ve kontroller şeritte kalır', () => {
+    const peri = (tarih) => film(tarih, { filmTuru: 'Periapikal', disNo: '36' });
+    const filmler = [film(AMELIYAT), peri('2027-01-26'), film('2027-02-10'), film('2027-03-10'), peri('2027-04-10')];
+    const records = [implant(), dikisAlindi, kayit('i2', '2027-02-10', CERRAHI_ISLEM.implant, '46'), kayit('d2', '2027-02-18', CERRAHI_ISLEM.dikisAlma, '')];
+    const olcu36 = kayit('o', '2027-03-27', OLCU, '36');
+    const d = durum('2027-04-12', [...records, olcu36], { filmler });
+    expect(d.kontrolFilmleri.filmler.map((f) => f.durum)).toEqual(['ameliyat', 'kontrol', 'ameliyat', 'kontrol', 'ara']);
+    expect(d.kontrolFilmleri).toMatchObject({ disler: [46], bitis: '2027-05-10', siradaki: '2027-04-10', olaganSure: true });
+    const bitti = durum('2027-05-20', [...records, olcu36, kayit('o2', '2027-05-12', OLCU, '46')], { filmler });
+    expect(bitti.kontrolFilmleri.filmler).toHaveLength(5);
+    expect(bitti.kontrolFilmleri.siradaki).toBe('');
+  });
+
+  it('aynı ameliyatta ölçüsü alınan dişin eski periapikali kontrol olarak kalır', () => {
+    const peri = film('2027-01-26', { filmTuru: 'Periapikal', disNo: '36' });
+    const d = durum('2027-02-20', [implant('36, 46'), dikisAlindi, kayit('o', '2027-02-10', OLCU, '36')], { filmler: [peri] });
+    expect(d.sonKontrol).toBe('2027-01-26');
+  });
+
+  it('önceden bitmiş ya da sökülmüş eski implantın filmleri yeni ameliyatın şeridine girmez', () => {
+    const eski = [kayit('e', '2026-03-01', CERRAHI_ISLEM.implant, '14'), kayit('eo', '2026-06-10', OLCU, '14')];
+    const d = durum('2027-01-10', [...eski, implant(), dikisAlindi], { filmler: [film('2026-04-01'), film(AMELIYAT)] });
+    expect(d.kontrolFilmleri).toMatchObject({ ameliyatTarihi: AMELIYAT, disler: [36] });
+    expect(d.kontrolFilmleri.filmler).toHaveLength(1);
+  });
+
   it('dişi yazılmamış implantta periapikal hangi dişe ait olursa olsun sayılır', () => {
     const peri = film('2027-01-26', { filmTuru: 'Periapikal', disNo: '36' });
     expect(durum('2027-01-27', [implant('Alt Çene'), dikisAlindi], { filmler: [peri] }).sonKontrol).toBe('2027-01-26');

@@ -22,6 +22,7 @@ export function kontrolZinciri({
   ameliyatlar = [],
   bitis = '',
   disler = [],
+  gecmisDisler = [], // takibi bitmiş dişler: [{ dis, son }]; periapikalleri o güne kadar sayılır
   filmler = [],
   kayitlar = [],
   elleTarih = '',
@@ -31,6 +32,10 @@ export function kontrolZinciri({
   const ilk = [...ameliyatlar].sort()[0] || '';
   // Takvimde olmayan gün (31 Şubat) gunEkle'de başka güne kayar, yazıldığı gibi dönmez
   const gecerli = (tarih) => Boolean(ilk && tarih) && gunEkle(tarih, 0) === tarih && tarih >= ilk && tarih <= todayIso;
+  const dislerGunde = (tarih) => {
+    const gruplar = [disler, ...gecmisDisler.filter((g) => tarih <= g.son).map((g) => g.dis)];
+    return gruplar.some((d) => d.length === 0) ? [] : gruplar.flat();
+  };
   const olaylar = [
     ...ameliyatlar.map((tarih) => ({ tip: 'ameliyat', tarih })),
     ...filmler
@@ -39,7 +44,9 @@ export function kontrolZinciri({
         tip: 'film',
         tarih: f.filmTarihi,
         film: { ...f, durum: 'ara', kontrolNo: null, gunSonra: gunFarki(ilk, f.filmTarihi) },
-        sayilir: f.karar === 'say' || (f.karar !== 'sayma' && kendiligindenSayilir(f, disler)),
+        sayilir: f.karar === 'say' || (f.karar !== 'sayma' && kendiligindenSayilir(f, dislerGunde(f.filmTarihi))),
+        // Kendiliğinden sabitlenmiş ara film kontrol açmaz, ama yanına girilen kontrol kaydının filmi olabilir
+        baglanir: f.karar === 'sayma' && Boolean(f.otomatik) && kendiligindenSayilir(f, dislerGunde(f.filmTarihi)),
       })),
     // Ameliyat günündeki muayene ve süre dolduktan sonraki kontrol, aylık kontrol değildir
     ...kayitlar
@@ -72,7 +79,7 @@ export function kontrolZinciri({
     return son();
   };
 
-  olaylar.forEach(({ tip, tarih, film, sayilir }) => {
+  olaylar.forEach(({ tip, tarih, film, sayilir, baglanir }) => {
     if (tip === 'ameliyat') {
       baz = tarih;
     } else if (tip === 'kayit') {
@@ -82,14 +89,14 @@ export function kontrolZinciri({
       araFilmler = [];
     } else if (ameliyatlar.includes(tarih)) {
       film.durum = 'ameliyat';
-    } else if (sayilir && son() && (son().sonFilm === tarih || (son().filmEksik && yakin(son().tarih, tarih)))) {
+    } else if ((sayilir || baglanir) && son() && (son().sonFilm === tarih || (son().filmEksik && yakin(son().tarih, tarih)))) {
       bagla(film, son());
     } else if (tarih >= bitis && film.karar !== 'say') {
       film.durum = 'sureSonu';
     } else if (sayilir && (film.karar === 'say' || tarih >= gunEkle(beklenen(tarih), -KONTROL_ERKEN_GUN))) {
       bagla(film, kontrolAc(tarih));
       araFilmler = [];
-    } else if (sayilir) {
+    } else if (sayilir || baglanir) {
       araFilmler.push(film);
     }
   });
@@ -123,7 +130,7 @@ export function sabitlenecekKararlar(girdi, { elleTarih = '', elleBaz = '', kayi
   const onceki = kontrolZinciri(temel).filmler;
   const kararlar = new Map();
   for (;;) {
-    const filmler = temel.filmler.map((f) => ({ ...f, karar: kararlar.get(f.id) || f.karar }));
+    const filmler = temel.filmler.map((f) => (kararlar.has(f.id) ? { ...f, karar: kararlar.get(f.id), otomatik: true } : f));
     const sayilan = new Set(
       kontrolZinciri({ ...temel, filmler, elleTarih, elleBaz })
         .filmler.filter((f) => f.durum === 'kontrol')

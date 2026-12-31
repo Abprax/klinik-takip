@@ -18,7 +18,6 @@ import {
   RotateCcw,
   X,
 } from 'lucide-react';
-import { iyilesmeSuresi } from '../lib/cerrahi';
 import { ilkVeSonFilm } from '../lib/implantKontrol';
 import { gunFarki } from '../lib/orto';
 import { formatDateTR, formatDisNoFdi } from '../lib/utils';
@@ -53,9 +52,12 @@ const Rozet = ({ Icon, cls, buyuk = false, children }) => (
 
 const gunMetni = (gun) => (gun === 0 ? 'Ameliyat günü' : `+${gun} gün`);
 
+/** Kontrol günü değişirken kendiliğinden sabitlenen karar elle verilmiş sayılmaz */
+const elleKararli = (film) => Boolean(film.karar) && !film.otomatik;
+
 /** Filmin elle müdahale düğmesi: [metin, ikon, yeni karar] */
 function mudahale(film) {
-  if (film.karar) return ['Otomatiğe dön', RotateCcw, ''];
+  if (elleKararli(film)) return ['Otomatiğe dön', RotateCcw, ''];
   return { ara: ['Kontrol say', Check, 'say'], kontrol: ['Sayma', X, 'sayma'] }[film.durum] || null;
 }
 
@@ -67,7 +69,7 @@ function FilmKarti({ film, url, secimModu, secili, kararVerilir, onClick, onKara
       <div className="px-2.5 pt-2 pb-1.5 flex items-center justify-between gap-1.5">
         <div className="flex items-center gap-1 min-w-0">
           <Rozet Icon={stil.Icon} cls={stil.rozet}>{filmDurumEtiketi(film)}</Rozet>
-          {film.karar && (
+          {elleKararli(film) && (
             <span
               title="Otomatik kural yerine elle belirlendi"
               className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md border border-amber-200 bg-amber-50 text-amber-800 text-[11px] font-bold shrink-0"
@@ -138,7 +140,7 @@ const BilgiKarti = ({ cls, soluk, tek, children }) => (
 
 /** Hasta kartı > Cerrahi: ameliyattan bugüne kontrol filmleri, sıradaki kontrol ve iki filmin karşılaştırılması */
 export default function KontrolFilmleri({ item, todayIso, yazabilir, filmUrlCache, onEnsureFilmUrl, onOpenLightbox, onAction }) {
-  const { filmler, kontroller, siradaki, elle, filmEksik, birakildi, bitis, greftli, disler, ameliyatTarihi, kararHazir } =
+  const { filmler, kontroller, siradaki, elle, filmEksik, birakildi, bitis, greftli, disler, olaganSure, kararHazir } =
     item.kontrolFilmleri;
   const [secimModu, setSecimModu] = useState(false);
   const [secilenler, setSecilenler] = useState([]);
@@ -166,8 +168,6 @@ export default function KontrolFilmleri({ item, todayIso, yazabilir, filmUrlCach
   const gecikti = Boolean(siradaki) && kalanGun < 0;
   const kontrolGorevi = item.gorevler.find((g) => g.tur === 'kontrol') || null;
   const birakanTarih = item.gorevler.filter((g) => g.birakildi).map((g) => g.randevu.tarih).sort()[0] || '';
-  // Süre elle değiştirildiyse "3 ay" / "6 ay" yazılmaz, yalnızca süre sonu görünür
-  const olaganSure = bitis === iyilesmeSuresi(ameliyatTarihi, greftli).hedef;
   const kartlar = [
     ...filmler.map((film) => ({ tarih: film.filmTarihi, film })),
     ...kontroller.filter((k) => k.filmEksik).map((kontrol) => ({ tarih: kontrol.tarih, kontrol })),
@@ -195,6 +195,7 @@ export default function KontrolFilmleri({ item, todayIso, yazabilir, filmUrlCach
           <div className="text-xs text-slate-600 tabular-nums">
             {[
               disler.length > 0 && `Diş: ${disler.join(', ')}`,
+              // Süre elle değiştirildiyse "3 ay" / "6 ay" yazılmaz, yalnızca süre sonu görünür
               olaganSure && (greftli ? '6 ay takip (kemik tozlu)' : '3 ay takip'),
               `Süre sonu: ${formatDateTR(bitis)}`,
             ]

@@ -169,7 +169,7 @@ describe('kontrol gününün elle değişmesi geçmişi değiştirmez', () => {
     const kararlar = new Map(sabitlenecekKararlar(girdi, { elleTarih, elleBaz, kayit }).map((k) => [k.filmId, k.karar]));
     return {
       ...girdi,
-      filmler: girdi.filmler.map((f) => ({ ...f, karar: kararlar.get(f.id) || f.karar })),
+      filmler: girdi.filmler.map((f) => (kararlar.has(f.id) ? { ...f, karar: kararlar.get(f.id), otomatik: true } : f)),
       kayitlar: kayit ? [...girdi.kayitlar, kayit] : girdi.kayitlar,
       elleTarih,
       elleBaz,
@@ -226,6 +226,15 @@ describe('kontrol gününün elle değişmesi geçmişi değiştirmez', () => {
     const yeni = { elleTarih: '2027-03-05', elleBaz: '2027-01-10' };
     expect(sabitlenecekKararlar(h, yeni)).toHaveLength(1);
     expect(kontrolZinciri(kaydet(h, yeni)).filmler.map((f) => f.kontrolNo)).toEqual([1, 1]);
+  });
+
+  it('kendiliğinden sabitlenen film, sonradan girilen kontrol kaydına bağlanır; elle "sayma" bağlanmaz', () => {
+    const yeni = { elleTarih: '2027-01-12', elleBaz: '2026-12-26' };
+    const sonra = (f) => ({ ...kaydet(girdi([f], { todayIso: '2027-01-10' }), yeni), kayitlar: ['2027-01-12'], todayIso: '2027-01-12' });
+    expect(kontrolZinciri({ ...sonra(film('2027-01-10')), kayitlar: [] }).kontroller).toEqual([]);
+    const z = kontrolZinciri(sonra(film('2027-01-10')));
+    expect([gunler(sonra(film('2027-01-10'))), z.filmEksik, z.filmler[0].durum]).toEqual([['2027-01-12'], false, 'kontrol']);
+    expect(kontrolZinciri(sonra(film('2027-01-10', { karar: 'sayma' }))).filmEksik).toBe(true);
   });
 
   it('elle kararı olan filme dokunulmaz', () => {
