@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { kaydinRandevusu, planliKardesler, randevuKayitlari } from '../randevuIslemleri';
+import { eskiGundeKalanRandevu, kaydinRandevusu, planliKardesler, randevuKayitlari } from '../randevuIslemleri';
 
 const appt = (o = {}) => ({
   id: 'a',
@@ -96,5 +96,30 @@ describe('kaydinRandevusu', () => {
     expect(kaydinRandevusu(rec, [cekim, dolgu])).toBe(dolgu);
     expect(kaydinRandevusu({ ...rec, oldIslem: 'Yok' }, [cekim, dolgu])).toBeUndefined();
     expect(kaydinRandevusu({ ...rec, oldIslem: 'Yok' }, [cekim])).toBe(cekim);
+  });
+});
+
+describe('eskiGundeKalanRandevu', () => {
+  const rec = { id: 'k1', hasta: 'Işıl Yıldız', saat: '10:00 - 10:30', oldSaat: '10:00 - 10:30', islem: 'Çekim', oldIslem: 'Çekim' };
+  const tamam = satir({ durum: 'Tamamlandı', macrodental_id: '' });
+
+  it('tarihi değişen kaydın eski gündeki tamamlanmış satırını bulur', () => {
+    expect(eskiGundeKalanRandevu(rec, [satir({ id: 'x', hasta: 'Başka Hasta', durum: 'Tamamlandı' }), tamam])).toBe(tamam);
+  });
+  it('saat ve işlem de değiştiyse satırı eski değerlerle bulur', () => {
+    expect(eskiGundeKalanRandevu({ ...rec, saat: '', islem: 'Dolgu' }, [tamam])).toBe(tamam);
+  });
+  it('planlı, başka işlemli, başka saatteki ve MacroDental satırına dokunmaz', () => {
+    expect(eskiGundeKalanRandevu(rec, [satir()])).toBeUndefined();
+    expect(eskiGundeKalanRandevu(rec, [{ ...tamam, islem: 'Dolgu' }])).toBeUndefined();
+    expect(eskiGundeKalanRandevu(rec, [{ ...tamam, baslangic_saati: '11:00' }])).toBeUndefined();
+    expect(eskiGundeKalanRandevu(rec, [{ ...tamam, macrodental_id: 'm1' }])).toBeUndefined();
+  });
+  it('saatsiz kaydın randevusu yoktur', () => {
+    expect(eskiGundeKalanRandevu({ ...rec, oldSaat: '' }, [tamam])).toBeUndefined();
+  });
+  it('aynı saatte aynı işlemin başka kaydı o günde duruyorsa satır kalır', () => {
+    expect(eskiGundeKalanRandevu(rec, [tamam], [kayit({ id: 'k2' })])).toBeUndefined();
+    expect(eskiGundeKalanRandevu(rec, [tamam], [kayit(), kayit({ id: 'k3', saat: '12:00 - 12:30' })])).toBe(tamam);
   });
 });

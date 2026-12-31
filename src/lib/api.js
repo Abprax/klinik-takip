@@ -96,7 +96,14 @@ import { gecerliKontrol, primsizNot } from './primListesi';
 import { primsizDonemde } from './primsizDonem';
 import { MESAJ_BEKLEME_GUN, ODEME_ARAMA_TUR, ODEME_MESAJ_TUR } from './borcTakip';
 import { cakisanRandevular } from './randevuCakisma';
-import { ayniIslem, immediatCekimi, kaydinRandevusu, planliKardesler, randevuKayitlari } from './randevuIslemleri';
+import {
+  ayniIslem,
+  eskiGundeKalanRandevu,
+  immediatCekimi,
+  kaydinRandevusu,
+  planliKardesler,
+  randevuKayitlari,
+} from './randevuIslemleri';
 import {
   birlikteAdaylari,
   birlikteIslemleri,
@@ -2579,6 +2586,18 @@ async function syncRecordToAppointment(rec, durationMinutes = 30) {
   }
 }
 
+/** Kaydın tarihi değiştiyse eski gündeki "Tamamlandı" randevusu silinir; yenisi yeni güne zaten yazılmıştır. */
+async function eskiGunRandevusunuSil(rec, eskiTarih) {
+  if (eskiTarih === rec.tarih || !/^\d{4}-\d{2}-\d{2}$/.test(eskiTarih || '')) return;
+  const [{ data: satirlar }, { data: kayitlar, error }] = await Promise.all([
+    supabase.from('randevular').select('*').eq('tarih', eskiTarih),
+    supabase.from('kayitlar').select('id, hasta, islem, saat').eq('tarih', eskiTarih),
+  ]);
+  if (error) return;
+  const kalan = eskiGundeKalanRandevu(rec, satirlar || [], kayitlar || []);
+  if (kalan) await supabase.from('randevular').delete().eq('id', kalan.id);
+}
+
 async function fetchPatientRecordsByName(hastaAdi) {
   const target = String(hastaAdi || '').trim();
   if (!target) return [];
@@ -3991,7 +4010,7 @@ export async function updateRecord(payload) {
 
   const { data: oldRow } = await supabase
     .from('kayitlar')
-    .select('saat, islem, dis_no, teslim_durumu')
+    .select('tarih, saat, islem, dis_no, teslim_durumu')
     .eq('id', id)
     .single();
   const existingSaat = oldRow?.saat || '';
@@ -4063,6 +4082,7 @@ export async function updateRecord(payload) {
     isUpdate: true,
   };
   await syncRecordToAppointment(updatedRecord);
+  await eskiGunRandevusunuSil(updatedRecord, oldRow?.tarih);
   const baslikHata = baslikSorulur(islem) ? await baslikGuncelle({ baslik: payload?.baslik, kayitId: id, disNo }) : '';
 
   let followUpRecord = null;
