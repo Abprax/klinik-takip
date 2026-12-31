@@ -28,6 +28,7 @@ import {
 } from '../lib/cerrahi';
 import { cerrahiBilgiMetni, printCerrahiBilgi } from '../lib/cerrahiTalimat';
 import { FDI_LOWER, FDI_UPPER, IMPLANT_BRANDS } from '../lib/constants';
+import { sabitlenecekKararlar } from '../lib/implantKontrol';
 import { getImplantBrandList } from '../lib/procedureCatalog';
 import {
   katalogBirlestir,
@@ -192,7 +193,12 @@ function KartModal({ item, hasta, items, patients, doctors, cerrahId, onClose, o
       ...(asamaDegisti || yeni ? { asama: f.asama } : {}),
       ...(!yeni && !item.kartId && !asamaDegisti ? { asama: 'takip' } : {}),
       ...(f.sonrakiKontrol !== ilk.sonrakiKontrol
-        ? { sonrakiKontrol: f.sonrakiKontrol, sonrakiKontrolBaz: [item.sonAmeliyat, item.sonKontrol].sort().pop() || '' }
+        ? {
+            sonrakiKontrol: f.sonrakiKontrol,
+            sonrakiKontrolBaz: [item.sonAmeliyat, item.sonKontrol].sort().pop() || '',
+            // Yeni gün geçmiş kontrolleri değiştirmesin
+            sabitlenecek: item.kontrolFilmleri?.kararHazir ? sabitlenecekKararlar(item.kontrolFilmleri.filmler) : [],
+          }
         : {}),
       ...(f.ustYapiTarihi !== ilk.ustYapiTarihi
         ? { ustYapiTarihi: f.ustYapiTarihi, ustYapiBaz: item.sonAmeliyat || '' }
@@ -1080,6 +1086,8 @@ function KontrolModal({ item, gorev, doctors, onClose, onSaved, showToast }) {
   const set = (patch) => setF((s) => ({ ...s, ...patch }));
   const dikis = f.islem === CERRAHI_ISLEM.dikisAlma;
   const iyilesen = item.gorevler.some((g) => g.tur === 'ust_yapi' || g.tur === 'implant');
+  // Dikiş alımı kontrol gününü ertelemez; kontrol kaydından sonraki gün bir ay sonradır
+  const otomatikGun = dikis ? item.kontrolFilmleri?.siradaki : aralikEkle(f.tarih, '1a');
   const erken = dikis && gorev?.tur === 'dikis' && f.tarih < gunEkle(gorev.kaynak, PANSUMAN_GUN);
 
   return (
@@ -1120,7 +1128,7 @@ function KontrolModal({ item, gorev, doctors, onClose, onSaved, showToast }) {
         {iyilesen && (
           <Field
             label="Sonraki Kontrol"
-            hint={f.tarih ? `Boş bırakırsanız 1 ay sonra: ${formatDateTR(aralikEkle(f.tarih, '1a'))}` : ''}
+            hint={otomatikGun ? `Boş bırakırsanız: ${formatDateTR(otomatikGun)}` : ''}
           >
             <input type="date" min={f.tarih} value={f.sonrakiKontrol} onChange={(e) => set({ sonrakiKontrol: e.target.value })} className={INPUT} />
           </Field>

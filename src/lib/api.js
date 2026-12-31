@@ -89,6 +89,7 @@ import {
   ondalikSayi,
 } from './cerrahi';
 import { katalogBirlestir, ogrenilecekler, refDuzelt } from './implantKatalog';
+import { KONTROL_ERKEN_GUN, sabitlenecekKararlar } from './implantKontrol';
 import { hesaplaOdemeDurumu, tahsilatToplami } from './odemeTakip';
 import { gecerliKontrol, primsizNot } from './primListesi';
 import { primsizDonemde } from './primsizDonem';
@@ -9501,7 +9502,7 @@ export async function getCerrahiData() {
   const todayIso = toIsoDateLocal(new Date());
   const kayitSorgu = (suz) => () =>
     suz(supabase.from(kayitOkumaTablosu()).select('id, hasta, tarih, islem, dis_no, doktor_id, not_text')).order('id');
-  const [doctors, hastaRes, kartRes, olcuRes, cerrahiRes, implantRes, digerRes, randevuRes, waAyar, bilgiRes, bilgiLogRes, katalogRes] =
+  const [doctors, hastaRes, kartRes, olcuRes, cerrahiRes, implantRes, digerRes, randevuRes, waAyar, bilgiRes, bilgiLogRes, katalogRes, filmRes, kararRes] =
     await Promise.all([
     getDoctors(),
     fetchAllRows(() => supabase.from('hastalar').select('id, hasta_adi, telefon').order('id')),
@@ -9529,8 +9530,16 @@ export async function getCerrahiData() {
     ),
     // REF listesi okunamazsa yalnızca bilinen markalar kullanılır, cerrahi listesi yine açılır
     implantKatalogOku().catch(() => ({ katalog: katalogBirlestir([]), katalogHazir: false })),
+    fetchAllRows(() =>
+      supabase
+        .from('filmler')
+        .select('id, hasta, film_tarihi, film_saati, film_turu, dis_no, storage_provider, storage_path, thumb_path')
+        .order('id')
+    ),
+    fetchAllRows(() => supabase.from('implant_film_kararlari').select('film_id, karar').order('id')),
   ]);
-  const err = [hastaRes, cerrahiRes, implantRes, digerRes, randevuRes].find((r) => r.error)?.error;
+  // Filmler okunamadıysa hesap yapılmaz: filmi gelmiş hastayı kontrole çağırırdı
+  const err = [hastaRes, cerrahiRes, implantRes, digerRes, randevuRes, filmRes].find((r) => r.error)?.error;
   if (err) throw err;
   // Tablolar kurulmamışsa takip yalnızca işlem kayıtlarıyla salt okunur çalışır
   const tabloHazir = ![kartRes, olcuRes].some((r) => r.error && isMissingColumnOrTableError(r.error));
@@ -9556,6 +9565,9 @@ export async function getCerrahiData() {
     });
   });
 
+  // Karar tablosu okunamazsa otomatik kural çalışır, elle karar düğmeleri gizlenir
+  const kararByFilm = new Map((kararRes.error ? [] : kararRes.data || []).map((k) => [k.film_id, k.karar]));
+
   const cerrahlar = new Set(doctors.filter((d) => isCerrahUzmanlik(d.uzmanlik)).map((d) => d.id));
   const appointments = (randevuRes.data || [])
     .map(mapAppointmentRow)
@@ -9564,6 +9576,7 @@ export async function getCerrahiData() {
         cerrahlar.has(a.doktorId) ||
         a.islem === CERRAHI_ISLEM.kontrol ||
         a.islem.toLocaleLowerCase('tr-TR').includes('implant') ||
+        isIyilesmeBasligi(a.islem) ||
         detectProcedureMeta(a.islem).kategori === CERRAHI_KATEGORI
     );
 
@@ -9588,6 +9601,10 @@ export async function getCerrahiData() {
     })),
     records: [...records.values()],
     appointments,
+    filmler: (filmRes.data || [])
+      .map((f) => ({ ...mapFilmRow(f), karar: kararByFilm.get(f.id) || '' }))
+      .filter((f) => f.filmTuru !== KONSULTASYON_KAGIDI),
+    kararHazir: !kararRes.error,
     bilgiTakibi,
     bilgiler: (bilgiRes.data || []).map((b) => ({
       hasta: hastaById.get(b.hasta_id)?.hasta || '',
@@ -9664,7 +9681,20 @@ export async function getProtezData() {
 }
 
 // Kartı açar ya da yalnızca verilen alanları günceller. Aşama değişince aşama tarihi bugüne çekilir.
-export async function saveCerrahiKart({ hasta, telefon, ...patch }) {
+/** Filme elle verilen karar: 'say' kontrol sayar, 'sayma' kontrolü kapattırmaz, '' otomatik kurala döner */
+export async function setImplantFilmKarari(filmId, karar) {
+  const { error } = karar
+    ? await supabase
+        .from('implant_film_kararlari')
+        .upsert({ film_id: filmId, karar, updated_at: new Date().toISOString() }, { onConflict: 'film_id' })
+    : await supabase.from('implant_film_kararlari').delete().eq('film_id', filmId);
+  if (error) throw error;
+  const mesaj = { say: 'Film kontrol sayıldı.', sayma: 'Film kontrol sayılmayacak.' }[karar] || 'Film otomatik kurala döndü.';
+  return { success: true, message: mesaj };
+}
+
+/** sabitlenecek: kontrol günü elle değişirken filmlerin o anki durumu (sabitlenecekKararlar) */
+export async function saveCerrahiKart({ hasta, telefon, sabitlenecek = [], ...patch }) {
   const ad = String(hasta || '').trim();
   if (!ad) throw new Error('Hasta adı boş bırakılamaz.');
   if (isKayitsizDisHasta(ad)) throw new Error('Kayıtsız hastaya cerrahi kartı açılamaz; önce hasta kaydı oluşturun.');
@@ -9683,6 +9713,15 @@ export async function saveCerrahiKart({ hasta, telefon, ...patch }) {
     .eq('hasta_id', profil.id)
     .maybeSingle();
   if (okuErr) throw okuErr;
+
+  // Önce kararlar yazılır: yazılamazsa tarih de değişmez, geçmiş kontroller açılmaz
+  if (sabitlenecek.length > 0) {
+    const { error } = await supabase.from('implant_film_kararlari').upsert(
+      sabitlenecek.map((s) => ({ film_id: s.filmId, karar: s.karar })),
+      { onConflict: 'film_id', ignoreDuplicates: true }
+    );
+    if (error) throw error;
+  }
 
   const row = cerrahiKartRow(patch);
   if (row.asama && row.asama !== mevcut?.asama && patch.asamaTarihi === undefined) {
@@ -10208,6 +10247,13 @@ export async function saveCerrahiKontrol({ item, islem, tarih, doktorId, disNo =
         ...(item.kartId ? {} : { asama: 'takip' }),
         sonrakiKontrol,
         sonrakiKontrolBaz: [tarih, item.sonKontrol || ''].sort().pop(),
+        // Bu kontrolün filmi olabilecek son günlerin filmleri sabitlenmez, kayda bağlanabilsin
+        sabitlenecek: item.kontrolFilmleri?.kararHazir
+          ? sabitlenecekKararlar(
+              item.kontrolFilmleri.filmler,
+              islem === CERRAHI_ISLEM.kontrol ? gunEkle(tarih, -KONTROL_ERKEN_GUN) : ''
+            )
+          : [],
       });
     } catch (err) {
       throw Object.assign(new Error(`İşlem kaydedildi ama sonraki kontrol tarihi yazılamadı: ${err.message}`), { kismi: true });
@@ -10239,6 +10285,7 @@ const BACKUP_TABLES = [
   { name: 'vardiyalar', order: 'tarih' },
   { name: 'randevular', order: 'tarih' },
   { name: 'filmler', order: 'created_at' },
+  { name: 'implant_film_kararlari', order: 'created_at', istegeBagli: true },
   { name: 'notlar', order: 'created_at' },
   { name: 'lab_isleri', order: 'created_at' },
   { name: 'ilaclar', order: 'created_at' },
@@ -10403,6 +10450,13 @@ export async function restoreBackupData(backupJson) {
     const rows = withUser(primKontrolRows).map(({ id: _id, ...rest }) => rest);
     await upsertInChunks('prim_kontrolleri', rows, { onConflict: 'kayit_id' });
     stats.prim_kontrolleri = rows.length;
+  }
+
+  const filmKararRows = rowsOf('implant_film_kararlari');
+  if (filmKararRows.length > 0) {
+    const rows = withUser(filmKararRows).map(({ id: _id, ...rest }) => rest);
+    await upsertInChunks('implant_film_kararlari', rows, { onConflict: 'film_id' });
+    stats.implant_film_kararlari = rows.length;
   }
 
   const katalogRows = rowsOf('implant_katalog');

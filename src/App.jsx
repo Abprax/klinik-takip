@@ -1048,6 +1048,7 @@ export default function App() {
                 showToast(`WhatsApp filmi hastaya eklendi: ${hastaAdi}`, 'success');
               }
               setPatientsLoaded(false);
+              loadCerrahi();
               if (filmsLoadedRef.current) loadFilmsList();
               const openName = currentPatientNameRef.current;
               if (
@@ -1069,7 +1070,7 @@ export default function App() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [session?.user?.id, role, loadPendingFilms, loadFilmsList, handleOpenPatientDetail, showToast]);
+  }, [session?.user?.id, role, loadPendingFilms, loadFilmsList, loadCerrahi, handleOpenPatientDetail, showToast]);
 
   const handleSwitchTab = useCallback(
     (tabId, { pushUrl = true } = {}) => {
@@ -1289,6 +1290,7 @@ export default function App() {
           showToast(res.message || 'Film silindi.', 'success');
           setPatientsLoaded(false);
           setFilms((prev) => prev.filter((f) => f.id !== film.id));
+          loadCerrahi();
           if (currentPatientDetail) await handleOpenPatientDetail(currentPatientDetail.hastaAdi);
         } catch (err) {
           showToast(err.message || 'Film silinemedi.', 'error');
@@ -1311,6 +1313,7 @@ export default function App() {
       );
     }
     setPatientsLoaded(false);
+    loadCerrahi();
     if (currentPatientDetail) {
       await handleOpenPatientDetail(currentPatientDetail.hastaAdi);
     }
@@ -2348,6 +2351,7 @@ export default function App() {
               }
               setFilmsLoaded(false);
               setPatientsLoaded(false);
+              loadCerrahi();
               if (currentPatientDetail) await handleOpenPatientDetail(currentPatientDetail.hastaAdi);
             }}
             onPatientRecordAdded={async () => {
@@ -2468,6 +2472,7 @@ export default function App() {
                 setFilmUrlCache((p) => ({ ...p, [newFilm.storagePath]: previewDataUrl }));
               }
               loadFilmsList();
+              loadCerrahi();
               setPatientsLoaded(false);
             }}
             onOpenLightbox={handleOpenLightbox}
@@ -2714,6 +2719,7 @@ export default function App() {
         onApproved={async () => {
           await loadPendingFilms();
           setPatientsLoaded(false);
+          loadCerrahi();
           await loadAppData(yearMonthRef.current.year, yearMonthRef.current.month);
           if (filmsLoadedRef.current) await loadFilmsList();
           if (currentPatientNameRef.current) {
@@ -2758,6 +2764,7 @@ export default function App() {
         onImported={async () => {
           await loadPendingFilms();
           setPatientsLoaded(false);
+          loadCerrahi();
           await loadAppData(yearMonthRef.current.year, yearMonthRef.current.month);
           if (filmsLoadedRef.current) await loadFilmsList();
           if (currentPatientNameRef.current) {
