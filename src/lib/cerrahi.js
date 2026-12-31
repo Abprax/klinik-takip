@@ -4,6 +4,7 @@
 // Takip, işlem kayıtlarından türetilir: bir kayıt silinir / düzeltilirse takip de düzelir.
 // Cerrahi kartı yalnızca kayıtlardan bilinemeyenleri tutar (ameliyat öncesi aşama, plan, elle verilen tarih).
 import { aralikEkle, gunEkle, gunFarki, randevuluSirala, randevuSirala } from './orto.js';
+import { kontrolZinciri } from './implantKontrol.js';
 import { detectProcedureMeta, isIyilesmeBasligi, isPrimsizCerrahi, IYILESME_BASLIGI_ISLEM } from './procedureCatalog.js';
 import { formatDateTR, isImplantPlacementProcedure, parseNoteMetadata, parseRecordTeeth } from './utils.js';
 
@@ -192,6 +193,8 @@ export function hesaplaCerrahiDurum({
   bilgiler = [],
   bilgiLoglari = [],
   bilgiTakibi = false,
+  filmler = [],
+  kararHazir = false,
   todayIso,
 }) {
   // Anamnez / tarihi belirsiz kayıtlarda tarih alanı "Belirsiz" olabilir: bunlar tarihsiz ('') tutulur
@@ -307,7 +310,8 @@ export function hesaplaCerrahiDurum({
   const planli = planliTumu.filter((a) => !isImplantUstuSonrasi(a.islem));
 
   const gorevler = [];
-  const ekle = (g) => {
+  const takibiBirakan = (a) => isImplantUstuSonrasi(a.islem) || isIyilesmeBasligi(a.islem);
+  const ekle = ({ birakan = null, bekleyenDis, ...g }) => {
     const kalanGun = gunFarki(todayIso, g.tarih);
     const sonGun = gunFarki(todayIso, g.son);
     // Aylar sonraki başka bir randevu, bugün alınması gereken dikişi "randevulu" göstermemeli
@@ -317,8 +321,17 @@ export function hesaplaCerrahiDurum({
       kalanGun,
       gecikmeGun: Math.max(0, -sonGun),
       durum: kalanGun > g.haber ? 'bekliyor' : kalanGun > 0 ? 'yaklasan' : sonGun >= 0 ? 'zamani' : 'gecmis',
-      // Dikişli başlıkta ölçü randevusunda dikiş de alınır
-      randevu: (g.olcuRandevusu ? planliTumu : planli).find((a) => a.tarih <= sinir) || null,
+      birakildi: Boolean(birakan),
+      // Dikişli başlıkta ölçü randevusunda dikiş de alınır. Yalnızca başka dişe ait ölçü / başlık randevusu bu işin
+      // randevusu değildir. Takibi bırakan randevu ne kadar ileride olursa olsun işin randevusudur.
+      randevu:
+        birakan ||
+        (g.olcuRandevusu ? planliTumu : planli).find(
+          (a) =>
+            a.tarih <= sinir &&
+            (g.tur === 'dikis' || !takibiBirakan(a) || kesisir(disler(a.disNo), disler(bekleyenDis ?? g.dis)))
+        ) ||
+        null,
     });
   };
 
@@ -402,18 +415,32 @@ export function hesaplaCerrahiDurum({
 
   // Üst yapı: implantın üstüne protez işlemi girilene ya da implant sökülene kadar beklenir
   const elleUstYapi = ISO.test(kart?.ustYapiTarihi || '') ? kart.ustYapiTarihi : '';
+  const disKumesi = (i) => (i.dis ? disler(i.dis) : []);
+  const greftliMi = (i) =>
+    kayitlar.some((g) => g.tarih === i.tarih && GREFT.has(g.ad) && kesisir(g.dis, disKumesi(i)));
+  // Planlanmış ölçü (ve sonraki protez adımları) ya da başlıksız implantta başlık randevusu takibi bıraktırır.
+  // Randevu silinir, iptal edilir ya da günü işlemsiz geçerse listede kalmaz ve takip kendiliğinden geri başlar.
+  const birakanRandevu = (i) =>
+    planliTumu.find(
+      (a) =>
+        (isImplantUstuSonrasi(a.islem) || (!i.baslik && isIyilesmeBasligi(a.islem))) &&
+        kesisir(disler(a.disNo), disKumesi(i))
+    ) || null;
   const bekleyenGruplar = new Map();
   yerlestirme.forEach((r) => {
     if (!acik(r.tarih)) return;
-    const bekleyen = implantlar.filter((i) => i.kayitId === r.id && !i.ustYapida && !i.sokuldu);
-    if (bekleyen.length === 0) return;
-    const greftli = kayitlar.some((g) => g.tarih === r.tarih && GREFT.has(g.ad) && kesisir(g.dis, r.dis));
-    const key = `${r.tarih}|${greftli}`;
-    const grup = bekleyenGruplar.get(key) || { tarih: r.tarih, greftli, dis: [], basliksiz: [], baslikli: false };
-    grup.dis.push(...bekleyen.map((i) => i.dis).filter(Boolean));
-    grup.basliksiz.push(...bekleyen.filter((i) => !i.baslik).map((i) => i.dis));
-    grup.baslikli = grup.baslikli || bekleyen.some((i) => i.baslik);
-    bekleyenGruplar.set(key, grup);
+    implantlar
+      .filter((i) => i.kayitId === r.id && !i.ustYapida && !i.sokuldu)
+      .forEach((i) => {
+        const greftli = greftliMi(i);
+        const birakan = birakanRandevu(i);
+        const key = `${r.tarih}|${greftli}|${birakan?.id || ''}`;
+        const grup = bekleyenGruplar.get(key) || { tarih: r.tarih, greftli, birakan, dis: [], basliksiz: [], baslikli: false };
+        if (i.dis) grup.dis.push(i.dis);
+        if (!i.baslik) grup.basliksiz.push(i.dis);
+        grup.baslikli = grup.baslikli || i.baslik;
+        bekleyenGruplar.set(key, grup);
+      });
   });
   const iyilesenler = [...bekleyenGruplar.values()].map((g) => ({ ...g, tur: 'ust_yapi' }));
 
@@ -434,9 +461,12 @@ export function hesaplaCerrahiDurum({
       else iyilesenler.push({ tur: 'implant', tarih: r.tarih, greftli: true, dis: r.dis.map(String) });
     });
 
-  iyilesenler.forEach((g) => {
+  const iyilesmeBitisi = (g) => {
     const elle = elleUstYapi && g.tarih <= (kart.ustYapiBaz || '') ? elleUstYapi : '';
-    const sure = elle ? { min: elle, hedef: elle } : iyilesmeSuresi(g.tarih, g.greftli);
+    return { elle: Boolean(elle), ...(elle ? { min: elle, hedef: elle } : iyilesmeSuresi(g.tarih, g.greftli)) };
+  };
+  iyilesenler.forEach((g) => {
+    const sure = iyilesmeBitisi(g);
     ekle({
       tur: g.tur,
       kaynak: g.tarih,
@@ -447,7 +477,8 @@ export function hesaplaCerrahiDurum({
       hepsiBaslikli: Boolean(g.baslikli) && g.basliksiz.length === 0,
       olcuRandevusu: Boolean(g.baslikli),
       greftli: g.greftli,
-      elle: Boolean(elle),
+      elle: sure.elle,
+      birakan: g.birakan || null,
       tarih: sure.min,
       hedef: sure.hedef,
       son: gunEkle(sure.hedef, 30),
@@ -455,17 +486,58 @@ export function hesaplaCerrahiDurum({
     });
   });
 
-  // Aylık kontrol: implant iyileşirken, dikiş alındıktan sonra, üst yapı zamanı gelene kadar
-  const bekleyenler = gorevler.filter((g) => g.tur === 'ust_yapi' || g.tur === 'implant');
-  const dikisAcik = gorevler.some((g) => g.tur === 'dikis');
-  const sonKontrol = [...alimlar, ...kontroller].sort().pop() || '';
-  if (bekleyenler.length > 0 && !dikisAcik) {
-    const baz = [bekleyenler.map((g) => g.kaynak).sort().pop(), sonKontrol].sort().pop();
-    const elle = ISO.test(kart?.sonrakiKontrol || '') && baz <= (kart.sonrakiKontrolBaz || '');
-    const tarih = elle ? kart.sonrakiKontrol : aralikEkle(baz, '1a');
-    const ilkUstYapi = bekleyenler.map((g) => g.tarih).sort()[0];
-    if (ilkUstYapi > todayIso && tarih < ilkUstYapi) {
-      ekle({ tur: 'kontrol', kaynak: baz, dis: '', elle, tarih, son: tarih, haber: 3 });
+  // Aylık kontrol: ameliyattan sonra, bekleyen son implantın süresi dolana kadar ayda bir. Film gelince kapanır.
+  // Beklenen implant kalmadıysa son ameliyatın filmleri yine gösterilir, ama kontrol beklenmez.
+  const surenler = iyilesenler.filter((g) => !g.birakan);
+  const sonYerlestirme = yerlestirme.map((r) => r.tarih).sort().pop() || '';
+  const izlenen = iyilesenler.length
+    ? iyilesenler
+    : implantlar
+        .filter((i) => !i.eski && i.tarih === sonYerlestirme)
+        .map((i) => ({ tarih: i.tarih, greftli: greftliMi(i), dis: disKumesi(i) }));
+  let kontrolFilmleri = null;
+  if (izlenen.length > 0) {
+    const esas = surenler.length ? surenler : izlenen;
+    const ameliyatGunleri = [...new Set(izlenen.map((g) => g.tarih))].sort();
+    // Dişi bilinmeyen implant varsa hiçbir periapikal "başka dişin" sayılmaz
+    const disListeleri = izlenen.map((g) => disler(g.dis.join(', ')));
+    const izlenenDisler = disListeleri.some((d) => d.length === 0) ? [] : [...new Set(disListeleri.flat())];
+    const elleTarih = ISO.test(kart?.sonrakiKontrol || '') ? kart.sonrakiKontrol : '';
+    const elleBaz = kart?.sonrakiKontrolBaz || '';
+    const bitis = esas.map((g) => iyilesmeBitisi(g).hedef).sort().pop();
+    const zincir = kontrolZinciri({
+      ameliyatlar: ameliyatGunleri,
+      bitis,
+      disler: izlenenDisler,
+      filmler,
+      kayitlar: kontroller,
+      elleTarih,
+      elleBaz,
+      todayIso,
+    });
+    kontrolFilmleri = {
+      ...zincir,
+      siradaki: surenler.length ? zincir.siradaki : '',
+      filmEksik: surenler.length > 0 && zincir.filmEksik,
+      ameliyatTarihi: ameliyatGunleri[0],
+      disler: izlenenDisler,
+      greftli: esas.some((g) => g.greftli),
+      bitis,
+      birakildi: iyilesenler.length > 0 && surenler.length === 0,
+      kararHazir,
+    };
+    if (kontrolFilmleri.siradaki && !gorevler.some((g) => g.tur === 'dikis')) {
+      const baz = [ameliyatGunleri.at(-1), zincir.sonKontrol].sort().pop();
+      ekle({
+        tur: 'kontrol',
+        kaynak: baz,
+        dis: '',
+        bekleyenDis: surenler.some((g) => g.dis.length === 0) ? '' : surenler.flatMap((g) => g.dis).join(', '),
+        elle: Boolean(elleTarih) && baz <= elleBaz,
+        tarih: zincir.siradaki,
+        son: zincir.siradaki,
+        haber: 3,
+      });
     }
   }
 
@@ -512,7 +584,9 @@ export function hesaplaCerrahiDurum({
       .map((a) => a.tarih),
     gorevler,
     protezIsleri,
-    sonKontrol,
+    kontrolFilmleri,
+    filmEksik: Boolean(kontrolFilmleri?.filmEksik),
+    sonKontrol: kontrolFilmleri?.sonKontrol || '',
     sonAmeliyat: ameliyatlar[0]?.tarih || '',
     randevu: planli[0] || null,
     randevular: planli,
@@ -543,6 +617,8 @@ export function cerrahiDurumlari({
   bilgiler = [],
   bilgiLoglari = [],
   bilgiTakibi = false,
+  filmler = [],
+  kararHazir = false,
   todayIso,
 }) {
   const grupla = (rows) => {
@@ -557,6 +633,7 @@ export function cerrahiDurumlari({
   };
   const rec = grupla(records);
   const apt = grupla(appointments);
+  const filmByName = grupla(filmler);
   const bilgiByName = grupla(bilgiler);
   const bilgiLogByName = grupla(bilgiLoglari);
   const kartByName = new Map(kartlar.map((k) => [trLower(k.hasta), k]));
@@ -582,6 +659,8 @@ export function cerrahiDurumlari({
           bilgiler: bilgiByName.get(key) || [],
           bilgiLoglari: bilgiLogByName.get(key) || [],
           bilgiTakibi,
+          filmler: filmByName.get(key) || [],
+          kararHazir,
           todayIso,
         }),
         hastaId: profil?.id || kart?.hastaId || '',

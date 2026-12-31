@@ -27,10 +27,11 @@ export function cerrahiBilgiMetni({ item, ameliyatTarihi = '', klinik = 'Kliniğ
   const greftVar = islemler.some((i) => isGreftIslemi(i.islem));
   const sinusVar = islemler.some((i) => [CERRAHI_ISLEM.kapaliSinus, CERRAHI_ISLEM.acikSinus].includes(i.islem));
 
-  const gorev = (turler) => item.gorevler.find((g) => turler.includes(g.tur) && g.kaynak === tarih);
-  const iyilesme = gorev(['ust_yapi', 'implant']);
+  const gorevler = (turler) => item.gorevler.filter((g) => turler.includes(g.tur) && g.kaynak === tarih);
+  // Dişlerin süresi farklıysa (bir kısmı kemik tozlu) en geç biten yazılır
+  const iyilesme = gorevler(['ust_yapi', 'implant']).sort((a, b) => b.hedef.localeCompare(a.hedef))[0];
   const sure = iyilesme ? { min: iyilesme.tarih, hedef: iyilesme.hedef } : iyilesmeSuresi(tarih, greftVar);
-  const dikisRandevu = gorev(['dikis'])?.randevu;
+  const dikisRandevu = gorevler(['dikis'])[0]?.randevu;
 
   const bolumler = [
     `Sayın ${item.hasta},\n${formatDateTR(tarih)} tarihinde kliniğimizde cerrahi işleminiz yapıldı. Rahat bir iyileşme için lütfen aşağıdakileri okuyun.`,

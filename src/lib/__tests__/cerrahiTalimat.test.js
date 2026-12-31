@@ -16,6 +16,14 @@ describe('ameliyat sonrası bilgilendirme metni', () => {
     expect(m).not.toContain('4,5');
   });
 
+  it('süresi farklı implantlarda en geç biten süreyi yazar', () => {
+    const records = [kayit('i', CERRAHI_ISLEM.implant), kayit('g', CERRAHI_ISLEM.greft)];
+    records[0].disNo = '36, 46';
+    records[1].disNo = '46';
+    const m = cerrahiBilgiMetni({ item: hesaplaCerrahiDurum({ hasta: 'Deneme', records, todayIso: '2026-09-01' }) });
+    expect(m).toContain('aşaması: yaklaşık 01.03.2027');
+  });
+
   it('dikişli ameliyatta ilk kontrol ameliyattan 1 ay sonradır', () => {
     const m = metin(CERRAHI_ISLEM.implant);
     expect(m).toContain('Dikiş alımı: 08.09.2026 - 11.09.2026 arasında');
