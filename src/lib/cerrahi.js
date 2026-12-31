@@ -136,11 +136,10 @@ export const CERRAHI_BILGI_TUR = 'cerrahi_bilgi';
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Sadece implant: en az 3 ay. Greft / sinüs lifting varsa en az 4,5 ay, genelde 6 ay. */
+/** Sadece implant: en az 3 ay. Greft / membran / sinüs lifting varsa 6 ay. */
 export function iyilesmeSuresi(tarih, greftli) {
-  return greftli
-    ? { min: gunEkle(aralikEkle(tarih, '4a'), 15), hedef: aralikEkle(tarih, '6a') }
-    : { min: aralikEkle(tarih, '3a'), hedef: aralikEkle(tarih, '3a') };
+  const bitis = aralikEkle(tarih, greftli ? '6a' : '3a');
+  return { min: bitis, hedef: bitis };
 }
 
 /** Yalnızca diş numaraları; "Üst Çene" gibi bölge yazılmışsa diş diş bilinmiyor demektir. */
@@ -317,8 +316,6 @@ export function hesaplaCerrahiDurum({
       ...g,
       kalanGun,
       gecikmeGun: Math.max(0, -sonGun),
-      // Greft sonrası 4,5 - 6 ay arası: bakılabilir ama genelde 6 ay beklenir
-      erken: Boolean(g.hedef) && kalanGun <= 0 && g.hedef > todayIso,
       durum: kalanGun > g.haber ? 'bekliyor' : kalanGun > 0 ? 'yaklasan' : sonGun >= 0 ? 'zamani' : 'gecmis',
       // Dikişli başlıkta ölçü randevusunda dikiş de alınır
       randevu: (g.olcuRandevusu ? planliTumu : planli).find((a) => a.tarih <= sinir) || null,

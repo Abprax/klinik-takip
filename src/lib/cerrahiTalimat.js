@@ -31,7 +31,6 @@ export function cerrahiBilgiMetni({ item, ameliyatTarihi = '', klinik = 'Kliniğ
   const iyilesme = gorev(['ust_yapi', 'implant']);
   const sure = iyilesme ? { min: iyilesme.tarih, hedef: iyilesme.hedef } : iyilesmeSuresi(tarih, greftVar);
   const dikisRandevu = gorev(['dikis'])?.randevu;
-  const dikisBas = gunEkle(tarih, 7);
 
   const bolumler = [
     `Sayın ${item.hasta},\n${formatDateTR(tarih)} tarihinde kliniğimizde cerrahi işleminiz yapıldı. Rahat bir iyileşme için lütfen aşağıdakileri okuyun.`,
@@ -78,13 +77,11 @@ export function cerrahiBilgiMetni({ item, ameliyatTarihi = '', klinik = 'Kliniğ
         : [
             dikisRandevu
               ? `Dikiş alımı: ${randevuMetni(dikisRandevu)}`
-              : `Dikiş alımı: ${formatDateTR(dikisBas)} - ${formatDateTR(gunEkle(tarih, 10))} arasında`,
+              : `Dikiş alımı: ${formatDateTR(gunEkle(tarih, 7))} - ${formatDateTR(gunEkle(tarih, 10))} arasında`,
           ]),
       ...(implantVar || greftVar
         ? [
-            ameliyat.dikisYok
-              ? `Aylık kontrol: ayda bir, ilki ${formatDateTR(aralikEkle(tarih, '1a'))} civarında`
-              : `Aylık kontrol: dikişten sonra ayda bir, ilki ${formatDateTR(aralikEkle(dikisBas, '1a'))} civarında`,
+            `Aylık kontrol: ayda bir, ilki ${formatDateTR(aralikEkle(tarih, '1a'))} civarında`,
             implantVar
               ? `Üst yapı (implantın üstündeki diş) aşaması: yaklaşık ${formatDateTR(sure.hedef)}`
               : `İmplant için değerlendirme: yaklaşık ${formatDateTR(sure.hedef)}`,
@@ -100,7 +97,7 @@ export function cerrahiBilgiMetni({ item, ameliyatTarihi = '', klinik = 'Kliniğ
               : 'Yerleştirilen kemik tozunun zamanla kendi kemiğinize dönüşmesi gerekir. Yeterince olgunlaşmadan implant yerleştirilirse sağlam tutunamaz.'
           } ${
             greftVar
-              ? 'Kemik grefti yapıldığı için bu süre en az 4,5 ay, genellikle 6 aydır.'
+              ? 'Kemik grefti yapıldığı için bu süre en az 6 aydır.'
               : 'Bu süre en az 3 aydır.'
           } Kontrollerde iyileşmenize göre süre uzayabilir. Ağrınız olmasa bile aylık kontrollerinizi aksatmayın.`,
         ]

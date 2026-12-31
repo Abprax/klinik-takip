@@ -34,11 +34,7 @@ export function gorevDurumu(g) {
     return [`randevu ${formatDateTR(g.randevu.tarih)} ${g.randevu.baslangicSaati}`, 'bg-emerald-50 text-emerald-800 border-emerald-200'];
   }
   if (g.durum === 'gecmis') return [`${g.gecikmeGun} gün geçti`, 'bg-rose-50 text-rose-700 border-rose-200'];
-  if (g.durum === 'zamani') {
-    return g.erken
-      ? [`bakılabilir, hedef ${formatDateTR(g.hedef)}`, 'bg-amber-50 text-amber-900 border-amber-200']
-      : ['zamanı geldi', 'bg-amber-100 text-amber-900 border-amber-300'];
-  }
+  if (g.durum === 'zamani') return ['zamanı geldi', 'bg-amber-100 text-amber-900 border-amber-300'];
   if (g.durum === 'yaklasan') return [`${g.kalanGun} gün kaldı`, 'bg-amber-50 text-amber-900 border-amber-200'];
   return [formatDateTR(g.tarih), 'bg-slate-100 text-slate-600 border-slate-200'];
 }

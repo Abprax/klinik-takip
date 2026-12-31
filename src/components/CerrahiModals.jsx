@@ -274,7 +274,7 @@ function KartModal({ item, hasta, items, patients, doctors, cerrahId, onClose, o
           <Field label="Sonraki Kontrol" hint="Boşsa ayda bir hesaplanır">
             <input type="date" value={f.sonrakiKontrol} onChange={(e) => set({ sonrakiKontrol: e.target.value })} className={INPUT} />
           </Field>
-          <Field label="Üst Yapı Tarihi" hint="Cerrah farklı bir süre söylediyse girin; boşsa 3 ay, greftlide 4,5 - 6 ay">
+          <Field label="Üst Yapı Tarihi" hint="Cerrah farklı bir süre söylediyse girin; boşsa 3 ay, kemik tozluda 6 ay">
             <input type="date" value={f.ustYapiTarihi} onChange={(e) => set({ ustYapiTarihi: e.target.value })} className={INPUT} />
           </Field>
         </div>

@@ -139,7 +139,7 @@ export default function CerrahiPanel({ item, klinikAdi, tabloHazir = true, onAct
                     {g.elle
                       ? 'Tarih elle belirlendi'
                       : g.greftli
-                      ? `Greftli: en erken ${formatDateTR(g.tarih)}, genelde ${formatDateTR(g.hedef)}`
+                      ? 'Kemik tozlu: 6 ay'
                       : 'En az 3 ay'}
                     {g.hepsiBaslikli
                       ? ' · Başlık takılı, doğrudan 1. ölçü'

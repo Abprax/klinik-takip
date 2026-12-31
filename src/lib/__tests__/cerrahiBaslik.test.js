@@ -19,9 +19,14 @@ describe('ameliyatta takılan iyileşme başlığı', () => {
     expect(d.implantlar[0]).toMatchObject({ baslik: true, ustYapida: false, protez: '' });
   });
 
-  it('greftli implantta 4,5 - 6 ay beklenir', () => {
+  it('greftli implantta 6 ay beklenir', () => {
     const g = gorev(durum('2026-10-20', [implant(), kayit('g', '2026-09-01', CERRAHI_ISLEM.greft, '36')], isaretli('36')), 'ust_yapi');
-    expect([g.tarih, g.hedef]).toEqual(['2027-01-16', '2027-03-01']);
+    expect([g.tarih, g.hedef]).toEqual(['2027-03-01', '2027-03-01']);
+  });
+
+  it('yalnızca greft yapılan hastada implant 6 ay sonra beklenir', () => {
+    const g = gorev(durum('2026-10-20', [kayit('g', '2026-09-01', CERRAHI_ISLEM.greft, '36')]), 'implant');
+    expect(g.tarih).toBe('2027-03-01');
   });
 
   it('süre dolmak üzereyken 1. ölçü önerir; başlıksız implantta başlık açma önerisi sürer', () => {

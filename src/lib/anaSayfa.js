@@ -69,7 +69,7 @@ const GOREV_KISA = { dikis: 'Dikiş', kontrol: 'Aylık kontrol', ust_yapi: 'Üst
 function gorevMetni(g) {
   if (g.durum === 'gecmis') return `${g.gecikmeGun} gün geçti`;
   if (g.durum === 'yaklasan') return `${g.kalanGun} gün kaldı`;
-  return g.erken ? 'bakılabilir' : 'zamanı geldi';
+  return 'zamanı geldi';
 }
 
 /** Dikişi, kontrolü, üst yapı ya da implant zamanı gelen; bilgilendirme formu verilmemiş hastalar */
