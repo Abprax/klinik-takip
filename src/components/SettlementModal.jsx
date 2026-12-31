@@ -10,6 +10,7 @@ import {
   SETTLEMENT_LABELS,
 } from '../lib/paymentCard';
 import { formatTL, toIsoDateLocal } from '../lib/utils';
+import TutarInput from './TutarInput';
 
 /**
  * İade / hesap kesimi: şimdiye kadar yapılan tedaviler ile ödenen tutarı karşılaştırır.
@@ -193,12 +194,10 @@ export default function SettlementModal({
                   </span>
                 </label>
                 <span className="flex shrink-0 items-center gap-1.5 text-sm text-slate-500">
-                  <input
-                    type="number"
-                    min={0}
-                    step="any"
+                  <TutarInput
+                    vurgulu={false}
                     value={i.tutar}
-                    onChange={(e) => updateItem(i.id, { tutar: e.target.value })}
+                    onChange={(v) => updateItem(i.id, { tutar: v })}
                     aria-label={`${i.islem} tutarı`}
                     className="w-28 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-right text-sm font-semibold text-slate-900 tabular-nums outline-none focus:border-emerald-500"
                   />

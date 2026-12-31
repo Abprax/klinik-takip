@@ -5,6 +5,7 @@ import { computePaymentCardLedger, formatPlanItems, roundCurrency } from '../lib
 import { isHiddenFromPicker } from '../lib/procedureCatalog';
 import { formatTL, getProcedureDefaultFee, toIsoDateLocal } from '../lib/utils';
 import AutocompleteInput from './AutocompleteInput';
+import TutarInput from './TutarInput';
 
 const INPUT_CLASS =
   'w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-500';
@@ -146,6 +147,7 @@ export default function PaymentTotalPanel({
         await updatePayment(firstRow.id, {
           tarih: firstRow.tarih,
           tarihBitis: firstRow.tarihBitis || '',
+          tarihBelirsiz: !firstRow.tarih,
           toplamTutar: amount,
           tutar: firstRow.tutar,
           odemeYontemi: firstRow.odemeYontemi || 'Nakit',
@@ -370,15 +372,12 @@ export default function PaymentTotalPanel({
               <span className={LABEL_CLASS}>
                 {mode === 'set' ? 'Anlaşılan tutar (₺)' : mode === 'add' ? 'Eklenecek tutar (₺)' : 'Düşülecek tutar (₺)'}
               </span>
-              <input
-                type="number"
-                min={0}
-                step="any"
+              <TutarInput
                 required
                 autoFocus={mode === 'set'}
                 value={amountText}
-                onChange={(e) => setAmountInput(e.target.value)}
-                className={`${INPUT_CLASS} font-bold tabular-nums`}
+                onChange={setAmountInput}
+                className={INPUT_CLASS}
               />
             </label>
             {!firstRow && (

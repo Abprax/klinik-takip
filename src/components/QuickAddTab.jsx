@@ -62,6 +62,7 @@ import { isIlkOlcuIslem, isRptAction } from '../lib/labFlows';
 import { isRecordDirectlyEditable, useRole } from '../lib/role';
 import DentinDeliveryChoice from './DentinDeliveryChoice';
 import TeslimFormuChoice from './TeslimFormuChoice';
+import TutarInput from './TutarInput';
 import {
   arsivYamasi,
   bosTaslak,
@@ -1419,28 +1420,24 @@ export default function QuickAddTab({
                       Kart Toplamı (₺){' '}
                       <span className="font-normal text-slate-400">(opsiyonel)</span>
                     </label>
-                    <input
-                      type="number"
-                      min={0}
-                      step="any"
+                    <TutarInput
+                      vurgulu={false}
                       value={paymentTotalAmount}
-                      onChange={(e) => setPaymentTotalAmount(e.target.value)}
-                      placeholder="Örn: 49000"
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base font-bold text-slate-900 focus:border-teal-500 outline-none"
+                      onChange={setPaymentTotalAmount}
+                      placeholder="Örn: 49.000"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base font-bold tabular-nums tracking-wide text-slate-900 focus:border-teal-500 outline-none"
                     />
                   </div>
                   <div>
                     <label className="block text-sm font-semibold text-slate-700 mb-1.5">
                       Alınan Ödeme (₺)
                     </label>
-                    <input
-                      type="number"
-                      min={0}
-                      step="any"
+                    <TutarInput
+                      vurgulu={false}
                       value={paymentAmount}
-                      onChange={(e) => setPaymentAmount(e.target.value)}
-                      placeholder="Örn: 2500"
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base font-bold text-slate-900 focus:border-teal-500 outline-none"
+                      onChange={setPaymentAmount}
+                      placeholder="Örn: 2.500"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base font-bold tabular-nums tracking-wide text-slate-900 focus:border-teal-500 outline-none"
                     />
                   </div>
                   <div>

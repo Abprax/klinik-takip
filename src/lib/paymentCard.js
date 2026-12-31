@@ -46,9 +46,11 @@ export function isApproxPaymentDate(row) {
 /**
  * Ödeme kartı tarih hücresi metni. Aralık tam ay(lar)ı kapsıyorsa "Ocak 2026" /
  * "Oca–Mar 2026" biçiminde, aksi halde "01.01.2026 – 15.02.2026" biçiminde gösterir.
+ * Tarihi boş satır, günü hiç bilinmeyen eski ödemedir.
  */
 export function formatPaymentDateLabel(row) {
   const bas = String(row?.tarih || '');
+  if (row?.tarih === '') return 'Tarih belirsiz';
   if (!isApproxPaymentDate(row)) return formatDateTR(bas) || bas;
   const bit = String(row.tarihBitis);
   const [y1, m1, d1] = bas.split('-').map(Number);

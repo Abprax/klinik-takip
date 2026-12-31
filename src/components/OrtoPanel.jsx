@@ -287,7 +287,7 @@ function Odemeler({ item }) {
         {gorunen.map((o) => (
           <li key={o.id} className="py-2 flex items-start justify-between gap-3 text-sm">
             <div className="min-w-0">
-              <span className="tabular-nums text-slate-900">{o.devir ? 'Sistemden önce' : formatDateTR(o.tarih)}</span>
+              <span className="tabular-nums text-slate-900">{o.devir ? 'Sistemden önce' : formatDateTR(o.tarih) || 'Tarih belirsiz'}</span>
               <div className="text-xs text-slate-600">{[o.yontem, o.aciklama].filter(Boolean).join(' · ')}</div>
             </div>
             <b className="shrink-0 tabular-nums text-slate-900">{formatTL(o.tutar)}</b>

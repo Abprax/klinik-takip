@@ -4,6 +4,7 @@ import { ORTO_CENELER, ORTO_TURLER } from '../lib/orto';
 import { acikCene, donemOzeti, pekistirmeDonemi, telDonemi } from '../lib/ortoDonem';
 import { formatTL, toIsoDateLocal } from '../lib/utils';
 import { ChipGroup, Field, ORTO_INPUT, OrtoModal } from './OrtoShared';
+import TutarInput from './TutarInput';
 
 const secenek = (metin) => ({ id: metin, label: metin });
 const ERKEN_NEDENLERI = ['Hasta istedi', 'Taşınma', 'Maddi neden', 'Hekim kararı', 'Diğer'].map(secenek);
@@ -106,7 +107,7 @@ export function ErkenBitirModal({ item, ...rest }) {
           label="Anlaşılan Ücret (₺)"
           hint={`Ödenen ${formatTL(item.odenen)} · ${kalan < 0 ? `iade edilecek ${formatTL(-kalan)}` : `kalan ${formatTL(kalan)}`}. İndirim yapılacaksa düşürün.`}
         >
-          <input type="number" min={0} step="any" value={f.anlasilan} onChange={(e) => set({ anlasilan: e.target.value })} className={ORTO_INPUT} />
+          <TutarInput value={f.anlasilan} onChange={(v) => set({ anlasilan: v })} className={ORTO_INPUT} />
         </Field>
       </div>
       {telVar && (

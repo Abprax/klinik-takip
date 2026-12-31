@@ -393,6 +393,7 @@ function mapPaymentRow(row) {
     doktorId: row.doktor_id || '',
     tarih: row.tarih || '',
     tarihBitis: row.tarih_bitis || '',
+    tarihBelirsiz: !row.tarih,
     toplamTutar,
     tutar: Number(row.tutar) || 0,
     odemeYontemi: row.odeme_yontemi || 'Nakit',
@@ -4660,7 +4661,9 @@ export async function deleteDoctorAccount({ authUserId }) {
 function parsePaymentFields(payload, defaultTarih = '') {
   // Ödemeler hekime bağlanmaz (klinik kararı); doktor_id her zaman boş yazılır.
   const doktorId = null;
-  const tarih = String(payload?.tarih || '').trim() || defaultTarih;
+  // Günü bilinmeyen satır boş tarihle yazılır: kartta en üste gelir, hiçbir ayın tahsilatına girmez.
+  const tarihBelirsiz = Boolean(payload?.tarihBelirsiz);
+  const tarih = tarihBelirsiz ? '' : String(payload?.tarih || '').trim() || defaultTarih;
   const rawToplam =
     payload?.toplamTutar === '' || payload?.toplamTutar === undefined || payload?.toplamTutar === null
       ? 0
@@ -4675,9 +4678,9 @@ function parsePaymentFields(payload, defaultTarih = '') {
   const aciklama = packAciklamaWithFallbackToplam(payload?.aciklama || '', 0);
 
   // Tarihi tam bilinmeyen ödemeler: `tarih` aralığın başlangıcı, `tarihBitis` sonu.
-  let tarihBitis = String(payload?.tarihBitis || '').trim();
+  let tarihBitis = tarihBelirsiz ? '' : String(payload?.tarihBitis || '').trim();
 
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(tarih)) {
+  if (!tarihBelirsiz && !/^\d{4}-\d{2}-\d{2}$/.test(tarih)) {
     throw new Error('Geçerli bir ödeme tarihi seçiniz.');
   }
   if (tarihBitis) {
@@ -4757,8 +4760,8 @@ export async function addPayment(payload) {
   if (error) throw error;
 
   await ensurePatientExists(hasta).catch(() => {});
-  // Gerçek tahsilat: bekleyen teklif otomatik "kabul" sayılır.
-  const teklifKabul = tutar > 0 && payload?.ortoTur !== 'orto_devir' ? await autoKabulTeklifSafe(hasta, tarih) : null;
+  // Gerçek tahsilat: bekleyen teklif otomatik "kabul" sayılır (günü bilinmeyen eski ödeme teklifi kapatmaz).
+  const teklifKabul = tarih && tutar > 0 && payload?.ortoTur !== 'orto_devir' ? await autoKabulTeklifSafe(hasta, tarih) : null;
 
   let message;
   if (toplamTutar < 0) {

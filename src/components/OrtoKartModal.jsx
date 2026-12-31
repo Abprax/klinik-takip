@@ -16,6 +16,7 @@ import AutocompleteInput from './AutocompleteInput';
 import DoctorSelect from './DoctorSelect';
 import { ChipGroup, Field, ORTO_INPUT, OrtoModal } from './OrtoShared';
 import PhoneInput from './PhoneInput';
+import TutarInput from './TutarInput';
 
 /** Karttaki tek tür + çene alanından ya da planlanan dönemlerden çene başına tür */
 function ceneTurleri(item) {
@@ -311,11 +312,11 @@ export default function OrtoKartModal({
       <div className="rounded-xl border border-slate-200 p-3 space-y-2.5">
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 items-start">
           <Field label="Anlaşılan Ücret (₺)">
-            <input type="number" min={0} step="any" value={f.anlasilan} onChange={(e) => set({ anlasilan: e.target.value })} placeholder="Örn: 100000" className={ORTO_INPUT} />
+            <TutarInput value={f.anlasilan} onChange={(v) => set({ anlasilan: v })} placeholder="Örn: 100.000" className={ORTO_INPUT} />
           </Field>
           {isNew && (
             <Field label="Bugüne Kadar Ödenen (₺)" hint="Borçtan düşer, hekim payı yazmaz">
-              <input type="number" min={0} step="any" value={f.oncekiOdenen} onChange={(e) => set({ oncekiOdenen: e.target.value })} placeholder="Örn: 40000" className={ORTO_INPUT} />
+              <TutarInput value={f.oncekiOdenen} onChange={(v) => set({ oncekiOdenen: v })} placeholder="Örn: 40.000" className={ORTO_INPUT} />
             </Field>
           )}
           <Field label="Hekim Payı (%)">

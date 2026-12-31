@@ -47,6 +47,7 @@ import {
   teklifSeridiGorunur,
 } from '../lib/teklifTakip';
 import SettlementModal from './SettlementModal';
+import TutarInput from './TutarInput';
 
 const INPUT_CLASS =
   'w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-500';
@@ -117,6 +118,8 @@ export default function PatientPaymentsPanel({
   const [approxDate, setApproxDate] = useState(false);
   const [approxUnit, setApproxUnit] = useState('month');
   const [tarihBitis, setTarihBitis] = useState('');
+  // Kâğıt karttan geçirilen, günü hiç bilinmeyen satır: tarihi boş kaydedilir, kartta en üstte durur
+  const [tarihBelirsiz, setTarihBelirsiz] = useState(false);
 
   // Satır orto tedavisine mi genel tedaviye mi ait? null = henüz seçilmedi ('' genel, 'orto', 'orto_devir')
   const [ortoSecim, setOrtoSecim] = useState('');
@@ -126,6 +129,7 @@ export default function PatientPaymentsPanel({
     setApproxDate(false);
     setApproxUnit('month');
     setTarihBitis('');
+    setTarihBelirsiz(false);
   };
 
   useEffect(() => {
@@ -191,7 +195,7 @@ export default function PatientPaymentsPanel({
   const doldurulacakKalan =
     ledger.ortoToplam === 0 ? ledger.bakiye : ortoTur === null ? 0 : ortoTur ? ledger.ortoKalan : ledger.genelKalan;
   // Formdaki tarih alanlarından kaydedilecek başlangıç / bitiş tarihi
-  const effectiveTarih = approxDate && approxUnit === 'month' ? monthStartIso(tarih.slice(0, 7)) : tarih;
+  const effectiveTarih = tarihBelirsiz ? '' : approxDate && approxUnit === 'month' ? monthStartIso(tarih.slice(0, 7)) : tarih;
   const effectiveTarihBitis = !approxDate
     ? ''
     : approxUnit === 'month'
@@ -202,7 +206,7 @@ export default function PatientPaymentsPanel({
     if (!showForm && !editingRow) return ledger.bakiye;
     const amount = formKind === 'payment' ? 0 : Math.max(0, Number(toplamTutar) || 0);
     const draft = {
-      tarih,
+      tarih: tarihBelirsiz ? '' : tarih,
       toplamTutar: isReductionEntry ? -amount : amount,
       tutar: formKind === 'total' ? 0 : Math.max(0, Number(tutar) || 0),
       ortoTur: ortoTur || '',
@@ -218,6 +222,7 @@ export default function PatientPaymentsPanel({
     payments,
     recordsTotalUcret,
     tarih,
+    tarihBelirsiz,
     toplamTutar,
     tutar,
     isReductionEntry,
@@ -265,6 +270,7 @@ export default function PatientPaymentsPanel({
     setTarih(bas);
     setApproxDate(Boolean(bit));
     setTarihBitis(bit || '');
+    setTarihBelirsiz(!row.tarih);
     setApproxUnit(
       bit && bas === monthStartIso(bas.slice(0, 7)) && bit === monthEndIso(bit.slice(0, 7)) ? 'month' : bit ? 'day' : 'month'
     );
@@ -324,6 +330,7 @@ export default function PatientPaymentsPanel({
       hasta: odemeSahibi,
       tarih: effectiveTarih,
       tarihBitis: effectiveTarihBitis,
+      tarihBelirsiz,
       toplamTutar: isReductionEntry ? -amountVal : amountVal,
       tutar: payVal,
       odemeYontemi,
@@ -354,15 +361,15 @@ export default function PatientPaymentsPanel({
 
   const handleDelete = async (row) => {
     let confirmMsg;
-    const tarihTxt = formatPaymentDateLabel(row);
+    const tarihTxt = row.tarih ? `${formatPaymentDateLabel(row)} tarihli` : 'Tarihi belirsiz';
     if (row.toplamTutar < 0) {
-      confirmMsg = `${tarihTxt} tarihli ${formatTL(Math.abs(row.toplamTutar))} toplam düşüş satırını silmek istiyor musunuz? (Kart toplamı tekrar artar.)`;
+      confirmMsg = `${tarihTxt} ${formatTL(Math.abs(row.toplamTutar))} toplam düşüş satırını silmek istiyor musunuz? (Kart toplamı tekrar artar.)`;
     } else if (row.toplamTutar > 0 && row.tutar > 0) {
-      confirmMsg = `${tarihTxt} tarihli (Toplam: ${formatTL(row.toplamTutar)}, Ödenen: ${formatTL(row.tutar)}) kart satırını silmek istiyor musunuz?`;
+      confirmMsg = `${tarihTxt} (Toplam: ${formatTL(row.toplamTutar)}, Ödenen: ${formatTL(row.tutar)}) kart satırını silmek istiyor musunuz?`;
     } else if (row.toplamTutar > 0) {
-      confirmMsg = `${tarihTxt} tarihli ${formatTL(row.toplamTutar)} toplam tutar satırını silmek istiyor musunuz?`;
+      confirmMsg = `${tarihTxt} ${formatTL(row.toplamTutar)} toplam tutar satırını silmek istiyor musunuz?`;
     } else {
-      confirmMsg = `${tarihTxt} tarihli ${formatTL(row.tutar)} ödemesini silmek istiyor musunuz?`;
+      confirmMsg = `${tarihTxt} ${formatTL(row.tutar)} ödemesini silmek istiyor musunuz?`;
     }
 
     if (!window.confirm(confirmMsg)) return;
@@ -908,15 +915,12 @@ export default function PatientPaymentsPanel({
             {formKind !== 'payment' && (
               <label className="w-full sm:w-44">
                 <span className={LABEL_CLASS}>{isReductionEntry ? 'Düşülecek tutar (₺)' : 'Toplam tutar (₺)'}</span>
-                <input
-                  type="number"
-                  min={0}
-                  step="any"
+                <TutarInput
                   required={formKind === 'total'}
                   autoFocus
                   value={toplamTutar}
-                  onChange={(e) => setToplamTutar(e.target.value)}
-                  className={`${INPUT_CLASS} font-bold tabular-nums`}
+                  onChange={setToplamTutar}
+                  className={INPUT_CLASS}
                 />
               </label>
             )}
@@ -938,17 +942,14 @@ export default function PatientPaymentsPanel({
                       </button>
                     )}
                   </div>
-                  <input
+                  <TutarInput
                     id="odenen-tutar"
-                    type="number"
-                    min={0}
-                    step="any"
                     required={formKind === 'payment'}
                     autoFocus={formKind === 'payment'}
                     value={tutar}
-                    onChange={(e) => setTutar(e.target.value)}
-                    placeholder="Örn: 20000"
-                    className={`${INPUT_CLASS} font-bold tabular-nums`}
+                    onChange={setTutar}
+                    placeholder="Örn: 20.000"
+                    className={INPUT_CLASS}
                   />
                 </div>
                 <label className="w-full sm:w-44">
@@ -990,9 +991,10 @@ export default function PatientPaymentsPanel({
                 <input
                   type="date"
                   required
-                  value={tarih}
+                  disabled={tarihBelirsiz}
+                  value={tarihBelirsiz ? '' : tarih}
                   onChange={(e) => setTarih(e.target.value)}
-                  className={INPUT_CLASS}
+                  className={`${INPUT_CLASS} disabled:opacity-50 disabled:bg-slate-100`}
                 />
               </label>
             ) : (
@@ -1030,18 +1032,35 @@ export default function PatientPaymentsPanel({
                 </label>
               </>
             )}
-            <button
-              type="button"
-              aria-pressed={approxDate}
-              onClick={() => {
-                if (!approxDate && !tarihBitis) setTarihBitis(tarih);
-                setApproxDate(!approxDate);
-              }}
-              className="pb-2.5 text-xs font-semibold text-slate-600 underline decoration-slate-300 underline-offset-4 hover:text-slate-900"
-            >
-              {approxDate ? 'Kesin tarih gir' : 'Tarih aralığı gir'}
-            </button>
+            <label className="inline-flex items-center gap-2 sm:pb-2 text-sm font-medium text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={tarihBelirsiz}
+                onChange={(e) => {
+                  setTarihBelirsiz(e.target.checked);
+                  setApproxDate(false);
+                }}
+                className="w-4 h-4 accent-emerald-600"
+              />
+              Tarih belirsiz
+            </label>
+            {!tarihBelirsiz && (
+              <button
+                type="button"
+                aria-pressed={approxDate}
+                onClick={() => {
+                  if (!approxDate && !tarihBitis) setTarihBitis(tarih);
+                  setApproxDate(!approxDate);
+                }}
+                className="sm:pb-2.5 text-xs font-semibold text-slate-600 underline decoration-slate-300 underline-offset-4 hover:text-slate-900"
+              >
+                {approxDate ? 'Kesin tarih gir' : 'Tarih aralığı gir'}
+              </button>
+            )}
           </div>
+          {tarihBelirsiz && (
+            <p className="text-xs text-slate-500">Kartta en üstte görünür · aylık tahsilat raporlarına sayılmaz</p>
+          )}
           {approxDate && effectiveTarih && effectiveTarihBitis && effectiveTarihBitis >= effectiveTarih && (
             <p className="text-xs text-slate-500">
               Kartta:{' '}

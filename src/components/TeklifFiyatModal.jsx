@@ -1,12 +1,14 @@
 import { useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import { setPlanListeUcretleri, setTeklifFiyati } from '../lib/api';
+import { tutarGoster } from '../lib/money';
 import { computeOfferList, fiyatSatirlari, planAltBasligi, ucretleriUygula } from '../lib/paymentCard';
 import { fiyatOku, indirimHesapla, secenekEtiketi } from '../lib/teklifTakip';
 import { formatTL } from '../lib/utils';
+import TutarInput from './TutarInput';
 import { SECENEK_RENK, SecenekRozeti } from './PlanSecenek';
 
-const paraMetni = (n) => (n > 0 ? String(n).replace('.', ',') : '');
+const paraMetni = (n) => (n > 0 ? String(n) : '');
 
 /** Eksik ücret varken ara toplam tam fiyat gibi okunmasın: "23.000 ₺ + eksik", hiç ücret yoksa "—". */
 export const listeMetni = (liste, eksik) => (!eksik ? formatTL(liste) : liste > 0 ? `${formatTL(liste)} + eksik` : '—');
@@ -31,14 +33,12 @@ function KalemSatiri({ satir, deger, birim, onChange }) {
         <span className="text-slate-600"> × {satir.adet}</span>
         {satir.disNo && <span className="block text-xs text-slate-600 truncate">{satir.disNo}</span>}
       </label>
-      <input
+      <TutarInput
         id={id}
-        type="text"
-        inputMode="decimal"
-        autoComplete="off"
+        vurgulu={false}
         value={deger}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={satir.tarifeBirim > 0 ? paraMetni(satir.tarifeBirim) : satir.ucretsiz ? 'Ücretsiz' : 'Ücret girin'}
+        onChange={onChange}
+        placeholder={satir.tarifeBirim > 0 ? tutarGoster(satir.tarifeBirim) : satir.ucretsiz ? 'Ücretsiz' : 'Ücret girin'}
         className={`w-28 min-h-10 sm:min-h-9 rounded-lg border px-2.5 py-1 text-right tabular-nums outline-none focus:border-indigo-500 ${
           eksik ? 'border-amber-400 bg-amber-50/70 placeholder:text-amber-900' : 'border-slate-300 bg-white'
         }`}
@@ -73,14 +73,12 @@ function FiyatOzeti({ grup, kod, deger, onChange, autoFocus, yerTut = false, eks
         <label htmlFor={id} className="block font-semibold text-slate-800 mb-1">
           Hastaya Verilen Fiyat (₺)
         </label>
-        <input
+        <TutarInput
           id={id}
-          type="text"
-          inputMode="decimal"
-          autoComplete="off"
+          vurgulu={false}
           autoFocus={autoFocus}
           value={deger}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={onChange}
           className="w-full min-h-11 rounded-xl border-2 border-indigo-400 bg-white px-3 py-1.5 text-lg font-extrabold text-right text-slate-900 tabular-nums outline-none focus:border-indigo-600"
         />
       </div>
@@ -165,7 +163,7 @@ export default function TeklifFiyatModal({
     e.preventDefault();
     const okunamayan = satirlar.find((s) => String(ucretler[s.key] || '').trim() && !fiyatOku(ucretler[s.key]));
     if (okunamayan) {
-      showToast(`${okunamayan.islem} ücreti okunamadı. Örnek: 1500`, 'error');
+      showToast(`${okunamayan.islem} ücreti okunamadı. Örnek: 1.500`, 'error');
       return;
     }
     showLoading('Hastaya verilen fiyat kaydediliyor...');

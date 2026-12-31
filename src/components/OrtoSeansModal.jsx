@@ -20,6 +20,7 @@ import { acikCene, CENELER, donemTurLabel, pekistirmeDonemi, seansNotuBirlestir,
 import { formatDateTR, formatTL, toIsoDateLocal } from '../lib/utils';
 import { ChipGroup, Field, ORTO_INPUT, OrtoModal } from './OrtoShared';
 import { IslemSaglikUyarisi } from './SaglikUyari';
+import TutarInput from './TutarInput';
 
 const ISLEMLER = [
   { id: ORTO_ISLEM.kontrol, label: 'Kontrol' },
@@ -382,7 +383,7 @@ export default function OrtoSeansModal({ item, randevu = null, donemHazir = fals
           label="Alınan Orto Ödemesi (₺)"
           hint={item.anlasilan > 0 ? `Kalan orto borcu: ${formatTL(item.kalan)}` : 'Anlaşılan ücret girilmemiş'}
         >
-          <input type="number" min={0} step="any" value={f.odeme} onChange={(e) => set({ odeme: e.target.value })} placeholder="Ödeme yoksa boş bırakın" className={ORTO_INPUT} />
+          <TutarInput value={f.odeme} onChange={(v) => set({ odeme: v })} placeholder="Ödeme yoksa boş bırakın" className={ORTO_INPUT} />
         </Field>
         <Field label="Ödeme Yöntemi">
           <select value={f.odemeYontemi} onChange={(e) => set({ odemeYontemi: e.target.value })} className={ORTO_INPUT}>
