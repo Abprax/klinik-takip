@@ -44,6 +44,7 @@ export const TREATMENT_PLAN_BRUSHES = [
   { id: 'retreatment', label: 'Kanal Yenileme', islem: 'Kanal Dolumu (RT)', badge: 'Ret', colorCls: 'border-orange-300 bg-orange-50 text-orange-800', activeCls: 'border-orange-600 bg-orange-600 text-white ring-2 ring-orange-500/30' },
   { id: 'post', label: 'Fiber Post', islem: 'Fiber Post / Vidalı Post Uygulaması', badge: 'Pst', colorCls: 'border-violet-300 bg-violet-50 text-violet-800', activeCls: 'border-violet-700 bg-violet-700 text-white ring-2 ring-violet-500/30' },
   { id: 'implant', label: 'İmplant', islem: 'İmplant Yerleştirme', badge: '🔩', colorCls: 'border-slate-300 bg-slate-50 text-slate-800', activeCls: 'border-slate-700 bg-slate-700 text-white ring-2 ring-slate-500/30' },
+  { id: 'immediat', label: 'İmmediat İmplant', islem: 'İmmediat İmplant Yerleştirme', badge: 'İmm', colorCls: 'border-slate-300 bg-slate-50 text-slate-800', activeCls: 'border-slate-700 bg-slate-700 text-white ring-2 ring-slate-500/30' },
 ];
 
 // Protez başlığı: türler AnamnezModal ile aynıdır (PROTEZ_3LEVEL malzeme adları), 4. grup "d) Diğer Protez İşlemleri"
@@ -106,6 +107,18 @@ const BOS_HAREKETLI = { ust: null, alt: null };
 const BOS_GRUP = { draftMap: {}, hareketli: BOS_HAREKETLI, digerProtez: [], detpol: false };
 const BOS_GRUPLAR = { '': BOS_GRUP, A: BOS_GRUP, B: BOS_GRUP };
 const grupDolu = (g) => Object.keys(g.draftMap).length > 0 || Boolean(g.hareketli.ust || g.hareketli.alt) || g.digerProtez.length > 0 || g.detpol;
+
+// İmmediat implant çekimi ve implantı birlikte içerir: aynı dişte ayrıca çekim ya da implant işaretlenmez
+const IMMEDIAT_ICINDE = ['cekim', 'gomulu_cekim', 'radix_cekim', 'implant'];
+/** Dişin fırçalarına yenisini ekler; aynı dişte birlikte olamayanları çıkarır. */
+function fircaEkle(list, brushId) {
+  const cakisir = (b) =>
+    (PROSTHESIS_BRUSH_IDS.includes(brushId) && PROSTHESIS_BRUSH_IDS.includes(b)) ||
+    (brushId === 'immediat' && IMMEDIAT_ICINDE.includes(b)) ||
+    (b === 'immediat' && IMMEDIAT_ICINDE.includes(brushId));
+  return [...list.filter((b) => b !== brushId && !cakisir(b)), brushId];
+}
+
 const ceneOf = (num) => CENELER.find((c) => c.teeth.includes(num))?.id || '';
 
 function getAdjacentTooth(toothNum, delta) {
@@ -117,6 +130,13 @@ function getAdjacentTooth(toothNum, delta) {
     }
   }
   return null;
+}
+
+/** Kalemlerde hem çekimi hem implantı olan dişler: immediat implant ya da ayrı ayrı işaretlenmiş çekim + implant */
+function cekimliImplantDisleri(items) {
+  const disleri = (ids) => new Set(items.filter((it) => ids.includes(it.brushId)).flatMap((it) => it.teeth));
+  const cekilen = disleri(['cekim', 'gomulu_cekim', 'radix_cekim', 'immediat']);
+  return [...disleri(['implant', 'immediat'])].filter((num) => cekilen.has(num));
 }
 
 /** Bir grubun (ortak / A / B) işaretlemelerini plan kalemlerine çevirir. */
@@ -337,6 +357,16 @@ export default function TreatmentPlanBrushModal({
     [patientRecords]
   );
 
+  // Taslakta çekimle birlikte implant işaretli dişte yalnız implant çizilir; planlanan çekimin X'i üstüne eklenir
+  const plannedMap = useMemo(() => {
+    const map = { ...savedPlannedMap };
+    cekimliImplantDisleri(resolvedPlanItems.filter((it) => !it.secenek || it.secenek === aktifGrup)).forEach((num) => {
+      const agiz = showExistingMouth ? existingOdontogramMap[num] : null;
+      if (!agiz?.extracted && !agiz?.implant) map[num] = { ...map[num], extracted: true };
+    });
+    return map;
+  }, [savedPlannedMap, resolvedPlanItems, aktifGrup, showExistingMouth, existingOdontogramMap]);
+
   if (!open) return null;
 
   const isImpactedTooth = (num) => Boolean(existingOdontogramMap?.[num]?.impacted);
@@ -490,12 +520,7 @@ export default function TreatmentPlanBrushModal({
         else next[num] = filtered;
         return next;
       }
-      let updated = [...current];
-      if (PROSTHESIS_BRUSH_IDS.includes(brushId)) {
-        updated = updated.filter((b) => !PROSTHESIS_BRUSH_IDS.includes(b));
-      }
-      updated.push(brushId);
-      next[num] = updated;
+      next[num] = fircaEkle(current, brushId);
       return next;
     });
   };
@@ -514,10 +539,7 @@ export default function TreatmentPlanBrushModal({
       delete next[shiftTargetTooth];
       let merged = [...(next[targetTooth] || [])];
       sourceBrushes.forEach((bId) => {
-        if (PROSTHESIS_BRUSH_IDS.includes(bId)) {
-          merged = merged.filter((m) => !PROSTHESIS_BRUSH_IDS.includes(m));
-        }
-        if (!merged.includes(bId)) merged.push(bId);
+        merged = fircaEkle(merged, bId);
       });
       next[targetTooth] = merged;
       return next;
@@ -560,12 +582,7 @@ export default function TreatmentPlanBrushModal({
           if (filtered.length === 0) delete next[t];
           else next[t] = filtered;
         } else {
-          let updated = [...cur];
-          if (PROSTHESIS_BRUSH_IDS.includes(brushId)) {
-            updated = updated.filter((b) => !PROSTHESIS_BRUSH_IDS.includes(b));
-          }
-          if (!updated.includes(brushId)) updated.push(brushId);
-          next[t] = updated;
+          next[t] = fircaEkle(cur, brushId);
         }
       });
       return next;
@@ -910,7 +927,7 @@ export default function TreatmentPlanBrushModal({
               mode="interactive"
               size="lg"
               odontogramMap={previewOdontogramMap}
-              plannedOdontogramMap={savedPlannedMap}
+              plannedOdontogramMap={plannedMap}
               selectedTeeth={draftToothNumbers}
               showPrimaryTeeth={showPrimaryTeeth}
               onTogglePrimary={() => setShowPrimaryTeeth((v) => !v)}

@@ -515,6 +515,10 @@ export function isImplantPlacementProcedure(islemName) {
   return lower === 'implant yerleştirme' || lower === 'immediat implant yerleştirme';
 }
 
+/** İmmediat implant: dişin çekildiği seansta yerleştirilen implant (çekim işlemin içindedir) */
+const isImmediatImplant = (islemName) =>
+  String(islemName || '').trim().toLocaleLowerCase('tr-TR') === 'immediat implant yerleştirme';
+
 export function isMuayeneProcedure(islemName, tarife = []) {
   return detectProcedureMeta(islemName, tarife).isMuayene;
 }
@@ -1420,6 +1424,15 @@ function sortRecordsChronologicalForOdontogram(records) {
     if (!prev && anchor.isRemoval) e.sortOrder = -3 + e.order / 1000;
   });
 
+  // İmmediat implantın çekimi aynı gün daha geç bir saate girilse de (ör. başka hekim sonradan ekledi) implanttan öncedir
+  datedEntries.forEach((e) => {
+    if (e.order !== 0) return;
+    const implant = datedEntries.find(
+      (x) => isImmediatImplant(x.rec.islem) && x.tarih === e.tarih && x.saat < e.saat && x.teeth.some((t) => e.teeth.includes(t))
+    );
+    if (implant) e.saat = implant.saat;
+  });
+
   const createdKey = (r) => String(r.olusturmaZamani || r.createdAt || r.created_at || r.id || '');
   return entries
     .sort(
@@ -1514,6 +1527,13 @@ export function getToothRootCanalStatusMap(records = []) {
         st.canalRecords = [];
       } else if (isImplantPlace || proc.includes('implant')) {
         st.hasImplantOrCrown = true;
+        if (isImplantPlace) {
+          // İmplant yerindeki doğal diş çekilmiştir (immediatta ayrı çekim kaydı olmayabilir): kanalı da gitti
+          st.hasCompletedCanal = false;
+          st.hasPaidCanalPrim = false;
+          st.hasAnamnezCanal = false;
+          st.canalRecords = [];
+        }
       } else if (isCompletedRootCanalProcedure(r.islem)) {
         st.hasCompletedCanal = true;
         const primAdded =
@@ -1952,7 +1972,12 @@ export function computePlannedOdontogram(plans, odontogramMap = {}) {
       else if (kind === 'canal' || kind === 'canalStage') st.canal = true;
       else if (kind === 'post') st.post = true;
       else if (kind === 'extraction') st.extracted = true;
-      else if (kind === 'implant') st.implant = true;
+      else if (kind === 'implant') {
+        st.implant = true;
+        // İmmediat implant çekimi de içerir: ağızdaki diş için planlanan çekim de çizilir
+        const cur = odontogramMap?.[num];
+        if (isImmediatImplant(plan.islem) && !cur?.extracted && !cur?.implant) st.extracted = true;
+      }
       else if (kind === 'crownRemoval' || kind === 'implantRemoval') st.removal = true;
       else if (kind === 'fixed') {
         st.crown = true;
