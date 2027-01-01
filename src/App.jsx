@@ -62,6 +62,7 @@ import {
   getPatientsOverview,
   getPendingFilmInbox,
   getScheduleData,
+  randevuyuHastayaBagla,
   getScheduleReminderMeta,
   getTodayDashboardData,
   setTeklifKarar,
@@ -1405,6 +1406,22 @@ export default function App() {
     }
   };
 
+  const handleRandevuHastaBagla = async (appt, hasta) => {
+    if (isDoctor && denyIfNotOwn(appt.doktorId, 'randevu')) return;
+    showLoading('Randevu hastaya bağlanıyor...');
+    try {
+      await randevuyuHastayaBagla(appt, hasta);
+      showToast(`Randevu ${hasta} hastasına bağlandı.`);
+      setPatientsLoaded(false);
+      loadTodayDashboard({ silent: true });
+      await syncLinkedViews();
+    } catch (err) {
+      showToast(err.message || 'Randevu bağlanamadı.', 'error');
+    } finally {
+      hideLoading();
+    }
+  };
+
   const handleSaveAppointment = async (payload) => {
     if (!payload.tarih || !payload.hasta || !payload.islem) {
       showToast('Lütfen tarih, hasta ve işlem alanlarını doldurunuz.', 'error');
@@ -2423,6 +2440,8 @@ export default function App() {
             shifts={scheduleShifts}
             appointments={scheduleAppointments}
             doctors={doctors}
+            patients={patients}
+            onHastaBagla={handleRandevuHastaBagla}
             onChangeView={(v) => {
               setScheduleView(v);
               loadSchedule(v, scheduleDate);

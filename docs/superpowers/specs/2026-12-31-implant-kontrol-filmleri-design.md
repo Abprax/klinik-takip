@@ -47,6 +47,9 @@ basmak zorunda kalmasın: her kontrolde film çekildiği için film gelince kont
   Konsültasyon kağıdı hiç gösterilmez.
 - Periapikalde diş numarası yazıyorsa ve hiçbiri beklenen implantın dişi değilse kontrolü kapatmaz.
 - Aynı gün çekilen filmler tek kontroldür.
+- İşlem günü çekilen filmler işlemin öncesi ve sonrasıdır, günde tek film sayılır (2027-01-01): ameliyat gününde son
+  film, iyileşme başlığı / ölçü / söküm gününde işlemden önceki ilk film. Öteki film şeride ve karşılaştırmaya girmez.
+- Bütün implantların takibi bittikten sonraki filmler (protez aşaması) takip filmi değildir.
 - Onay bekleyen film, hasta kartına bağlanana kadar kontrolü kapatmaz.
 
 ### Takibin bırakılması ve geri başlaması

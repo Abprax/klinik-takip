@@ -26,6 +26,7 @@ import {
 function apptNote(appt) {
   return String(parseNoteMetadata(appt?.not || '').cleanNote || '').trim();
 }
+import { randevuHastaOnerileri } from '../lib/patientNameMatcher';
 import { useRole } from '../lib/role';
 import DoctorSelect, { DoctorBadge } from './DoctorSelect';
 
@@ -57,6 +58,21 @@ function ShiftPill({ tip }) {
       İzinli
     </span>
   );
+}
+
+/** Randevudaki ad kayıtlı hastayla eşleşmiyorsa en yakın hastalar; tıklanınca randevu o hastaya bağlanır */
+function HastaOnerisi({ appt, oneriler = [], onBagla }) {
+  return oneriler.map((ad) => (
+    <button
+      key={ad}
+      type="button"
+      onClick={() => onBagla(appt, ad)}
+      title={`"${appt.hasta}" kayıtlı hasta değil. Randevuyu ${ad} hastasına bağla.`}
+      className="px-1.5 py-0.5 rounded-md bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-900 text-xs font-semibold text-left"
+    >
+      {ad} mı? Bağla
+    </button>
+  ));
 }
 
 function StatusBadge({ durum }) {
@@ -114,6 +130,8 @@ export default function ScheduleTab({
   shifts = {},
   appointments = [],
   doctors = [],
+  patients = [],
+  onHastaBagla,
   onChangeView,
   onNavigate,
   onGoToday,
@@ -177,6 +195,14 @@ export default function ScheduleTab({
     if (doctorFilter === 'ALL') return appointments;
     return appointments.filter((a) => a.doktorId === doctorFilter);
   }, [appointments, doctorFilter]);
+
+  // Kayıtlı hastaya bağlanmamış randevu adı → önerilen hastalar
+  const oneriByAd = useMemo(() => {
+    if (!patients.length) return {};
+    const adlar = new Set(appointments.filter((a) => a.durum === 'Planlandı').map((a) => a.hasta));
+    return Object.fromEntries([...adlar].map((ad) => [ad, randevuHastaOnerileri(ad, patients)]));
+  }, [appointments, patients]);
+  const oneriler = (appt) => (appt.durum === 'Planlandı' && onHastaBagla ? oneriByAd[appt.hasta] : []);
 
   const dayShifts = shifts[scheduleDate] || {};
   const dayAppts = visibleAppts.filter((a) => a.tarih === scheduleDate);
@@ -481,6 +507,7 @@ export default function ScheduleTab({
                                   <StatusBadge durum={appt.durum} />
                                 </span>
                               </div>
+                              <HastaOnerisi appt={appt} oneriler={oneriler(appt)} onBagla={onHastaBagla} />
                               {/* Satır 2: işlem + diş (butonlardan bağımsız, tam genişlik) */}
                               <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 min-w-0">
                                 <span className="min-w-0 text-xs sm:text-sm font-medium text-slate-800 leading-snug break-words">
@@ -636,6 +663,7 @@ export default function ScheduleTab({
                         >
                           {appt.hasta}
                         </button>
+                        <HastaOnerisi appt={appt} oneriler={oneriler(appt)} onBagla={onHastaBagla} />
                         <DoctorBadge doktorId={appt.doktorId} doctors={doctors} size="md" />
                         <StatusBadge durum={appt.durum} />
                         <WaReminderTag status={waReminderStatusByAppt[waStatusKey(appt)]} />

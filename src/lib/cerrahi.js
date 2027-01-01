@@ -504,7 +504,7 @@ export function hesaplaCerrahiDurum({
     ? iyilesenler
     : implantlar
         .filter((i) => !i.eski && i.tarih === sonYerlestirme)
-        .map((i) => ({ tarih: i.tarih, greftli: greftliMi(i), dis: disKumesi(i) }));
+        .map((i) => ({ tarih: i.tarih, greftli: greftliMi(i), dis: disKumesi(i), takipSonu: i.takipSonu }));
   let kontrolFilmleri = null;
   if (izlenen.length > 0) {
     const esas = surenler.length ? surenler : izlenen;
@@ -533,6 +533,8 @@ export function hesaplaCerrahiDurum({
       gecmisDisler: birlikte.map((i) => ({ dis: disKumesi(i), son: i.takipSonu })),
       filmler,
       kayitlar: kontroller,
+      adimGunleri: [...ustYapilar.map((r) => r.tarih), ...tumSokumler.map((r) => r.tarih)],
+      takipSonu: izlenen.every((g) => g.takipSonu) ? izlenen.map((g) => g.takipSonu).sort().pop() : '',
       elleTarih,
       elleBaz,
       todayIso,

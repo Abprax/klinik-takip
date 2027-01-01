@@ -5632,6 +5632,19 @@ export async function findAppointmentConflicts(payload) {
   return cakisanRandevular(payload, (data || []).map(mapAppointmentRow));
 }
 
+/** Adı kayıtlı hastayla eşleşmeyen randevuyu (aynı saatteki öteki işlemleriyle) o hastaya bağlar. */
+export async function randevuyuHastayaBagla(appt, hasta) {
+  const { data, error } = await supabase
+    .from('randevular')
+    .update({ hasta })
+    .eq('tarih', appt.tarih)
+    .eq('baslangic_saati', appt.baslangicSaati)
+    .eq('hasta', appt.hasta)
+    .select('id');
+  if (error) throw error;
+  if (!data?.length) throw new Error(YETKI_YOK_MESAJI);
+}
+
 export async function saveAppointment(payload) {
   const id = String(payload?.id || '').trim();
   const tarih = String(payload?.tarih || '').trim();

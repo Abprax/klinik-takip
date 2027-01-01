@@ -406,6 +406,20 @@ export function ayniAdliHastalar(hastaAdi, hastalar = []) {
   return [...bulunan.values()];
 }
 
+/**
+ * Kayıtlı hiçbir hastayla birebir eşleşmeyen randevu adı için en yakın hastalar (en çok 2); ad kayıtlıysa boş.
+ * Kesin yazım farklarını veritabanı kendisi bağlar (supabase_randevu_hasta_esleme.sql), buradakiler ekranda onaylanır.
+ */
+export function randevuHastaOnerileri(randevuAdi, hastalar = []) {
+  const key = (s) => String(s || '').trim().toLocaleLowerCase('tr-TR');
+  if (hastalar.some((h) => key(h) === key(randevuAdi))) return [];
+  const { parsed, candidates } = matchPatientName(randevuAdi, hastalar);
+  // Tek sözcük ("Simantasyon", "Ptt") kişiyi belirlemeye yetmez
+  if (!parsed.parsedName.includes(' ')) return [];
+  const adaylar = candidates.filter((c) => c.score >= 0.82).flatMap((c) => ayniAdliHastalar(c.hastaAdi, hastalar));
+  return [...new Set(adaylar)].slice(0, 2);
+}
+
 export function matchPatientName(
   rawCaption,
   existingPatients = [],
