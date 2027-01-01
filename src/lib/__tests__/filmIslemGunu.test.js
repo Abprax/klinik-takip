@@ -30,9 +30,29 @@ describe('işlem günü çekilen öncesi / sonrası filmleri', () => {
     expect(ozet(z)).toEqual([['pano', 'ameliyat']]);
   });
 
-  it('başlık gününde yalnızca başlıktan önceki film sayılır', () => {
+  it('ölçü / söküm gününde yalnızca işlemden önceki film sayılır', () => {
     const filmler = [film('once', '2027-04-01', '12:50'), film('sonra', '2027-04-01', '13:00')];
     expect(ozet(zincir(filmler, { adimGunleri: ['2027-04-01'] }))).toEqual([['once', 'sureSonu']]);
+  });
+
+  it('başlık gününde birden çok film varsa hiçbiri takip filmi değildir', () => {
+    const gun = { adimGunleri: ['2027-04-01'], baslikGunleri: ['2027-04-01'] };
+    const ikili = [film('k', '2027-03-10'), film('a', '2027-04-01', '12:50'), film('b', '2027-04-01', '13:00')];
+    expect(ozet(zincir(ikili, gun))).toEqual([['k', 'kontrol']]);
+    const elle = ikili.map((f) => (f.id === 'b' ? { ...f, karar: 'say' } : f));
+    expect(zincir(elle, gun).filmler.map((f) => f.id)).toEqual(['k', 'b']);
+  });
+
+  it('başlık gününün tek panoramiği, yanında fotoğraf olsa da sayılır', () => {
+    const gun = { adimGunleri: ['2027-04-01'], baslikGunleri: ['2027-04-01'] };
+    const filmler = [film('foto', '2027-04-01', '12:40', { filmTuru: 'Ağız İçi Fotoğraf' }), film('pano', '2027-04-01', '12:50')];
+    expect(ozet(zincir(filmler, gun))).toEqual([['pano', 'sureSonu']]);
+  });
+
+  it('ameliyat gününde başka dişe başlık da takıldıysa ameliyat kuralı geçerlidir', () => {
+    const filmler = [film('once', '2026-12-19', '12:33'), film('sonra', '2026-12-19', '13:41')];
+    const gun = { adimGunleri: ['2026-12-19'], baslikGunleri: ['2026-12-19'] };
+    expect(ozet(zincir(filmler, gun))).toEqual([['sonra', 'ameliyat']]);
   });
 
   it('takip bittikten sonraki film takip filmi değildir', () => {
@@ -57,18 +77,18 @@ describe('cerrahi kayıtlarından işlem günleri', () => {
     hesaplaCerrahiDurum({ hasta: 'Test', records, filmler, todayIso }).kontrolFilmleri;
   const implant = kayit('1', '2026-12-19', 'İmplant Yerleştirme', '36');
 
-  it('başlık takılınca takip o gün biter; başlık sonrası filmler şeride girmez', () => {
+  it('başlık takılınca takip o gün biter; başlık günü ve sonrasındaki filmler şeride girmez', () => {
     const k = durum([implant, kayit('2', '2027-04-01', 'İyileşme Başlığı Açma', '36')], [
       film('amel', '2026-12-19', '14:00'), film('once', '2027-04-01', '12:50'),
       film('sonra', '2027-04-01', '13:00'), film('protez', '2027-05-10'),
     ]);
-    expect(ozet(k)).toEqual([['amel', 'ameliyat'], ['once', 'sureSonu']]);
+    expect(ozet(k)).toEqual([['amel', 'ameliyat']]);
   });
 
-  it('başka dişin başlığı takibi bitirmez, ama o günün ikinci filmi yine sayılmaz', () => {
+  it('başka dişin başlığı takibi bitirmez, ama o günün filmleri kontrol sayılmaz', () => {
     const k = durum([implant, kayit('2', '2027-01-19', 'İyileşme Başlığı Açma', '16')], [
       film('once', '2027-01-19', '12:50'), film('sonra', '2027-01-19', '13:00'), film('k2', '2027-02-19'),
     ], '2027-03-01');
-    expect(ozet(k)).toEqual([['once', 'kontrol'], ['k2', 'kontrol']]);
+    expect(ozet(k)).toEqual([['k2', 'kontrol']]);
   });
 });

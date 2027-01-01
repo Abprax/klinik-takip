@@ -20,9 +20,10 @@ function kendiligindenSayilir(film, disler) {
 
 /**
  * İşlem günü çekilen filmler işlemin öncesi ve sonrasıdır, ayrı takip filmleri değildir: günde bir film sayılır.
- * Ameliyat gününde son film (implant yerinde), başlık / ölçü / söküm gününde ilk film (işlemden önceki son durum).
+ * Ameliyat gününde son film (implant yerinde), ölçü / söküm gününde ilk film (işlemden önceki son durum).
+ * Başlık gününde birden çok film varsa implantı ararken çekilmiştir, hiçbiri sayılmaz.
  */
-function islemGunuElemesi(filmler, { ameliyatlar, adimGunleri, dislerGunde }) {
+function islemGunuElemesi(filmler, { ameliyatlar, adimGunleri, baslikGunleri, dislerGunde }) {
   const elenen = new Set();
   const gunler = new Map();
   filmler.forEach((f) => gunler.set(f.filmTarihi, [...(gunler.get(f.filmTarihi) || []), f]));
@@ -31,7 +32,8 @@ function islemGunuElemesi(filmler, { ameliyatlar, adimGunleri, dislerGunde }) {
     if (liste.length < 2 || (!ameliyat && !adimGunleri.includes(tarih))) return;
     const sirali = [...liste].sort((a, b) => String(a.filmSaati || '').localeCompare(String(b.filmSaati || '')));
     const sayilan = sirali.filter((f) => kendiligindenSayilir(f, dislerGunde(tarih)));
-    const secilen = (sayilan.length ? sayilan : sirali).at(ameliyat ? -1 : 0);
+    const aramaFilmleri = !ameliyat && baslikGunleri.includes(tarih) && sayilan.length > 1;
+    const secilen = aramaFilmleri ? null : (sayilan.length ? sayilan : sirali).at(ameliyat ? -1 : 0);
     liste.filter((f) => f !== secilen && f.karar !== 'say').forEach((f) => elenen.add(f));
   });
   return filmler.filter((f) => !elenen.has(f));
@@ -45,6 +47,7 @@ export function kontrolZinciri({
   filmler = [],
   kayitlar = [],
   adimGunleri = [], // iyileşme başlığı, implant üstü protez ve söküm günleri
+  baslikGunleri = [], // bunlardan yalnızca iyileşme başlığı günleri
   takipSonu = '', // bütün implantların takibi bittiyse son bitiş günü; sonraki filmler takip filmi değildir
   elleTarih = '',
   elleBaz = '',
@@ -59,7 +62,7 @@ export function kontrolZinciri({
   };
   const takipFilmleri = islemGunuElemesi(
     filmler.filter((f) => gecerli(f.filmTarihi) && (!takipSonu || f.filmTarihi <= takipSonu || f.karar === 'say')),
-    { ameliyatlar, adimGunleri, dislerGunde }
+    { ameliyatlar, adimGunleri, baslikGunleri, dislerGunde }
   );
   const olaylar = [
     ...ameliyatlar.map((tarih) => ({ tip: 'ameliyat', tarih })),

@@ -534,6 +534,7 @@ export function hesaplaCerrahiDurum({
       filmler,
       kayitlar: kontroller,
       adimGunleri: [...ustYapilar.map((r) => r.tarih), ...tumSokumler.map((r) => r.tarih)],
+      baslikGunleri: basliklar.map((r) => r.tarih),
       takipSonu: izlenen.every((g) => g.takipSonu) ? izlenen.map((g) => g.takipSonu).sort().pop() : '',
       elleTarih,
       elleBaz,
